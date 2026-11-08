@@ -8,8 +8,11 @@
 // endpoint and no second copy of any data.
 //
 // What it is for: one glance. The heading to fly, the level to hold, the next
-// waypoint, and anything close in front - all recomputed once a second, in
-// boxes large enough to read from across the desk instead of a table of rows.
+// waypoint, and anything close in front - in boxes large enough to read from
+// across the desk instead of a table of rows. Every number comes from the feed
+// sample the radar itself sees, and between two samples the followed aircraft
+// keeps moving on the heading and ground speed it reported, so the picture runs
+// live rather than stepping once a second.
 ?>
 <!doctype html>
 <html lang="en">
@@ -17,7 +20,7 @@
 <head>
     <meta charset="UTF-8" />
     <title>Follow Flight - ATC24 Radar - ATASOFT</title>
-    <meta name="description" content="Follow a filed flight on the radar: required heading, level, next waypoint and nearby traffic, recomputed every second." />
+    <meta name="description" content="Follow a filed flight on the radar: required heading, level, next waypoint and nearby traffic, live between the one-second position reports." />
     <meta name="theme-color" content="#060814" />
 
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg" />
@@ -44,7 +47,10 @@
             <a class="menu-button fp-navlink" href="index.php">&larr; RADAR</a>
             <a class="menu-button fp-navlink" href="flight-planner.php">FLIGHT PLANNER</a>
             <span class="menu-button fp-navlink fp-navlink-active">FOLLOW FLIGHT</span>
+            <a class="menu-button fp-navlink" href="sky-art-maker.php">SKY ART</a>
             <a class="menu-button fp-navlink" href="atis.php">ATIS</a>
+            <a class="menu-button fp-navlink" href="https://github.com/atasoftofficial/atc24radar/"
+                target="_blank" rel="noopener" title="Complete source code - GPL-3.0">SOURCE</a>
         </div>
         <div class="fp-topbar-spacer"></div>
         <div id="ff-status" class="atasoft-status" title="Aircraft data connection status">
@@ -64,8 +70,10 @@
         </div>
 
         <div id="ff-live" class="ff-live">
-            <!-- The glance block. Four boxes, each one value, updated every
-                 second from the feed: nothing here is a static plan value. -->
+            <!-- The glance block. Four boxes, each one value, recomputed ten
+                 times a second from the newest feed sample (and from the
+                 followed aircraft's position between samples): nothing here is
+                 a static plan value. -->
             <section class="ff-hud" aria-live="polite">
                 <div class="ff-tile" id="ff-tile-hdg">
                     <span class="ff-tile-label">Required heading (next waypoint)</span>
@@ -125,8 +133,9 @@
                     <div class="fp-card">
                         <div class="fp-card-title">NEARBY TRAFFIC</div>
                         <div class="fp-hint">
-                            Measured from the same feed positions the radar draws. An
-                            advisory, not a separation standard.
+                            Measured from the same feed positions the radar draws, with
+                            your own aircraft advanced between reports. An advisory,
+                            not a separation standard.
                         </div>
                         <div id="ff-traffic" class="ff-traffic"></div>
                     </div>

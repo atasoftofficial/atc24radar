@@ -1,0 +1,27 @@
+# Line endings: everything the site serves is developed and deployed on Linux,
+# so normalise to LF on commit and let each checkout keep its own copy faithful.
+* text=auto eol=lf
+
+# Explicit text types (Git would usually guess these, but the SVG/JSON chart and
+# data files are large and diffing them as text is the point).
+*.php   text
+*.js    text
+*.mjs   text
+*.css   text
+*.html  text
+*.svg   text
+*.json  text
+*.md    text
+*.htaccess text
+.gitignore   text
+.gitattributes text
+
+# Binary assets: never diff, never convert.
+*.mp3   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.ico   binary
+*.webp  binary
+*.woff  binary
+*.woff2 binary

@@ -1,0 +1,768 @@
+>>> EK: IPPH GROUND CHART - YAYINLANAN CHART + ZEDRUC GUIDE İLE HİZALAMA <<<
+   Kullanıcı kararı: "chartı kesme/düzenleme, yayınlanan chart'ı doğrudan kullan,
+   guide'ı takip et." Sorulara verdiği cevaplar: (1) TÜM vektör katmanları,
+   gömülü uydu görüntüsü hariç; (2) okunabilirlik stili (pembe) kalsın.
+
+   KAYNAK: github.com/Treelon/ptfs-charts @ f2861187eb12fcbf4bc1819c18d1c7b3338870d3
+   "Perth/Perth/IPPH Ground Chart.svg" - 12.474.546 byte, md5 204ba2168a4800ba...
+   8 katman; 12.1 MB'ı gömülü uydu görüntüsü (image1), "Screenshot" boş.
+   -> .chart-src/IPPH_GROUND_pinned.svg (indirilen, sabitlenmiş kopya).
+
+   tools/build-chart-from-published.mjs YENİDEN YAZILDI:
+     - Artık TÜM üst düzey vektör katmanlarını alıyor (Layout, Taxiways / Ramps,
+       Taxiway Lines, Runways / Buildings, Labels, guides) - çizim seçilmiyor.
+       Yalnızca base64 (uydu) içeren katman düşüyor. Sonuç: 255 KB, 532 <path>,
+       115 <text>, gömülü base64 = 0.
+     - Hizalama artık EL İLE ÖLÇÜLEN noktalardan değil, CHART'IN KENDİ ÇİZDİĞİ
+       PİSTLERDEN geliyor: "Runways / Buildings" katmanındaki uzun-ince şekiller
+       PCA ile ölçülüp (merkez/eksen/uzunluk) app'in kendi pist çizgilerine
+       (src/data/RunwayThresholds.js) oturtuluyor. Zedruc guide'ın R = d_chart /
+       d_game'i iki pistin uzunluklarından en küçük karelerle; açı eksenlerden;
+       kaydırma ENİNE (perpendicular) - piste boyunca kayma tüm çizimi yan
+       kaydırmasın diye.
+
+   SONUÇ (chart'ın kendi transformu):
+     R = 6.34848, scale = 0.157518, rotation = 89.8896°,
+     translate = (206.9610, -220.3436)  <- ChartOffsets IPPH (-0.32, 0.83)
+     ÇIKARILDI, çünkü main.js o kaydırmayı chart'a AYRICA ekliyor (chartOffsetTransform).
+     İkisi birlikte = ölçülen yerleşim; bir daha asla iki kez uygulanmıyor.
+
+   DOĞRULAMA (tools/measure-runway-alignment.mjs --icao IPPH, ChartOffsets dahil):
+     IPPH-11 / -29 : enine 1 ft,  eksen -0.08°
+     IPPH-15 / -33 : enine 6 ft / 3 ft, eksen -0.09°
+     (ÖNCE: 11/29 ~48 ft, 15/33 ~298 ft -> yani "RWY 33 hiç oturmamış" idi.)
+
+   BİLİNEN SAPMA (chart'ın kendi çizimi): yayınlanan chart kendi içinde tutarsız -
+   15/33, 11/29'a göre ~%10 farklı ölçekte. Bu yüzden piste BOYUNCA (along-track)
+   merkez ~2800 ft'te oturuyor, uzunluk ±200 ft. Enine oturma tam; bu sapma
+   chart'ın kendi çiziminden gelir, sonraki adım gerekirse piste-özel (per-runway)
+   düzeltmedir (apply-runway-offsets.mjs mekanizması).
+
+   DEĞİŞMEYENLER (doğrulandı):
+     - src/data/RunwayThresholds.js: YENİDEN ÜRETİLDİ, byte-identical (PASS,
+       20 meydan / 48 pist, worst offset 0.000).
+     - Yaklaşma chart'ları RWY_NW.svg 49028 / RWY_SE.svg 48980 byte - dokunulmadı.
+     - src/data/ChartOffsets.js IPPH satırı KALDI (-0.32, 0.83): yaklaşma
+       chart'ları ve onlardan türeyen pist çizgileri için gerekli (canlı rollout'
+       lar bu değerle 1 ft tutuyor).
+
+   ARAÇLAR:
+     tools/build-chart-from-published.mjs  chart'ı üretir (--write ile yazar).
+     tools/fit-published-placement.mjs      bağımsız ölçüm: chart -> dünya en küçük
+                                            kareler benzerlik fiti + artıklar.
+     tools/make-chart-check.mjs             görsel kontrol sayfası üretir.
+     public/ipph-chart-check.html           ÜRETİLDİ: gri = yayınlanan chart,
+                                            amber = app pist çizgileri,
+                                            yeşil = canlı yerde-roll izleri.
+     .chart-src/GROUND.4layer-backup.svg    bu turdan önceki (4 katmanlı) sürüm.
+     .chart-src/IPPH_GROUND_pinned.svg      kaynak (12.4 MB, sabit commit).
+
+   NOT: "guides" katmanı (336 kesikli siyah ölçüm çizgisi) kullanıcının seçimi
+   gereği chart'ta DURUYOR; koyu zeminde siyah olduğu için ~görünmez.
+
+>>> EK: FLP - RAKAM EŞLEŞTİRMESİ ZATEN VAR (değişiklik gerekmedi) <<<
+   Kullanıcı bildirimi: "API bize gerçek callsign veriyor; baş kısmı önemli
+   değil, RAKAM kısmı önemli; PTFS her rakamı farklı yapar, o yüzden bazı
+   uçaklarda FLP bulunamadı."
+   DURUM: data.php bunu ZATEN yapıyor - $fplNumberMap planları realcallsign'in
+   rakam kısmıyla indeksler ("IDERIA 7203" -> 7203) ve uçak eşleşmesinde
+   Strategy 3 olarak preg_match('/(\d+)/') ile kullanılır (hem $fplStates hem
+   $enriched döngülerinde). Canlı kontrol (yerel, 8080):
+     IDERIA-7203 / Emarates-8468 / Reunited-3868 / Xenon-9212  -> plan var
+     Speedbird-7934 (planlarda Speedbird8817 var) / Oatari-4532 / Tedex-5696 /
+     JetBloo-5683 / Mantis-1137 / IDERIA-5150                 -> No FLP
+   Yani "No FLP" olanların o numaraya dosyalanmış planı gerçekten yok;
+   uydurma eşleşme yapılmıyor. Kod değişikliği gerekmedi.
+
+>>> EK: TRAFİK PLANI - PİST DAĞITIMI, UÇUŞA ÖZEL GİRİŞ, SIRA/MESAFE, GO AROUND <<<
+   Kullanıcı isteği: "ITKO'da herkesi RWY 31'e yönlendiriyor, ATIS ARR'de 20 de var;
+   herkesi 31'e atmak sıkıntı. Tüm havaalanlarına bir hesap kitap lazım. Trafik
+   hesaplanmalı, yerdeki uçaklar nereden kalkacak tahmin edilmeli, gerekirse
+   finaldeyken REQ HDG yerine REQ GO AROUND. Sistem varolan waypointlere göre rota
+   oluşturmasın; uçuşa özel waypoint olsun, herkes aynı yerden girmesin."
+
+   1) PİST DAĞITIMI (centre.js chooseArrivalRunway / planArrivalRunway)
+      ESKİ HATA: pist seçimi uçağın meydana olan kerterizini pist ADININ
+      yönüyle karşılaştırıp en yakınını alıyordu. ITKO'da kerteriz 353 → 31
+      (308) "daha yakın" olduğu için herkes 31'e gidiyordu - uçak 20'nin
+      yaklaşma tarafında dursa ve 31'de 20 kt kuyruk rüzgarı olsa bile.
+      YENİ MALİYET (sırayla):
+        a) FAR SIDE: uçak bu pistin yaklaşma hattına doğrudan girebiliyor mu,
+           yoksa pistin öbür tarafında mı (önce meydanı üstünden geçmek
+           zorunda mı)? 180 puan sabit ceza - bu tercih değil, akış/güvenlik.
+           (40 kt ters yönlü rüzgar bile bu cezayı yenemiyor: doğrulandı.)
+        b) RÜZGAR: rüzgara karşı in (baş rüzgar ödül, yan rüzgar ceza). Rüzgar
+           kaynağı artık ATIS'in kendi rüzgar satırı ("119/01") - yani TÜM
+           meydanlar için gerçek veri; ATIS yoksa yerdeki uçağın bildirdiği
+           rüzgar.
+        c) YÜK: o pistte sıraya girmiş arrival sayısı (22 puan/uçak) - ikinci
+           ve üçüncü uçak, diğer yayınlanmış pist de kullanılabilirse oraya
+           dağıtılır. En zayıf terim: asla uçağı üstünden geçeceği piste itemez.
+      Sebep panelde yazılıyor: "Runway choice: chosen - direct join, 0 deg onto
+      the course, -10 kt headwind, 6 kt crosswind, 2 already sequenced there
+      (ATIS Q wind)". ATIS rüzgarı yeni: parseAtisWind().
+
+   2) UÇUŞA ÖZEL GİRİŞ NOKTASI (centre.js buildWaypointChain + approachLine.js)
+      Herkes tek kapıdan girmesin diye giriş noktası UÇUŞA ÖZEL:
+        giriş mesafesi = yayınlanmış kapı (8 NM) + (önünde sırada olan uçak
+        sayısı x 2.5 NM), en fazla +7.5 NM.  Yani trailler halinde her uçak
+        bir adım daha dışarıdan katılıyor.
+      Harita kenarı kapıyı kısaltıyorsa (ITKO-20'de 8 NM'lik kapı harita
+      dışında kalıyor, 4.3 NM'e kısalıyor) "uçağım kapımın dışında mı?"
+      karşılaştırması ARTIK İSTENEN mesafeye göre yapılıyor - yoksa kısalmış
+      kapı bütün uçakları aynı noktaya çekiyordu (tam da "herkes aynı yerden
+      giriyor" durumu). Kendi girişinin içinde kalan uçak kendi hizasından
+      (ABEAM) katılıyor; bu da doğası gereği uçuşa özel bir nokta.
+
+   3) SIRA / MESAFE / DEPARTURES / GO AROUND (centre.js updateTrafficPlan)
+      Her veri döngüsünde TÜM meydanlar için tek bir hesap:
+        - arrival'lar aynı pistte SIRAYA giriyor: #k / toplam, önündeki uçak,
+          aralarındaki mesafe (NM) ve süre (s) - gerçek konum + yer hızından.
+          Pist sırası çakışması artık bu tek kaynaktan geliyor (<3 NM veya <60 s).
+        - DEPARTURES: yerde olup flightPlan.departing bu meydan olan uçak,
+          yayınlanmış ATIS DEP pistine (yoksa rüzgara en uygun piste) tahmin
+          ediliyor ve o pistin trafiği olarak sayılıyor. Panelde: "1 dep queued
+          on RWY 31".
+        - PİST İŞGALİ: emergency.js'in kendi koridor kontrolü artık
+          getRunwayOccupancy() ile yayınlanıyor (hangi uçak hangi pistte,
+          kaç kt). main.js: window.__atasoftRunwayOccupancy.
+        - GO AROUND: yalnızca FİNALDEKİ (eşiğe <=3 NM ve merkez hattına <=1 NM)
+          ve inemeyecek bir uçak için; REQ HDG yerine REQ GO AROUND yazılıyor.
+          Sebepler: pist işgal edilmiş ("RWY 20 occupied by TSTDEP1 (38 kt on
+          the runway)") veya önündeki iniş trafiği minima içinde
+          ("landing traffic TSTARR1 1.3 NM ahead on RWY 20 (~25 s)").
+          Rota GO_AROUND durumunda kilitleniyor: rehberlik finalde donuyor,
+          rota kendini tamamlanmış saymıyor.
+      Panel/in-airspace listesi: "Sequence: #2 of 3 on RWY 20, 1.3 NM / 25 s
+      behind TSTARR1 ⚠ CLOSE IN TRAIL", "Entry: APPROACH at 4.3 NM (own entry,
+      1 in trail ahead)", "Field traffic: 3 arrival(s), 1 dep queued on RWY 31",
+      "⚠ GO AROUND: ..."; listede pist ve (GA) etiketi.
+
+   DOĞRULAMA
+tools/verify-traffic-plan.mjs (YENİ) - src/centre.js gerçek metniyle Node'da:
+      A) pist dağıtımı: 1236 vaka (20 çok pistli meydan x 8 yön x pist çifti,
+         sakin ve 40 kt rüzgarla) -> UÇAĞI ÜSTÜNDEN GEÇMESİ GEREKEN PİST SEÇİMİ: 0
+      B) yayılım: 8 yönün tamamı tek piste giden meydan: 0
+      C) uçuşa özel giriş: 9/10/12 NM'deki 3 ITKO arrival'ı -> giriş noktaları
+         4.3 / 10.0 / 12.0 NM (üçü ayrı)
+      D) sıra + go around: lider #1/2 REQ HDG, 1.3 NM arkadaki takipçi
+         #2/2 GO_AROUND + REQ GO AROUND + "GO AROUND" panelde; pist işgal
+         edilince lider de GO_AROUND ("occupied"); 8 NM'deki uçak (finalde
+         değil) REQ HDG almaya devam ediyor
+      E) departures: yerdeki uçak ITKO / RWY 20 (rüzgara uygun) tahmini +
+         panelde kuyruk -> PASS, 0 hata
+tools/verify-centre-joins.mjs  -> PASS (2400 rota, hedeften uzaklaşan 0;
+      kapı 534, ABEAM 774 - ABEAM artışı tam da uçuşa özel giriş davranışı)
+tools/verify-approach-lines.mjs -> PASS (0 hata)
+CANLI UYGULAMA (127.0.0.1:8080, centre v=14, approachLine v=4, emergency v=7,
+      data.php sabit anlık görüntüyle beslenip 3 arrival + 1 departure enjekte
+      edildi): ITKO'ya kuzeyden gelen üç uçağın ÜÇÜ de RWY 20 (31 değil);
+      sıra #1/#2/#3, 1.5 NM/29 s ve 2.0 NM/39 s aralıklarla; giriş noktaları
+      APPROACH / APPROACH(10.5) / ABEAM(12.5); TSTARR2'nin etiketi haritada
+      "REQ GO AROUND", panelde "⚠ GO AROUND ADVISED ... landing traffic
+      TSTARR1 1.3 NM ahead"; in-airspace listesinde "RWY 20 GO_AROUND (GA)";
+      piste 38 kt ile bir uçak koyunca lider de "occupied" ile GO AROUND aldı.
+      Konsol temiz (403'ler öteden beri olan imgur logoları).
+
+   SINIRLAR / AÇIK NOKTALAR
+     - Uçuşa özel giriş = TRail aralığı (miles-in-trail), yani "yayınlanmış
+       kapı + adım". Harita küçük olduğu için bazı pistlerde hattın yalnızca
+       ~4 NM'i haritaya sığıyor; o zaman ilk uçak kısalmış kapıyı, arkadakiler
+       kendi hizalarını (ABEAM) kullanır - noktalar yine ayrı, ama mesafeler
+       yayınlanmış 8 NM'den küçük olabilir (panelde gerçek NM yazıyor).
+     - Sıra/mesafe ve GO AROUND uçakların YER hızından hesaplanıyor; çok
+       yavaş (<30 kt) uçakta süre (s) alanı boş kalır, mesafe (NM) yine doğru.
+     - Departure pisti tahmini bir PİST tahminidir, kalkış izni değil (panelde
+       kaynağı yazılı).
+     - Pist işgali emergency.js'in koridor yaklaşımına dayanıyor (gerçek
+       pist geometrisi yok), o yüzden GO AROUND çağrısı da o hassasiyette.
+
+>>> EK: CENTRE ROTASI - MEYDANA DOĞRUDAN GİRİŞ (zikzak kaldırıldı) <<<
+   Kullanıcı isteği: "adam ITKO'ya inecekse neden IPPH'den sokup ITKO'ya
+   sokuyor; direct ITKO airspace'e girsin, zikzak gerek yok."
+
+   TEŞHİS (canlı uygulamada ölçüldü, uydurma değil): centre.js rotayı önce
+   pist EŞİĞİNE doğru düz bir hat olarak kuruyor, sonra sonuna yayınlanmış
+   APPROACH kapısını (pistin uzatılmış merkez hattında 8 NM, harita kenarı
+   kesiyorsa daha yakın) ekliyordu. Sonuç, kuzeyden ITKO-20'ye gelen bir uçak
+   için (eski kod, gerçek uçuş verisiyle):
+        AC -> CWPT01 172°  -> APPROACH 090° (L82 dönüş, yani DOĞUYA,
+        kapı tam IPPH'in üstünde) -> FINAL 200° (R110 dönüş) -> RUNWAY
+   Yani uçak meydanın yanından geçiyor, kapıya doğru geri dönüyor, sonra
+   tekrar finale dönüyordu. Kullanıcının gördüğü zikzak buydu.
+   Aynı hata zikzakın ikinci yarısını da üretiyordu: zincir hedefi eşik
+   olduğu için son enroute noktası kapının İÇİNE düşüyor, sonra kapıya gitmek
+   için geri çıkılıyordu.
+
+   ÇÖZÜM:
+     src/approachLine.js (finalLegs)
+       - opts.alongNM: uçağın bu pistin yaklaşma hattı üzerinde nerede olduğu
+         (eşikten dışa doğru NM; negatif = pistin öbür tarafında).
+       - Yayınlanmış APPROACH kapısı SADECE uçak gerçekten kapının DIŞINDA ve
+         yaklaşma tarafındaysa bacak oluyor. Kapının içindeyse veya pistin
+         ters tarafındaysa kapı hiç kullanılmıyor.
+       - Bu durumda katılım noktası ABEAM: uçağın kendi along konumunun tam
+         karşısındaki merkez hattı noktası (klasik base-to-final dönüşü),
+         enroute değilse FINAL -> RUNWAY. Yani "180 derece geri dönüş" yerine
+         tek bir dönüşle hatta giriyor. Yeni waypoint id'si: ABEAM.
+
+     src/centre.js (buildWaypointChain)
+       - Yaklaşma bacakları ARTIK ÖNCE hesaplanıyor; enroute zinciri eşiğe
+         değil, yaklaşmanın hatta KATILDIĞI noktaya (kapı varsa kapı, yoksa
+         ABEAM/FINAL) yöneliyor. Böylece hiçbir bacak kapıyı geçip geri
+         dönmüyor.
+       - Harita kenarına kırpılan (clamped) enroute noktaları tamamen
+         düşürülüyor: kırpılmış nokta artık uçaktan katılım noktasına giden
+         doğru üzerinde değil, sadece rotaya kırık ekliyordu (uçağın kendisi
+         harita dışındayken tipik durum).
+       - Kalan enroute noktaları için kural: eşiğe olan mesafe bir öncekinden
+         KÜÇÜK olmalı ve katılım noktasının dışında kalmalı. Sağlamayan
+         nokta atılıyor (hedefe doğru gitmeyen bacak çizilmez).
+       - Sürüm artırıldı: centre.js?v=13, approachLine.js?v=3 (main.js,
+         emergency.js, centre.js importları).
+
+   DOĞRULAMA:
+     tools/verify-centre-joins.mjs  (YENİ ARAÇ - 2400 rota, 21 meydan, her
+       pist x 8 yön x 5 mesafe x 3 yan kayma; pist seçimi app'in kendi
+       kuraliyla: yolu en az dönüşle katılabilecek yayınlanmış pist)
+         - "hedeften UZAKLAŞAN rota" (zikzak imzası)          : 0
+           (düzeltmeden önce: 107 / 2400)
+         - "kapı, uçak zaten içindeyken kullanıldı"            : 0
+         - yayınlanmış 8NM kapısını kullanan rota              : 570
+         - en kötü dönüş                                       : 140° (pistin
+           3 NM yanından katılırken; düzeltmeden önce 180°)
+         - kaynak: src/centre.js + src/approachLine.js metinleri okunup
+           importları gerçek veri modülleriyle değiştirilerek Node'da
+           çalıştırılıyor (kopya matematik yok).
+       tools/verify-approach-lines.mjs  -> PASS (deal / final hâlâ hatta).
+     Canlı uygulama (127.0.0.1:8080, centre v=13, ATIS gerçek: ITKO ARR
+       RWY 20/31), uçağın konumu enjekte edilip rota okundu - eşiğe olan
+       mesafe sırası:
+         12NM K:  AC 12.7 > APPROACH 4.3 > FINAL 3.0 > RUNWAY 0.0, en büyük
+                  dönüş 37°   (eskiden: kapıya 82° yan kırık + 110° geri)
+         14NM KKB: 15.0 > 4.3 > 3.0 > 0, en büyük dönüş 58°
+         10NM KB: 11.3 > 4.3 > 3.0 > 0, en büyük dönüş 89° (base join)
+         10NM KKD: 13° (neredeyse düz)
+         16NM GB (ITKO-31, pistin ters tarafı): 16.1 > 11.4 > 6.9 > 3.0 > 0,
+                  tek dönüş finale girerken - hedefe uzaklaşma yok
+       Konsol: JS hatası yok; 403'ler öteden beri olan imgur logo resimleri.
+
+   SINIR / AÇIK NOKTA: pistin TERS tarafından gelen bir uçuş (tek pist
+   yayınlanmışsa kaçınılmaz) düz bacaklarla merkez hattına girmek için
+   meydanı geçmek zorunda - bu app'te desen (downwind/base) verisi yok,
+   uydurulmadı da. Araç bunları "base/downwind gerekli" diye ayrı sayıyor
+   (1170/2400), hata saymıyor. Kapı IPPH'in üstüne denk gelirse artık
+   SADECE uçak gerçekten o taraftan ve dışarıdan geliyorsa kullanılıyor.
+
+>>> EK: TAXIWAY'LER PEMBE (harita + ground paneli) <<<
+   Kullanıcı isteği: "tüm havaalanlarının chartlarında taxiway adları/ları
+   siyah, onları pembe yap" (sonra: "şu taxiwayleri pembe yap artık").
+
+   NEDEN SİYAHTI: chart dosyalarında taxiway katmanları (Taxiway Lines,
+   Taxiways / Ramps) uygulamada nötr renge düşüyordu - haritada çizgiler
+   CHART_LINE (#aebdd6) + dolgu CHART_RAMP_FILL (#161c29, neredeyse siyah),
+   panelde çizgi zeytin (#d9c25e) + dolgu gri-mavi (#3b4252). Yani taxiway'ler
+   ne pembe ne okunur; koyu zemin üstünde siyah bir yığın gibi duruyordu.
+
+   ÇÖZÜM (tek yerden, main.js):
+     - PINK_SHAPE_LAYERS listesine taxiway katmanları eklendi:
+         'taxiway lines', 'taxiways / ramps' (+ 'taxiways/ramps')
+       applyPinkChartAccents() bu katmanların stroke'unu CHART_PINK (#ff4fd8)
+       yapıyor; bu fonksiyon hem haritada (applyChartMapStyle) hem ground
+       panelinde çağrıldığı için iki görünüm birbirinden kopamaz.
+     - Aynı katmanların DOLGUSU pembeye çevrildi (siyah görünmesin diye):
+         CHART_RAMP_FILL          #161c29 -> #2d1a31  (koyu erik)
+         CHART_PANEL_TAXIWAY_FILL #3b4252 -> #3d2540
+         CHART_PANEL_TAXIWAY_LINE #d9c25e -> CHART_PINK
+       Pist/bina dolgusu (CHART_PAVEMENT_FILL) bilerek dokunulmadı: uçak ve
+       etiketler için arka plan kalmalı.
+
+   DOĞRULAMA (canlı uygulama, DOM'dan okunan gerçek computed renkler):
+     - Harita (IRFD, chart katmanı açık):
+         Taxiway Lines   stroke rgb(255,79,216)               [68 şekil]
+         Taxiways / Ramps stroke rgb(255,79,216), fill rgb(45,26,49)
+         Runways / Buildings      stroke rgb(255,79,216)
+     - Ground paneli (#groundCenter-svg / IRFD):
+         Taxiway Lines   stroke rgb(255,79,216)
+         Taxiways / Ramps fill rgb(61,37,64) + pink stroke
+         TAXIWAYS.svg designator yazıları: 66 adet, fill pink (örnek: "A")
+     - 20/20 meydanın taxiway katmanı pembe kuralına uyuyor (tek istisna
+       ISKP: chart'ı neredeyse boş, hiç taxiway katmanı yok -> boyanacak şey yok).
+     - ESM sözdizimi: node --check (kopya .mjs olarak) OK.
+     - Ekran görüntüsüyle görsel teyit: haritada chart katmanı açılıp IRFD'ye
+       zoom yapıldığında bütün taksi yapısı pembe çizgiler + koyu erik dolgu.
+
+   NOT: gözüme fazla/az gelirse tek satırlık ayar - PINK_SHAPE_LAYERS'tan
+   'taxiway lines' çıkarınca sadece dolgular pembe kalır, tersini yapınca
+   sadece çizgiler pembe olur.
+
+>>> EK: HDG (VECTOR-TO-POINT) ARACINA DÖNÜŞ YÖNÜ <<<
+   Kullanıcı isteği: "HDG modunda LEFT/RIGHT da yazsın, örn: HDG LEFT 180 4.2NM"
+   - centre.js'teki turnDirection() export edildi (zaten ±4 derece "düz"
+     toleransı ve LEFT/RIGHT hesabı vardı) - Centre modu ile aynı kelime ve
+     aynı tolerans, ikinci bir görüş yok.
+   - main.js drawHdgTool(): etiket artık
+        HDG RIGHT 040°  4.2NM      (uçağın burnu ile gereken yön arası >= 4 deg)
+        HDG 040°  4.2NM            (4 deg içindeyse yön yazılmaz)
+     Uçağın baş açısı (ac.heading) yoksa yine sadece yön+mesafe yazılır.
+   - Sürüm bumplandı: main.js içindeki centre.js?v=9.
+   - Canlı doğrulama: uçak 242 bas, hedef 040/4.2NM -> tarayıcıda üretilen
+     etiket tam olarak "HDG RIGHT 040°  4.2NM" çıktı (beklenen LEFT/RIGHT,
+     derece ve NM ile birebir). HDG kapama + seçim/CENTRE durumu geri alındı.
+
+===============================================================================
+IPPH GROUND CHART HIZALAMA - ÇALIŞMA NOTLARI
+Son güncelleme: 14 Ekim 2026, ~17:3x  (her turda bu dosya güncellenecek)
+===============================================================================
+
+>>> BU TURDA YAPILAN: APPROACH LINE / ILS KONİ / ROTA FİNALİ <<<
+   Kullanıcı isteği: "Rota oluşturucu her havalimanının APPROACH LINE'ına göre
+   oluştursun, finali tam piste otursun; tüm havaalanlarının ILS konisini APP
+   line'ına oturt."
+
+   SORUNUN KÖKÜ: Aynı çizgi olması gereken üç şey kendi geometrisini kendisi
+   hesaplıyordu ve ikisi pist ADINDAN türeyen yönü (25L -> 250) kullanıyordu.
+   Chart'ın yayınladığı kurs 4-6 derece farklı olduğu için (IMLR, IPAP, ISAU,
+   IZOL...) koni ile final ayrı çizgilerde kalıyordu. Ayrıca:
+     - final waypoint'i pist 3 NM'den yakınsa hiç konmuyordu -> son bacak
+       kuş bakışı çapraz geliyordu ("final kayıyor"),
+     - harita kenarına taşan waypoint yana kaydırılıyordu (clamp) -> bacak
+       pist ekseninden çıkıyordu,
+     - emergency.js pist koridoru eşiğin YANLIŞ tarafını (yaklaşma tarafını)
+       ölçüyordu, yani pistteki hiçbir şey o koridora girmiyordu.
+
+   1. YENİ DOSYA: src/approachLine.js  (tek doğru kaynak)
+        createApproachLines({ thresholds, airports, live, bounds })
+          -> getApproachLine(icao, rwy): eşik (RunwayThresholds), inbound kurs
+             (chart kursu; pist adı sadece son çare), outward = inbound+180,
+             dirX/dirY, verified (chart mı, tahmin mi)
+          -> pointAt(line, nm)        çizgi üzerinde nokta
+          -> reachNM(line, nm)        çizgi ÜZERİNDE kalarak harita içinde
+                                      kalabildiği kadar (yana kaydırma yok)
+          -> finalLegs(line, dist)    APPROACH? -> FINAL -> RUNWAY; FINAL ve
+                                      RUNWAY her zaman çizginin üzerinde
+          -> offsetFromLine(line,x,y) along/perp (NM)
+        Modül bilinçli olarak hiçbir şey import etmiyor: veriyi çağıran
+        veriyor, böylece araçlar aynı dosyayı Node'da yükleyip doğrulayabiliyor.
+
+   2. BAĞLANAN YERLER
+        src/main.js     ILS konisi + 15 NM uzatılmış merkez çizgisi artık bu
+                        modülden (getRunwayAidGeometry sadeleşti). Koni boyu
+                        APPROACH_LINE_NM. Ölü kod (ad'dan heading, 0.6 NM
+                        fallback) kaldırıldı.
+        src/centre.js   getRunwayGeometry + buildWaypointChain: son bacaklar
+                        finalLegs() ile kuruluyor; onApproachLine waypoint'ler
+                        harita kenarında YANA kaydırılmıyor.
+        src/emergency.js pist koridoru aynı çizgiden; ayrıca koridor artık
+                        eşiğin PİST tarafında (along -length..+0.15) ve pist
+                        boyu mümkünse iki eşik arası gerçek mesafeden.
+        Sürüm/cache-bust anahtarları bumplandı: centre.js?v=8, emergency.js?v=6,
+        approachLine.js?v=1.
+
+   3. YENİ ARAÇ: tools/verify-approach-lines.mjs
+        node tools/verify-approach-lines.mjs [--all]
+        Uygulamanın kendi dosyasını (src/approachLine.js) Node'da yükleyip her
+        pist için kontrol eder: eşik RunwayThresholds ile aynı mı, eksen
+        yayınlanan kursla aynı mı, rota FINAL/RUNWAY noktaları çizginin
+        üzerinde mi, son bacak pist ekseninde mi.
+        SONUÇ: PASS - 46 pist / 20 meydan
+          en kötü eksen hatası               : 0.0000 deg
+          en kötü waypoint sapması           : 0.000000 NM = 0.00 ft
+          (chart çizimiyle karşılaştırma bilgi amaçlı; asıl kontrol
+           build-runway-thresholds.mjs: 48/48 pist chart merkez çizgisinde)
+
+   4. CANLI DOĞRULAMA (tarayıcı, gerçek uygulama)
+        - Modül tarayıcıda yükleniyor; centre.js/emergency.js/main.js hatasız.
+        - Konsoldaki 403'ler sadece imgur logo resimleri (önceden de vardı).
+        - IRFD'nin 6 pisti için koni açıldı ve DOM'dan okundu: her koninin
+          tepesi tam eşikte, uzatılmış merkez çizgisi tam yayınlanan kursta,
+          koni tam outward yönünde açılıyor (hata 0).
+        - Uygulamanın KENDİ rota üreticisiyle ISAU'ya sentetik uçuş:
+          rota CWPT01 -> CWPT02 -> APPROACH -> FINAL -> RUNWAY,
+          pist 26 (kurs 266.2), FINAL tam çizgi üzerinde (perp 0.000000000),
+          FINAL->RUNWAY bacağı 266.2 deg / 3.00 NM, RUNWAY = eşik.
+          (Test uçağı ve CENTRE modu aynı çağrıda geri alındı.)
+        - Yakın mesafe: pist 8 NM'den yakınsa APPROACH atlanıyor, FINAL->RUNWAY
+          yine çizgi üzerinde (0.5 NM'de bile).
+===============================================================================
+
+>>> SON DURUM (bu turda olanlar) <<<
+  1. KARAR: "chart işini siktir ediyoruz" - IPPH chart'ını oynatmayı bıraktık.
+     Adam (Zedruc) adım adım guide verecek, gelince o uygulanacak.
+
+  2. GROUND.svg BOZULMUŞTU, TEMİZLENDİ (kayıp pistler geri geldi):
+     - apply-runway-offsets.mjs iki etiketi ortadan kesmişti:
+         * <path ...strok<path .../>  ... :#000000;...  (path27 = 11/29 pİSTİ)
+         * <g id="g<text ...  (4375' uzunluk yazısının grubu)
+       Bu yüzden tarayıcı pist katmanını düşürüyordu -> "runwaylerin hepsi
+       silinmiş".
+     - tools/restore-ground-chart.mjs yazıldı: bu iki etiketi onarır + aracın
+       eklediği tüm data-rwy-offset işaretlerini ve translate(-5.9629,-10.8246)
+       / translate(5.9629,10.8246) kopyalarını siler (geometriye dokunmaz).
+         node tools/restore-ground-chart.mjs --icao IPPH --write
+     - Doğrulama: XML geçerli (DOMParser'da parsererror yok), <g> 15 / </g> 15
+       dengeli, Runways/Buildings katmanında 31 path, 99 <text>.
+     - Yedek: public/assets/maps/IPPH/GROUND.svg.preshift-backup
+
+  3. ÖLÇÜM SONUCU (yeni araç: tools/measure-runway-alignment.mjs)
+        node tools/measure-runway-alignment.mjs --icao IPPH --fit
+     - Chart'ın ÇİZDİĞİ 11/29 betonu, app'in sarı çizgisine 11 ft / -9 ft
+       (0.063 / -0.050 birim) ve eksen hatası -0.03 deg. Yani 11/29 TAM OTURMUŞ.
+     - 15/33: chart dosyasında 3660 ft boyunda bir pist şekli YOK. Runways/
+       Buildings katmanındaki en uzun ince şekil sadece 11/29 (23.54 birim =
+       4324 ft). 15/33 yönünde (151 deg) uzun ince şekil hiç yok; o yöndeki
+       adaylar 22.8x23.0 birimlik apron blob'u gibi duran şeyler.
+       -> "15/33 betonu" olarak gördüğümüz şey chart dosyasında pist olarak
+          çizilmemiş. Bu yüzden onu kaydırmak/oturtmak mümkün değil; çizmek
+          gerekir. Zedruc'un guide'ı bunun için bekleniyor.
+     - Alt katmanların (taxiway) da ayrı bir ofseti olduğu ölçüldü; tek düzlem
+       kaydırmayla iki pist birden oturmuyor (chart kendi içinde tutarsız).
+
+  4. YENİ GÖREV (kullanıcının son isteği): "diğer airportların ILS'ini APP line'a
+     oturt" - yani IPPH dışındaki meydanlarda ILS konisi ile app'in kendi
+     çizgisi (APP line) birebir aynı yere gelsin.
+
+     BULUNANLAR (ölçüldü):
+     - app'te ILS konisi/uzatılmış merkez çizgisi TEK yerde çiziliyor:
+       src/main.js ~4655-4845 drawRunwayAid() + getRunwayAidGeometry().
+       Koninin tepesi ve yönü RunwayThresholds.js'ten geliyor (kalibrasyon
+       varsa o kazanıyor); RunwayThresholds'ta kayıt yoksa GroundOffsets
+       merkezinden +0.6 NM tahminine düşüyor (o zaman etikette "~" çıkıyor).
+     - centre.js (~99 getRunwayGeometry) ve emergency.js (~138) aynı kuralı
+       kullanıyor: RunwayThresholds kalibrasyonu > pist adından türeyen yön.
+     - node tools/build-runway-thresholds.mjs --dry sonucu: 20 meydan, 48 pist,
+       HEPSİ chart'ın kendi merkez çizgisinin üzerinde (worst offset 0.000),
+       reciprocal çiftleri tutarlı, RESULT: PASS. Yani threshold verisi ile
+       yaklaşma chart'ının çizdiği çizgi birebir.
+     - Tarayıcıya soruldu (canlı): RunwayThresholds 48 kayıt, app'in listelediği
+       her pist için kayıt var, eksik yok -> başka meydanlarda tahmin moduna
+       düşme yok. Sürüm/önbellek anahtarları da tutarlı (main.js ve centre.js
+       ikisi de RunwayThresholds.js?v=4).
+     - Sadece IBLT, IDCS, ILKL, ITKO gibi chart'larda pist adı yönü 4-6 dereceye
+       kadar farklı; koni chart çizgisini kullandığı için app'in çizgisiyle
+       yine aynı.
+     -> ÇÖZÜLDÜ ve UYGULANDI: bkz. en üstteki "BU TURDA YAPILAN" bölümü.
+       "APP line" = app'in kendi çizdiği yaklaşma/merkez çizgisi; artık koni,
+       uzatılmış merkez çizgisi, rota finali ve pist koridoru TEK kaynaktan
+       (src/approachLine.js) besleniyor. Doğrulama: tools/verify-approach-lines.mjs
+
+===============================================================================
+
+0) BU DOSYA NE İÇİN
+   Konuşma kesintiye uğradığında (stop / restart) kaldığım yeri buradan
+   okuyup devam edebilmem için. Hangi iş bitti, hangisi yarım, hangi ölçüm
+   elimde, sıradaki adım ne - hepsi burada.
+
+
+1) PROJE / ÇALIŞTIRMA
+   Uygulama kökü : C:\Users\ataso\Downloads\atc24radar.atasoft.xyz\atc24radar.atasoft.xyz
+   Dış klasör    : C:\Users\ataso\Downloads\atc24radar.atasoft.xyz  (zip + iç klasör)
+   Sunucu        : php.exe -S 127.0.0.1:8080 -t .     (PID 25388, ÇALIŞIYOR)
+   Uygulama      : http://127.0.0.1:8080/  (index.php)
+   Canlı veri    : http://127.0.0.1:8080/data.php   |   kuyruk: http://127.0.0.1:8080/cache/trails.json
+   Not: proje bir git reposu DEĞİL (git status = "not a git repository").
+
+   Koordinat sistemi (dünya birimi):
+     1 birim = 183.7 ft          NM_TO_UNITS = 3307.14286/100 = 33.0714 birim/NM
+     +x = doğu, +y = GÜNEY (aşağı)   -> ekran/SVG ile aynı yön
+     Örnek: 0.81 birim pist genişliği ≈ 150 ft (normal pist genişliği, tutuyor)
+
+
+2) SORUNUN TANIMI (kullanıcının derdi)
+   a) IPPH ground chart'taki pist/taxiway çizimleri, canlı uçakların gerçekte
+      kullandığı betonla üst üste oturmuyor. Kullanıcı: "pistler oturmuş ama
+      taxiwayler oturmamış", sonra "RWY 33 ise hiç oturmamış".
+      -> Yani kaba hizalama var, ince offset kaldı; 33 pisti diğerlerinden
+         daha kötü.
+   b) "IPPH chartı biraz sönük, çizgiler siyah kısımlar" -> çizgi renkleri
+      koyu/soluk, pist-bina dolguları neredeyse siyah.
+   c) "pembe yazılar kocaman olmuş" -> tasarım yazıları olması gerekenden
+      çok büyük çiziliyor.
+   d) "DLH'yi görüyor musun, taxiway ECHO buralarda olmalı" -> uçağın canlı
+      pozisyonu Echo'nun nerede olduğunu gösteriyor; chart'taki Echo başka
+      yerde. Kullanıcının önerisi: "10 dk IPPH'yi izle, uçakları izle, ona
+      göre chart'ı ve app line'larını konumlandır."
+
+
+3) İLGİLİ DOSYALAR / AKIŞ (bugünkü haliyle)
+   src/data/GroundOffsets.js
+       Airport referans noktası + zoom + rotasyon. IPPH: { zoom: 1, x: 149.8,
+       y: -188.145, r: 0 }.  (zoom=1 -> IPPH kendi ölçeğinde çiziliyor)
+
+   src/data/ChartOffsets.js
+       Chart'ın kendi çizimi ile gerçek beton arasındaki dünya-birimi düzeltmesi.
+       Şu an:  "IPPH": { x: -0.32, y: 0.83 }   (≈ 59 ft batı, 152 ft güney)
+       - main.js bu kaydırmayı haritaya koyarken chart'a uygular
+         (chartOffsetTransform() -> <g class="chart-offset" transform="...">).
+       - tools/build-runway-thresholds.mjs aynı kaydırmayı threshold üretirken
+         uygular; böylece chart ile "APP line" birbirinden kopamaz.
+       Ölçüm yöntemi (dosyanın başında yazılı): cache/trails.json içindeki
+       yerde-kayan (on-ground) uçak izlerine doğru-uydur, chart'ın kendi
+       merkez çizgisine olan dik mesafeyi al.
+
+   src/data/RunwayThresholds.js   (ÜRETİLEN dosya - elle düzenlenmez)
+       "ICAO-RWY": { x, y, hdg }.  Chart'ların "4NM Centerline" gruplarından
+       üretilir. IPPH değerleri:
+           IPPH-11 { x: 171.1,  y: -208.5, hdg: 111 }
+           IPPH-29 { x: 193.8,  y: -199.8, hdg: 291 }
+           IPPH-15 { x: 173.3,  y: -215.8, hdg: 151 }
+           IPPH-33 { x: 182.5,  y: -199.3, hdg: 331 }
+       (Bu değerlerin içinde ChartOffsets zaten var.)
+
+   tools/build-runway-thresholds.mjs
+       Yukarıdaki dosyayı üreten araç. Çalıştır:  node tools/build-runway-thresholds.mjs [--dry]
+
+   src/main.js  (5361 satır) - ilgili yerler:
+       ~48   chartOffsetTransform(icao)          chart kaydırması
+       ~1000 loadAirportData()                   haritaya GROUND.svg basma
+       ~1080 addAirportChart()                   ground panel (chart-container)
+       ~1139 panel katman renkleri (TAXIWAY LINE/FILL, RUNWAYS #0e0e0e)
+       ~1180 TAXIWAYS.svg yükleme + designator stili
+       ~4590 runway aid / threshold / calibration kodu
+       Sabitler: CHART_PINK '#ff4fd8', CHART_LINE '#93a6c4',
+                 CHART_PANEL_TAXIWAY_LINE '#d9c25e', CHART_PANEL_TAXIWAY_FILL '#3b4252'
+
+   public/assets/maps/IPPH/GROUND.svg        (184 KB, 2927 satır)  ANA CHART
+   public/assets/maps/IPPH/TAXIWAYS.svg      (269 byte - BOŞ! sadece <g id="labels">)
+   public/assets/maps/IPPH/RWY_NW.svg / RWY_SE.svg   yaklaşma chart'ları
+   _chart_backups/IPPH_GROUND_original.svg           (76 KB, tek satır)
+   _chart_backups/IPPH_TAXIWAYS_original.svg         (20 KB, 49 designator yazısı)
+
+   _chart_backups dosyaları SİLİNMESİN - elimizdeki tek orijinal kopya.
+
+
+4) ŞU ANA KADAR YAPILANLAR
+   - Chart pipeline kuruldu: ChartOffsets.js + build-runway-thresholds.mjs +
+     RunwayThresholds.js; chart ile app'in kendi çizgileri aynı kaydırmayı
+     kullanıyor (uygulama içinde bir daha kayamaz).
+   - Chart okunabilirlik geçişi: siyah çizgiler CHART_LINE (#93a6c4) yapıldı,
+     taxiway hattı/rampası panelde renklendirildi, designator'lar CHART_PINK.
+     applyPinkChartAccents() yazıların font-size'ını korumak için stili
+     silmek yerine style.setProperty('important') ile değiştiriyor.
+   - GROUND.svg yeniden yazıldı: yazılar artık çizgi değil gerçek <text>
+     ("Labels" katmanı, 99 yazı) ve dosya kendi yerleşim transformunu taşıyor:
+         transform="translate(204.246,-221.663) scale(0.158995) rotate(89.936)"
+     (Yani chart "yerel" koordinatta çizili; dünya koordinatına bu transform
+      ile oturuyor. Doğrulama: yerel (118.9,147.2) -> dünya (180.9,-202.7),
+      IPPH civarı, tutuyor.)
+   - Orjinaller _chart_backups/ altına alındı.
+   - /tmp altında canlı izleme ve ölçüm araçları (bkz. bölüm 6).
+
+
+5) ELDEKİ ÖLÇÜMLER (ham chart koordinatları, ChartOffsets uygulanmadan)
+   15/33 pisti (chart'ın KENDİ çizdiği beton, "Runways / Buildings" katmanı,
+   uzun-ince şekil uydurması, dünya birimi):
+       merkez (178.361, -206.664), eksen 150.95°, uzunluk 20.23 br (≈3760 ft)
+       uçlar: (183.27, -197.82) ve (173.45, -215.51), genişlik 0.81 br
+   Aynı yöntemle 11/29:
+       merkez (182.367, -204.242), eksen 110.96°, uzunluk 23.54 br (≈4325 ft)
+       uçlar: (193.36, -200.03) ve (171.38, -208.45)
+
+   Chart'ın "4NM Centerline" gruplarından türeyen (yani RunwayThresholds'ın
+   hammaddesi) değerler, ChartOffsets geri alınarak:
+       IPPH-11 (171.42,-209.33)   IPPH-29 (194.12,-200.63)
+       IPPH-15 (173.62,-216.63)   IPPH-33 (182.82,-200.13)
+
+   Kaba sonuç: 15/33'te hem 15 hem 33 ucu, chart'ın çizdiği merkez çizgisinin
+   aynı tarafında ~0.65-0.70 br (≈120-130 ft) dışında. Yani 33 pisti için
+   "dik yönde" ek bir kaydırma gerekiyor; 33'ün ucu chart'ta 15/33 ekseni
+   boyunca da ~2.2 br (≈410 ft) içeride başlıyor (ticks başlangıcı farkı).
+   -> Bu, tek bir sabit (x,y) kaydırmasıyla 11/29'u bozmadan tam oturmuyor
+      olabilir. Sıradaki adım bunu canlı izlerle netleştirmek.
+
+   Canlı iz örneği (kayıt altında): KoreenAir-7887, 29 pistine iniş/kalkış
+   rollout'u, rota açısı 290.2° (chart 291°), noktalar ~(193.4,-199.94) ->
+   (192.4,-200.31). IPPH-29 eşiği (193.8,-199.8) ile uyumlu görünüyor.
+
+   Chart yerleşim transformu (GROUND.svg kök): scale 0.158995, rotate 89.936°,
+   translate (204.246, -221.663).  Yazı boyutları bu yerel uzayda:
+      en sık 2.46944 px (70 yazı) ve 3.175 px (58 yazı), en büyük 5.29167 px.
+   Orijinal TAXIWAYS.svg designator'ları ise 0.266667 px (49 yazı) imiş.
+   ->  Yani şimdiki yazılar orijinalin ~9-20 KATI büyük. "Pembe yazılar
+      kocaman" şikayetinin en güçlü sebebi bu. (Bu yazıların hangi kaynaktan
+      geldiği net değil: orijinal GROUND.svg'de hiç <text> yoktu, hepsi
+      path'ti; yaklaşma chart'larında da <text> yok.)
+
+
+6a) PROJEDEKİ ARAÇLAR (tools/)
+   restore-ground-chart.mjs        GROUND.svg'deki araç izlerini siler + bozuk
+                                   etiketleri onarır (--write ile yazar).
+   measure-runway-alignment.mjs    Çizili beton ile app'in pist çizgisini
+                                   karşılaştırır; --fit ile en küçük affine
+                                   düzeltmeyi (sıyırma/dönme) hesaplar.
+   build-runway-thresholds.mjs     RunwayThresholds.js üreticisi (+ kendi
+                                   doğrulaması: hepsi chart çizgisinde mi).
+   compare-chart-layers.mjs        İki chart dosyasının katmanlarını dünya
+                                   koordinatında karşılaştırır (hangi katman
+                                   kaymış bulmak için).
+   /tmp/map.mjs                    Chart'ı ASCII haritaya çevirir, app'in
+                                   pist çizgilerini üstüne bindirir (ekran
+                                   görüntüsü alamadığım için göz aracı).
+
+6) YARDIMCI ARAÇLAR (hepsi /tmp altında, projeye taşınmadı)
+   /tmp/ipph-watch.mjs       ~11 dk boyunca /data.php yoklar; IPPH kutusu
+                             (x 145..220, y -230..-185) içindeki her uçak
+                             örneğini /tmp/ipph-samples.jsonl'ya, sunucunun
+                             tuttuğu izleri /tmp/ipph-trails.json'a yazar.
+   /tmp/ipph.mjs             GROUND.svg "Runways / Buildings" katmanından
+                             uzun-ince şekilleri (aday pistleri) çıkarır.
+   /tmp/ipph2.mjs            Aynısının PCA/uç-nokta uydurmalı sürümü.
+   /tmp/ipph-samples.jsonl   (18 KB) 14 Ekim 08:31'e kadar toplanmış örnekler
+   /tmp/ipph-trails.json     (292 KB) aynı anda toplanmış izler
+   /tmp/fit-roll.mjs         İzlerden "yerde, hızlı, düz" rollout'ları ayırır.
+   Çalıştırma:  cd <uygulama kökü> && node /tmp/ipph-watch.mjs
+
+
+7) SIRADAKİ ADIMLAR (kaldığım yer)
+   1. Canlı ölçüm turu: app'i tarayıcıda aç, 10-15 dk boyunca hem /data.php
+      hem cache/trails.json'dan IPPH'daki yer hareketlerini (özellikle 33 ve
+      Echo taxiway) topla.
+   2. Toplanan izlerden 33 pisti ve Echo için "gerçek beton" çizgisini uydur;
+      chart'ın çizdiği karşılığıyla dik mesafeyi ölç -> gereken (dx,dy).
+      (Gerekirse 11/29 için de ayrı ölçüp tek kaydırmada uzlaştır.)
+   3. Bulunan değeri ChartOffsets.js "IPPH" satırına yaz; threshold'ları
+      `node tools/build-runway-thresholds.mjs` ile yeniden üret.
+   4. Pembe yazı boyutunu düzelt (Labels katmanı yazılarını chart ölçeğinde
+      makul boyuta indir; orijinal designator ~0.27 px referans).
+   5. "Sönük çizgi / siyah kısım" kontrastını aç (panelde Runways/Buildings
+      dolgusu #0e0e0e -> daha açık; çizgi renkleri).
+   6. Her değişiklikten sonra ekran görüntüsüyle doğrula (canlı uçaklar
+      chart'ın üstünde duruyor mu?), sonra bu dosyayı güncelle.
+
+   AÇIK SORULAR
+   - GROUND.svg'deki 99 <text> hangi kaynaktan geldi (ölçek uyuşmuyor)?
+   - TAXIWAYS.svg boş kaldı; designator'lar GROUND.svg içine taşındı mı,
+     yoksa TAXIWAYS.svg'nin yeniden doldurulması mı gerekiyor?
+   - Engine'ın chart yerleşim transformuyla ChartOffsets birbirini tekrar
+     ediyor mu? (Transform chart'ı yerleştiriyor, ChartOffsets ise betonla
+     hizalıyor - ikisi ayrı iş ama ikisi de IPPH için ayar gerektiriyor.)
+
+===============================================================================
+
+>>> EK: "FLIGHT PLAN'LER N/A" (yerelde planların hepsi N/A) <<<
+   İSTEK: "flight planlerde N/A bir bak"
+   NOT: burada bahsedilen "bazı uçaklar çekilemeyebilir, normal" durumuyla
+   karıştırılmamalı - pilot planı dosyalamamışsa panel zaten doğru olarak
+   "No filed plan (No FLP)" yazıyor. Sorun, HİÇBİR uçakta plan görünmemesiydi.
+
+   BELİRTİ (yerel, 8080):
+     /data.php: 17 uçağın 17'sinde flightPlan = null, hepsi "No FLP".
+     Aynı anda canlı site (atc24radar.atasoft.xyz/data.php): 18 uçağın
+     14'ünde plan var -> yani veri AWDEV'de var, bizim yerel kurulumda yok.
+     cache/fpls.json mtime 13 Ekim 20:48'de donmuş; cache/emergency.json ve
+     cache/controllers.json da aynı şekilde donmuş. acft-data/atis taze.
+
+   KÖK NEDEN (tek satır): yerel PHP'de CA sertifika paketi yok.
+     php -i -> curl.cainfo = no value, openssl.cafile = no value
+     (WinGet PHP 8.2 Windows derlemesi böyle geliyor). cURL her HTTPS
+     isteğinde el sıkışma sırasında ölüyor:
+        "SSL certificate OpenSSL verify result: unable to get local issuer
+         certificate (20)" -> curl_errno() = 60
+     Aynı URL, PHP'nin stream sarmalayıcısıyla ÇALIŞIYOR (acft-data.json'un
+     taze olması bunun kanıtı: o yol cURL kullanmıyor, stream kullanıyor).
+     Yani tam olarak cURL'e bağımlı her şey sessizce donuyordu: /fpls
+     (flight planlar), controllers.php, airport-flights.php ve
+     /sse/acft-data acil durum bayrakları. (Canlı sunucuda cURL sağlam
+     olduğu için orada bu sorun yok.)
+
+   ÇÖZÜM (inc/upstream.php - sertifika doğrulaması KAPATILMADI):
+     - Yeni atasoft_curl_tls_error(errno): 35/51/58/60/77/83 (el sıkışma /
+       sertifika ailesi).
+     - atasoft_fetch_curl(): cURL başarısız olduysa VE hata bu ailedense
+       aynı URL bir kez stream helper'ıyla denenir (tek deneme, aynı
+       timeout). Gerçek HTTP hatası (4xx/5xx) veya düz timeout'ta eski
+       davranış korunuyor: null döner, çağıran kendi cache'ini sunar,
+       upstream gereksiz yere ikinci kez dövülmez.
+     - SSE acil durum: yeni atasoft_fetch_sse_flags_stream() (stream ile
+       ilk `data: {...}` satırını okuyup aynı haritayı üretir). cURL hiç yoksa
+       ya da el sıkışma hatası verdiyse devreye girer ($useStreamFallback).
+
+   ÖLÇÜM / DOĞRULAMA:
+     - Soğuk cache ile /fpls: 16 plan, 0.308 s, cache dosyası yazıldı.
+     - controllers: 37 kayıt geldi (öncesi 13 Ekim'den donuk).
+     - SSE: 18 bayrak ~1.4 s (ilk event ~1 s'de geliyor; bu tur sadece
+       cache bayatladığında, yani 6 s'de bir, ve SADECE cURL bozuk ortamda).
+     - Kontrol: gerçek 404 URL -> NULL, 0.32 s (stream'e ikinci istek YOK).
+     - /data.php: yerelde 13/16 uçakta plan var; canlı site aynı dakikada
+       12/16 -> mantık birebir aynı (Belta-2315 her ikisinde de plansız:
+       AWDEV'de o numaraya dosyalanmış plan yok, uydurma yok).
+     - Canlı uygulama (panel DOM'u): Cobra-2825 -> Cessna-22318 / FL020 /
+       IFR / ITKO->IPPH / GPS-DIRECT / pilot / FILED 17:16z görünüyor;
+       plansız uçakta "No filed plan (No FLP)". Konsolda uygulamaya ait hata
+       yok (tekrar eden 403'ler eskiden beri olan imgur logo istekleri:
+       i.imgur.com/EB6xNlA.png).
+
+   EKRAN DÜZELTMESİ (src/main.js) - "N/A" artık arıza gibi durmuyor:
+     - fpField(): pilotların plan alanına GERÇEKTEN yazdığı "N/A", "-",
+       "none", "null" gibi değerler NONE olarak basılıyor (13 planın 7'sinde
+       rota literal "N/A"). Gerçek değerler aynen geçiyor. Kullanıldığı
+       yerler: fp-info bloğu (callsign/cruise/rules/route), FPL kartı
+       rozetleri + ROUTE satırı + PILOT + FPL C/S.
+     - Plansız uçakta boş DEP/ARR kutusu "N/A / Click to set" yerine
+       "---- / Click to set" (kartın kendi 4-tire yer tutucusuyla aynı dil).
+
+   DİKKAT: canlı site hâlâ eski kodla çalışıyor (main.js filemtime
+   1792017078, centre.js?v=9, emergency.js?v=6; yerel v=14/v=7 ve trafik
+   planı / GO AROUND kodu canlıda HİÇ yok). Yukarıdaki hem PHP hem panel
+   düzeltmelerinin sitede görünmesi için dosyaların yüklenmesi gerekiyor.
+
+===============================================================================
+>>> TUR: chart RIGID kaldi, APP'IN PIST CIZGILERI chart'in betonuna tasindi <<<
+===============================================================================
+
+KARAR (kullanicinin secimi): chart bir daha oynatilmiyor. Per-runway duzeltme
+(build-chart-from-published.mjs --fit-runways) VARSAYILAN DEGIL - chart tek
+parca rigid kaliyor; kullanici "rigid daha iyi, airborne cizgileri [pist
+cizgisinin yanlis yerinden] gecikir" dedi. Olculen fark (rigid halde):
+  - 11/29 betonu app cizgisinin 635 ft ilerisinden basliyor, 494 ft disina tasiyor
+  - 15/33 betonu 527 ft ileriden basliyor, 775 ft disina tasiyor
+  - enine hata 2 ft (yani app cizgisi betonun tam ustunde, sadece boyuna kaymis)
+
+COZUM: olcum = yayinlanmis GROUND chart'inin cizdigi beton (o chart kendi
+boylarini da yaziyor: 4375'/1333m ve 3660'/1116m; PTFS wiki 11/29 icin 1333 m
+diyerek dogruluyor). Ucak gercekte o betonun uzerinde yuvarliyor, o yuzden
+hareket eden sey APP'IN KENDI PIST CIZGISI oldu:
+
+  tools/ipph-chart-fit.mjs        (YENI) chart'in cizdigi betonlari olcup app'in
+                                  pist cizgileriyle karsilastirir; uctaki hatalari
+                                  ve per-runway matrisi .chart-src/ipph-fit.json'a yazar
+  tools/fit-approach-runways.mjs  (YENI) HER yaklasma chart'indaki "4NM Centerline"
+                                  grubunda pist cizgisini (kalin #808000 stroke)
+                                  chart betonunun iki ucuna oturtur (pist basina bir
+                                  similarity: hem yer hem boy betondan gelir), 4 NM
+                                  kesikli hatlarini esikle birlikte tasir. Boylece
+                                  yaklasma gorunumundeki pist de ayni yere gelir.
+  tools/make-chart-check.mjs      (YENI) public/ipph-chart-check.html - chart + app
+                                  cizgisi (yeni) + eski cizgi (kirmizi kesik) + uclar.
+
+UYGULANAN (--write sonrasi):
+  public/assets/maps/IPPH/RWY_NW.svg ve RWY_SE.svg: 4 pist cizgisi tasindi
+    (11/29 scale 0.96856 -0.115 deg 633/493 ft; 15/33 scale 1.07203 -0.087 deg 520/769 ft)
+  src/data/RunwayThresholds.js (tool ile yeniden uretildi, elle degil):
+    IPPH-11 (171.1,-208.5,111)   -> (174.3,-207.3,110.9)
+    IPPH-15 (175,-216.8,151)     -> (176.4,-214.3,150.9)
+    IPPH-29 (193.8,-199.8,291)   -> (196.3,-198.8,290.9)
+    IPPH-33 (184.2,-200.3,331)   -> (186.2,-196.6,330.9)
+    (diff: SADECE bu 4 satir degisti, diger 20 meydan/44 pist ayni)
+
+DOGRULAMA (hepsi calistirildi):
+  node tools/build-runway-thresholds.mjs            RESULT: PASS (48/48 pist chart
+      merkez cizgisinde, reciprocal 23/23 tutarli, worst 0.000 u / 0.000 deg)
+  node tools/verify-approach-lines.mjs              RESULT: PASS - 0 problem
+  node tools/ipph-chart-fit.mjs                     beton uclari app cizgisinin
+      uzerinde: 11/29 worst 9.1 ft, 15/33 worst 8.5 ft (onceki halde 775 ft)
+      app cizgisi boyu: 11/29 4333 ft (once 4466), 15/33 3717 ft (once 3470)
+  public/ipph-chart-check.html (tarayici, DOM): chart 4 katman, 32 beton path
+      #1b2231 ile boyanmis, sari cizgiler yeni esiklerde, kirmizi kesik = eski
+      cizgiler, hata isareti YOK (hepsi < 20 ft).
+  GROUND.svg: 146128 bayt, 4 katman, tek </svg>, 0 matrix( (rigid), raster yok.
+
+ACIK KALAN: olcum yayinlanmis chart'a dayaniyor; oyun ici bagimsiz kontrol yok.
+cache/trails.json'da IPPH bolgesinde YERDE (on-ground) hic nokta yok (0), yani
+gercek rollout ile karsilastirma yapilamadi. En kesin kontrol: oyunda IPPH'de
+taksi/kalkis yaparken app acikken toplanan yer izi ile chart betonunu
+karsilastirmak (ChartOffsets'teki -0.32/0.83 daha once boyle olculmustu).
+
+YEDEKLER: .chart-src/prev/RWY_NW.svg, RWY_SE.svg,
+          .chart-src/prev/RunwayThresholds.before-approachfit.js
+          .chart-src/game/shot1..4.png (kullanicinin oyun ici kusbakisi fotograflari)

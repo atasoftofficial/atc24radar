@@ -120,7 +120,10 @@ if ($wantsJson) {
             <a class="menu-button fp-navlink" href="index.php">&larr; RADAR</a>
             <a class="menu-button fp-navlink" href="flight-planner.php">FLIGHT PLANNER</a>
             <a class="menu-button fp-navlink" href="follow-flight.php">FOLLOW FLIGHT</a>
+            <a class="menu-button fp-navlink" href="sky-art-maker.php">SKY ART</a>
             <span class="menu-button fp-navlink fp-navlink-active">ATIS</span>
+            <a class="menu-button fp-navlink" href="https://github.com/atasoftofficial/atc24radar/"
+                target="_blank" rel="noopener" title="Complete source code - GPL-3.0">SOURCE</a>
         </div>
         <div class="fp-topbar-spacer"></div>
         <div id="at-status" class="atasoft-status" title="Published ATIS connection status">

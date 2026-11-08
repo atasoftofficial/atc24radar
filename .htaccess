@@ -1,0 +1,104 @@
+# ATASOFT ATC24 Radar - root .htaccess
+#
+# IMPORTANT: this project has NO router / no "everything goes through
+# index.php" setup. Every page (index.php, admin.php, data.php, atis.php,
+# approaches.php, about.html) is a real file meant to be requested and
+# served directly. This file deliberately contains NO RewriteRule that
+# redirects requests elsewhere - if admin.php (or anything else) was
+# redirecting to index.php before, that rule was NOT here; it was either
+# missing this file entirely (falling back to a DIFFERENT .htaccess further
+# up your hosting account, e.g. at public_html/ root) or a leftover from a
+# previous site. Check any .htaccess in a PARENT folder of this one too.
+
+DirectoryIndex index.php
+
+# Don't let people browse folders that don't have an index file.
+Options -Indexes
+
+# Serve everything as UTF-8.
+AddDefaultCharset UTF-8
+
+# Block direct web access to dotfiles (.env, .git, this file itself, etc.)
+# without touching any of the site's own .php/.html/.svg/.json files.
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Ensure JSON mime type is recognized
+AddType application/json .json
+
+# Block direct access to other .json files (e.g. package.json, composer.json)
+<FilesMatch "\.json$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Explicitly ALLOW access ONLY to airline-logos.json
+<Files "airline-logos.json">
+    <IfModule mod_authz_core.c>
+        Require all granted
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Allow from all
+    </IfModule>
+    <IfModule mod_headers.c>
+        Header set Access-Control-Allow-Origin "*"
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </IfModule>
+</Files>
+
+# ATASOFT: revalidate every JS/CSS instead of letting a browser keep a
+# long-lived copy. index.php cache-busts main.js by file mtime, but the ES
+# module imports INSIDE it (centre.js, emergency.js, src/data/*.js) carry
+# either a fixed ?v= or no version at all - so before this rule an upload
+# could be invisible on a client still running a cached module (the symptom:
+# changes "don't apply" no matter how often the page is reloaded).
+# no-cache = "revalidate before use", NOT "don't store": unchanged files
+# still answer 304 from ETag/Last-Modified, so this costs almost nothing.
+<IfModule mod_headers.c>
+    <FilesMatch "\.(js|mjs|css)$">
+        Header set Cache-Control "no-cache, must-revalidate"
+    </FilesMatch>
+</IfModule>
+
+# Content Security Policy: allow self, tailwindcss and Cloudflare Insights beacon.
+# style-src/font-src name the two font hosts explicitly (inc/fonts.php loads
+# IBM Plex Sans + Mono from Google Fonts). 'unsafe-inline' stays in style-src
+# because the radar sets a number of SVG/text styles inline in JS; it is the
+# same allowance the page has always needed, just written down.
+<IfModule mod_headers.c>
+    Header set Content-Security-Policy "script-src 'self' https://cdn.tailwindcss.com https://static.cloudflareinsights.com 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https://cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;"
+</IfModule>
+
+# ATASOFT: the ONE rewrite rule in this file, and the only reason it exists.
+#
+# The note above is still true and still matters: there is no catch-all rule
+# here, admin.php / data.php / atis.php / about.html are all still served as
+# the real files they are. This rule rewrites exactly one path - the Flight
+# Planner's pretty URL - to its real file. It cannot match anything else.
+# (Without a server that reads .htaccess, the same page is reachable directly
+# at /flight-planner.php; nothing depends on this rule but the URL shape.)
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^flight-planner/?$ flight-planner.php [L,QSA]
+    # NOT a second rule: every other page is linked by its real file name
+    # (sky-art-maker.php, follow-flight.php, atis.php ...), and this file keeps
+    # exactly one rewrite so a request can never be silently rerouted.
+</IfModule>
+
+# php -- BEGIN cPanel-generated handler, do not edit
+# Set the “ea-php82” package as the default “PHP” programming language.
+<IfModule mime_module>
+  AddHandler application/x-httpd-ea-php82 .php .php8 .phtml
+</IfModule>
+# php -- END cPanel-generated handler, do not edit

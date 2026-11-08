@@ -37,6 +37,7 @@
             <a href="index.php">RADAR</a>
             <a href="flight-planner.php">FLIGHT PLANNER</a>
             <a href="follow-flight.php">FOLLOW FLIGHT</a>
+            <a href="sky-art-maker.php">SKY ART</a>
             <a href="atis.php">ATIS</a>
             <a href="guide.php" aria-current="page">GUIDE</a>
             <a href="docs.php">DOCS</a>
@@ -124,6 +125,11 @@
                         <a href="follow-flight.php">FOLLOW FLIGHT</a> turns that plan into a live
                         heading/level/next-waypoint display.
                     </li>
+                    <li>
+                        <strong>Draw in the sky.</strong> <a href="sky-art-maker.php">SKY ART</a> turns a
+                        line of clicks on the map into a temporary route and flies it with you, point to
+                        point, on a live direct heading (section 09).
+                    </li>
                 </ol>
                 <div class="dc-callout dc-callout--good">
                     <span class="dc-callout-icon">TIP</span>
@@ -209,7 +215,7 @@
                             <tr>
                                 <td><code>CENTRE</code></td>
                                 <td>Only appears after Centre mode is switched on in Settings (see
-                                    <a href="#centre">section 09</a>).</td>
+                                    <a href="#centre">section 10</a>).</td>
                             </tr>
                             <tr>
                                 <td><code>HDG</code></td>
@@ -264,7 +270,7 @@
                             </tr>
                             <tr>
                                 <td>Gear icon</td>
-                                <td>Settings (see <a href="#settings">section 11</a>).</td>
+                                <td>Settings (see <a href="#settings">section 12</a>).</td>
                             </tr>
                         </tbody>
                     </table>
@@ -343,7 +349,7 @@
                     <li><strong>Scratchpad</strong>: a free-text box for this flight (for example
                         <code>S250, ILS25L</code>).</li>
                     <li><strong>ATC helper</strong>: role-filtered radio phrases, if you switched the
-                        sentence helper on (see <a href="#helper">section 10</a>).</li>
+                        sentence helper on (see <a href="#helper">section 11</a>).</li>
                     <li><strong>Centre mode block</strong>: when Centre mode is on, the generated route for
                         that flight - waypoints, required heading, runway and why - appears here too.</li>
                 </ul>
@@ -594,6 +600,14 @@
                     the same session, the same records and the same feed as the planner, and it draws the same
                     radar picture through the same scope module.
                 </p>
+                <p>
+                    The position reports arrive about once a second, but the aircraft on your screen does not
+                    jump once a second: each report re-aims its symbol at where that aircraft will be one
+                    sample later, flying the heading and the ground speed it reported, so the symbol - and
+                    with it the distance to the next waypoint, the turn and the "now heading" reading - runs
+                    live between reports. Nothing is invented: the movement always follows the last report,
+                    and if the feed stops, the symbol stops and the box says how old the data is.
+                </p>
 
                 <h3>The four boxes</h3>
                 <div class="dc-table-wrap">
@@ -636,12 +650,15 @@
 
                 <h3>How the route is sequenced</h3>
                 <p>
-                    Which waypoint is "next" is decided by the <strong>route leg</strong> the aircraft is on:
-                    the page finds the route segment the aircraft is closest to and points at the waypoint where
-                    that segment ends. That is the only rule that survives a corner that was cut, a route that
-                    turns back on itself, a leg shorter than a waypoint's turn radius, and a page opened
-                    mid-flight. It never jumps backwards, and if the aircraft is off the route by more than
-                    20 NM nothing is sequenced at all - a stale target is honest, an invented one is not.
+                    The next waypoint is the one the route has actually reached, and it moves one waypoint at a
+                    time, in order. A waypoint counts as flown when the aircraft is <em>past it</em> - on it
+                    (within 3 NM), or measurably beyond it along the leg that ends there, which is what hands
+                    over a corner that was cut, a waypoint passed just outside that radius, or a whole leg
+                    crossed between two samples. A waypoint still ahead is never written off, however close
+                    another part of the route passes to you, and a waypoint behind you never keeps the heading
+                    pointing backwards. The sequence is forward-only, and a waypoint the route has no
+                    coordinates for stops it rather than being guessed over - a stale target is honest, an
+                    invented one is not.
                 </p>
 
                 <h3>The advisory line</h3>
@@ -665,8 +682,117 @@
                     and the nearby traffic. If no session exists, the page says so and offers the planner.
                 </p>
 
+                <!-- ============================ SKY ART ============================ -->
+                <h2 id="sky-art"><span class="dc-h2-num">09</span>Sky art maker</h2>
+                <p>
+                    <a href="sky-art-maker.php">sky-art-maker.php</a> lets you draw a picture in the sky with a
+                    temporary route and then fly it: you click points on the map, and the page tells you the
+                    heading to fly <strong>direct to the next point</strong> - from where your aircraft is now,
+                    refreshed ten times a second. It reads the same live feed the radar reads, and it uses the
+                    same map and the same navigation maths as the planner and the follow page, so a heading on
+                    this page means exactly what the same heading means anywhere else here.
+                </p>
+                <ol>
+                    <li>
+                        <strong>Type your callsign.</strong> The normal one - the callsign the radar shows
+                        (<code>KAL27ER</code>, <code>Shuttle 96 Heavy</code>), not an in-game alias. The chip
+                        beside the box turns green when your aircraft is found in the live feed; clicking your
+                        own symbol on the map fills the box in for you.
+                    </li>
+                    <li>
+                        <strong>Click the map to place points,</strong> in the order you want to fly them. That
+                        order <em>is</em> the route - there is no table to fill in and no waypoint list to
+                        choose from. <strong>UNDO POINT</strong> removes the last one,
+                        <strong>CLOSE SHAPE</strong> adds your first point again at the end (for a drawing that
+                        comes back on itself), and <strong>CLEAR</strong> empties it.
+                    </li>
+                    <li>
+                        <strong>Fly the heading in the first box.</strong> It is the bearing to the next point
+                        being flown to, with the turn to get onto it (<code>TURN R 34&deg;</code>) and the
+                        distance still to run. Because it is direct, the heading changes as you move - that is
+                        the guidance working, not drifting. The sub-line also shows your current heading, so the
+                        two are never confused.
+                    </li>
+                    <li>
+                        <strong>Press FINISH DRAWING</strong> when the shape is complete: clicks stop adding
+                        points and the page is left guiding you along the picture. It toggles - press it again
+                        (<em>CONTINUE DRAWING</em>) to carry on placing points.
+                    </li>
+                    <li>
+                        <strong>Press ROUTE ONLY</strong> to see your drawing on its own: the project's own
+                        waypoints and charts are hidden and only your route is left on the map, which is the
+                        view worth screenshotting.
+                    </li>
+                </ol>
+
+                <h3>Flown, next and still ahead</h3>
+                <p>
+                    The list beside the map shows every point in the order you placed it, each one either
+                    <strong>flown</strong>, <strong>next</strong> or <strong>ahead</strong>. The rule is the one
+                    the rest of the site uses, tightened for drawing:
+                </p>
+                <ul>
+                    <li>
+                        A point turns <strong>flown</strong> only when your aircraft is really past it -
+                        within <strong>1 NM</strong> of it, or demonstrably beyond it along the leg that reaches
+                        it while still on the drawing.
+                    </li>
+                    <li>
+                        A point that is still <strong>ahead</strong> is never shown as flown, however close
+                        another part of your drawing passes to it. A loop, a figure-of-eight or a route that
+                        doubles back can pass within a mile of a point twenty miles further along - that point
+                        stays ahead until you actually reach it.
+                    </li>
+                    <li>
+                        A point you <em>have</em> passed stops being the target immediately, so the heading
+                        never points backwards at a point behind you.
+                    </li>
+                    <li>
+                        The drawing reads <strong>DRAWING COMPLETE</strong> only once the last point is behind
+                        you - and only then does the heading box stop issuing a heading.
+                    </li>
+                </ul>
+
+                <h3>Sharing the drawing</h3>
+                <ul>
+                    <li>
+                        <strong>COPY SHARE LINK</strong> puts a link on your clipboard that carries the points
+                        themselves: anyone who opens it sees the same drawing, on their own map, with the page
+                        ready to guide their callsign along it. Nothing is uploaded - the route travels inside
+                        the link.
+                    </li>
+                    <li>
+                        <strong>COPY IMAGE</strong> and <strong>SAVE PNG</strong> render the map exactly as you
+                        see it - your drawing over the radar picture - in your own browser, and either copy it
+                        or download it. The image is built from the page's own stylesheets, so it keeps the
+                        radar's colours.
+                    </li>
+                </ul>
+                <div class="dc-callout">
+                    <span class="dc-callout-icon">NOTE</span>
+                    <div>
+                        <p>
+                            A drawing is <strong>temporary and local</strong>: it is a list of coordinates kept
+                            in your browser (and in the link you share), not a filed plan. It is not sent to
+                            ATC24, it cannot be filed, and no controller sees it. Flights on this network need
+                            a real clearance - the drawing is for practice, for pictures and for fun.
+                        </p>
+                    </div>
+                </div>
+                <div class="dc-callout dc-callout--good">
+                    <span class="dc-callout-icon">TIP</span>
+                    <div>
+                        <p>
+                            Place your points 5-15 NM ahead of the aircraft and fly each direct heading
+                            reasonably tightly: the picture that appears on the map is your ground track, so
+                            the smoother you fly, the more the sky drawing looks like the drawing. If a point
+                            is too close, you will not have room to turn onto the next one.
+                        </p>
+                    </div>
+                </div>
+
                 <!-- ============================ CENTRE ============================ -->
-                <h2 id="centre"><span class="dc-h2-num">09</span>Centre mode</h2>
+                <h2 id="centre"><span class="dc-h2-num">10</span>Centre mode</h2>
                 <p>
                     Centre mode is the en-route view: pick an airspace, see the airborne traffic in and near
                     it, and get a temporary route with a required heading for any aircraft you select.
@@ -695,7 +821,7 @@
                 </p>
 
                 <!-- ============================ HELPER ============================ -->
-                <h2 id="helper"><span class="dc-h2-num">10</span>Radio helper (sentence helper)</h2>
+                <h2 id="helper"><span class="dc-h2-num">11</span>Radio helper (sentence helper)</h2>
                 <p>
                     Settings &#8594; <strong>Sentence Helper</strong> adds a set of ready-made radio phrases to
                     the selected aircraft's panel. It is off by default, so nothing changes for an existing
@@ -714,7 +840,7 @@
                 </ul>
 
                 <!-- ============================ SETTINGS ============================ -->
-                <h2 id="settings"><span class="dc-h2-num">11</span>Settings reference</h2>
+                <h2 id="settings"><span class="dc-h2-num">12</span>Settings reference</h2>
                 <p>The gear at the corner of the scope opens Settings. Everything here is stored in your own browser.</p>
                 <div class="dc-table-wrap">
                     <table>
@@ -725,7 +851,7 @@
                             <tr>
                                 <td>Centre Mode</td>
                                 <td>Switches on the en-route mode and its <code>CENTRE</code> button
-                                    (<a href="#centre">section 09</a>). <em>Debug (console)</em> logs its scoring
+                                    (<a href="#centre">section 10</a>). <em>Debug (console)</em> logs its scoring
                                     for troubleshooting.</td>
                             </tr>
                             <tr>
@@ -780,19 +906,19 @@
                             <tr>
                                 <td>Voice Alerts</td>
                                 <td>Spoken alerts for emergencies and traffic conflicts (see
-                                    <a href="#honesty">section 13</a> for what triggers them and their limits).</td>
+                                    <a href="#honesty">section 15</a> for what triggers them and their limits).</td>
                             </tr>
                             <tr>
                                 <td>Sentence Helper</td>
                                 <td>The radio phrase set in the aircraft panel
-                                    (<a href="#helper">section 10</a>).</td>
+                                    (<a href="#helper">section 11</a>).</td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
 
                 <!-- ============================ CONTROLS ============================ -->
-                <h2 id="controls"><span class="dc-h2-num">12</span>Mouse and keyboard</h2>
+                <h2 id="controls"><span class="dc-h2-num">13</span>Mouse and keyboard</h2>
                 <div class="dc-table-wrap">
                     <table>
                         <thead>
@@ -818,7 +944,7 @@
                 </p>
 
                 <!-- ============================ TROUBLESHOOTING ============================ -->
-                <h2 id="trouble"><span class="dc-h2-num">13</span>Troubleshooting</h2>
+                <h2 id="trouble"><span class="dc-h2-num">14</span>Troubleshooting</h2>
 
                 <h3>The status badge is not <code>LIVE</code></h3>
                 <ul>
@@ -874,6 +1000,22 @@
                     planner's session detail tells you what it is looking for.
                 </p>
 
+                <h3>The sky art heading box is empty</h3>
+                <p>
+                    It says <code>WAITING FOR AIRCRAFT</code> or <code>NOT IN THE FEED</code>: the callsign
+                    in the box is not in the live feed (the normal callsign, not an in-game alias, matched
+                    exactly). It says <code>NO ROUTE YET</code> when no points have been placed -
+                    the heading appears as soon as both exist.
+                </p>
+
+                <h3>A sky art point is not turning green</h3>
+                <p>
+                    A point is only marked <em>flown</em> once your aircraft is really past it - within about a
+                    mile of it, or clearly beyond it along the leg that reaches it. Flying wide of a point, or
+                    turning early onto the next one, leaves it still ahead: the drawing is telling you the
+                    point has not been flown, which is exactly what it is supposed to say.
+                </p>
+
                 <h3>A heading or distance shows as missing</h3>
                 <p>
                     That value could not be measured - no live position, no coordinates for that leg, or no
@@ -889,7 +1031,7 @@
                 </p>
 
                 <!-- ============================ HONESTY ============================ -->
-                <h2 id="honesty"><span class="dc-h2-num">14</span>What the data can and cannot tell you</h2>
+                <h2 id="honesty"><span class="dc-h2-num">15</span>What the data can and cannot tell you</h2>
                 <p>
                     This client shows what the ATC24 data source provides and computes the rest openly, so you
                     always know which is which.
@@ -932,6 +1074,10 @@
                         <span class="dc-card-title">Follow flight</span>
                         <span class="dc-card-text">Live heading, level and next waypoint for one flight.</span>
                     </a>
+                    <a class="dc-card" href="sky-art-maker.php">
+                        <span class="dc-card-title">Sky art maker</span>
+                        <span class="dc-card-text">Draw a route on the map and fly it direct, point to point.</span>
+                    </a>
                     <a class="dc-card" href="atis.php">
                         <span class="dc-card-title">ATIS board</span>
                         <span class="dc-card-text">Every published report, searchable, refreshed once a second.</span>
@@ -944,6 +1090,10 @@
                         <span class="dc-card-title">Credits &amp; license</span>
                         <span class="dc-card-text">Who built what, and the GPL-3.0 terms.</span>
                     </a>
+                    <a class="dc-card" href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">
+                        <span class="dc-card-title">Source code &middot; GitHub</span>
+                        <span class="dc-card-text">This radar's complete source, GPL-3.0 license included.</span>
+                    </a>
                 </div>
 
                 <footer class="dc-footer">
@@ -952,9 +1102,11 @@
                     <a href="index.php">Radar</a>
                     <a href="flight-planner.php">Planner</a>
                     <a href="follow-flight.php">Follow flight</a>
+                    <a href="sky-art-maker.php">Sky art</a>
                     <a href="atis.php">ATIS</a>
                     <a href="docs.php">Docs</a>
                     <a href="about.html">Credits</a>
+                    <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">Source</a>
                 </footer>
             </article>
         </div>

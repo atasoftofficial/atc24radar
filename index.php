@@ -219,6 +219,11 @@
              feed and ATIS endpoint. Linked rather than rewritten in. -->
         <a id="flight-planner-button" class="menu-button" href="flight-planner.php"
             title="Flight planner - build a route from the real Fixes table and generate the ATC24 Discord flight-plan command">FPL</a>
+        <!-- ATASOFT: the Sky Art Maker. Same idea - a real file, no router - and
+             it reads the same live feed; it draws a temporary route from your
+             clicks and guides you direct, point to point, along it. -->
+        <a id="sky-art-button" class="menu-button" href="sky-art-maker.php"
+            title="Sky art maker - draw a picture in the sky with a temporary waypoint route and get the live direct heading to each point">SKY ART</a>
         <button id="centre-button" class="menu-button" title="Centre Mode - airspace &amp; routes" style="display:none;">CENTRE</button>
         <button id="hdg-button" class="menu-button" title="Vector to point: select an aircraft, click HDG, then click the map to get the required heading">HDG</button>
         <div style="font-size: 2em; font-weight: 100;">|</div>
@@ -794,9 +799,13 @@
             <p>• Deployment made configurable — no more hardcoded server address</p>
             <h3>ℹ️ About this build</h3>
             <p>• This is a community client, not affiliated with Roblox, PTFS or ATC24.</p>
+            <p>• Free and open source: the complete code, with its GPL-3.0 license and every credit, is
+                published on GitHub.</p>
             <p style="color: var(--text-dim); font-size: .85em;"><a style="color: var(--text-dim);"
-                    href="about.html">Full credits, license &amp; attribution</a>
-            </p>
+                    href="about.html">Full credits, license &amp; attribution</a></p>
+            <p style="color: var(--text-dim); font-size: .85em;"><a style="color: var(--text-dim);"
+                    href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">Source
+                    code &middot; github.com/atasoftofficial/atc24radar</a></p>
         </div>
     </div>
     <div id="dowtime-overlay" class="overlay">
@@ -815,6 +824,11 @@
         </div>
     </div>
     <a id="credits" href="about.html">Credits &amp; License · ATASOFT</a>
+    <!-- ATASOFT: the source link lives next to the credits link, not inside the
+         About panel only - GPL-3.0 requires the source to be reachable from
+         what users actually get, and this is the one link on every page. -->
+    <a id="source" href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener"
+        title="Complete source code - GPL-3.0">Source &middot; GitHub</a>
 
     <!-- ATASOFT: "All Airports" overview - a self-contained screen, separate
          from the single-airport dropdown/ATIS/runway/departures-arrivals

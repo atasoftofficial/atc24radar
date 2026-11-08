@@ -1,0 +1,6 @@
+
+# Sign-in credentials - private, never commit.
+inc/secrets/credentials.php
+inc/secrets/*.local.php
+storage/*.sqlite
+storage/*.sqlite-*

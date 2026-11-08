@@ -38,6 +38,7 @@
             <a href="index.php">RADAR</a>
             <a href="flight-planner.php">FLIGHT PLANNER</a>
             <a href="follow-flight.php">FOLLOW FLIGHT</a>
+            <a href="sky-art-maker.php">SKY ART</a>
             <a href="atis.php">ATIS</a>
             <a href="guide.php">GUIDE</a>
             <a href="docs.php" aria-current="page">DOCS</a>
@@ -60,6 +61,7 @@
                 <span class="dc-chip"><strong>PHP</strong> backend, no build step</span>
                 <span class="dc-chip">vanilla ES modules front end</span>
                 <span class="dc-chip">GPL-3.0</span>
+                <span class="dc-chip">source: <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">github.com/atasoftofficial/atc24radar</a></span>
                 <span class="dc-chip">user manual: <a href="guide.php">guide.php</a></span>
             </div>
         </header>
@@ -159,6 +161,7 @@
                             <tr><td><code>index.php</code></td><td>The radar. Top bar, overlays, scope containers; loads <code>src/main.js</code>.</td></tr>
                             <tr><td><code>flight-planner.php</code></td><td>The planner page; loads <code>src/flightPlanner.js</code> + <code>src/plannerScope.js</code>.</td></tr>
                             <tr><td><code>follow-flight.php</code></td><td>The follow page; loads <code>src/followFlight.js</code> + <code>src/plannerScope.js</code>.</td></tr>
+                            <tr><td><code>sky-art-maker.php</code></td><td>The sky art page; loads <code>src/skyArt.js</code> + <code>src/plannerScope.js</code>. No flight plan, no new endpoint.</td></tr>
                             <tr><td><code>atis.php</code></td><td>Dual purpose: <code>?icao=</code> returns the ATIS-letter JSON the radar's generator uses; opened plainly it is the ATIS board page.</td></tr>
                             <tr><td><code>guide.php</code></td><td>The user guide (this built-in documentation).</td></tr>
                             <tr><td><code>docs.php</code></td><td>This page.</td></tr>
@@ -177,6 +180,8 @@
                             <tr><td><code>src/flightPlanner.js</code></td><td>Planner UI and its own scope wiring.</td></tr>
                             <tr><td><code>src/plannerScope.js</code></td><td>The map used by the planner and the follow page: coast, airspace, fixes, charts, runways, live traffic, zoom/pan.</td></tr>
                             <tr><td><code>src/followFlight.js</code></td><td>Follow page: HUD boxes, advisories, route panels.</td></tr>
+                            <tr><td><code>src/skyArt.js</code></td><td>Sky art maker: the drawn route, its sequencing, the direct-to-point guidance, the share link and the image render.</td></tr>
+                            <tr><td><code>src/livePosition.js</code></td><td>Where a tracked aircraft is <em>between</em> position reports (the radar's own glide maths, re-aimed on every sample). Shared by the follow page and the sky art page, so the two cannot disagree about where the aircraft is right now.</td></tr>
                             <tr><td><code>src/atisBoard.js</code></td><td>ATIS board: search, 1 s polling, card rendering.</td></tr>
                             <tr><td><code>src/atisPanel.js</code></td><td>The radar's published-ATIS panel and <code>parsePublishedAtis()</code> - the parser the ATIS board reuses.</td></tr>
                             <tr><td><code>src/flightBoard.js</code></td><td>Client for the shared board: optimistic writes, retry, local fallback, amendment gate.</td></tr>
@@ -185,8 +190,9 @@
                             <tr><td><code>src/atcPhrases.js</code>, <code>src/sentenceHelper.js</code></td><td>The ATC phrase table and the role-aware helper that fills it in.</td></tr>
                             <tr><td><code>src/approachLine.js</code></td><td>One approach-line geometry shared by the ILS cone, the centreline tool, Centre mode and the routes.</td></tr>
                             <tr><td><code>src/data/*.js</code></td><td>Records and lookups: airports, fixes, runway thresholds, chart placement/offsets, icon map, aircraft drawings, zoom/scale tables.</td></tr>
-                            <tr><td><code>public/style*.css</code></td><td><code>style.css</code> (radar + shared palette), <code>style-planner.css</code>, <code>style-follow.css</code>, <code>style-atis.css</code>, <code>style-docs.css</code> (guide + docs).</td></tr>
+                            <tr><td><code>public/style*.css</code></td><td><code>style.css</code> (radar + shared palette), <code>style-planner.css</code>, <code>style-follow.css</code>, <code>style-skyart.css</code>, <code>style-atis.css</code>, <code>style-docs.css</code> (guide + docs).</td></tr>
                             <tr><td><code>tools/verify-*.mjs</code></td><td>The verification suite (section 12).</td></tr>
+                            <tr><td><code>tools/verify-sky-art.mjs</code></td><td>Sky art: direct heading, sequencing under the drawing's own radius, live guidance between reports, share/export.</td></tr>
                             <tr><td><code>cache/</code></td><td>Runtime flat-file caches. Must be writable by PHP.</td></tr>
                         </tbody>
                     </table>
@@ -448,23 +454,42 @@
                     departure threshold &#8594; each selected fix &#8594; arrival threshold. A leg whose
                     coordinates are missing is kept in the list but can never be measured against - it is
                     reported as unavailable rather than skipped silently. Sequencing then answers one
-                    question: <em>which leg is the aircraft on?</em>
+                    question: <em>is the waypoint the cursor points at behind the aircraft yet?</em>
                 </p>
                 <ul>
-                    <li>The leg is the route segment the aircraft is <strong>closest</strong> to
-                        (<code>segmentDistanceNm</code>), searched forward only, with a tie margin so the
-                        shared waypoint at a turn stays with the leg being flown.</li>
-                    <li>The next waypoint is where that leg ends - which is why a cut corner, a route that
-                        doubles back, or a leg shorter than a waypoint radius all sequence correctly.</li>
+                    <li>The cursor IS the next waypoint, and it moves one waypoint at a time, in order,
+                        only when that waypoint is <strong>behind</strong> the aircraft - measured along the
+                        leg that ends at it (<code>legGeometryNm</code> / <code>legBehind</code>), never as
+                        "which of the two points is nearer". A waypoint still ahead can therefore never be
+                        skipped.</li>
+                    <li>Two things put a waypoint behind the aircraft: being on it (inside
+                        <code>WAYPOINT_RADIUS_NM</code>, 3 NM, and not before that leg's own start), or being
+                        measurably past it along the leg while still on the route. The second one is what hands
+                        over a corner that was cut, a waypoint flown just outside the radius, or a whole leg
+                        crossed between two feed samples, so the guidance never points back down the route.</li>
+                    <li>&ldquo;Still on the route&rdquo; is <strong>derived, not chosen</strong>
+                        (<code>legGateNm()</code>): the width of the turn the aircraft can actually fly at the
+                        speed in the feed - the radius of a standard-rate turn, or of a 30&deg;-bank turn when
+                        standard rate would need more bank than that - plus the ground it covers during a short
+                        feed gap. A 96 kt C172 gets about 0.6 NM and a 460 kt airliner about 6 NM, because that
+                        is the corner each can physically cut. The old flat 20 NM allowance is gone: it marked
+                        points flown that the aircraft was 15 NM away from. When the feed carries no speed there
+                        is no turn to measure, and the gate falls back to twice the route's own radius.</li>
                     <li>The cursor can never move backwards, and it can advance at most
-                        <code>MAX_CURSOR_ADVANCE_PER_CYCLE</code> legs per call, so a corrupt position sample
-                        cannot skip the route.</li>
-                    <li>If the aircraft is more than <code>PASSED_LEG_GATE_NM</code> (20 NM) off every leg,
-                        nothing is sequenced: the previous target is kept rather than a new one invented.</li>
-                    <li>Standing within <code>WAYPOINT_RADIUS_NM</code> (3 NM) of the current waypoint ends
-                        that leg. The departure threshold is a gate, not a waypoint - it stops being the next
-                        waypoint on a real airborne flag or once the aircraft is demonstrably out along the
-                        first leg.</li>
+                        <code>MAX_CURSOR_ADVANCE_PER_CYCLE</code> waypoints per call, so a corrupt position
+                        sample cannot skip the route.</li>
+                    <li>What this replaced: sequencing on the route segment the aircraft was
+                        <em>closest</em> to. A later leg of the route that merely passed near the aircraft
+                        (a circuit, a route that doubles back on itself, two legs running side by side)
+                        could move the cursor several waypoints at once, and the page then named waypoints
+                        the aircraft had not reached as flown. Walking the route in order cannot do that,
+                        which is why the follow view now guides off this rule alone.</li>
+                    <li>A waypoint whose incoming leg has no coordinates cannot be measured; the cursor
+                        stops there rather than guessing over it, and the leg is reported as
+                        unavailable.</li>
+                    <li>The departure threshold is a gate, not a waypoint to fly to: it stops being the
+                        next waypoint on a real airborne flag from the feed, or once the aircraft is
+                        demonstrably out along the first leg.</li>
                 </ul>
 
                 <h3>Distance and scale</h3>
@@ -483,6 +508,32 @@
                     <code>RIGHT</code> for a clockwise one, and a magnitude under a few degrees collapses to
                     "on course". The HDG tool, the planner's live instruction and the follow page's headline
                     all read the same function, so the three can never disagree.
+                </p>
+                <h3>Turn anticipation - the corner is announced before it arrives</h3>
+                <p>
+                    A light aircraft cannot turn on the spot: at 96 kt a C172 at 15&deg; of bank needs about
+                    half a mile to turn 90&deg;. A clearance that only appears when the waypoint is overhead is
+                    therefore a clearance nobody can fly, which is what <code>turnGeometry()</code> and
+                    <code>turnLeadNm()</code> exist for. From the speed in the feed:
+                </p>
+                <ul>
+                    <li>the radius is a standard-rate (3&deg;/s) turn, or the radius at 30&deg; of bank when
+                        standard rate would need more than that - so a C172 gets about 0.5 NM and a 460 kt
+                        airliner about 5.5 NM;</li>
+                    <li>the lead is <code>R &times; tan(turn / 2)</code>, the fly-by point: where the turn has
+                        to <em>start</em>. It is capped at a 120&deg; turn, because a turn-back is flown as an
+                        overflight, not as a fly-by, and <code>tan(90&deg;)</code> is not a distance;</li>
+                    <li>the angle is the difference between the course <em>in</em> to the waypoint and the
+                        course <em>out</em> along the next leg - both taken from the route's own coordinates,
+                        never from how the aircraft happens to be pointed.</li>
+                </ul>
+                <p>
+                    The pages then say <code>TURN RIGHT 90&deg; IN 1.3 NM</code> while there is room, and
+                    <code>TURN RIGHT 90&deg; NOW</code> once the lead distance is used up - and the Sky Art
+                    map marks that place on the leg, so &ldquo;start turning&rdquo; is a spot on the picture and
+                    not only a sentence. A dog-leg under 10&deg; is flown as a straight line and is not called
+                    out at all. Nothing here assumes more bank than the published rate: the page tells the
+                    pilot when to begin, it does not fly the aircraft.
                 </p>
 
                 <!-- ============================ PLANNER CORE ============================ -->
@@ -533,6 +584,59 @@
                     The module exports constants with the same names used above, so the numbers in this
                     section can be checked against the source directly. The planner additionally enforces
                     Discord's <strong>2000-character</strong> limit on the finished command.
+                </p>
+
+                <h3>A drawn route: the sky art maker</h3>
+                <p>
+                    <code>src/skyArt.js</code> is the third consumer of the same core, and the reason two of its
+                    parts were lifted out of the follow page. It has no flight plan and no Fixes-table records
+                    at all: the route <em>is</em> the list of points you clicked, in world coordinates.
+                </p>
+                <ul>
+                    <li><strong>The drawing is a temporary route.</strong> Each drawn point becomes one leg
+                        (<code>kind: 'skyart'</code>) in the same shape the planner's legs take, preceded by a
+                        <code>skyart-start</code> leg at the position the drawing began (the aircraft's own
+                        position when the first point was placed). Nothing is written server-side, nothing is
+                        filed, and no endpoint is added: the points live in this browser
+                        (<code>localStorage</code>) and in the share link.</li>
+                    <li><strong>The heading is direct.</strong> The required heading is the bearing to the next
+                        point from the aircraft's <em>live</em> position - <code>navigationSnapshot()</code> over
+                        the same leg list, so it is the identical maths the planner and the follow page use,
+                        pointed at a coordinate instead of a fix. It is recomputed ten times a second from the
+                        dead-reckoned position (<code>src/livePosition.js</code>), so the heading, the distance
+                        and the turn move with the aircraft between its one-second reports rather than stepping
+                        with them.</li>
+                    <li><strong>Sequencing is the shared rule, with the drawing's own tolerance.</strong>
+                        <code>advanceCursor()</code>/<code>legBehind()</code> decide which point is next, one
+                        point at a time, in the order the points were placed. The radius passed in is
+                        <code>ART_RADIUS_NM = 1</code> rather than the route's 3 NM: a 3 NM sphere marks a
+                        point reached up to 3 NM early, which on a drawing flown by hand reads as the aircraft
+                        turning early and cutting the corner of its own picture. A point is still only ever
+                        handed over when it is really behind - on the point inside that radius, or measurably
+                        past it along the leg that ends there and still on the drawing, on the gate
+                        <code>legGateNm()</code> derives from the aircraft's own turn radius at its speed. A
+                        point that is ahead is never written off, which matters more here than anywhere else: a
+                        drawing doubles back on itself constantly, so a "nearest point" shortcut would skip
+                        points the aircraft has not reached - and a flat tolerance would write off points the
+                        aircraft was miles away from, which is exactly what was reported.</li>
+                    <li><strong>The corner is called before it arrives.</strong> Each point's turn is measured
+                        from the course in and the course out, and announced at the fly-by distance for the
+                        aircraft's own speed (<code>TURN RIGHT 90&deg; IN 0.4 NM</code>, then <code>NOW</code>),
+                        with the place marked on the leg. A C172 cannot snap round a corner, so the page tells
+                        the pilot when to begin rather than waiting until the point is overhead.</li>
+                    <li><strong>Sharing is client-side.</strong> The link encodes the points as
+                        <code>?art=x,y;x,y;...</code> (about ten characters per point) plus the callsign, and the
+                        page rebuilds the drawing from it on load; the image is the page's own SVG serialised
+                        and drawn to a canvas in the browser, with the external airline badges stripped (a
+                        cross-origin image would make the canvas unreadable rather than merely missing). It
+                        makes exactly two requests: <code>data.php</code>, and its own stylesheets for that
+                        render.</li>
+                </ul>
+                <p>
+                    <code>tools/verify-sky-art.mjs</code> drives the shipped module with synthetic drawings and
+                    a synthetic feed and checks each of the above numerically, including that no point is ever
+                    shown as flown while it is still ahead (over a whole drawn route, report by report) and
+                    that the heading converges on the point it names.
                 </p>
 
                 <!-- ============================ BOARD ============================ -->
@@ -755,6 +859,8 @@
                     one loads the real modules and, where it can, reads the real data files.
                 </p>
                 <pre><code>node tools/verify-flight-planner.mjs     # command format, real records only, bearing convention, sequencing
+node tools/verify-sky-art.mjs            # drawn route: direct headings, honest sequencing, share link, image render
+node tools/verify-sky-art.mjs --all      # ...with the whole straight test-aircraft run listed report by report
 node tools/verify-aircraft-glyphs.mjs    # every feed type draws its own, correctly placed aircraft drawing
 node tools/verify-label-geometry.mjs     # data block: px sizing, aligned lines, per-aircraft side, zoom
 node tools/verify-centre-joins.mjs       # route geometry never flies away from the field
@@ -769,6 +875,17 @@ node tools/build-chart-from-published.mjs # (maintenance) rebuild a chart layer<
                 <p>
                     <code>verify-aircraft-glyphs.mjs --ascii</code> prints every silhouette into the terminal,
                     which is the fastest way to review a change to the artwork without a browser.
+                </p>
+                <p>
+                    Anything about a flight <em>in progress</em> - route sequencing, the heading to the next
+                    point, when a point counts as flown - is verified with a <strong>test aircraft</strong>
+                    rather than with live traffic: one straight line, one constant speed, no turns, no wind
+                    (<code>TEST1</code> in <code>tools/verify-sky-art.mjs</code>). A live aircraft taxis and
+                    turns onto finals mid-run, so a run against one cannot show what a page does when a route
+                    is flown exactly; the test aircraft's position at any second is arithmetic, so every
+                    hand-over can be checked against where it really was. The same aircraft can be flown
+                    against the real page in a browser by replacing the <code>data.php</code> response with
+                    that one aircraft (the recipe is in the verifier's header).
                 </p>
 
                 <!-- ============================ DEPLOY ============================ -->
@@ -793,6 +910,13 @@ node tools/build-chart-from-published.mjs # (maintenance) rebuild a chart layer<
                         directory listing off, a Content-Security-Policy header, and no <code>Origin</code>-based
                         authorisation logic on the read endpoints - the PHP layer is same-origin by construction
                         and rate-limited by its own caches.</li>
+                    <li><strong>The deployed tree is the published tree.</strong> This site runs exactly the
+                        source at
+                        <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">github.com/atasoftofficial/atc24radar</a>
+                        under GPL-3.0 (plus the CC BY-SA 4.0 notice on the IPPH charts) - nothing is withheld
+                        except the per-deployment admin password hash in <code>inc/admin-credentials.php</code>,
+                        whose template is committed. See <a href="ATTRIBUTION.md">ATTRIBUTION.md</a> for every
+                        upstream credit and the license of each asset.</li>
                 </ul>
 
                 <!-- ============================ LIMITS ============================ -->
@@ -906,6 +1030,10 @@ node tools/build-chart-from-published.mjs # (maintenance) rebuild a chart layer<
                         <span class="dc-card-title">ATTRIBUTION.md</span>
                         <span class="dc-card-text">Upstream projects, licences and what came from where.</span>
                     </a>
+                    <a class="dc-card" href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">
+                        <span class="dc-card-title">Source code &middot; GitHub</span>
+                        <span class="dc-card-text">The complete tree these docs describe, GPL-3.0, with the license and every credit.</span>
+                    </a>
                     <a class="dc-card" href="about.html">
                         <span class="dc-card-title">Credits &amp; license</span>
                         <span class="dc-card-text">The same attribution, on the site itself.</span>
@@ -921,6 +1049,7 @@ node tools/build-chart-from-published.mjs # (maintenance) rebuild a chart layer<
                     <a href="atis.php">ATIS</a>
                     <a href="guide.php">Guide</a>
                     <a href="about.html">Credits</a>
+                    <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">Source</a>
                 </footer>
             </article>
         </div>

@@ -30,6 +30,34 @@
         </div>
     </div>
 
+    <!-- ATASOFT: the license statement, deliberately above the pitch. Both
+         upstream licenses (GPL-3.0 and, for the rebuilt IPPH charts, CC BY-SA
+         4.0) oblige us to hand the source to everyone who uses this site, so
+         the person looking for it should not have to scroll or guess. -->
+    <section class="source">
+        <p class="source__kicker">Source code &middot; GPL-3.0</p>
+        <h2 class="source__title">The complete source of this site is public.</h2>
+        <p>
+            Everything this radar, its planner, its ATIS board and its PHP endpoints run is published at
+        </p>
+        <a class="source__repo" href="https://github.com/atasoftofficial/atc24radar/" target="_blank"
+            rel="noopener">github.com/atasoftofficial/atc24radar</a>
+        <p>
+            The repository contains the whole project, not a sample: the frontend modules, the server
+            endpoints, the chart and aircraft artwork, the verification tools, the full
+            <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPL-3.0</a>
+            license text, and <code>ATTRIBUTION.md</code> with every upstream credit. Everything on this
+            site is under that license - there is no closed or withheld part of the build - because
+            GPL-3.0 and CC BY-SA 4.0 require a distributed derivative to ship its source, not because it
+            was a favour. Fork it, host it, change it; just keep the license and the credits with it.
+        </p>
+        <p class="source__note">
+            The only file absent from the repository is the admin password hash
+            (<code>inc/admin-credentials.php</code>), which is a per-deployment secret and is replaced by a
+            documented template, <code>inc/admin-credentials.example.php</code>.
+        </p>
+    </section>
+
     <!-- ATASOFT: the pitch, for controllers rather than for the credits list.
          Every claim here maps to a feature that actually exists in this build
          (see FEATURE_MATRIX.md) - no invented user numbers, no fake reviews. -->
@@ -79,8 +107,12 @@
         <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GNU GPL-3.0</a>.
         The original project's radar rendering, backend data server, ground view, split-screen system,
         measuring tool, label system and airport charts are the functional foundation of this build.
-        ATASOFT's contribution is a full visual redesign, rebranding, connection-status reporting,
-        deployment/configuration fixes, and documentation.
+        ATASOFT's contribution is the port to plain PHP and static frontend, a full visual redesign and
+        rebrand, the corrected scope geometry (runway-registered charts, range rings, data blocks), the
+        flight planner, the published ATIS board, Centre mode, follow-flight, the shared DEP/ARR boards,
+        the traffic/emergency alerts, and the documentation. All of it is published under the same
+        GPL-3.0 terms at
+        <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">github.com/atasoftofficial/atc24radar</a>.
     </p>
     <ul>
         <li><strong>t-arpin</strong> — original author of atc24radar (functional base of this build)</li>
@@ -89,7 +121,10 @@
             <a href="https://github.com/HotDog640/24RC" target="_blank" rel="noopener">24RC</a>, a separate
             GPL-3.0 ATC24 radar client that was reviewed as part of this project's research but whose code is
             <em>not</em> included in this build (see Architecture notes below)</li>
-        <li><strong>ATASOFT</strong> — redesign, rebrand, and this build's configuration/deployment fixes</li>
+        <li><strong>ATASOFT</strong> — PHP port, redesign and rebrand, corrected scope geometry, flight
+            planner, ATIS board, Centre mode, follow-flight, shared DEP/ARR boards, alerts, documentation —
+            all published at
+            <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">github.com/atasoftofficial/atc24radar</a></li>
     </ul>
     <p>
         The aircraft symbols on the scope are real top-view aircraft drawings, one single-piece SVG per
@@ -101,38 +136,72 @@
         associated note in that file names the real aircraft of the same class that stands in.
     </p>
     <p>
+        The airport charts are not all ours, and the difference matters. The charts for every airport
+        except IPPH are the upstream project's own files (GPL-3.0). The <strong>IPPH</strong> ground and
+        runway charts were rebuilt for this build from the published PTFS chart artwork of
+        <a href="https://github.com/Treelon/ptfs-charts" target="_blank" rel="noopener">Treelon/ptfs-charts</a>,
+        which is licensed <strong>CC BY-SA 4.0</strong> - so those three SVGs stay CC BY-SA 4.0, keep the
+        attribution notice in their own file header, and must stay under that license if you redistribute
+        them. The site's type is IBM Plex Sans / Mono, copyright IBM, SIL Open Font License 1.1, loaded
+        from Google Fonts.
+    </p>
+    <p>
         No proprietary or closed-source code originating from either upstream project is claimed as ATASOFT's
-        own. This build remains licensed under GPL-3.0 in full — see <a href="LICENSE">LICENSE</a>.
+        own. This build remains licensed under GPL-3.0 in full — see <a href="LICENSE">LICENSE</a> — and the
+        complete source is published at
+        <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">github.com/atasoftofficial/atc24radar</a>.
     </p>
 
     <h2>How the data works</h2>
     <p>
-        Aircraft positions are polled from ATC24's public endpoint
-        (<code>https://24data.ptfs.app/acft-data/event</code>) by a small Node.js backend every few seconds.
-        Flight plans arrive separately over ATC24's WebSocket feed
-        (<code>wss://24data.ptfs.app/wss</code>) and are matched to aircraft by Roblox player name. A flight
-        <em>status</em> (climbing / cruising / descending / taxiing / landed / parked / no flight plan) is
-        <strong>computed locally</strong> from altitude, ground speed and flight-plan cruise altitude — it is
-        a heuristic, not a value provided directly by ATC24. Fields ATC24 does not provide (such as
-        controller/sector assignment) are not shown or invented.
+        Aircraft positions are polled server-side from ATC24's public <strong>main-server</strong> endpoint
+        (<code>https://24data.ptfs.app/acft-data</code>) every 3 seconds by a small PHP endpoint
+        (<code>data.php</code>), cached for that interval and re-served to the browser — the API sends no
+        permissive CORS header, so the browser cannot call it directly. ATIS reports come from
+        <code>https://24data.ptfs.app/atis</code> (all airports at once, cached 6 s) and the published
+        report list from <code>ws.awdevsoftware.org/atis</code>, through <code>atis-list.php</code>.
+    </p>
+    <p>
+        Flight plans are only streamed on ATC24's own WebSocket feed, which a per-request PHP host cannot
+        hold open; this build therefore does <strong>not</strong> pretend to have them. Every aircraft's
+        filed plan is empty and its status reads <code>No FLP</code>, exactly as the radar already showed
+        for an aircraft without a plan. Fields ATC24 does not provide (such as controller/sector
+        assignment) are not shown or invented. <code>docs.php</code> documents every endpoint, its cache
+        and its exact data shape.
     </p>
 
     <h2>Open-source licenses</h2>
-    <p>This project is licensed under the GPL-3.0 — see <a href="LICENSE">LICENSE</a> for the full text.</p>
+    <p>
+        The code of this project is licensed under the <strong>GNU GPL-3.0</strong> — see
+        <a href="LICENSE">LICENSE</a> for the full text, and
+        <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">the
+        repository</a> for the complete source under that license.
+    </p>
     <details>
-        <summary>Third-party runtime dependencies (backend)</summary>
+        <summary>Third-party licenses in this build</summary>
         <ul>
-            <li>express — MIT</li>
-            <li>cors — MIT</li>
-            <li>express-rate-limit — MIT</li>
-            <li>node-fetch — MIT</li>
-            <li>ws — MIT</li>
+            <li>atc24radar (t-arpin) — GPL-3.0: functional base, most airport charts, map layers</li>
+            <li>AircraftShapesSVG (RexKramer1) — GPL-3.0: the per-type aircraft drawings</li>
+            <li>ptfs-charts (Treelon) — CC BY-SA 4.0: the IPPH charts rebuilt for this build</li>
+            <li>IBM Plex Sans / Mono — SIL OFL 1.1: loaded from Google Fonts, license text at
+                <a href="https://openfontlicense.org/" target="_blank" rel="noopener">openfontlicense.org</a></li>
         </ul>
     </details>
+    <p>
+        The PHP build itself has no third-party runtime dependencies: no Composer packages, no npm
+        install, no build step. The unused Node/Express backend kept for reference in
+        <code>legacy-node-backend/</code> uses MIT-licensed packages.
+    </p>
 
     <h2>More</h2>
-    <p>See <a href="ATTRIBUTION.md">ATTRIBUTION.md</a>, <a href="FEATURE_MATRIX.md">FEATURE_MATRIX.md</a> and
-    <a href="DEPLOYMENT.md">DEPLOYMENT.md</a> in the project repository for full detail.</p>
+    <p>
+        Source code: <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">github.com/atasoftofficial/atc24radar</a>
+        — that repository holds <a href="ATTRIBUTION.md">ATTRIBUTION.md</a>,
+        <a href="FEATURE_MATRIX.md">FEATURE_MATRIX.md</a> and <a href="DEPLOYMENT.md">DEPLOYMENT.md</a> as
+        well. In this deployment the same files are served here: <a href="ATTRIBUTION.md">ATTRIBUTION.md</a>,
+        <a href="FEATURE_MATRIX.md">FEATURE_MATRIX.md</a>, <a href="DEPLOYMENT.md">DEPLOYMENT.md</a>,
+        <a href="docs.php">technical docs</a> and the <a href="guide.php">user guide</a>.
+    </p>
 </div>
 </body>
 </html>

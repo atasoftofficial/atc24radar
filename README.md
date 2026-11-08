@@ -6,12 +6,21 @@ or any airline whose livery/callsign data appears in the app.
 
 Target deployment: `https://atc24radar.atasoft.xyz`
 
+**Source code: <https://github.com/atasoftofficial/atc24radar>** — the complete
+project, including the full GPL-3.0 license text and every upstream credit in
+[`ATTRIBUTION.md`](./ATTRIBUTION.md). This repository is what the live site runs.
+
 This is a redesign of the open-source **[atc24radar](https://github.com/t-arpin/atc24radar)**
 project by **t-arpin** (GPL-3.0), which is the functional base of this build.
 See [`ATTRIBUTION.md`](./ATTRIBUTION.md) for full credits and license detail,
 and [`FEATURE_MATRIX.md`](./FEATURE_MATRIX.md) for exactly what came from
 where. **24RC** by Autumnhd was also reviewed during research but its code is
 not part of this build.
+
+**License:** GPL-3.0 for the code, CC BY-SA 4.0 for the rebuilt IPPH charts.
+Every file the live site runs is published here - no closed ATASOFT code, no
+withheld modules - because the upstream license requires that of a distributed
+derivative. See [License](#license) and [`ATTRIBUTION.md`](./ATTRIBUTION.md).
 
 ## What this build changes vs. upstream
 
@@ -122,15 +131,74 @@ not part of this build.
   waypoint lay at **007°**, so following it flew the flight away from its
   waypoint and back - the reported "it zig-zags instead of pointing straight at
   the waypoint". The same fault mislabelled traffic as "ahead" when it was
-  behind. Waypoint progression was rebuilt as well: it now asks which route
-  **leg** the aircraft is on (the segment it is closest to) and points at the
-  waypoint where that leg ends, which is the only test that survives a cut
-  corner, a route that doubles back on itself (this network files local VFR
-  circuits), a leg shorter than the waypoint radius, or a cursor left behind by
-  a reload - the old distance/perpendicular tests either skipped a waypoint the
-  aircraft had not reached or stayed on one it had already flown.
+  behind. Waypoint progression was rebuilt twice. It now moves the next-waypoint
+  cursor one waypoint at a time, in route order, and only when that waypoint is
+  really **behind** the aircraft - on it (within 3 NM), or measurably past it
+  along the leg that ends there. A waypoint still ahead is therefore never
+  written off, however close another part of the route passes to you, and a
+  waypoint already behind never keeps the heading pointing backwards (a corner
+  that was cut, a waypoint flown just outside the radius, a leg crossed between
+  two samples). This replaced "the route segment the aircraft is closest to",
+  which - with the aircraft off its own leg - could land on a later leg that
+  merely passed nearby and move the cursor several waypoints at once: measured
+  against the shipped build, one sample 2 NM into the first leg of a box route
+  reported the arrival as the next waypoint.
   `tools/verify-flight-planner.mjs` pins the bearing convention against
-  `main.js`/`centre.js` and covers each of those sequencing cases.
+  `main.js`/`centre.js` and covers each of those sequencing cases, including the
+  two that were reported from the follow page.
+- Added: **the followed aircraft moves live between position reports**. The feed
+  arrives about once a second, and the follow page used to step the symbol (and
+  every number measured from it) once a second with it. Each report now re-aims
+  the symbol at where that aircraft will be one sample interval later, flying
+  the heading and ground speed it reported - the radar's own glide maths
+  (`src/aircraftMotion.js`), re-aimed every sample - and the interval is measured
+  rather than assumed (clamped 0.3-2.6 s), so a slower feed glides further and a
+  dead feed stops the symbol instead of flying it on. It is advanced on the
+  frame loop through one new scope call that moves a single aircraft (its group
+  transform, its rotation, the required-heading arrow and, with FOLLOW A/C on,
+  the centre of the viewBox) instead of re-rendering the map, and the HUD boxes,
+  the distance to the next waypoint and the traffic advisory are all measured
+  from that same position - so what is read and what is drawn cannot disagree.
+  That position is now `src/livePosition.js`, a module in its own right, because
+  the sky art maker below needs the same answer to "where is this aircraft right
+  now" and two copies of it would be two answers.
+- Added: **the sky art maker** (`sky-art-maker.php`, `src/skyArt.js`,
+  `public/style-skyart.css`). Type your normal callsign, click points on the
+  radar in the order you want to fly them, and the page turns those clicks into a
+  **temporary route** - a list of coordinates, with no flight plan, no Fixes-table
+  records and no new endpoint - then guides you **direct, point to point** along
+  it: the required heading in the first box is the bearing from your live
+  position to the next point still ahead, with the turn and the distance, and it
+  is recomputed ten times a second from the dead-reckoned position (above), so it
+  moves with the aircraft instead of stepping once a second with the feed. Which
+  point is "next" is the **shared route sequencing** (`src/flightPlanCore.js`,
+  the same `advanceCursor`/`legBehind` the planner and the follow page use): a
+  point turns *flown* only when the aircraft is really past it - on it, or
+  measurably beyond it along the leg that reaches it - so a point still ahead is
+  never written off (a drawing doubles back on itself constantly, which is
+  exactly where a "nearest point" shortcut fails) and a point already behind
+  never keeps the heading pointing backwards. The drawing uses a **1 NM**
+  hand-over radius instead of the route's 3 NM, because a 3 NM sphere would mark
+  a point reached up to 3 NM early and the picture would be cut at the corner.
+  How far off the drawn line still counts as "on it" is **derived, not
+  chosen** (`legGateNm`): the width of the turn the aircraft can fly at the speed
+  in the feed - a standard-rate turn, or a 30°-bank turn where standard rate
+  would need more bank than that - plus a short feed gap. A 96 kt C172 gets about 0.6 NM, a 460 kt airliner about 6 NM,
+  and the flat 20 NM allowance is gone: it marked points flown that the aircraft
+  was 15 NM away from. The corner itself is **announced before it arrives**: the
+  turn is measured from the course in and the course out, and the page says
+  `TURN RIGHT 90° IN 1.3 NM` at the fly-by distance `R × tan(turn / 2)` for the
+  aircraft's own speed, then `NOW`, with that place marked on the leg - a C172
+  cannot snap round a corner, so it is told when to begin.
+  **FINISH DRAWING** fixes the route and **ROUTE ONLY** hides the project's own
+  waypoints and charts so the map shows the drawing alone; **COPY SHARE LINK**
+  puts the points themselves in the URL (nothing is uploaded - the drawing lives
+  in this browser and in the link), and **COPY IMAGE** / **SAVE PNG** render the
+  map, in the browser, from the page's own stylesheets. It reuses the planner's
+  scope module, the shared navigation core and the shared live position - it adds
+  no second map, no second copy of the maths and no server-side state, and
+  `tools/verify-sky-art.mjs` drives the shipped module with synthetic drawings
+  and a synthetic feed to check all of it.
 - Added: a read-only **published ATIS panel** (`src/atisPanel.js`, fed by the
   existing `atis-list.php` -> `ws.awdevsoftware.org/atis`). It lists every
   published report verbatim - airport, information letter, publishing
@@ -344,7 +412,18 @@ node tools/verify-approach-lines.mjs   # cone, centreline and route share one ap
 node tools/verify-aircraft-glyphs.mjs  # every feed type draws its own, correctly placed aircraft drawing (see above)
 node tools/verify-label-geometry.mjs   # data block: px sizing, aligned lines, per-aircraft side, badge, zoom re-derivation
 node tools/verify-flight-planner.mjs   # flight plan: command format, real records only, bearing convention, waypoint sequencing
+node tools/verify-sky-art.mjs          # sky art: direct headings, honest sequencing, live guidance between reports
 ```
+
+Anything that depends on a flight *in progress* is checked with a **test
+aircraft** rather than live traffic - one straight line, one constant speed, no
+turns, no wind (`TEST1`, flown by `tools/verify-sky-art.mjs`; `--all` lists the
+whole run report by report). A live aircraft taxis and turns onto finals
+mid-run, so it cannot show what a page does when a route is flown exactly; the
+test aircraft's position at any second is arithmetic, so every hand-over can be
+compared with where the aircraft really was. The same test aircraft can be flown
+against the real page in a browser by serving that one aircraft from
+`data.php` - the recipe is in the verifier's header.
 
 `verify-aircraft-glyphs.mjs --ascii` prints each drawing to the terminal, which
 is the quickest way to check a change to the artwork without a browser.
@@ -387,28 +466,69 @@ artwork and re-measures every drawing; the verifier fails until it is run.
 
 ## Running locally
 
-No install step - the backend is plain PHP now (`data.php`, `atis.php`,
-`approaches.php`), not a Node process. With PHP installed locally:
+No install step and no build step - the backend is plain PHP (`data.php`,
+`atis.php`, `approaches.php`, `flightboard.php`, ...), not a Node process.
+With PHP 8 installed locally:
 
 ```bash
+git clone https://github.com/atasoftofficial/atc24radar.git
+cd atc24radar
 php -S localhost:8000
 ```
 
-then open `http://localhost:8000/index.php`. See
-[`DEPLOYMENT.md`](./DEPLOYMENT.md) for the shared-hosting production setup
-(just upload the files - no reverse proxy, no process manager needed).
+then open `http://localhost:8000/index.php`. The PHP built-in server ignores
+`.htaccess`, so `/flight-planner` is reachable at `/flight-planner.php`
+locally - nothing in the app depends on the pretty URL.
 
-**Note on testing:** the three PHP endpoints were written and reviewed for
-correctness against 24data's official docs, but this sandbox has no
-outbound network access, so none of them could actually be run against
-live `24data.ptfs.app` data. Confirm `data.php`, `atis.php?icao=IRFD`, and
-`approaches.php?icao=IRFD` once this is uploaded somewhere with normal
-internet access.
+To exercise the admin panel locally, create the credentials file first (a fresh
+clone refuses every sign-in on purpose):
 
-An older Node/Express backend (used until this switch to PHP) is kept for
-reference in `legacy-node-backend/` - see its own `README.md`.
+```bash
+cp inc/admin-credentials.example.php inc/admin-credentials.php
+php -r "echo hash('sha256', 'local-password'), PHP_EOL;"   # paste into password_hash
+```
+
+See [`DEPLOYMENT.md`](./DEPLOYMENT.md) for the shared-hosting production setup
+(just upload the files - no reverse proxy, no process manager), the endpoints to
+check after an upload, and the `cache/` permissions note.
+
+An older Node/Express backend (used before the switch to PHP) is kept for
+reference in `legacy-node-backend/` - see its own `README.md`. It is not loaded
+by the deployed site.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `index.php` | the radar page itself (HTML; the `.php` extension is only for the cache-busting `filemtime` calls) |
+| `src/` | browser ES modules - radar renderer, scope, planner, ATIS board, follow-flight, sky art, live position, label/data-block geometry, live data tables |
+| `src/data/` | static data: airport info, fixes, runway thresholds, chart placement, aircraft drawings |
+| `public/` | CSS, favicon, chart/map SVGs (`public/assets/maps/<ICAO>/`), aircraft artwork |
+| `*.php` (root) | one small endpoint per file: `data.php`, `atis.php`, `atis-list.php`, `approaches.php`, `flightboard.php`, `airport-flights.php`, `controllers.php`, `logos.php`, `admin.php` |
+| `inc/` | shared includes: upstream config, font helper, admin credentials (gitignored), `.htaccess` denying the folder |
+| `cache/` | runtime cache written by the endpoints; committed only as an empty writable folder |
+| `tools/` | `node` verification/build tools - geometry, planner, traffic, aircraft glyphs, chart registration |
+| `docs.php`, `guide.php`, `about.html` | in-app documentation pages |
+| `legacy-node-backend/` | the previous Node/Express backend, kept for reference, unused |
+| `CNAME` | the hostname this build is deployed to (change or delete it for your own) |
 
 ## License
 
-GPL-3.0 - see [`LICENSE`](./LICENSE). This build remains fully GPL-3.0;
-no part of it is proprietary ATASOFT code.
+This project is **GPL-3.0** - see [`LICENSE`](./LICENSE). No part of it is
+proprietary ATASOFT code: the deployed site and this repository are the same
+code. That is not a courtesy, it is what the licenses require (upstream
+atc24radar, the aircraft drawings and this build are GPL-3.0; the IPPH charts
+derive from CC BY-SA 4.0 artwork that must stay CC BY-SA 4.0).
+
+The published source is <https://github.com/atasoftofficial/atc24radar> - the
+full tree, not a subset, with the license and this attribution inside it.
+
+**[`ATTRIBUTION.md`](./ATTRIBUTION.md) is the authoritative credit list** -
+who wrote what, which files are whose, and the CC BY-SA 4.0 notice for the
+rebuilt IPPH charts (each of those SVGs also carries the notice in its own
+header). If you redistribute this project or host it yourself, keep both files
+with it and link to the license.
+
+One per-deployment file is deliberately absent from this repository:
+`inc/admin-credentials.php` (the admin password hash). Everything else the live
+site runs is here - see [`DEPLOYMENT.md`](./DEPLOYMENT.md) to generate your own.

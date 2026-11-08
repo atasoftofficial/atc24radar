@@ -2,6 +2,10 @@
 
 Target: `https://atc24radar.atasoft.xyz`
 
+Source: <https://github.com/atasoftofficial/atc24radar> (GPL-3.0). Upload that
+tree as-is; the only file you create on the server is `inc/admin-credentials.php`
+(step 3).
+
 ## Architecture (current: PHP)
 
 - **Frontend**: static files - `index.php`, `about.html`, `about.css`,
@@ -82,28 +86,68 @@ cannot be created, the DEP/ARR boards still work, but the aircraft panel says
 `cache/.htaccess` blocks direct web access to whatever gets cached there;
 no extra config needed for that.
 
-## 3. Nothing else to configure
+## 3. Admin panel credentials (the one thing you must configure)
 
-No `.env`, no `ALLOWED_ORIGINS`, no reverse proxy, no WebSocket proxying.
-`data.php`, `atis.php`, and `approaches.php` are called with plain relative
-URLs from `src/main.js`, so they work as soon as they're on the same
-domain as `index.php` - which they are, since everything is uploaded
-together.
+The airline-logo editor at `admin.php` is the only authenticated page. It has
+**no built-in password**: it reads a SHA-256 digest from
+`inc/admin-credentials.php` and refuses every sign-in if that file is missing or
+unreadable. So a fresh clone is locked, not open.
 
-If you ever split the frontend and backend across two different domains,
-set `window.ATASOFT_API_HOST` in `index.php` to the backend's host - see
-the comment right above it.
+```bash
+cp inc/admin-credentials.example.php inc/admin-credentials.php
+php -r "echo hash('sha256', 'THE-PASSWORD-YOU-WANT'), PHP_EOL;"
+# paste the 64 hex characters into 'password_hash' in inc/admin-credentials.php
+```
 
-## What was actually tested (and what wasn't)
+`inc/admin-credentials.php` is in `.gitignore` and must stay out of the
+repository. Losing it only locks the panel - redo the two commands above to
+change the password. `inc/.htaccess` also blocks the folder over HTTP, so the
+hash is not readable from the web even if the PHP handler ever fails.
 
-Tested in the build sandbox: `data.php`/`atis.php`/`approaches.php` for
-PHP syntax by inspection (no PHP interpreter was available in this sandbox
-to run them), and `src/main.js` passes `node --check` for syntax after the
-endpoint-URL changes.
+The rest of the site needs no configuration: no `.env`, no `ALLOWED_ORIGINS`,
+no reverse proxy, no WebSocket proxying. `data.php`, `atis.php`,
+`approaches.php` and the other endpoints are called with plain relative URLs
+from `src/main.js`, so they work as soon as they sit on the same domain as
+`index.php` - which they do, since everything is uploaded together.
 
-**Not testable from this build environment:** this sandbox has no outbound
-network access, so none of the three PHP endpoints could actually be run
-against live `24data.ptfs.app` data, and the cache-locking behavior under
-real concurrent requests hasn't been exercised. Verify all three
-(`data.php`, `atis.php?icao=IRFD`, `approaches.php?icao=IRFD`) directly in
-a browser once this is uploaded, before relying on it.
+If you ever split the frontend and backend across two different domains, set
+`window.ATASOFT_API_HOST` in `index.php` to the backend's host - see the
+comment right above it.
+
+## 4. Optional: hostname, HTTPS, cache
+
+- `CNAME` holds the hostname this build is deployed to. Change it (or delete it)
+  for your own domain. It only matters for GitHub Pages-style hosting; plain
+  cPanel hosting uses the document root instead.
+- HTTPS is required, not optional: the page is served next to `data.php` and the
+  browser is same-origin with it, so a mixed-content setup breaks every fetch.
+- `.htaccess` sets `Cache-Control: no-cache` on `.js`/`.mjs`/`.css` so an upload
+  is visible immediately (the app's ES-module imports carry no version query).
+  If your host ignores `.htaccess`, hard-refresh after deploying.
+
+## Checks before and after uploading
+
+On the server, in the site's folder, PHP can be made to parse every endpoint
+without running the app:
+
+```bash
+for f in *.php inc/*.php; do php -l "$f"; done
+```
+
+Open these directly in a browser once uploaded - each should return JSON, not a
+500 or a Cloudflare-style error page:
+
+| URL | Expected |
+|---|---|
+| `data.php` | `{"aircraft": [...]}` with live traffic (empty outside an active session) |
+| `atis.php?icao=IRFD` | `{"icao":"IRFD","letter":"..."}` |
+| `atis-list.php` | every published ATIS report |
+| `approaches.php?icao=IRFD` | that airport's chart list |
+| `flightboard.php` | `{"...": ...}` (empty board on a fresh deploy) |
+| `admin.php` | a sign-in form, no error text |
+
+If `data.php`/`atis.php` answer 502 and `cache/` stays empty, the folder is not
+writable by PHP - `chmod 755 cache` and retry. If `admin.php` refuses the
+password you set, the digest in `inc/admin-credentials.php` is not 64 lowercase
+hex characters (check `php -r "echo hash('sha256','x'), PHP_EOL;"` output
+again).

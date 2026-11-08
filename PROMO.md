@@ -7,6 +7,7 @@ Everything claimed here is a feature that actually exists in this build
 proof is not worth the click.
 
 Live site: **https://atc24radar.atasoft.xyz**
+Source code (GPL-3.0, everything published): **https://github.com/atasoftofficial/atc24radar**
 
 ---
 
