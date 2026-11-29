@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- ATASOFT: IPPH chart layer built from the published PTFS chart artwork
+     (github.com/Treelon/ptfs-charts, CC-BY-SA-4.0 - see ATTRIBUTION.md).
+     Changes: cropped to the airport, rotated/scaled/offset to register with
+     this app's runway lines, runway layer split out of the ground chart. -->
+<svg width="963.54999" height="920.03003" viewBox="0 0 963.54999 920.03003" fill="none" version="1.1" id="svg859" xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg"><g id="labels"></g></svg>

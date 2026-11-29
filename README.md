@@ -22,6 +22,54 @@ Every file the live site runs is published here - no closed ATASOFT code, no
 withheld modules - because the upstream license requires that of a distributed
 derivative. See [License](#license) and [`ATTRIBUTION.md`](./ATTRIBUTION.md).
 
+## Current release: 8.2.0 - sign-in clarity and update control
+
+Version 8.2.0 focuses on the Windows client while keeping the 8.1.0 gold
+baseline:
+
+- **The sign-in card no longer overlaps.** The Segoe Print headline that
+  printed over its own subtitle is replaced by one Georgia display line, a
+  measured gap and a quiet body line. The waiting state, legal note and
+  web-radar link each have their own band, so the card reads cleanly from
+  1100 x 700 up.
+- **Settings owns updates.** A tenth tab shows the installed version, the
+  current update state, CHECK NOW, DOWNLOAD NOW, INSTALL UPDATE and the
+  background-download switch. The switch is off by default.
+- **Install stays manual.** The updater checks once a minute and never opens a
+  window for an automatic check. A downloaded build produces no banner or
+  top-bar badge; it waits in Settings. Installing always needs a click and,
+  on a Program Files install, the normal Windows administrator prompt.
+- **Same-version rebuilds are not updates.** The server's version comparison
+  is authoritative, and every staged file is re-hashed before replacement.
+
+The 8.1.0 baseline remains:
+
+- **Gold transparent is the Suggested mode.** It blends a warm gold accent and
+  clear glass panels over the live scope; **Gold** is the solid console.
+  **Full dark**, **Transparent** and **Cyan black** are still available, and
+  every surface (map, aircraft panel, chat, DEP/ARR boards, notifications) can
+  be mixed independently under Advanced settings.
+- **Gold typography.** Cormorant Garamond is the gold UI face, with Caveat
+  for the brand and the largest display headings. The native client uses
+  Georgia and Segoe Print with the same gold palette.
+- **Original logo restored.** The radar badge and the ATC24 | Radar wordmark
+  are back as one transparent asset. The web UI, desktop approval page,
+  installer, updater and Windows shell all render that logo; no page or
+  executable draws the old four-point star / emoji glyph.
+- **Split view is remembered.** The Windows client stores the split state, the
+  divider ratio and the selected theme per Windows account and restores them
+  on the next launch. The website keeps the equivalent per-surface choice in
+  local storage.
+- **Data parity.** The native aircraft card reads the same fields as the web
+  panel from the same `data.php` snapshot: altitude, airspeed, ground speed,
+  heading, wind, status, filed level, origin/destination and route. It no
+  longer fabricates a ground speed when the feed reports none.
+
+The desktop app is a native Direct2D C++20 application. It signs in through the
+normal `/desktop-auth` browser hand-off, then polls the existing PHP endpoints
+with a revocable 30-day device session. No password or client secret is stored
+in the executable.
+
 ## What this build changes vs. upstream
 
 - **Critical data-source bugfix**: the backend was polling
@@ -41,9 +89,10 @@ derivative. See [License](#license) and [`ATTRIBUTION.md`](./ATTRIBUTION.md).
   cached locally), and the existing 3-second aircraft-poll /
   6-second ATIS-poll intervals, which match ATC24's documented recommended
   rates exactly.
-- Full ATASOFT visual redesign (dark, purple/light-blue theme) — every
-  existing element ID/class the JS relies on was preserved, only appearance
-  changed.
+- Full ATASOFT visual redesign — every existing element ID/class the JS relies
+  on was preserved, only appearance changed. Since 8.1.0 the Suggested look is
+  gold transparent; the earlier dark, purple/light-blue look is still available
+  as Full dark (and the optional Cyan black / Transparent modes).
 - Fixed: the frontend was hardcoded to the upstream author's own production
   server (`api.24radar.xyz`) instead of whatever backend is actually
   deployed alongside it. Now same-origin by default, configurable via
@@ -393,6 +442,46 @@ derivative. See [License](#license) and [`ATTRIBUTION.md`](./ATTRIBUTION.md).
   app measures with, and a controller cannot be handed a mislabelled range. The
   ring labels are held at a constant on-screen size the same way the chart
   lettering is.
+- Fixed: the **sky art maker claimed points flown the aircraft had never
+  reached** - reported as an aircraft parked on the apron at 5 ft and 0 kt, the
+  whole drawing still ahead of it, reading `1 / 28` and `ART-2 next`. The
+  drawing's cursor was saved with the drawing in `localStorage` and read
+  straight back, so a picture left from an earlier sortie came back reporting
+  that sortie's progress (and a page left open across a respawn kept it).
+  Progress is now **re-earned, never remembered**: what is stored is the
+  drawing - points, callsign, finished flag - and never the cursor, and while
+  the feed says the aircraft is on the ground or taxiing, the walk restarts at
+  the first point every cycle and only moves through the points the position is
+  really behind. A parked aircraft reads `0 / 28, ART-1 next`, a taxiing one
+  still keeps the points it rolls past, and an airborne one keeps the
+  forward-only cursor a dropped feed sample must not walk back. The shared
+  `legBehind` also stopped calling a point reached off a leg with **no length**:
+  a drawing whose START collapsed onto its first point (no live position when
+  the first click was made) measured `0 >= 0` and handed that point over to
+  anything inside the leg gate. Covered by `tools/verify-sky-art.mjs` and
+  `tools/verify-flight-planner.mjs`.
+- Fixed: **the sky art counter marked points flown the aircraft had not
+  reached**, reported twice and in his own words the second time: "going from 1
+  to 2 it says 3 is done but 2 is not", and "sometimes it jumps from 10 to 20".
+  One number caused it: a flat **1 NM** hand-over radius (0.6-1.5 NM of corridor)
+  applied to every drawing, on a picture whose own points are about a mile apart.
+  A tolerance wider than the picture reaches **several of its points at once**, so
+  a run of them was marked flown in a single update while the aircraft had only
+  reached the first. `advanceCursor()` now takes its radius and its corridor as a
+  **function of the waypoint**, and the sky art maker passes the drawing's own
+  resolution: `artCellNm()` is the distance to the nearest other point of the
+  drawing, `artRadiusNm()` is half of it (capped at the old 1 NM, floored at
+  `MIN_CELL_NM = 0.2` so a doubled click cannot make the drawing unflyable), and
+  `artGateNm()` bounds the aircraft's own turn width by that same resolution - so
+  the aircraft must be nearer to a point than to any other point of the picture
+  before it counts as reached. A 2 NM drawing no longer hands points over to an
+  aircraft 4.5 NM off it, while a 20 NM one still does. Two points whose reach
+  overlaps are one place, so the route list names the pair (`≈ ART-1`) and a
+  click on top of a point already drawn is refused with the reason
+  (`SAME_CLICK_PX`, 4 screen pixels). Measured in `tools/verify-sky-art.mjs` by
+  flying a drawing with half-mile legs report by report: the flat tolerance
+  handed over **2 points in one update**, the drawing's own resolution hands over
+  one at a time and completes the picture.
 
 See `FEATURE_MATRIX.md` and inline `ATASOFT:` comments throughout
 `src/app.js` / `src/main.js` for exactly what changed and why.
@@ -413,6 +502,10 @@ node tools/verify-aircraft-glyphs.mjs  # every feed type draws its own, correctl
 node tools/verify-label-geometry.mjs   # data block: px sizing, aligned lines, per-aircraft side, badge, zoom re-derivation
 node tools/verify-flight-planner.mjs   # flight plan: command format, real records only, bearing convention, waypoint sequencing
 node tools/verify-sky-art.mjs          # sky art: direct headings, honest sequencing, live guidance between reports
+php tools/verify-waf.php               # origin WAF: signatures, size/method gates, rate limits, bans (102 checks)
+php tools/waf-report.php               # WAF log summary; --tail=N, --json, --unban=IP
+node tools/verify-radar-theme.mjs       # gold modes, Suggested default, per-surface persistence
+node tools/verify-auth.mjs              # signed-in layer, verification, mail notifications (124 checks)
 ```
 
 Anything that depends on a flight *in progress* is checked with a **test
@@ -466,19 +559,36 @@ artwork and re-measures every drawing; the verifier fails until it is run.
 
 ## Running locally
 
-No install step and no build step - the backend is plain PHP (`data.php`,
-`atis.php`, `approaches.php`, `flightboard.php`, ...), not a Node process.
-With PHP 8 installed locally:
+The web app has no build step: it is plain PHP 8.2+ (`data.php`, `atis.php`,
+`approaches.php`, `flightboard.php`, ...) plus browser ES modules. Node is only
+used by the verification/build scripts under `tools/`, never by the page.
 
 ```bash
 git clone https://github.com/atasoftofficial/atc24radar.git
 cd atc24radar
-php -S localhost:8000
+php -S 127.0.0.1:8000 tools/dev-router.php
 ```
 
-then open `http://localhost:8000/index.php`. The PHP built-in server ignores
-`.htaccess`, so `/flight-planner` is reachable at `/flight-planner.php`
-locally - nothing in the app depends on the pretty URL.
+then open `http://127.0.0.1:8000/`. The router reproduces the clean URLs and
+directory denials from `.htaccess`; without it the built-in server ignores
+`.htaccess`, and `/flight-planner` must be requested as
+`/flight-planner.php`.
+
+The radar requires a signed-in Discord account in production. For layout work,
+the public pages (`/login`, `/verify`, `/verify-email`, `/desktop-auth`,
+`/download`, `/status`, `/privacy`, `/terms`) render without a session; the
+radar itself redirects to `/login`. Never disable that guard just to preview the
+page - use a local OAuth app and the normal login flow instead.
+
+The local database and caches are created on first use under `storage/` and
+`cache/`. Both are git-ignored. `inc/secrets/credentials.php` and
+`inc/admin-credentials.php` are deliberately absent from the repository; create
+them from the committed templates:
+
+```bash
+cp inc/secrets/credentials.example.php inc/secrets/credentials.php
+cp inc/admin-credentials.example.php inc/admin-credentials.php
+```
 
 To exercise the admin panel locally, create the credentials file first (a fresh
 clone refuses every sign-in on purpose):
@@ -492,6 +602,42 @@ See [`DEPLOYMENT.md`](./DEPLOYMENT.md) for the shared-hosting production setup
 (just upload the files - no reverse proxy, no process manager), the endpoints to
 check after an upload, and the `cache/` permissions note.
 
+### Desktop (Windows 10/11, x64)
+
+The native client needs PowerShell 5+, a C++20 compiler and the vendored
+dependencies already in `desktop/vendor/`. The supported toolchain is
+[w64devkit](https://github.com/skeeto/w64devkit) (MinGW-w64 g++), which also
+ships `windres.exe`:
+
+```powershell
+cd desktop
+$env:W64DEVKIT = 'C:\tools-temp\w64devkit'   # or wherever w64devkit is unpacked
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Target all
+```
+
+The binaries land in `desktop/build/`: `ATC24Radar.exe`, the one-file
+`ATC24RadarInstaller.exe`, and `ATC24RadarUpdater.exe`. The installer and
+updater are separate processes by design; the app starts the updater in the
+background and the installer writes the normal shortcuts and the
+`atc24radar://` protocol handler.
+
+To build only the app during UI work:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Target app
+```
+
+Create a release after all three binaries build:
+
+```bash
+php tools/build-desktop-release.php 8.2.0
+```
+
+This writes `storage/desktop/8.2.0/manifest.json`, the hashed payload files and
+the installer; `api/v24/update.php` and the download page read that manifest.
+The release script does **not** upload anything. See
+[`DEVELOPMENT.md`](./DEVELOPMENT.md) for the full release and rollback flow.
+
 An older Node/Express backend (used before the switch to PHP) is kept for
 reference in `legacy-node-backend/` - see its own `README.md`. It is not loaded
 by the deployed site.
@@ -504,13 +650,55 @@ by the deployed site.
 | `src/` | browser ES modules - radar renderer, scope, planner, ATIS board, follow-flight, sky art, live position, label/data-block geometry, live data tables |
 | `src/data/` | static data: airport info, fixes, runway thresholds, chart placement, aircraft drawings |
 | `public/` | CSS, favicon, chart/map SVGs (`public/assets/maps/<ICAO>/`), aircraft artwork |
+| `public/style-gold.css` | the Gold / Gold transparent palette, type and original logo sizing; loaded after `style.css` so it only overrides the gold modes |
+| `desktop/` | the native Windows client: C++20 Direct2D sources, `build.ps1`, vendored Discord RPC / RapidJSON, icons and manifests |
+| `desktop/src/ui.*` | runtime palette (`Full dark`, `Transparent`, `Cyan black`, `Gold`, `Gold transparent`), typography and the embedded original logo |
+| `desktop/src/app.*`, `shell.cpp`, `pages.cpp` | window shell, split view, persisted theme/split preferences, navigation and pages |
+| `storage/desktop/<version>/` | generated release manifests and payloads; not committed |
 | `*.php` (root) | one small endpoint per file: `data.php`, `atis.php`, `atis-list.php`, `approaches.php`, `flightboard.php`, `airport-flights.php`, `controllers.php`, `logos.php`, `admin.php` |
 | `inc/` | shared includes: upstream config, font helper, admin credentials (gitignored), `.htaccess` denying the folder |
 | `cache/` | runtime cache written by the endpoints; committed only as an empty writable folder |
 | `tools/` | `node` verification/build tools - geometry, planner, traffic, aircraft glyphs, chart registration |
 | `docs.php`, `guide.php`, `about.html` | in-app documentation pages |
 | `legacy-node-backend/` | the previous Node/Express backend, kept for reference, unused |
+| `DEVELOPMENT.md` | local setup, build, release, test and security notes for contributors |
 | `CNAME` | the hostname this build is deployed to (change or delete it for your own) |
+
+## Diagnostics: FPL matching and `error.log`
+
+`error.log` in the project root is the site's diagnostic log. It is one JSON
+object per line, written by the PHP endpoints and (through `client-log.php`) by
+the browser. It is denied over HTTP by `.htaccess` and git-ignored; deleting it
+is always safe, it is recreated on the next entry.
+
+```
+{"ts":"...","source":"upstream","event":"curl_http_error","url":"https://ws.awdevsoftware.org/fpls","status":403,"headers":{"server":"cloudflare","cf-ray":"..."},"body":"..."}
+```
+
+* `source` is `fpls` (flight-plan feed), `upstream` (any AWDEV/24data fetch),
+  `client` (a resource or script failure reported by the browser) or `system`.
+* `status` is the real HTTP status whenever PHP saw one. For `client`
+  `image_error` entries it is `0`: the browser's error event does not expose
+  the status, only the URL that failed.
+* `headers` carries `cf-ray`, `cf-mitigated`, `server`, `content-type` and
+  `retry-after` when present - that is how a Cloudflare block (`cf-mitigated`),
+  an AWDEV rate limit (`retry-after`) and a plain missing route are told apart.
+* `fpls feed_unavailable` plus `cache_state` says whether the radar fell back
+  to a stale plan list or had none at all.
+
+Tools:
+
+* `php tools/fpl-feed-check.php` - requests the FPL feed from the machine that
+  runs the site and prints status, Cloudflare headers, parsed plan count and the
+  tail of `error.log`. Exit code 0 only for a real 200 + JSON list. (A local
+  PHP without a CA bundle reports cURL errno 60 and retries through PHP's
+  stream wrapper, exactly like `data.php` does.)
+* `php tools/verify-fpl-matching.php` - offline matching checks plus a live
+  feed run; exits non-zero if any aircraft carries another pilot's plan.
+
+`error.log` rotates at 512 KB (oldest half dropped) and identical consecutive
+entries are throttled, so a feed that is down for an hour does not grow the
+file without bound.
 
 ## License
 
@@ -529,6 +717,9 @@ rebuilt IPPH charts (each of those SVGs also carries the notice in its own
 header). If you redistribute this project or host it yourself, keep both files
 with it and link to the license.
 
-One per-deployment file is deliberately absent from this repository:
-`inc/admin-credentials.php` (the admin password hash). Everything else the live
-site runs is here - see [`DEPLOYMENT.md`](./DEPLOYMENT.md) to generate your own.
+The per-deployment secrets are deliberately absent from this repository:
+`inc/admin-credentials.php` (the admin password hash),
+`inc/secrets/credentials.php` (Discord/Bloxlink OAuth) and
+`inc/secrets/mail.php` (SMTP). Their documented templates are committed; see
+[`DEPLOYMENT.md`](./DEPLOYMENT.md) to generate your own. Everything else the
+live site runs is here.

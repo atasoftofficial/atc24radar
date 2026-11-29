@@ -12,6 +12,26 @@
        this page's prose and headings, the data face only for inline code. */
     --font-ui: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
     --font-data: "IBM Plex Mono", ui-monospace, "Cascadia Mono", "JetBrains Mono", monospace;
+
+    /* ATASOFT: this page is a standalone .html (not a .php include), so it
+       cannot pull in public/style.css's :root - these mirror that file's
+       radius/spacing/tracking tokens by value so the two never need to be
+       eyeballed against each other again. */
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 12px;
+    --radius-lg: 20px;
+    --radius-pill: 999px;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --tracking-tight: 0.02em;
+    --tracking-normal: 0.04em;
+    --tracking-wide: 0.06em;
+    --tracking-wider: 0.08em;
 }
 
 * { box-sizing: border-box; }
@@ -43,7 +63,7 @@ body {
     text-decoration: none;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     transition: color 150ms ease, border-color 150ms ease, transform 150ms ease;
 }
 
@@ -74,7 +94,7 @@ body {
 }
 
 .hero__icon {
-    border-radius: 12px;
+    border-radius: var(--radius-md);
 }
 
 .hero h1 { margin: 0 0 4px; font-size: 26px; }
@@ -101,7 +121,7 @@ h2 {
     background: var(--panel-alt);
     border: 1px solid var(--border);
     border-left: 3px solid var(--accent);
-    border-radius: 14px;
+    border-radius: var(--radius-md);
     padding: 22px 24px 20px;
     margin: 0 0 4px;
 }
@@ -140,7 +160,7 @@ h2 {
 .promo__button {
     display: inline-block;
     padding: 10px 18px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     border: none;
     border-bottom: none;
     background: var(--accent);
@@ -170,7 +190,7 @@ h2 {
     background: var(--panel-alt);
     border: 1px solid var(--border);
     border-left: 3px solid var(--accent-2);
-    border-radius: 14px;
+    border-radius: var(--radius-md);
     padding: 20px 24px 18px;
     margin: 18px 0 4px;
 }
@@ -199,7 +219,7 @@ h2 {
     display: inline-block;
     padding: 9px 16px;
     margin: 4px 0 12px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--accent-2);
     color: #0b0e1e;
     font-family: var(--font-data);
@@ -230,14 +250,14 @@ code {
     font-family: var(--font-data);
     background: var(--panel-alt);
     padding: 2px 6px;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     font-size: 0.9em;
 }
 
 details {
     background: var(--panel-alt);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     padding: 10px 16px;
     margin-top: 12px;
 }

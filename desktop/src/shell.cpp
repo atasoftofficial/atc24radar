@@ -1,0 +1,1169 @@
+#include "app.h"
+
+#include <chrono>
+#include <cmath>
+#include <ctime>
+
+namespace atc {
+
+namespace {
+std::string navLabel(int page) {
+    switch (page) {
+        case 0: return "ATIS";
+        case 1: return "BOARD";
+        case 2: return "APPROACHES";
+        case 3: return "PLANNER";
+        case 4: return "REPLAY";
+        case 5: return "STATUS";
+        case 6: return "GUIDE";
+        case 7: return "UPDATES";
+        case 8: return "ACCOUNT";
+        case 9: return "SETTINGS";
+        case 10: return "CHAT";
+        case 11: return "CENTRE";
+        case 12: return "TRACKED";
+        case 13: return "ONLINE ATCS";
+        case 14: return "APP SETTINGS";
+        default: return "";
+    }
+}
+} // namespace
+
+std::string fmtInt(int value) {
+    std::string text = std::to_string(value);
+    for (int i = (int)text.size() - 3; i > 0; i -= 3) text.insert((size_t)i, ",");
+    return text;
+}
+
+std::wstring clockUtc() {
+    SYSTEMTIME st{};
+    GetSystemTime(&st);
+    wchar_t buffer[24];
+    swprintf(buffer, 24, L"%02u:%02u:%02uZ", st.wHour, st.wMinute, st.wSecond);
+    return buffer;
+}
+
+std::wstring shortTime(long long epoch) {
+    if (epoch <= 0) return L"—";
+    time_t value = (time_t)epoch;
+    tm utc{};
+    gmtime_s(&utc, &value);
+    wchar_t buffer[16];
+    swprintf(buffer, 16, L"%02d:%02d", utc.tm_hour, utc.tm_min);
+    return buffer;
+}
+
+std::wstring ageLabel(long long epoch) {
+    if (epoch <= 0) return L"waiting";
+    long long now = (long long)std::chrono::duration_cast<std::chrono::seconds>(
+                        std::chrono::system_clock::now().time_since_epoch()).count();
+    long long delta = std::max(0ll, now - epoch);
+    if (delta < 2) return L"1s ago";
+    if (delta < 60) return std::to_wstring(delta) + L"s ago";
+    return std::to_wstring(delta / 60) + L"m ago";
+}
+
+Color App::toneColor(const std::string& tone) const {
+    if (tone == "danger" || tone == "outage" || tone == "major") return palette::DANGER;
+    if (tone == "warning" || tone == "degraded" || tone == "minor") return palette::WARNING;
+    if (tone == "maintenance") return palette::ACCENT;
+    return palette::SUCCESS;
+}
+
+void App::hit(Rect rect, const std::string& id) {
+    if (rect.valid()) hits.push_back({rect, id});
+}
+
+void App::button(Rect rect, const std::string& label, const std::string& id, bool primary, bool small,
+                 bool disabled) {
+    // #top-bar .menu-button: UI face, 600 weight, a 1 px frame and a crisp
+    // inner accent ring on hover. :active translates the caption one pixel
+    // down; the hit rectangle itself stays put. :disabled is 42% opacity and
+    // cannot be activated, exactly like .board-auto-squawk:disabled.
+    const bool hover = !disabled && hovered(rect);
+    const bool pressed = mouseDown && hover;
+    Color base = primary ? palette::ACCENT : palette::CONTROL;
+    if (primary) base = pressed ? palette::ACCENT.withAlpha(0.78f) : (hover ? palette::ACCENT_HOVER : palette::ACCENT);
+    else base = pressed ? palette::DEEP : (hover ? palette::HOVER : palette::CONTROL);
+    ui.fill(rect, base, 6.0f);
+    if (!primary) {
+        ui.stroke(rect, hover ? palette::BORDER_STRONG : palette::BORDER, 1.0f, 6.0f);
+        if (hover) {
+            // outline: 1px solid var(--accent-ring); outline-offset: -1px;
+            ui.stroke({rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2},
+                      palette::ACCENT.withAlpha(0.55f), 1.0f, 5.0f);
+        }
+    }
+    if (disabled) {
+        // One translucent plate over the whole control gives the same visual
+        // result as opacity: .42 without changing the button geometry.
+        ui.fill(rect, palette::BG.withAlpha(0.58f), 6.0f);
+    }
+    const float size = small ? 9.8f : 10.8f;
+    const std::wstring caption = ui.ellipsis(utf8ToWide(label), rect.w - (small ? 10.0f : 14.0f),
+                                              size, true, false);
+    Color captionColor = primary ? palette::BG : (hover ? palette::TEXT_COLOR : palette::DIM);
+    if (disabled) captionColor = captionColor.withAlpha(0.42f);
+    ui.text({rect.x, rect.y + (pressed ? 1.0f : 0.0f), rect.w, rect.h}, caption,
+            captionColor, size, true, Align::Center, false, false, Align::Center, palette::uiFont());
+    // Disabled controls still need a hit box for cursor: not-allowed; the
+    // prefixed id is deliberately inert in handleAction. See WM_SETCURSOR.
+    hit(rect, disabled ? "disabled:" + id : id);
+}
+
+void App::field(Rect rect, const std::string& value, const std::string& placeholder,
+                const std::string& id, int fieldId, bool mono) {
+    const bool focused = focusField == fieldId;
+    ui.fill(rect, focused ? palette::PANEL_ALT : palette::FIELD, 6.0f);
+    ui.stroke(rect, focused ? palette::ACCENT : palette::BORDER, focused ? 1.4f : 1.0f, 6.0f);
+    if (focused) {
+        // :focus-visible { outline: 2px solid var(--accent-ring);
+        // outline-offset: 2px; } - the native equivalent, outside the field.
+        ui.stroke({rect.x - 2, rect.y - 2, rect.w + 4, rect.h + 4},
+                  palette::ACCENT.withAlpha(0.55f), 1.0f, 8.0f);
+    }
+    std::wstring shown = value.empty() ? utf8ToWide(placeholder) : utf8ToWide(value);
+    shown = ui.ellipsis(shown, std::max(1.0f, rect.w - 16.0f), 11.0f, false, mono);
+    ui.text(rect.inset(8, 0, 8, 0), shown, value.empty() ? palette::FAINT : palette::TEXT_COLOR,
+            11.0f, false, Align::Leading, mono, false, Align::Center);
+    if (focused) {
+        float textW = value.empty() ? 0 : ui.textWidth(utf8ToWide(value), 11.0f, false, mono);
+        float caretX = std::min(rect.right() - 4.0f, rect.x + 8 + textW + 1);
+        ui.line(caretX, rect.y + 7, caretX, rect.bottom() - 7, palette::CYAN, 1.2f);
+    }
+    hit(rect, id);
+}
+
+void App::sectionTitle(Rect rect, const std::string& kicker, const std::string& title) {
+    ui.text(Rect(rect.x, rect.y, rect.w, 13), utf8ToWide(kicker), palette::CYAN, 9.0f, true,
+            Align::Leading, true);
+    ui.text(Rect(rect.x, rect.y + 16, rect.w, 26), utf8ToWide(title), palette::TEXT_COLOR, 19.0f, true,
+            Align::Leading, false);
+}
+
+void App::pushToast(const std::string& title, const std::string& text, int tone) {
+    ToastCard card;
+    card.title = title;
+    card.text = text;
+    card.tone = tone;
+    card.until = GetTickCount() + 10000;
+    toasts.push_back(card);
+    while (toasts.size() > 3) toasts.pop_front();
+    toast = text;
+    toastUntil = card.until;
+}
+
+void App::toastMessage(const std::string& message) {
+    pushToast("SCOPE NOTICE", message, 0);
+}
+
+std::string App::selectedAirportName() const {
+    if (const AirportPoint* field = findAirport(airport)) return field->name;
+    return {};
+}
+
+// src/positionClaim.js airspaceFieldFor(): a CTR is published under its own
+// "CC" code, not the field's ICAO. The four pinned codes cover the centres
+// whose prefix does not name a field; the generic rule is the field's first
+// two letters + CC, preferring the field already open. This is also what lets
+// IOCC CTR own surface alerts and AUTO SQK at ITKO.
+bool App::autoSquawkAllowed(const Snapshot& snap) {
+    const std::string me = snap.user.robloxName.empty() ? snap.user.displayName() : snap.user.robloxName;
+    if (me.empty() || !snap.signedIn) return false;
+    auto mentionsMe = [&](const std::string& holder) {
+        const std::string mine = trim(me);
+        return !mine.empty() && lower(trim(holder)) == lower(mine);
+    };
+    bool ground = false, tower = false, centre = false, otherSurface = false;
+    for (const auto& controller : snap.controllers) {
+        if (fieldForController(controller.airport) != airport) continue;
+        const std::string position = upper(controller.position);
+        if (mentionsMe(controller.holder)) {
+            if (position == "GND") ground = true;
+            else if (position == "TWR") tower = true;
+            else if (position == "CTR") centre = true;
+        } else if (position == "GND" || position == "TWR") {
+            otherSurface = true;
+        }
+    }
+    const long long rosterAge = snap.controllersAt > 0
+        ? (long long)time(nullptr) - snap.controllersAt : 999;
+    const bool rosterFresh = !snap.controllers.empty() && rosterAge <= 20;
+    return ground || tower || (centre && !otherSurface && rosterFresh);
+}
+
+std::string App::fieldForController(const std::string& code) const {
+    static const std::pair<const char*, const char*> overrides[] = {
+        {"IOCC", "ITKO"}, {"IBCC", "IBTH"}, {"IPCC", "IPPH"}, {"IGCC", "IGRV"},
+    };
+    const std::string station = upper(trim(code));
+    if (station.empty()) return {};
+    if (findAirport(station)) return station;
+    for (const auto& entry : overrides) {
+        if (station == entry.first) return entry.second;
+    }
+    if (station.size() != 4 || station.substr(2) != "CC") return {};
+    const std::string prefix = station.substr(0, 2);
+    std::string best;
+    size_t count = 0;
+    const AirportPoint* airports = airportTable(count);
+    for (size_t i = 0; i < count; ++i) {
+        const std::string field = airports[i].code;
+        if (field.size() != 4 || field.substr(0, 2) != prefix) continue;
+        if (field == airport) return field;
+        if (best.empty()) best = field;
+    }
+    return best;
+}
+
+namespace {
+// Port of src/aircraftMotion.js. The feed reports once a second; the scope
+// repaints at 60 Hz, so each report starts a 900 ms linear glide from wherever
+// the symbol currently is. Headings turn the short way round. A report that
+// drags a fixed-wing aircraft backwards is held for a cycle (jitter) and adopted
+// as a snap once it is real, so a symbol never reverses on the scope.
+constexpr DWORD GLIDE_MS = 900;
+constexpr double GLIDE_NM_UNITS = 33.0714286;
+constexpr double GLIDE_TELEPORT_UNITS = 8.0 * GLIDE_NM_UNITS;
+constexpr double GLIDE_BACKWARD_UNITS = 0.5 * GLIDE_NM_UNITS;
+constexpr int GLIDE_BACKWARD_MAX_POLLS = 3;
+
+void evalGlide(const App::AircraftGlide& glide, DWORD now, double& x, double& y, double& heading) {
+    double t = 1.0;
+    if (glide.duration > 0) {
+        t = (double)(now - glide.start) / (double)glide.duration;
+        if (t < 0.0) t = 0.0;
+        if (t > 1.0) t = 1.0;
+    }
+    x = glide.fromX + (glide.toX - glide.fromX) * t;
+    y = glide.fromY + (glide.toY - glide.fromY) * t;
+    // The symbol turns the short way over the same 900 ms as the position.
+    // Only the SYMBOL and its speed vector read this value; `ac.heading`
+    // stays the feed heading so the data block prints the current number
+    // at once, exactly as requested.
+    heading = std::fmod(glide.fromHeading + glide.turn * t + 360.0, 360.0);
+}
+
+bool rotaryWingType(const Aircraft& ac) {
+    const std::string type = lower(ac.type);
+    static const char* names[] = {"heli", "rotor", "chopper", "gyro", "bell", "robinson",
+                                   "r22", "r44", "r66", "h125", "h135", "h145", "as350",
+                                   "as355", "aw139", "uh", "ec1"};
+    for (const char* name : names) {
+        if (type.find(name) != std::string::npos) return true;
+    }
+    return false;
+}
+} // namespace
+
+std::shared_ptr<Snapshot> App::snapshot() {
+    std::shared_ptr<Snapshot> raw;
+    {
+        std::lock_guard<std::mutex> lock(shared.mutex);
+        raw = shared.snap;
+    }
+    if (!raw) return raw;
+    const DWORD now = GetTickCount();
+    if (!renderSnapshot) renderSnapshot = std::make_shared<Snapshot>(*raw);
+    else *renderSnapshot = *raw;
+
+    if (raw->dataAt != glideDataAt) {
+        glideDataAt = raw->dataAt;
+        std::unordered_map<std::string, AircraftGlide> next;
+        next.reserve(renderSnapshot->aircraft.size());
+        for (const auto& ac : renderSnapshot->aircraft) {
+            const std::string key = ac.key.empty() ? ac.callsign : ac.key;
+            if (key.empty()) continue;
+            double cx = ac.x, cy = ac.y, ch = (double)ac.heading;
+            auto old = aircraftGlides.find(key);
+            if (old != aircraftGlides.end()) evalGlide(old->second, now, cx, cy, ch);
+
+            AircraftGlide glide;
+            glide.fromX = cx;
+            glide.fromY = cy;
+            glide.fromHeading = ch;
+            glide.toX = ac.x;
+            glide.toY = ac.y;
+            const double dx = ac.x - cx;
+            const double dy = ac.y - cy;
+            const double distance = std::hypot(dx, dy);
+            bool snap = distance > GLIDE_TELEPORT_UNITS;
+            const bool allowBackward = ac.ground || rotaryWingType(ac);
+            if (!snap && !allowBackward && distance > 0.0001) {
+                const double rad = ch * 3.14159265358979 / 180.0;
+                const double forward = std::sin(rad) * dx - std::cos(rad) * dy;
+                if (forward < -1e-9) {
+                    const int polls = (old == aircraftGlides.end() ? 0 : old->second.backwardPolls) + 1;
+                    if (-forward > GLIDE_BACKWARD_UNITS || polls > GLIDE_BACKWARD_MAX_POLLS) {
+                        snap = true;
+                    } else {
+                        glide.backwardPolls = polls;
+                        glide.toX = cx;
+                        glide.toY = cy;
+                    }
+                }
+            }
+
+            double turn = std::fmod(((double)ac.heading - ch + 540.0), 360.0) - 180.0;
+            if (snap) {
+                glide.fromX = ac.x;
+                glide.fromY = ac.y;
+                glide.toX = ac.x;
+                glide.toY = ac.y;
+                glide.fromHeading = (double)ac.heading;
+                turn = 0.0;
+                glide.duration = 0;
+                glide.backwardPolls = 0;
+            } else {
+                glide.turn = turn;
+                glide.start = now;
+                glide.duration = GLIDE_MS;
+            }
+            next[key] = glide;
+        }
+        aircraftGlides.swap(next);
+        animationUntil = now + GLIDE_MS;
+    }
+
+    for (auto& ac : renderSnapshot->aircraft) {
+        const std::string key = ac.key.empty() ? ac.callsign : ac.key;
+        auto it = aircraftGlides.find(key);
+        if (it == aircraftGlides.end()) continue;
+        ac.displayHeading = ac.heading;
+        double x = ac.x, y = ac.y, heading = (double)ac.heading;
+        evalGlide(it->second, now, x, y, heading);
+        ac.x = x;
+        ac.y = y;
+        ac.displayHeading = (int)std::lround(heading) % 360;
+    }
+    return renderSnapshot;
+}
+void App::publish(const Snapshot& next) {
+    auto copy = std::make_shared<Snapshot>(next);
+    copy->backgroundUpdates = backgroundUpdates.load();
+    {
+        std::lock_guard<std::mutex> lock(shared.mutex);
+        shared.snap = copy;
+    }
+    invalidate();
+}
+
+void App::invalidate() {
+    if (hwnd) InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void App::draw() {
+    auto snap = snapshot();
+    // The chrome (top bar, scope bar, Settings, status) follows the global
+    // radar theme. Each panel then receives its own data-surface-* plate: the
+    // map, aircraft panel, chat, boards and notification cards are independent.
+    palette::apply(theme);
+    ui.clear(palette::BG);
+    hits.clear();
+    pinHits.clear();
+    ui.fill({0, 0, (float)ui.width(), (float)ui.height()}, palette::BG);
+    drawTopBar();
+    drawNav();
+    if (snap->signedIn) drawScopeBar();
+
+    float top = snap->signedIn ? 130.0f : 92.0f;
+    float bottom = (float)ui.height() - 28.0f;
+    contentRect = {0, top, (float)ui.width(), bottom - top};
+    if (!snap->signedIn) {
+        drawLogin(contentRect);
+        drawStatusBar();
+        return;
+    }
+
+    Rect bannerArea = contentRect;
+    float bannerHeight = 0;
+    // A build that is already downloaded gets no banner: it waits silently
+    // until the user opens Settings and presses Install, and the next manifest
+    // is checked on the normal one-minute cadence.
+    const bool updateBanner = snap->update.available && !snap->updateDownloaded && !snap->updateDownloading;
+    if (snap->status.maintenance || snap->status.overloaded || updateBanner) bannerHeight = 38;
+    if (bannerHeight > 0) {
+        drawBanner({contentRect.x, contentRect.y, contentRect.w, bannerHeight});
+        contentRect.y += bannerHeight;
+        contentRect.h -= bannerHeight;
+    }
+    (void)bannerArea;
+
+    const bool boardSurface = page == 1 || page == 11;
+    if (pageOnly) {
+        if (boardSurface) palette::applySurface(surfaceMode(3), palette::Surface::Boards);
+        else palette::apply(theme);
+        drawPane(contentRect);
+        palette::apply(theme);
+        splitterRect = {};
+    } else if (split) {
+        float leftWidth = std::clamp(contentRect.w * splitRatio, 520.0f, contentRect.w - 380.0f);
+        Rect radar(contentRect.x, contentRect.y, leftWidth - 3, contentRect.h);
+        splitterRect = {contentRect.x + leftWidth - 3, contentRect.y, 6, contentRect.h};
+        Rect pane(contentRect.x + leftWidth + 3, contentRect.y, contentRect.w - leftWidth - 3, contentRect.h);
+        palette::apply(surfaceMode(0));
+        drawRadar(radar);
+        if (boardSurface) palette::applySurface(surfaceMode(3), palette::Surface::Boards);
+        else palette::apply(theme);
+        drawPane(pane);
+        palette::apply(theme);
+        if (hovered(splitterRect) || draggingSplit) {
+            ui.fill({splitterRect.x + 2, splitterRect.y, 2, splitterRect.h}, palette::ACCENT.withAlpha(0.8f));
+        } else {
+            ui.fill({splitterRect.x + 2, splitterRect.y, 1, splitterRect.h}, palette::BORDER);
+        }
+        hit(splitterRect, "split:drag");
+    } else {
+        palette::apply(surfaceMode(0));
+        drawRadar(contentRect);
+        palette::apply(theme);
+        splitterRect = {};
+    }
+
+    drawStatusBar();
+    palette::applySurface(surfaceMode(2), palette::Surface::Chat);
+    drawChatOverlay();
+    palette::apply(theme);
+    drawSettingsOverlay();
+    drawNotepadOverlay();
+    drawAtisReportOverlay();
+    palette::applySurface(surfaceMode(4), palette::Surface::Toasts);
+    drawToasts();
+    palette::apply(theme);
+    drawAirportMenu(contentRect);
+    drawTooltip();
+}
+
+void App::drawTopBar() {
+    auto snap = snapshot();
+    // #top-bar { top: 8px; left/right: 10px; min-height: 46px;
+    //            padding: 5px 7px; border-radius: 10px; }
+    Rect bar(10, 8, (float)ui.width() - 20, 46);
+    ui.fill(bar, palette::PANEL, 10.0f);
+    ui.stroke(bar, palette::BORDER_STRONG, 1.0f, 10.0f);
+
+    Rect logo(18, 13, 104, 34);
+    ui.drawLogo(logo);
+    // Port of #top-bar.is-minimal: every control stays, only the decorative
+    // label and the station readout are dropped. The live connection pill and
+    // the window buttons are controls and remain.
+    if (!minimalToolbar) {
+        ui.text(Rect(136, 22, 96, 14), ui.ellipsis(L"RADAR · DESKTOP", 96.0f, 8.5f, true, true),
+                palette::FAINT, 8.5f, true, Align::Leading, true);
+    }
+
+    // The website's 15 s staleness ticker. The desktop polls positions every
+    // 5 s, so a 4 s window made the pill flicker CONNECTING between polls.
+    bool live = snap->dataAt > 0 && (long long)std::chrono::duration_cast<std::chrono::seconds>(
+                                         std::chrono::system_clock::now().time_since_epoch()).count() - snap->dataAt <= 15;
+    Color dotColor = snap->status.maintenance ? palette::ACCENT
+                   : snap->status.overloaded ? palette::DANGER
+                   : live ? palette::SUCCESS : palette::WARNING;
+    std::wstring stateLabel = snap->status.maintenance ? L"MAINTENANCE"
+                            : snap->status.overloaded ? L"OVERLOADED"
+                            : live ? L"LIVE"
+                            : (snap->dataAt > 0 ? L"STALE" : L"CONNECTING");
+    Rect connection(240, 14, 122, 30);
+    ui.fill(connection, palette::CONTROL, 15.0f);
+    ui.stroke(connection, palette::BORDER, 1.0f, 15.0f);
+    ui.circle(connection.x + 14, connection.cy(), 3.5f, dotColor);
+    ui.text(Rect(connection.x + 24, connection.y, connection.w - 28, connection.h), stateLabel,
+            dotColor, 8.6f, true, Align::Leading, true, false, Align::Center);
+
+    // Website #scope-stats: aircraft, online ATCs and open issues stay visible
+    // even in the minimal toolbar. The compact strip sits between the
+    // connection pill and the centred clock, so it cannot collide at 1100 px.
+    if (!minimalToolbar && ui.width() >= 1400.0f) {
+        ui.text(Rect(378, 10, 200, 20), utf8ToWide(fmtInt((int)snap->aircraft.size()) + " aircraft"),
+                palette::TEXT_COLOR, 12.0f, true, Align::Leading, true);
+        ui.text(Rect(378, 29, 260, 16),
+                utf8ToWide(fmtInt((int)snap->controllers.size()) + " controllers online · feed " +
+                           wideToUtf8(ageLabel(snap->dataAt))),
+                palette::FAINT, 9.5f, false, Align::Leading, true);
+    } else {
+        // The website's three #scope-stats tiles are buttons: aircraft opens
+        // the traffic list, ATCs the online list and issues the status page.
+        float sx = 370.0f;
+        auto stat = [&](const std::wstring& label, const char* id, Color color) {
+            const float w = ui.textWidth(label, 7.6f, true, true) + 4.0f;
+            Rect area(sx, 14, w, 30);
+            ui.text(area, label, color, 7.6f, true, Align::Leading, true, false, Align::Center);
+            hit(area, id);
+            sx += w + 6.0f;
+        };
+        stat(utf8ToWide(fmtInt((int)snap->aircraft.size()) + " A/C"), "stats:aircraft", palette::DIM);
+        stat(utf8ToWide(fmtInt((int)snap->controllers.size()) + " ATC"), "stats:atc", palette::DIM);
+        stat(utf8ToWide(std::to_string((int)snap->status.open.size()) + " ISS"), "stats:issues",
+             snap->status.open.empty() ? palette::DIM : palette::WARNING);
+    }
+
+    // clock centered
+    std::wstring clock = clockUtc();
+    float clockWidth = ui.textWidth(clock, 14.0f, true, true);
+    ui.text(Rect((float)ui.width() / 2 - clockWidth / 2, 18, clockWidth + 8, 22), clock,
+            palette::TEXT_COLOR, 14.0f, true, Align::Leading, true);
+
+    float right = (float)ui.width() - 146; // window buttons
+    const bool updateChip = snap->update.available && !snap->updateDownloaded && !snap->updateDownloading;
+    if (updateChip) {
+        Rect update(right - 178, 15, 166, 28);
+        ui.fill(update, palette::ACCENT.withAlpha(0.22f), 6.0f);
+        ui.stroke(update, palette::ACCENT.withAlpha(0.5f), 1.0f, 6.0f);
+        ui.text(update, utf8ToWide("UPDATE v" + snap->update.version), palette::TEXT_COLOR, 9.0f,
+                true, Align::Center, true, false, Align::Center);
+        hit(update, "update:open");
+        right -= 184;
+    }
+
+    if (snap->signedIn) {
+        // The title-bar gear is the APP's own settings (updates, background
+        // downloads, session). The website's radar settings live at the bottom
+        // right, exactly like the browser.
+        Rect appSettings(right - 92, 12, 86, 30);
+        const bool gearHover = hovered(appSettings);
+        const bool gearPressed = mouseDown && gearHover;
+        ui.fill(appSettings, gearPressed ? palette::HOVER : (gearHover ? palette::PANEL_ALT : palette::CONTROL), 5.0f);
+        ui.stroke(appSettings, palette::BORDER, 1.0f, 5.0f);
+        Rect gearCaption = appSettings;
+        if (gearPressed) gearCaption.y += 1.0f;
+        ui.text(gearCaption, L"⚙ SETTINGS", palette::DIM, 8.2f, true, Align::Center, false, false, Align::Center, palette::uiFont());
+        hit(appSettings, "settings:open");
+        right -= 98;
+        // With an update chip on a 1100 px window the full 178 px account
+        // card would run into the clock; fall back to the avatar tile there.
+        const bool compactUser = updateChip && ui.width() < 1220.0f;
+        const float userW = compactUser ? 44.0f : 178.0f;
+        Rect userBox(right - userW, 12, userW, 34);
+        bool hover = hovered(userBox);
+        ui.fill(userBox, hover ? palette::PANEL_ALT : palette::PANEL_SOFT, 8.0f);
+        ui.stroke(userBox, palette::BORDER, 1.0f, 8.0f);
+        std::string initials = snap->user.displayName();
+        std::wstring initial = utf8ToWide(initials.empty() ? "A" : initials.substr(0, 1));
+        const float avatarX = compactUser ? userBox.cx() : userBox.x + 18;
+        ui.circle(avatarX, userBox.cy(), 11.0f, palette::AVATAR);
+        ui.text(Rect(avatarX - 11, userBox.cy() - 8, 22, 16), initial, palette::CYAN, 10.0f, true,
+                Align::Center, true, false, Align::Center);
+        if (!compactUser) {
+            const std::wstring displayName = ui.ellipsis(utf8ToWide(snap->user.displayName()), userBox.w - 42, 10.0f, true, false);
+            const std::wstring role = ui.ellipsis(utf8ToWide(snap->position.label().empty()
+                                                       ? "ATC24 Radar account" : snap->position.label()),
+                                                  userBox.w - 42, 8.5f, false, false);
+            ui.text(Rect(userBox.x + 36, userBox.y + 4, userBox.w - 42, 14), displayName,
+                    palette::TEXT_COLOR, 10.0f, true, Align::Leading, false);
+            ui.text(Rect(userBox.x + 36, userBox.y + 18, userBox.w - 42, 12), role,
+                    palette::FAINT, 8.5f, false, Align::Leading, false);
+        }
+        hit(userBox, "nav:account");
+        right -= userW + 12.0f;
+    } else {
+        Rect signin(right - 120, 12, 112, 30);
+        button(signin, "SIGN IN", "signin", true, true);
+        right -= 128;
+    }
+
+    // window controls
+    Rect minimize((float)ui.width() - 138, 0, 46, 40);
+    Rect maximize((float)ui.width() - 92, 0, 46, 40);
+    Rect close((float)ui.width() - 46, 0, 46, 40);
+    for (auto [rect, id, glyph] : {std::tuple{minimize, std::string("window:min"), L"–"},
+                                   std::tuple{maximize, std::string("window:max"), maximized ? L"❐" : L"□"},
+                                   std::tuple{close, std::string("window:close"), L"×"}}) {
+        bool hover = hovered(rect);
+        if (hover) ui.fill(rect, id == "window:close" ? palette::DANGER : palette::PANEL_ALT);
+        ui.text(rect, glyph, hover ? palette::TEXT_COLOR : palette::DIM, 14.0f, false,
+                Align::Center, false, false, Align::Center);
+        hit(rect, id);
+    }
+}
+
+void App::drawNav() {
+    Rect nav(0, 58, (float)ui.width(), 34);
+    ui.fill(nav, palette::TOOLBAR);
+    ui.line(0, 91.5f, (float)ui.width(), 91.5f, palette::BORDER, 1.0f);
+
+    float x = 14;
+    auto tab = [&](const std::string& label, bool active, const std::string& id) {
+        float width = ui.textWidth(utf8ToWide(label), 8.6f, true, false) + 20;
+        Rect rect(x, 58, width, 34);
+        const bool hover = hovered(rect);
+        // Web .menu-button.is-active: accent wash + ring, white label. Its
+        // :hover is a panel-hover fill with a hairline-strong frame.
+        if (active) {
+            ui.fill({rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 7}, palette::ACCENT.withAlpha(0.16f), 5.0f);
+            ui.stroke({rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 7}, palette::ACCENT.withAlpha(0.40f), 1.0f, 5.0f);
+        } else if (hover) {
+            ui.fill({rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 7}, palette::PANEL_ALT, 5.0f);
+            ui.stroke({rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 7}, palette::BORDER_STRONG, 1.0f, 5.0f);
+        }
+        ui.text(rect, utf8ToWide(label), (active || hover) ? palette::TEXT_COLOR : palette::DIM,
+                8.6f, true, Align::Center, false, false, Align::Center, palette::uiFont());
+        hit(rect, id);
+        x += width + 1;
+    };
+    tab("RADAR", !split && !pageOnly, "nav:radar");
+    for (int i = 0; i <= 10; ++i) {
+        // SETTINGS is the docked overlay opened by the website's bottom-right
+        // gear, not a workspace page, so it has no nav tab.
+        if (i == 9) continue;
+        tab(navLabel(i), !pageOnly && split && page == i, "nav:page:" + std::to_string(i));
+    }
+
+    // The website's display control has three states: the scope alone, the
+    // scope with a page beside it, and the page alone (radar closed).
+    Rect modes((float)ui.width() - 246, 62, 232, 26);
+    ui.fill(modes, palette::PANEL_SOFT, 5.0f);
+    ui.stroke(modes, palette::BORDER, 1.0f, 5.0f);
+    struct Mode { const wchar_t* label; std::string id; bool active; };
+    const Mode modeList[] = {
+        {L"RADAR", "nav:mode:radar", !split && !pageOnly},
+        {L"SPLIT", "nav:mode:split", split && !pageOnly},
+        {L"PAGE", "nav:mode:page", pageOnly},
+    };
+    float mx = modes.x + 3;
+    for (const auto& mode : modeList) {
+        float mw = (modes.w - 6) / 3.0f;
+        Rect cell(mx, modes.y + 2, mw - 2, modes.h - 4);
+        if (mode.active) {
+            ui.fill(cell, palette::ACCENT.withAlpha(0.20f), 4.0f);
+            ui.stroke(cell, palette::ACCENT.withAlpha(0.45f), 1.0f, 4.0f);
+        } else if (hovered(cell)) {
+            ui.fill(cell, palette::PANEL_ALT, 4.0f);
+            ui.stroke(cell, palette::BORDER_STRONG, 1.0f, 4.0f);
+        }
+        ui.text(cell, mode.label, mode.active ? palette::TEXT_COLOR : palette::DIM, 8.4f, true,
+                Align::Center, false, false, Align::Center, palette::uiFont());
+        hit(cell, mode.id);
+        mx += mw;
+    }
+}
+
+void App::drawScopeBar() {
+    auto snap = snapshot();
+    Rect bar(0, 92, (float)ui.width(), 38);
+    ui.fill(bar, palette::PANEL_SOFT);
+    ui.line(0, 129.5f, (float)ui.width(), 129.5f, palette::BORDER, 1.0f);
+    ui.clip(bar);
+
+    // The full labels need ~1.5 k px once the fixed station/wind/ATIS
+    // readouts are counted. Below that the compact labels fit without the
+    // search box or the right-hand readouts ever colliding.
+    const bool compact = ui.width() < 1520;
+    const float h = 26.0f;
+    const float y = bar.y + 6.0f;
+    float x = 10.0f;
+    auto chip = [&](const std::string& label, const std::string& id, bool active, float width = 0.0f) {
+        if (width <= 0) width = ui.textWidth(utf8ToWide(label), 8.2f, true, true) + (compact ? 14 : 18);
+        Rect rect(x, y, width, h);
+        const bool hover = hovered(rect);
+        if (active) {
+            ui.fill(rect, palette::ACCENT.withAlpha(0.18f), 5.0f);
+            ui.stroke(rect, palette::ACCENT.withAlpha(0.55f), 1.0f, 5.0f);
+        } else if (hover) {
+            ui.fill(rect, palette::PANEL_ALT, 5.0f);
+            ui.stroke(rect, palette::BORDER_STRONG, 1.0f, 5.0f);
+        }
+        ui.text(rect, utf8ToWide(label), active ? palette::TEXT_COLOR : palette::DIM, 8.2f, true,
+                Align::Center, true, false, Align::Center);
+        hit(rect, id);
+        x += width + 2.0f;
+    };
+
+    // Clock: LOCAL / UTC, exactly the website's time button.
+    SYSTEMTIME local{}; GetLocalTime(&local);
+    SYSTEMTIME utc{}; GetSystemTime(&utc);
+    wchar_t clockText[24];
+    if (utcClock) swprintf(clockText, 24, L"%02u:%02u:%02uZ", utc.wHour, utc.wMinute, utc.wSecond);
+    else swprintf(clockText, 24, L"%02u:%02u:%02u", local.wHour, local.wMinute, local.wSecond);
+    chip(utcClock ? "UTC" : "LOCAL", "time:toggle", false);
+    ui.text(Rect(x - 2, y, 70, h), clockText, palette::TEXT_COLOR, 8.6f, false,
+            Align::Leading, true, false, Align::Center);
+    x += 72.0f;
+
+    chip(compact ? "GND A/C" : "GROUND AIRCRAFT", "ground:toggle", showGroundAircraft);
+
+    // Station select. The website's label is part of the menu; the scope no
+    // longer draws a floating airport/range chip of its own.
+    if (!compact) {
+        ui.text(Rect(x, y, 78, h), L"STATION SELECT", palette::FAINT, 6.8f, true,
+                Align::Leading, true, false, Align::Center);
+        x += 80;
+    }
+    const float stationWidth = compact ? 64.0f : 96.0f;
+    Rect station(x, y, stationWidth, h);
+    const bool stationHover = hovered(station);
+    ui.fill(station, airportMenu ? palette::ACCENT.withAlpha(0.20f) : (stationHover ? palette::PANEL_ALT : palette::CONTROL), 5.0f);
+    ui.stroke(station, airportMenu || stationHover ? palette::ACCENT.withAlpha(0.7f) : palette::BORDER, 1.0f, 5.0f);
+    ui.text(Rect(station.x + 8, station.y, station.w - 24, station.h), utf8ToWide(airport),
+            palette::TEXT_COLOR, 9.0f, true, Align::Leading, true, false, Align::Center);
+    ui.text(Rect(station.right() - 18, station.y, 12, station.h), L"▾", palette::ACCENT, 8.0f, false,
+            Align::Center, false, false, Align::Center);
+    hit(station, "airport:menu");
+    x += stationWidth + 2;
+
+    chip("GROUND", "nav:page:2", false);
+    chip("APP Sel", "nav:page:2", false);
+    chip(compact ? "ALL" : "ALL APT", "apts:toggle", showAllAirports);
+    chip(compact ? "ATC" : "ONLINE ATCS", "nav:page:13", false);
+    chip("ATIS", "nav:page:0", page == 0);
+    chip(compact ? "STRIPS" : "ARR / DEP", "nav:page:1", page == 1);
+    chip(compact ? "TRACKED" : "TRACKED", "nav:page:12", false);
+    chip("REPLAY", "nav:page:4", false);
+    chip("FPL", "nav:page:3", false);
+    chip(compact ? "ART" : "SKY ART", "open:skyart", false);
+    chip("CENTRE", "nav:page:11", centreMode);
+    chip("HDG", "hdg:toggle", hdgTool);
+
+    Rect searchBox(x, y, compact ? 118.0f : 168.0f, h);
+    ui.fill(searchBox, palette::FIELD, 5.0f);
+    ui.stroke(searchBox, searchFocus ? palette::ACCENT : palette::BORDER, searchFocus ? 1.3f : 1.0f, 5.0f);
+    ui.text(Rect(searchBox.x + 8, searchBox.y, searchBox.w - 16, searchBox.h),
+            search.empty() ? (compact ? L"Search" : L"Search callsign, type, airport") : utf8ToWide(search),
+            search.empty() ? palette::FAINT : palette::TEXT_COLOR, 8.2f, false,
+            Align::Leading, true, false, Align::Center);
+    hit(searchBox, "field:radar");
+    x += searchBox.w + 3;
+    chip("FIND", "find:callsign", false, 42);
+
+    // Right-hand station readouts: the selected ATIS letter, wind and the
+    // same LIVE / STALE pill the website shows.
+    long long now = (long long)std::chrono::duration_cast<std::chrono::seconds>(
+                        std::chrono::system_clock::now().time_since_epoch()).count();
+    const bool live = snap->dataAt > 0 && now - snap->dataAt <= 15;
+    const std::wstring liveLabel = snap->status.maintenance ? L"MAINT"
+        : snap->status.overloaded ? L"OVERLOAD" : live ? L"LIVE" : (snap->dataAt > 0 ? L"STALE" : L"CONNECTING");
+    const Color liveColor = snap->status.maintenance ? palette::ACCENT
+        : snap->status.overloaded ? palette::DANGER : live ? palette::SUCCESS : palette::WARNING;
+    float right = (float)ui.width() - 10;
+    Rect status(right - 82, y, 82, h);
+    ui.fill(status, palette::CONTROL, 13.0f);
+    ui.stroke(status, palette::BORDER, 1.0f, 13.0f);
+    ui.circle(status.x + 13, status.cy(), 3.2f, liveColor);
+    ui.text(Rect(status.x + 22, status.y, status.w - 26, status.h), liveLabel, liveColor, 7.6f, true,
+            Align::Leading, true, false, Align::Center);
+    hit(status, "nav:page:5");
+    right -= 86;
+
+    // The right-hand readouts only draw when they fit beside the chip strip.
+    // At 1100 px the chips end around x=1005, so the pill is the only readout
+    // that can stay; showing ATIS/wind there used to paint over FIND.
+    auto placeReadout = [&](float width, const std::function<void(Rect)>& paint) {
+        if (right - width < x + 6.0f) return;
+        Rect slot(right - width, y, width, h);
+        paint(slot);
+        right -= width + 4.0f;
+    };
+
+    std::string letter;
+    for (const auto& report : snap->atis) {
+        if (report.airport == airport) { letter = report.letter; break; }
+    }
+    placeReadout(62, [&](Rect atis) {
+        const bool atisHover = hovered(atis);
+        ui.fill(atis, atisHover ? palette::PANEL_ALT : palette::CONTROL, 5.0f);
+        ui.stroke(atis, palette::BORDER, 1.0f, 5.0f);
+        ui.text(Rect(atis.x + 7, atis.y, 30, atis.h), L"ATIS", palette::DIM, 7.2f, true,
+                Align::Leading, true, false, Align::Center);
+        ui.text(Rect(atis.x + 33, atis.y, 24, atis.h), utf8ToWide(letter.empty() ? "—" : letter),
+                palette::ACCENT, 11.0f, true, Align::Center, true, false, Align::Center);
+        hit(atis, "nav:page:0");
+    });
+
+    // Wind, computed exactly like the scope's own airportWind helper: a ground
+    // report within 2 NM wins over any aircraft within 8 NM.
+    int windDir = 0, windSpd = 0;
+    bool windOk = false;
+    if (const AirportPoint* field = findAirport(airport)) {
+        float bestGround = 1e9f, bestAny = 1e9f;
+        for (const auto& ac : snap->aircraft) {
+            if (ac.wind.empty()) continue;
+            const size_t slash = ac.wind.find('/');
+            if (slash == std::string::npos) continue;
+            int dir = 0, spd = 0;
+            try { dir = std::stoi(ac.wind.substr(0, slash)); spd = std::stoi(ac.wind.substr(slash + 1)); } catch (...) { continue; }
+            const float wx = (float)(ac.x - field->x), wy = (float)(ac.y - field->y);
+            const float distance = std::sqrt(wx * wx + wy * wy) / 33.0714286f;
+            if (ac.ground && distance <= 2.0f && distance < bestGround) { bestGround = distance; windDir = dir; windSpd = spd; windOk = true; }
+            if (distance <= 8.0f && distance < bestAny) { bestAny = distance; windDir = dir; windSpd = spd; windOk = true; }
+        }
+    }
+    placeReadout(92, [&](Rect wind) {
+        ui.fill(wind, palette::CONTROL.withAlpha(0.7f), 5.0f);
+        ui.stroke(wind, palette::BORDER, 1.0f, 5.0f);
+        wchar_t windText[24];
+        if (windOk) swprintf(windText, 24, L"W: %03d/%02d", windDir, windSpd);
+        else wcscpy(windText, L"W: No Data");
+        ui.text(wind, windText, palette::DIM, 7.8f, false, Align::Center, true, false, Align::Center);
+    });
+
+    ui.clipPop();
+}
+
+void App::drawAirportMenu(Rect rect) {
+    if (!airportMenu) return;
+    // Click-away layer first, so the list below it wins the reverse hit walk.
+    hit(rect, "airport:menu:close");
+    size_t count = 0;
+    const AirportPoint* airports = airportTable(count);
+    const int columns = 2;
+    const float itemW = 218.0f;
+    const float itemH = 26.0f;
+    const int rows = (int)((count + columns - 1) / columns);
+    Rect panel(12, 134, itemW * columns + 16, rows * itemH + 42);
+    ui.fill(panel, palette::CARD.withAlpha(0.98f), 9.0f);
+    ui.stroke(panel, palette::BORDER_STRONG, 1.0f, 9.0f);
+    ui.text(Rect(panel.x + 12, panel.y + 8, panel.w - 24, 18), L"STATION SELECT", palette::ACCENT, 8.5f, true,
+            Align::Leading, true);
+    for (size_t i = 0; i < count; ++i) {
+        const int col = (int)(i % columns);
+        const int row = (int)(i / columns);
+        Rect item(panel.x + 8 + col * itemW, panel.y + 32 + row * itemH, itemW - 4, itemH - 2);
+        const bool active = airport == airports[i].code;
+        if (active) ui.fill(item, palette::ACCENT.withAlpha(0.16f), 4.0f);
+        else if (hovered(item)) ui.fill(item, palette::PANEL_ALT, 4.0f);
+        ui.text(Rect(item.x + 8, item.y, 52, item.h), utf8ToWide(airports[i].code),
+                active ? palette::ACCENT : palette::TEXT_COLOR, 9.5f, true, Align::Leading, true, false, Align::Center);
+        ui.text(Rect(item.x + 64, item.y, item.w - 70, item.h), utf8ToWide(airports[i].name),
+                active ? palette::TEXT_COLOR : palette::DIM, 8.6f, false, Align::Leading, false, false, Align::Center);
+        hit(item, "airport:" + std::string(airports[i].code));
+    }
+}
+
+void App::drawToasts() {
+    if (toasts.empty()) return;
+    const int toastMode = surfaceMode(4);
+    const bool toastShadow = toastMode == 1 || toastMode == 4;
+    const float width = std::min(320.0f, (float)ui.width() * 0.42f);
+    const float gap = 8.0f;
+    const float padY = 8.8f;      // .55rem
+    const float textX = 12.0f;    // .7rem left padding + border
+    const float textW = std::max(1.0f, width - textX - 34.0f);
+    const float titleSize = 12.0f;
+    const float bodySize = 11.5f;
+    // .scope-toasts sits at top: 4.2rem under the command strip, not in the
+    // bottom-right corner. 132 px is the native header + strip height, so the
+    // first card starts exactly where the website's does.
+    const float safeTop = 132.0f;
+    const float bottomInset = 48.0f;
+
+    struct SizedToast { const ToastCard* card; float titleH; float bodyH; float height; };
+    std::vector<SizedToast> ordered;
+    ordered.reserve(toasts.size());
+    float stackH = 0.0f;
+    for (auto it = toasts.rbegin(); it != toasts.rend(); ++it) {
+        const std::wstring title = utf8ToWide(it->title);
+        const std::wstring body = utf8ToWide(it->text);
+        const float titleH = std::max(13.0f, ui.textHeight(title, textW, titleSize, true, false, true));
+        const float bodyH = body.empty() ? 0.0f : ui.textHeight(body, textW, bodySize, false, false, true);
+        // CSS: padding .55rem top/bottom, line-height 1.25, no fixed height.
+        const float height = std::max(46.0f, padY * 2.0f + titleH + (bodyH > 0 ? 2.0f + bodyH : 0.0f));
+        ordered.push_back({&*it, titleH, bodyH, height});
+        stackH += height + gap;
+    }
+    if (stackH > 0) stackH -= gap;
+
+    auto overlaps = [](const Rect& a, const Rect& b) {
+        const float margin = 8.0f;
+        return a.x < b.right() + margin && b.x - margin < a.right() &&
+               a.y < b.bottom() + margin && b.y - margin < a.bottom();
+    };
+    std::vector<Rect> blockers;
+    if (aircraftPanelRect.valid()) blockers.push_back(aircraftPanelRect);
+    if (settingsOpen && settingsPanelRect.valid()) blockers.push_back(settingsPanelRect);
+    if (chatOpen && chatPanelRect.valid()) blockers.push_back(chatPanelRect);
+    if (notepadOpen && notepadRect.valid()) blockers.push_back(notepadRect);
+    if (split) blockers.push_back({(float)ui.width() * splitRatio, 70.0f,
+                                   (float)ui.width() * (1.0f - splitRatio), (float)ui.height() - 70.0f});
+
+    struct Spot { float x; float y; bool top; };
+    const Spot spots[] = {
+        {(float)ui.width() - width - 16.0f, safeTop, true},
+        {16.0f, safeTop, true},
+        {16.0f, (float)ui.height() - bottomInset - stackH, false},
+    };
+    Spot spot = spots[0];
+    bool free = false;
+    for (const auto& candidate : spots) {
+        if (candidate.y < 80.0f || candidate.y + stackH > ui.height() - 8.0f) continue;
+        const Rect box(candidate.x, candidate.y, width, stackH);
+        bool blocked = false;
+        for (const auto& blocker : blockers) {
+            if (overlaps(box, blocker)) { blocked = true; break; }
+        }
+        if (!blocked) { spot = candidate; free = true; break; }
+    }
+    // Every corner is taken (aircraft panel plus an open side page on a narrow
+    // window). The website raises the stack above the panels rather than hiding
+    // it; we keep top-right and draw last, which is the same result.
+    if (!free) spot = spots[0];
+
+    float y = spot.y;
+    for (auto it = ordered.begin(); it != ordered.end(); ++it) {
+        const ToastCard& card = *it->card;
+        Rect box(spot.x, y, width, it->height);
+        y += it->height + gap;
+        const Color tone = card.tone == 3 ? palette::DANGER : card.tone == 2 ? palette::WARNING
+                         : card.tone == 1 ? palette::SUCCESS : palette::CYAN;
+        ui.fill(box, palette::CARD, 8.0f);
+        ui.stroke(box, card.tone == 3 ? tone.withAlpha(0.55f) : palette::BORDER, 1.0f, 8.0f);
+        // .scope-toast has border-left-width: 4px; the card is neutral, only
+        // that edge carries the tone.
+        ui.fill({box.x, box.y, 4, box.h}, tone, 1.0f);
+        const Rect titleRect(box.x + textX, box.y + padY - 1.0f, textW, it->titleH);
+        const Rect bodyRect(box.x + textX, titleRect.bottom() + 2.0f, textW, it->bodyH);
+        if (toastShadow) {
+            ui.text({titleRect.x, titleRect.y + 1, titleRect.w, titleRect.h}, utf8ToWide(card.title),
+                    Color(0, 0, 0, 0.90f), titleSize, true, Align::Leading, false, true);
+            ui.text({bodyRect.x, bodyRect.y + 1, bodyRect.w, bodyRect.h}, utf8ToWide(card.text),
+                    Color(0, 0, 0, 0.90f), bodySize, false, Align::Leading, false, true);
+        }
+        // .scope-toast__title inherits the card's #e8eef6; only the urgent
+        // siren variant tints its title red.
+        ui.text(titleRect, utf8ToWide(card.title),
+                card.tone == 3 ? tone : palette::TEXT_COLOR, titleSize, true, Align::Leading, false, true);
+        ui.text(bodyRect, utf8ToWide(card.text), palette::TEXT_COLOR,
+                bodySize, false, Align::Leading, false, true);
+        Rect close(box.right() - 28, box.y + 5, 22, 22);
+        const bool closeHover = hovered(close);
+        if (closeHover) ui.fill(close, palette::HOVER, 4.0f);
+        ui.text(close, L"×", closeHover ? palette::TEXT_COLOR : palette::DIM, 13.0f, false,
+                Align::Center, false, false, Align::Center);
+        // Each card closes itself, not whichever card happens to be first in
+        // the queue. The index walks from the newest card backwards.
+        const size_t toastIndex = toasts.size() - 1 - (size_t)(it - ordered.begin());
+        hit(close, "toast:close:" + std::to_string((int)toastIndex));
+    }
+}
+
+namespace {
+const wchar_t* tooltipFor(const std::string& id) {
+    if (id == "time:toggle") return L"Switch the scope clock between local time and UTC";
+    if (id == "ground:toggle") return L"Show or hide aircraft on the ground";
+    if (id == "airport:menu") return L"Choose the radar station";
+    if (id == "apts:toggle") return L"Show every airport on the scope";
+    if (id == "nav:page:0" || id == "atis") return L"ATIS board";
+    if (id == "nav:page:1") return L"Arrivals and departures board";
+    if (id == "nav:page:2") return L"Approaches and ground charts";
+    if (id == "nav:page:3") return L"Flight planner";
+    if (id == "nav:page:4") return L"Replay archive";
+    if (id == "nav:page:5") return L"System status";
+    if (id == "nav:page:11") return L"Centre mode";
+    if (id == "nav:page:12") return L"Most tracked traffic";
+    if (id == "nav:page:13") return L"Online ATCs";
+    if (id == "nav:page:14" || id == "settings:open") return L"Radar settings";
+    if (id == "nav:account") return L"This PC's account and session";
+    if (id == "nav:radar") return L"Back to the scope";
+    if (id == "nav:split") return L"Show the scope and workspace side by side";
+    if (id == "split:drag") return L"Drag to resize the scope and workspace";
+    if (id == "hdg:toggle") return L"Vector tool: click the scope to aim the selected aircraft";
+    if (id == "stats:aircraft") return L"Aircraft in the live feed - open tracked traffic";
+    if (id == "stats:atc") return L"Controllers online - open the ATC list";
+    if (id == "stats:issues") return L"Open maintenance and incidents";
+    if (id == "find:callsign") return L"Find the callsign in the scope search";
+    if (id == "field:radar") return L"Search callsign, aircraft type or airport";
+    if (id == "notepad:toggle") return L"Notepad (Ctrl+N)";
+    if (id == "notepad:close") return L"Close the notepad";
+    if (id == "chat:toggle-open") return L"Community radio chat";
+    if (id == "chat:close") return L"Close chat";
+    if (id == "ac:close") return L"Close the aircraft panel";
+    if (id == "ac:copytag") return L"Copy the callsign";
+    if (id == "open:web") return L"Open the web radar";
+    if (id == "panel:ops-save") return L"Save FL and squawk to the shared flight board";
+    if (id == "status:refresh") return L"Refresh the status feed";
+    if (id == "update:check") return L"Check for a newer build";
+    if (id == "update:download") return L"Download the update in the background";
+    if (id == "settings:reset") return L"Restore the website's suggested settings";
+    if (id.rfind("settings:slide:", 0) == 0) return L"Drag to adjust this value";
+    if (id.rfind("settings:pick:", 0) == 0) return L"Choose an option";
+    if (id.rfind("settings:menu:", 0) == 0) return L"Choose an option";
+    if (id.rfind("plan:fix:", 0) == 0) return L"Add this fix to the flight plan";
+    if (id.rfind("board:row:", 0) == 0) return L"Select this aircraft on the scope";
+    if (id.rfind("replay:", 0) == 0) return L"Replay archive";
+    if (id.rfind("toast:close", 0) == 0) return L"Dismiss this notification";
+    return nullptr;
+}
+} // namespace
+
+void App::drawTooltip() {
+    if (draggingSplit || hdgAim) return;
+    for (auto it = hits.rbegin(); it != hits.rend(); ++it) {
+        if (!it->rect.contains(mouseX, mouseY)) continue;
+        const wchar_t* tip = tooltipFor(it->id);
+        if (!tip) return;
+        const float w = ui.textWidth(tip, 8.2f, false, true) + 16.0f;
+        Rect box(mouseX + 14.0f, mouseY + 18.0f, w, 24.0f);
+        if (box.right() > ui.width() - 8.0f) box.x = mouseX - w - 12.0f;
+        if (box.bottom() > ui.height() - 32.0f) box.y = mouseY - 30.0f;
+        box.x = std::max(8.0f, box.x);
+        box.y = std::max(8.0f, box.y);
+        ui.fill(box, palette::CARD, 6.0f);
+        ui.stroke(box, palette::BORDER_STRONG, 1.0f, 6.0f);
+        ui.text(box, tip, palette::TEXT_COLOR, 8.2f, false, Align::Center, true, false, Align::Center);
+        return;
+    }
+}
+
+void App::drawStatusBar() {
+    auto snap = snapshot();
+    float y = (float)ui.height() - 28;
+    ui.fill({0, y, (float)ui.width(), 28}, palette::TOOLBAR);
+    ui.line(0, y + 0.5f, (float)ui.width(), y + 0.5f, palette::BORDER, 1.0f);
+    long long now = (long long)std::chrono::duration_cast<std::chrono::seconds>(
+                        std::chrono::system_clock::now().time_since_epoch()).count();
+    bool stale = snap->dataAt == 0 || now - snap->dataAt > 4;
+    Color dot = snap->status.maintenance ? palette::ACCENT : stale ? palette::WARNING : palette::SUCCESS;
+    ui.circle(16, y + 14, 3.0f, dot);
+    std::wstring left = snap->signedIn
+        ? (stale ? L"Reconnecting to the live feed" : L"Live feed connected")
+        : L"Signed out";
+    ui.text(Rect(26, y, 240, 28), left, palette::FAINT, 8.2f, false, Align::Leading, true, false, Align::Center);
+
+    // Website layout: the notepad and CHAT sit at the bottom left, the radar
+    // SETTINGS at the bottom right. The title-bar gear is the app's own
+    // settings page. Signed-out windows show none of these: the radar overlays
+    // are not drawn behind the login card, so a visible button would be inert.
+    if (snap->signedIn) {
+        Rect notepad(276, y + 3, 64, 22);
+        const bool noteHover = hovered(notepad);
+        ui.fill(notepad, notepadOpen ? palette::ACCENT.withAlpha(0.22f) : (noteHover ? palette::PANEL_ALT : palette::CONTROL), 4.0f);
+        ui.stroke(notepad, notepadOpen ? palette::ACCENT.withAlpha(0.6f) : palette::BORDER, 1.0f, 4.0f);
+        ui.text(notepad, L"NOTE", notepadOpen ? palette::TEXT_COLOR : palette::DIM, 7.8f, true,
+                Align::Center, false, false, Align::Center);
+        hit(notepad, "notepad:toggle");
+
+        Rect chat(346, y + 3, 62, 22);
+        const bool chatHover = hovered(chat);
+        ui.fill(chat, chatOpen ? palette::ACCENT.withAlpha(0.22f) : (chatHover ? palette::PANEL_ALT : palette::CONTROL), 4.0f);
+        ui.stroke(chat, chatOpen ? palette::ACCENT.withAlpha(0.6f) : palette::BORDER, 1.0f, 4.0f);
+        ui.circle(chat.x + 12, chat.cy(), 2.6f, palette::SUCCESS);
+        ui.text(Rect(chat.x + 20, chat.y, chat.w - 24, chat.h), L"CHAT", palette::TEXT_COLOR, 7.8f, true,
+                Align::Leading, true, false, Align::Center);
+        hit(chat, "nav:page:10");
+
+        // Queue position detector: the same /api-position queue the website shows
+        // in its presence card. It follows the airport you joined, not the scope.
+        if (snap->position.queued) {
+            const std::wstring label = L"QUEUE " + utf8ToWide(snap->position.queueAirport) + L" #" +
+                                       std::to_wstring(snap->position.queueRank);
+            const float width = ui.textWidth(label, 7.8f, true, true) + 22;
+            Rect queue(416, y + 3, width, 22);
+            ui.fill(queue, palette::WARNING.withAlpha(0.14f), 4.0f);
+            ui.stroke(queue, palette::WARNING.withAlpha(0.45f), 1.0f, 4.0f);
+            ui.circle(queue.x + 11, queue.cy(), 2.4f, palette::WARNING);
+            ui.text(Rect(queue.x + 18, queue.y, queue.w - 22, queue.h), label, palette::WARNING, 7.8f, true,
+                    Align::Leading, true, false, Align::Center);
+        }
+    }
+
+    ui.text(Rect(0, y, (float)ui.width(), 28), utf8ToWide(std::string("ATC24 RADAR v") + APP_VERSION_A + "  ·  NATIVE DIRECT2D"),
+            Color(0.95f, 0.95f, 0.98f, 0.28f), 8.2f, false, Align::Center, true, false, Align::Center);
+
+    if (snap->signedIn) {
+        settingsGearRect = {(float)ui.width() - 100, y, 88, 28};
+        Rect settings = settingsGearRect.inset(4.0f, 3.0f, 4.0f, 3.0f);
+        const bool settingsHover = hovered(settings);
+        const bool settingsPressed = mouseDown && settingsHover;
+        ui.fill(settings, settingsPressed ? palette::HOVER : (settingsHover ? palette::PANEL_ALT : palette::CONTROL), 4.0f);
+        ui.stroke(settings, palette::BORDER, 1.0f, 4.0f);
+        Rect settingsCaption = settings;
+        if (settingsPressed) settingsCaption.y += 1.0f;
+        ui.text(settingsCaption, L"⚙ SETTINGS", palette::DIM, 7.6f, true, Align::Center, true, false, Align::Center);
+        hit(settingsGearRect, "settings:open");
+    }
+
+    std::wstring right = L"RPC " + utf8ToWide(rpcStatusLabel()) + L"   ·   " + clockUtc();
+    ui.text(Rect((float)ui.width() - 330, y, 228, 28), right,
+            Color(0.95f, 0.95f, 0.98f, 0.34f), 7.8f, false, Align::Trailing, true, false, Align::Center);
+}
+
+void App::drawBanner(Rect rect) {
+    auto snap = snapshot();
+    Color base;
+    std::string message;
+    std::string action;
+    std::string actionId;
+    if (snap->status.maintenance) {
+        base = Color(0.18f, 0.14f, 0.34f, 1.0f);
+        message = "Maintenance in progress · " + snap->status.label;
+        action = "STATUS";
+        actionId = "nav:page:5";
+    } else if (snap->status.overloaded) {
+        base = Color(0.34f, 0.08f, 0.12f, 1.0f);
+        message = "Our Servers Are overloaded. The radar will recover automatically.";
+        action = "STATUS";
+        actionId = "nav:page:5";
+    } else {
+        base = Color(0.16f, 0.13f, 0.34f, 1.0f);
+        message = "ATC24 Radar v" + snap->update.version + " is available.";
+        action = "INSTALL";
+        actionId = "update:install";
+    }
+    ui.fill(rect, base, 0.0f);
+    ui.line(rect.x, rect.bottom() - 0.5f, rect.right(), rect.bottom() - 0.5f, palette::BORDER_STRONG, 1.0f);
+    ui.circle(rect.x + 22, rect.cy(), 3.5f, base.r > 0.3f ? palette::DANGER : palette::WARNING);
+    ui.text(Rect(rect.x + 36, rect.y, rect.w - 200, rect.h), utf8ToWide(message), palette::TEXT_COLOR, 11.0f,
+            false, Align::Leading, true, false, Align::Center);
+    Rect actionRect(rect.right() - 122, rect.y + 8, 104, 22);
+    button(actionRect, action, actionId, false, true);
+}
+
+void App::drawLogin(Rect rect) {
+    auto snap = snapshot();
+    ui.gradient(rect, palette::ELEVATED, palette::BG, 0.0f);
+
+    // A quiet scope behind the card: range rings plus the cardinal crosshair.
+    // They are decoration only and never touch the form's contrast.
+    for (int i = 1; i <= 4; ++i) {
+        ui.circle(rect.cx(), rect.cy(), 86.0f * i, palette::ACCENT.withAlpha(0.055f), false, 1.0f);
+    }
+    ui.line(rect.cx() - 360, rect.cy(), rect.cx() + 360, rect.cy(), palette::ACCENT.withAlpha(0.035f), 1.0f);
+    ui.line(rect.cx(), rect.cy() - 360, rect.cx(), rect.cy() + 360, palette::ACCENT.withAlpha(0.035f), 1.0f);
+
+    Rect card(rect.cx() - 260, rect.cy() - 215, 520, 430);
+    ui.fill({card.x - 8, card.y - 8, card.w + 16, card.h + 16}, palette::ACCENT.withAlpha(0.035f), 24.0f);
+    ui.fill(card, palette::CARD.withAlpha(0.98f), 18.0f);
+    ui.stroke(card, palette::BORDER_STRONG, 1.0f, 18.0f);
+
+    Rect logo(card.cx() - 118, card.y + 24, 236, 78);
+    ui.drawLogo(logo);
+
+    // One display face, one clear gap. The old Segoe Print title needed more
+    // line height than its 30 px box, so the subtitle printed on top of it.
+    ui.text(Rect(card.x + 32, card.y + 118, card.w - 64, 40), L"ATC24 Radar for Windows",
+            palette::TEXT_COLOR, 27.0f, true, Align::Center, false, false, Align::Leading,
+            palette::headingFont());
+    ui.text(Rect(card.x + 54, card.y + 164, card.w - 108, 38),
+            L"A native scope for PTFS controllers. Sign in with Discord in your browser; the app never sees your password.",
+            palette::DIM, 10.5f, false, Align::Center, false, true, Align::Leading);
+
+    if (snap->restoring) {
+        ui.text(Rect(card.x + 30, card.y + 236, card.w - 60, 24), L"Restoring your session…",
+                palette::CYAN, 12.0f, true, Align::Center, true, false, Align::Center);
+    } else if (snap->loginState == "waiting") {
+        ui.circle(card.cx(), card.y + 240, 12.0f, palette::CYAN.withAlpha(0.16f));
+        ui.circle(card.cx(), card.y + 240, 12.0f, palette::CYAN.withAlpha(0.62f), false, 1.5f);
+        ui.circle(card.cx(), card.y + 240, 3.2f, palette::CYAN);
+        ui.text(Rect(card.x + 40, card.y + 262, card.w - 80, 40),
+                L"Waiting for your browser…\nApprove the device in the page that just opened. If nothing opened, copy the link.",
+                palette::DIM, 10.5f, false, Align::Center, false, true, Align::Leading);
+        const float buttonY = card.y + 320;
+        button(Rect(card.cx() - 199, buttonY, 126, 34), "OPEN AGAIN", "signin:open", false, true);
+        button(Rect(card.cx() - 63, buttonY, 126, 34), "COPY LINK", "signin:copy", false, true);
+        button(Rect(card.cx() + 73, buttonY, 126, 34), "CANCEL", "signin:cancel", false, true);
+    } else {
+        button(Rect(card.cx() - 130, card.y + 238, 260, 42), "SIGN IN WITH DISCORD", "signin", true, false);
+        ui.text(Rect(card.x + 44, card.y + 292, card.w - 88, 34),
+                snap->loginError.empty() ? L"Your browser handles the account. Only a one-time code comes back." : utf8ToWide(snap->loginError),
+                snap->loginError.empty() ? palette::FAINT : palette::DANGER, 9.5f, false, Align::Center, false, true);
+    }
+
+    ui.line(card.x + 40, card.y + 358, card.right() - 40, card.y + 358, palette::BORDER, 1.0f);
+    ui.text(Rect(card.x + 30, card.y + 368, card.w - 60, 16),
+            L"Terms and Privacy apply. Signing in creates a revocable 30-day device session.",
+            Color(0.95f, 0.95f, 0.98f, 0.34f), 8.5f, false, Align::Center, true);
+    Rect privacy(card.x + 40, card.y + 392, card.w - 80, 18);
+    ui.text(privacy, L"atc24radar.atasoft.xyz  ·  Open the web radar instead  →", palette::CYAN.withAlpha(0.75f),
+            9.0f, false, Align::Center, true);
+    hit(privacy, "open:web");
+}
+
+} // namespace atc

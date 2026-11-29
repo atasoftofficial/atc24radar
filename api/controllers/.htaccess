@@ -1,0 +1,33 @@
+# This directory holds internal PHP classes. The public /api/controllers and
+# /api/controllers/ routes belong to ../index.php, but a real directory with
+# the same name made LiteSpeed issue DirectorySlash 301 -> 403 and the child
+# authz rule denied the route before the parent rewrite could run.
+DirectorySlash Off
+Options -Indexes
+<IfModule mod_authz_core.c>
+    Require all granted
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Allow from all
+</IfModule>
+
+# PHP files in this directory are internal implementation, never public
+# endpoints. The front controller requires them by filesystem path.
+<FilesMatch "\.php$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Deny from all
+    </IfModule>
+</FilesMatch>

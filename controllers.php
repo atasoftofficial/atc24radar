@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/inc/auth/api-guard.php';
 // ATASOFT ATC24 Radar - Online Controllers endpoint.
 //
 // Fetches online controller positions from AWDEV API (GET /controllers).
@@ -6,6 +7,7 @@
 // Uses file locking and fallback to stale cache on network failure.
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 require_once __DIR__ . '/inc/upstream.php';
 
 const UPSTREAM_URL  = 'https://ws.awdevsoftware.org/controllers';

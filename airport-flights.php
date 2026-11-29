@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/inc/auth/api-guard.php';
 // ATASOFT ATC24 Radar - Airport Flights endpoint (Departures / Arrivals).
 //
 // Fetches airport departure or arrival flights from AWDEV API (/dep/{ICAO} or /arr/{ICAO}).
@@ -7,6 +8,7 @@
 // Uses file locking and fallback to stale cache on network failure.
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 require_once __DIR__ . '/inc/upstream.php';
 
 $airport = strtoupper(trim($_GET['airport'] ?? ''));

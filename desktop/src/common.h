@@ -1,0 +1,180 @@
+#pragma once
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <winhttp.h>
+#include <wincrypt.h>
+#include <bcrypt.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+#pragma comment(lib, "winhttp.lib")
+#pragma comment(lib, "crypt32.lib")
+#pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "shlwapi.lib")
+#pragma comment(lib, "ole32.lib")
+
+namespace atc {
+
+constexpr const wchar_t* APP_NAME = L"ATC24 Radar";
+constexpr const wchar_t* APP_VERSION = L"8.4.3";
+constexpr const wchar_t* APP_PUBLISHER = L"ATASOFT";
+constexpr const char* APP_VERSION_A = "8.4.3";
+constexpr const wchar_t* DEFAULT_ORIGIN = L"https://atc24radar.atasoft.xyz";
+constexpr const wchar_t* DOWNLOAD_URL = L"https://atc24radar.atasoft.xyz/download/latest-version";
+constexpr const wchar_t* PROTOCOL = L"atc24radar";
+
+std::wstring utf8ToWide(const std::string& value);
+std::string wideToUtf8(const std::wstring& value);
+std::string trim(std::string value);
+std::string lower(std::string value);
+std::string upper(std::string value);
+// Same key the shared flight board uses: upper case, whitespace/_/- runs
+// collapsed to one dash, ends trimmed.
+std::string boardKey(std::string value);
+std::vector<std::string> split(const std::string& value, char sep);
+std::string urlEncode(const std::string& value);
+std::wstring formatBytes(uint64_t bytes);
+std::string isoUtcNow();
+
+// ---------------------------------------------------------------------------
+// Minimal JSON DOM. The public API returns a few kB of well-formed JSON, so a
+// focused parser is preferable to a heavyweight third-party dependency in an
+// unsigned desktop binary.
+// ---------------------------------------------------------------------------
+struct J {
+    enum class Type { Null, Bool, Number, String, Array, Object };
+    Type type = Type::Null;
+    bool boolean = false;
+    double number = 0.0;
+    std::string text;
+    std::vector<J> items;
+    std::vector<std::pair<std::string, J>> fields;
+
+    bool isNull() const { return type == Type::Null; }
+    bool isObject() const { return type == Type::Object; }
+    bool isArray() const { return type == Type::Array; }
+    bool isString() const { return type == Type::String; }
+    bool isNumber() const { return type == Type::Number; }
+    size_t size() const { return type == Type::Array ? items.size() : fields.size(); }
+
+    const J& operator[](const std::string& key) const;
+    const J& operator[](size_t index) const;
+    const J& at(const std::string& key) const { return (*this)[key]; }
+    bool has(const std::string& key) const;
+    std::string str(const std::string& fallback = "") const {
+        return type == Type::String ? text : fallback;
+    }
+    double num(double fallback = 0.0) const {
+        return type == Type::Number ? number : fallback;
+    }
+    int integer(int fallback = 0) const {
+        return type == Type::Number ? static_cast<int>(number) : fallback;
+    }
+    bool flag(bool fallback = false) const {
+        return type == Type::Bool ? boolean : fallback;
+    }
+
+    static J parse(const std::string& body, bool* ok = nullptr);
+};
+
+// ---------------------------------------------------------------------------
+// HTTP (WinHTTP). Certificate validation stays on and redirects are refused:
+// every endpoint this client uses is a fixed HTTPS URL that never redirects.
+// ---------------------------------------------------------------------------
+struct HttpResponse {
+    int status = 0;
+    std::string body;
+    std::wstring error;
+
+    bool ok() const { return status >= 200 && status < 300; }
+    J json() const { return J::parse(body); }
+};
+
+HttpResponse httpRequest(const std::wstring& method, const std::wstring& url,
+                         const std::string& body = {}, const std::string& cookie = {},
+                         const std::string& bearer = {}, int timeoutMs = 20000,
+                         const std::string& extraHeaders = {});
+
+inline HttpResponse httpGet(const std::wstring& url, const std::string& cookie = {}, int timeoutMs = 20000) {
+    return httpRequest(L"GET", url, {}, cookie, {}, timeoutMs);
+}
+// Reads that need the paired desktop session even when the host strips a
+// manual Cookie header. Mirrors httpGet's argument order, with the bearer
+// token explicit so an ordinary public read cannot accidentally send it.
+inline HttpResponse httpGetAuth(const std::wstring& url, const std::string& cookie,
+                                const std::string& bearer, int timeoutMs = 20000) {
+    return httpRequest(L"GET", url, {}, cookie, bearer, timeoutMs);
+}
+inline HttpResponse httpPost(const std::wstring& url, const std::string& body,
+                             const std::string& cookie = {}, const std::string& bearer = {},
+                             int timeoutMs = 20000, const std::string& extraHeaders = {}) {
+    return httpRequest(L"POST", url, body, cookie, bearer, timeoutMs, extraHeaders);
+}
+
+using DownloadProgress = std::function<void(uint64_t received, uint64_t total)>;
+bool httpDownload(const std::wstring& url, const std::wstring& filePath,
+                  DownloadProgress progress, std::wstring& error, int timeoutMs = 120000);
+
+// ---------------------------------------------------------------------------
+// Crypto and storage
+// ---------------------------------------------------------------------------
+std::string sha256Hex(const std::string& data);
+std::string sha256FileHex(const std::wstring& path);
+std::string randomHex(size_t bytes);
+bool constantTimeEqual(const std::string& a, const std::string& b);
+std::string dpapiProtect(const std::string& plain, const std::string& entropy);
+std::optional<std::string> dpapiUnprotect(const std::string& cipher, const std::string& entropy);
+
+bool readFile(const std::wstring& path, std::string& out);
+bool writeFileAtomic(const std::wstring& path, const std::string& data);
+bool fileExists(const std::wstring& path);
+uint64_t fileSize(const std::wstring& path);
+std::wstring appDir();
+std::wstring dataDir();
+std::wstring joinPath(const std::wstring& a, const std::wstring& b);
+std::wstring exePath();
+std::wstring knownFolder(REFKNOWNFOLDERID id);
+std::wstring defaultInstallDir();
+
+std::wstring regGetString(HKEY root, const std::wstring& key, const std::wstring& name);
+bool regSetString(HKEY root, const std::wstring& key, const std::wstring& name, const std::wstring& value);
+bool regDeleteTree(HKEY root, const std::wstring& key);
+bool registerProtocol(const std::wstring& exe);
+bool openUrl(const std::wstring& url);
+void openPath(const std::wstring& path);
+bool launchProcess(const std::wstring& exe, const std::wstring& args, bool elevated = false);
+void createShortcut(const std::wstring& linkPath, const std::wstring& target,
+                    const std::wstring& args, const std::wstring& iconPath,
+                    const std::wstring& description, const std::wstring& workingDir);
+
+std::string deviceName();
+std::string machineId();
+
+void debugLog(const std::string& line);
+std::wstring appDataFile(const std::wstring& name);
+
+// Single-instance helper: returns an existing window for the class, or nullptr.
+HWND findOtherInstance(const wchar_t* windowClass);
+
+} // namespace atc

@@ -1,0 +1,4371 @@
+#include "app.h"
+#include "airline_data.h"
+#include "map_data.h"
+
+#include <cmath>
+#include "flightplan.h"
+#include "presence.h"
+#include "runway_data.h"
+
+#include <dwmapi.h>
+#include <windowsx.h>
+#include <sapi.h>
+
+#include <cmath>
+#include <condition_variable>
+#include <ctime>
+#include <mutex>
+#include <random>
+#include <regex>
+#include <sstream>
+#include <vector>
+
+#pragma comment(lib, "dwmapi.lib")
+
+namespace atc {
+
+namespace {
+constexpr wchar_t CLASS_NAME[] = L"ATC24RadarMainWindow";
+constexpr UINT WM_APP_STATE = WM_APP + 1;
+constexpr UINT WM_APP_AUTH_URL = WM_APP + 2;
+constexpr int TIMER_TICK = 1;
+constexpr int TIMER_FRAME = 2;
+
+App* g_app = nullptr;
+constexpr wchar_t PREFS_KEY[] = L"Software\\ATASOFT\\ATC24 Radar";
+
+
+// ---------------------------------------------------------------------------
+// Robotic voice: the website uses speechSynthesis with Microsoft David (US
+// male), rate 0.84 and a flat pitch. PowerShell per sentence could not keep
+// the same voice, took seconds to start, and sometimes lost a sentence when
+// two alerts fired together. A single SAPI worker owns one ISpVoice for the
+// life of the process and speaks queued sentences sequentially, so every
+// announcement sounds the same and nothing waits on the UI thread.
+// ---------------------------------------------------------------------------
+std::mutex g_voiceMutex;
+std::condition_variable g_voiceCv;
+std::deque<std::pair<std::wstring, int>> g_voiceQueue;
+bool g_voiceStarted = false;
+
+ISpObjectToken* pickRobotVoice() {
+    ISpObjectTokenCategory* category = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_SpObjectTokenCategory, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_ISpObjectTokenCategory, (void**)&category)) || !category) {
+        return nullptr;
+    }
+    ISpObjectToken* selected = nullptr;
+    if (SUCCEEDED(category->SetId(SPCAT_VOICES, FALSE))) {
+        IEnumSpObjectTokens* tokens = nullptr;
+        if (SUCCEEDED(category->EnumTokens(nullptr, nullptr, &tokens)) && tokens) {
+            const wchar_t* preferred[] = {L"David", L"Guy", L"Mark", L"Christopher", L"Eric"};
+            ISpObjectToken* fallback = nullptr;
+            ULONG count = 0;
+            tokens->GetCount(&count);
+            for (ULONG i = 0; i < count; ++i) {
+                ISpObjectToken* token = nullptr;
+                if (FAILED(tokens->Item(i, &token)) || !token) continue;
+                LPWSTR description = nullptr;
+                if (FAILED(token->GetStringValue(nullptr, &description)) || !description) {
+                    token->Release();
+                    continue;
+                }
+                const bool english = wcsstr(description, L"English") != nullptr ||
+                                     wcsstr(description, L"en-US") != nullptr;
+                if (!selected && english) {
+                    for (const wchar_t* name : preferred) {
+                        if (wcsstr(description, name)) { selected = token; break; }
+                    }
+                }
+                if (!fallback && english) fallback = token;
+                CoTaskMemFree(description);
+                if (selected == token) break;
+                token->Release();
+            }
+            if (!selected && fallback) selected = fallback;
+            if (fallback && fallback != selected) fallback->Release();
+            tokens->Release();
+        }
+    }
+    category->Release();
+    return selected;
+}
+
+void voiceWorker() {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    ISpVoice* voice = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_INPROC_SERVER,
+                                   IID_ISpVoice, (void**)&voice)) && voice) {
+        if (ISpObjectToken* token = pickRobotVoice()) {
+            voice->SetVoice(token);
+            token->Release();
+        }
+        // Browser VOICE_RATE 0.84 maps to SAPI -1 (its slower step); David is
+        // already the flat, synthetic delivery the website prefers.
+        voice->SetRate(-1);
+    }
+    for (;;) {
+        std::pair<std::wstring, int> item;
+        {
+            std::unique_lock<std::mutex> lock(g_voiceMutex);
+            g_voiceCv.wait(lock, [] { return !g_voiceQueue.empty(); });
+            item = std::move(g_voiceQueue.front());
+            g_voiceQueue.pop_front();
+        }
+        if (!voice || item.first.empty()) continue;
+        voice->SetVolume((USHORT)std::clamp(item.second, 0, 100));
+        voice->Speak(item.first.c_str(), SPF_DEFAULT, nullptr);
+    }
+}
+// Port of src/airlineSpeech.js, scoped to what the desktop voice announces:
+// a callsign is the airline's radio name plus a digit-by-digit flight number,
+// and an unknown three-letter designator is read in the NATO alphabet. The
+// airline registry is the same CallsignMap/AirlineMap data the radar already
+// uses for the tag's ICAO callsign.
+std::string natoLetter(char c) {
+    switch (std::toupper((unsigned char)c)) {
+        case 'A': return "Alpha"; case 'B': return "Bravo"; case 'C': return "Charlie";
+        case 'D': return "Delta"; case 'E': return "Echo"; case 'F': return "Foxtrot";
+        case 'G': return "Golf"; case 'H': return "Hotel"; case 'I': return "India";
+        case 'J': return "Juliett"; case 'K': return "Kilo"; case 'L': return "Lima";
+        case 'M': return "Mike"; case 'N': return "November"; case 'O': return "Oscar";
+        case 'P': return "Papa"; case 'Q': return "Quebec"; case 'R': return "Romeo";
+        case 'S': return "Sierra"; case 'T': return "Tango"; case 'U': return "Uniform";
+        case 'V': return "Victor"; case 'W': return "Whiskey"; case 'X': return "X-ray";
+        case 'Y': return "Yankee"; case 'Z': return "Zulu";
+        default: return std::string(1, c);
+    }
+}
+
+std::string spokenDigits(const std::string& value) {
+    static const char* words[] = {"zero", "one", "two", "three", "four",
+                                  "five", "six", "seven", "eight", "nine"};
+    std::string out;
+    for (char c : value) {
+        if (!std::isdigit((unsigned char)c)) continue;
+        if (!out.empty()) out += ' ';
+        out += words[c - '0'];
+    }
+    return out;
+}
+
+std::string spokenCallsign(const Aircraft& ac) {
+    // The feed key is "Carrier-1234"; the carrier maps to the ICAO designator
+    // and the radio name through the same generated airline table the tag uses.
+    const std::string carrier = ac.key.substr(0, ac.key.find('-'));
+    const size_t dash = ac.key.find('-');
+    const std::string number = dash == std::string::npos ? std::string() : ac.key.substr(dash + 1);
+    std::string icao = airlinedata::icaoFor(carrier.c_str());
+    if (icao.empty()) icao = ac.callsign.substr(0, std::min<size_t>(3, ac.callsign.size()));
+    std::string name = airlinedata::nameFor(carrier.c_str());
+    std::string spoken;
+    if (!name.empty()) {
+        spoken = name;
+    } else {
+        for (char c : icao) {
+            if (!spoken.empty()) spoken += ' ';
+            spoken += natoLetter(c);
+        }
+    }
+    const std::string digits = spokenDigits(number);
+    if (!digits.empty()) spoken += " " + digits;
+    return spoken.empty() ? ac.callsign : spoken;
+}
+
+// The browser's spokenLabel() reads the published airport name (Rockford),
+// not the four-letter station code, and spells an unknown code in the NATO
+// alphabet. The Windows voice used to say "I R F D airspace", which is the
+// most obvious difference from the website readback.
+// ATIS Generator wind: same source the website's generateATIS() reads. The
+// feed carries wind only on aircraft, so use a ground reading within 2 NM
+// first, then any aircraft within 8 NM of the field.
+bool atisWindFor(const Snapshot& snap, const std::string& code, int& dir, int& spd) {
+    const AirportPoint* field = findAirport(code);
+    if (!field) return false;
+    float bestGround = 1e9f, bestAny = 1e9f;
+    bool groundOk = false, anyOk = false;
+    int groundDir = 0, groundSpd = 0, anyDir = 0, anySpd = 0;
+    for (const auto& ac : snap.aircraft) {
+        if (ac.wind.empty()) continue;
+        const size_t slash = ac.wind.find('/');
+        if (slash == std::string::npos) continue;
+        int d = 0, s = 0;
+        try { d = std::stoi(ac.wind.substr(0, slash)); s = std::stoi(ac.wind.substr(slash + 1)); }
+        catch (...) { continue; }
+        const float dx = (float)(ac.x - field->x), dy = (float)(ac.y - field->y);
+        const float distance = std::sqrt(dx * dx + dy * dy) / 33.0714286f;
+        if (ac.ground && distance <= 2.0f && distance < bestGround) {
+            bestGround = distance; groundOk = true; groundDir = d; groundSpd = s;
+        }
+        if (distance <= 8.0f && distance < bestAny) {
+            bestAny = distance; anyOk = true; anyDir = d; anySpd = s;
+        }
+    }
+    if (groundOk) { dir = groundDir; spd = groundSpd; return true; }
+    if (anyOk) { dir = anyDir; spd = anySpd; return true; }
+    return false;
+}
+
+std::string atisChartsPath(const std::string& code) {
+    static const std::pair<const char*, const char*> paths[] = {
+        {"IRFD", "Rockford/Greater%20Rockford"}, {"IMLR", "Rockford/Mellor"},
+        {"IGAR", "Rockford/Air%20Base%20Garry"}, {"IBLT", "Rockford/Boltic%20Airfield"},
+        {"ILAR", "Cyprus/Larnaca"}, {"IPAP", "Cyprus/Paphos"},
+        {"IIAB", "Cyprus/McConnell"}, {"IHEN", "Cyprus/Henstridge"},
+        {"IBAR", "Cyprus/Barra"}, {"IZOL", "Izolirani/Izolirani"},
+        {"IJAF", "Izolirani/AL%20Najaf"}, {"ISCM", "Izolirani/RAF%20Scampton"},
+        {"ITKO", "Orenji/Tokyo"}, {"IDCS", "Orenji/Saba"},
+        {"IPPH", "Perth/Perth"}, {"ILKL", "Perth/Lukla"},
+        {"IBTH", "Saint%20Barthelemy/Saint%20Barthelemy"},
+        {"ISKP", "Skopelos/Skopelos%20Airfield"},
+        {"IGRV", "Grindavik/Grindavik"}, {"ISAU", "Sauthemptona/Sauthemptona"},
+    };
+    for (const auto& path : paths) if (code == path.first) return path.second;
+    return {};
+}
+
+std::string spokenField(const std::string& code) {
+    if (const AirportPoint* field = findAirport(code)) {
+        if (field->name && *field->name) return field->name;
+    }
+    std::string out;
+    for (char c : code) {
+        if (!out.empty()) out += ' ';
+        out += natoLetter(c);
+    }
+    return out.empty() ? code : out;
+}
+
+std::string fieldForCentre(const std::string& code, const std::string& currentStation);
+
+// src/voice.js spokenLabel() reads a controller seat as "Rockford Tower".
+// The native claim card stores IRFD_TWR, so expand the suffix rather than
+// saying the underscore; a centre code resolves to the field it covers.
+std::string spokenPosition(const std::string& label, const std::string& currentStation) {
+    const size_t underscore = label.find('_');
+    if (underscore == std::string::npos) {
+        // A centre queue label is the bare centre code (IRCC), not a field
+        // code; read it as the field it covers, then "Center".
+        if (label.size() == 4 && label.substr(2) == "CC") {
+            const std::string field = fieldForCentre(label, currentStation);
+            if (!field.empty()) return spokenField(field) + " Center";
+        }
+        return spokenField(label);
+    }
+    std::string out = spokenField(label.substr(0, underscore));
+    const std::string role = label.substr(underscore + 1);
+    if (role == "CTR") {
+        const std::string field = fieldForCentre(label.substr(0, underscore), currentStation);
+        if (!field.empty()) out = spokenField(field);
+        out += " Center";
+    } else if (role == "TWR") out += " Tower";
+    else if (role == "GND") out += " Ground";
+    else if (role == "APP") out += " Approach";
+    else if (role == "DEL") out += " Delivery";
+    else if (!role.empty()) out += " " + role;
+    return out;
+}
+
+std::string summariseCallsigns(const std::vector<std::string>& callsigns) {
+    const size_t shown = std::min<size_t>(4, callsigns.size());
+    std::string out;
+    for (size_t i = 0; i < shown; ++i) {
+        if (!out.empty()) out += ", ";
+        out += callsigns[i];
+    }
+    if (callsigns.size() > shown) out += " +" + std::to_string(callsigns.size() - shown) + " more";
+    return out;
+}
+
+// src/voice.js ordinal(): 1st, 2nd, 3rd, 4th ... 11th, not 11st.
+std::string ordinal(int value) {
+    const int lastTwo = value % 100;
+    const int last = value % 10;
+    const char* suffix = "th";
+    if (lastTwo < 11 || lastTwo > 13) {
+        if (last == 1) suffix = "st";
+        else if (last == 2) suffix = "nd";
+        else if (last == 3) suffix = "rd";
+    }
+    return std::to_string(value) + suffix;
+}
+
+// src/positionClaim.js airspaceFieldFor(): the online list publishes a centre
+// under its own code (IRCC over IRFD, IBCC over IBTH), so comparing that code
+// to the selected field would hide every centre controller. The explicit
+// exceptions are the same ones the website pins.
+std::string fieldForCentre(const std::string& code, const std::string& currentStation) {
+    static const std::pair<const char*, const char*> overrides[] = {
+        {"IOCC", "ITKO"}, {"IBCC", "IBTH"}, {"IPCC", "IPPH"}, {"IGCC", "IGRV"},
+    };
+    const std::string station = upper(code);
+    if (station.empty()) return {};
+    if (findAirport(station)) return station;
+    for (const auto& entry : overrides) {
+        if (station == entry.first) return entry.second;
+    }
+    if (station.size() != 4 || station.substr(2) != "CC") return {};
+    const std::string prefix = station.substr(0, 2);
+    std::string best;
+    size_t count = 0;
+    const AirportPoint* airports = airportTable(count);
+    for (size_t i = 0; i < count; ++i) {
+        const std::string field = airports[i].code;
+        if (field.size() != 4 || field.substr(0, 2) != prefix) continue;
+        if (field == currentStation) return field;
+        if (best.empty() || field < best) best = field;
+    }
+    return best;
+}
+
+// Port of src/approachAtis.js. The browser reads the published ARR/DEP runway
+// sections instead of guessing from the first runway number anywhere in the
+// report; that is why "DEP RWY 8 ARR RWY 26" never selects 26 as a departure.
+std::string atisReportText(const AtisReport& report) {
+    std::string raw = report.content;
+    for (const auto& line : report.lines) {
+        raw += "\n";
+        raw += line;
+    }
+    return upper(raw);
+}
+
+std::string atisRunwaySection(const std::string& raw, bool arrival) {
+    const std::regex start(arrival ? "\\bARR(?:IVAL|IVALS)?\\b" : "\\bDEP(?:ARTURE|ARTURES)?\\b");
+    const std::regex other(arrival ? "\\bDEP(?:ARTURE|ARTURES)?\\b" : "\\bARR(?:IVAL|IVALS)?\\b");
+    std::istringstream stream(raw);
+    std::string line;
+    while (std::getline(stream, line)) {
+        std::smatch match;
+        if (!std::regex_search(line, match, start)) continue;
+        std::string rest = line.substr((size_t)match.position() + (size_t)match.length());
+        std::smatch cut;
+        if (std::regex_search(rest, cut, other)) rest = rest.substr(0, (size_t)cut.position());
+        size_t p = rest.find_first_not_of(" \t");
+        if (p == std::string::npos) return {};
+        rest = rest.substr(p);
+        static const std::regex prefix("^(?:RWYS?|RUNWAYS?)\\b");
+        rest = std::regex_replace(rest, prefix, "");
+        return rest;
+    }
+    return {};
+}
+
+std::vector<std::string> atisRunwaysIn(const std::string& section) {
+    std::vector<std::string> result;
+    std::string cleaned = section;
+    for (char& c : cleaned) {
+        if (c == ',' || c == '/' || c == '&' || c == '+') c = ' ';
+    }
+    std::istringstream stream(cleaned);
+    std::string token;
+    static const std::regex runwayPattern("^(?:RWY)?(0?[1-9]|[12][0-9]|3[0-6])([LCR])?$");
+    while (stream >> token) {
+        std::string normalized;
+        for (char c : token) {
+            if (std::isalnum((unsigned char)c)) normalized.push_back(c);
+        }
+        if (normalized.empty()) continue;
+        std::smatch match;
+        if (std::regex_match(normalized, match, runwayPattern)) {
+            std::string runway = std::to_string(std::stoi(match[1].str()));
+            if (match[2].matched) runway += match[2].str();
+            if (std::find(result.begin(), result.end(), runway) == result.end()) result.push_back(runway);
+            if (result.size() >= 4) break;
+            continue;
+        }
+        if (normalized == "AND" || normalized == "RWY" || normalized == "RWYS" ||
+            normalized == "RUNWAY" || normalized == "RUNWAYS") continue;
+        break;
+    }
+    return result;
+}
+
+// 0 = no cue, 1 = instrument, 2 = visual. Mirrors atisApproachCue().
+int atisApproachCue(const std::string& raw) {
+    static const std::regex instrument("\\b(ILS|LOC|LOCALIZER|RNAV|RNP|INSTRUMENT|IAP)\\b");
+    static const std::regex visual("\\b(VISUAL|VFR)\\b");
+    if (std::regex_search(raw, instrument)) return 1;
+    if (std::regex_search(raw, visual)) return 2;
+    return 0;
+}
+
+void copyToClipboard(const std::wstring& value) {
+    if (!OpenClipboard(nullptr)) return;
+    EmptyClipboard();
+    size_t bytes = (value.size() + 1) * sizeof(wchar_t);
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (memory) {
+        void* target = GlobalLock(memory);
+        if (target) {
+            memcpy(target, value.c_str(), bytes);
+            GlobalUnlock(memory);
+            SetClipboardData(CF_UNICODETEXT, memory);
+        }
+    }
+    CloseClipboard();
+}
+
+// A downloaded build lives next to the app's data, not in Program Files:
+// the updater writes the changed files and a ready.json marker there, and the
+// app only offers Install once that marker exists. Installing is still a
+// separate click; nothing here replaces files on its own.
+std::wstring updateStagingDir(const std::string& version) {
+    return joinPath(joinPath(dataDir(), L"updates"), utf8ToWide(version));
+}
+
+bool updateIsReady(const std::string& version) {
+    return !version.empty() && fileExists(joinPath(updateStagingDir(version), L"ready.json"));
+}
+
+bool startUpdater(const std::wstring& args) {
+    std::wstring updater = joinPath(appDir(), L"ATC24RadarUpdater.exe");
+    return fileExists(updater) && launchProcess(updater, args, false);
+}
+} // namespace
+
+void App::create(HWND window) {
+    hwnd = window;
+    if (!ui.init(window)) {
+        MessageBoxW(window, L"Direct2D could not be initialized. Windows 10 or later is required.",
+                    L"ATC24 Radar", MB_ICONERROR);
+        return;
+    }
+    // Appearance is a user setting, not a build-time choice: read it once at
+    // startup (gold transparent is the suggested default for a new install).
+    std::wstring savedTheme = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Theme");
+    if (!savedTheme.empty()) {
+        try { theme = std::clamp(std::stoi(savedTheme), 0, 4); } catch (...) { theme = 4; }
+    }
+    std::wstring savedSplit = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Split");
+    split = savedSplit == L"1";
+    pageOnly = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"PageOnly") == L"1";
+    if (pageOnly) split = true;
+    std::wstring savedRatio = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"SplitRatio");
+    if (!savedRatio.empty()) {
+        try { splitRatio = std::clamp(std::stof(savedRatio), 0.22f, 0.68f); } catch (...) {}
+    }
+    backgroundUpdates = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"BackgroundUpdates") == L"1";
+    loadUiPrefs();
+    palette::apply(surfaceMode(1));
+    registerProtocol(exePath());
+    rpcClientId = desktopDiscordClientId();
+    if (rpcClientId.empty()) rpcStatus = "not configured";
+    startWorker();
+    SetTimer(window, TIMER_TICK, 120, nullptr);
+    // The feed only changes once a second; the scope still has to glide at a
+    // screen refresh rate, which is what this timer is for.
+    SetTimer(window, TIMER_FRAME, 16, nullptr);
+
+    // The updater is a separate process by design. If it is already running its
+    // own single-instance guard keeps this launch cheap.
+    std::wstring updater = joinPath(appDir(), L"ATC24RadarUpdater.exe");
+    if (fileExists(updater)) {
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        std::wstring command = L"\"" + updater + L"\" --background";
+        if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                           appDir().c_str(), &startup, &process)) {
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+        }
+    }
+}
+
+void App::shutdown() {
+    // Persist the local-only surfaces (notepad, station, split) before the
+    // window and its worker are torn down. Every interactive setting already
+    // saves on change; this catches text still in the notepad when the app is
+    // closed with the window button.
+    saveUiPrefs();
+    running = false;
+    {
+        std::lock_guard<std::mutex> lock(commandMutex);
+        commands.clear();
+    }
+    if (worker.joinable()) worker.join();
+    if (rpc) {
+        rpc->stop();
+        delete rpc;
+        rpc = nullptr;
+    }
+    ui.shutdown();
+}
+
+void App::postCommand(const std::string& command) {
+    {
+        std::lock_guard<std::mutex> lock(commandMutex);
+        commands.push_back(command);
+    }
+}
+
+void App::startWorker() {
+    worker = std::thread([this] {
+        Snapshot work;
+        work.user = client.user;
+        work.signedIn = client.signedIn;
+        work.position = client.position;
+        work.restoring = client.signedIn;
+        work.loginState = client.signedIn ? "idle" : "signed_out";
+        publish(work);
+
+        bool restored = false;
+        bool loginPending = false;
+        auto nextLoginPoll = std::chrono::steady_clock::now();
+        auto nextData = std::chrono::steady_clock::now();
+        auto nextAtis = std::chrono::steady_clock::now();
+        auto nextControllers = std::chrono::steady_clock::now();
+        auto nextTracked = std::chrono::steady_clock::now();
+        auto nextBoard = std::chrono::steady_clock::now();
+        auto nextStatus = std::chrono::steady_clock::now();
+        auto nextPosition = std::chrono::steady_clock::now();
+        auto nextUpdate = std::chrono::steady_clock::now();
+        auto loginStarted = std::chrono::steady_clock::now();
+        auto lastPublish = std::chrono::steady_clock::now();
+        // src/main.js DATA_POLL_*: 1 s while healthy, 2 s after the first
+        // failure, 3 s after three; 30 clean slow cycles recover to 1 s.
+        auto dataDelay = std::chrono::milliseconds(1000);
+        int dataOkStreak = 0;
+        int dataErrorStreak = 0;
+        bool dataHidden = false;
+
+        auto persistUser = [&] {
+            loginBusy = false;
+            work.signedIn = client.signedIn;
+            work.user = client.user;
+            work.position = client.position;
+            work.loginState = client.signedIn ? "idle" : "signed_out";
+            work.authUrl.clear();
+            work.loginError.clear();
+            publish(work);
+        };
+
+        auto downloadStarted = std::chrono::steady_clock::now();
+        auto nextReadyPoll = std::chrono::steady_clock::now();
+        auto beginDownload = [&] {
+            if (work.update.version.empty()) return;
+            if (startUpdater(L"--download")) {
+                work.updateDownloading = true;
+                work.updateDownloaded = false;
+                downloadStarted = std::chrono::steady_clock::now();
+            }
+        };
+        auto refreshUpdate = [&] {
+            auto result = client.fetchUpdate();
+            if (!result.ok) return;
+            const bool sameDownload = work.updateDownloading && work.update.version == result.value.version;
+            work.update = result.value;
+            work.updateCheckedAt = (long long)time(nullptr);
+            if (sameDownload) return;
+            work.updateDownloading = false;
+            work.updateDownloaded = false;
+            if (!work.update.available) return;
+            if (updateIsReady(work.update.version)) {
+                work.updateDownloaded = true;
+            } else if (backgroundUpdates.load()) {
+                beginDownload();
+            }
+        };
+
+        while (running) {
+            auto now = std::chrono::steady_clock::now();
+
+            if (!restored) {
+                restored = true;
+                if (client.signedIn) {
+                    auto result = client.restore();
+                    if (result.ok) {
+                        work.signedIn = true;
+                        work.user = client.user;
+                        work.position = client.position;
+                        work.sessionError.clear();
+                        work.loginState = "idle";
+                    } else if (result.status == 401 || result.status == 403) {
+                        work.signedIn = false;
+                        work.loginState = result.status == 401 ? "signed_out" : "error";
+                        work.loginError = result.error;
+                        work.sessionError = result.error;
+                    } else {
+                        // Offline is not the same as signed out; keep the token
+                        // and let the next poll recover.
+                        work.signedIn = client.signedIn;
+                        work.sessionError = result.error;
+                    }
+                }
+                work.restoring = false;
+                publish(work);
+                nextData = now;
+                nextAtis = now;
+                nextControllers = now;
+                nextBoard = now;
+                nextStatus = now;
+                nextPosition = now;
+                nextUpdate = now;
+            }
+
+            std::string command;
+            {
+                std::lock_guard<std::mutex> lock(commandMutex);
+                if (!commands.empty()) {
+                    command = commands.front();
+                    commands.pop_front();
+                }
+            }
+            if (!command.empty()) {
+                if (command == "signin") {
+                    // Hand the browser the link before any network round trip.
+                    // The approval page registers the pending challenge itself,
+                    // so a slow API, a 503 or an old upload can never leave the
+                    // SIGN IN button looking dead again.
+                    if (!client.prepareLogin()) {
+                        work.loginState = "error";
+                        work.loginError = "Could not create a secure sign-in challenge.";
+                        loginBusy = false;
+                    } else {
+                        work.loginState = "waiting";
+                        work.loginError.clear();
+                        work.authUrl = wideToUtf8(client.loginUrl());
+                        loginPending = true;
+                        loginStarted = now;
+                        nextLoginPoll = now;
+                        loginBusy = false;
+                        auto message = std::make_unique<std::wstring>(utf8ToWide(work.authUrl));
+                        if (PostMessageW(hwnd, WM_APP_AUTH_URL, 0, (LPARAM)message.get())) {
+                            message.release(); // the window procedure owns and deletes it
+                        }
+                    }
+                    publish(work);
+                } else if (command == "signin:cancel") {
+                    loginPending = false;
+                    work.loginState = "idle";
+                    work.loginError.clear();
+                    publish(work);
+                } else if (command.rfind("deep:", 0) == 0) {
+                    std::string code = command.substr(5);
+                    auto result = client.exchangeCode(code, {});
+                    if (result.ok) {
+                        persistUser();
+                        nextData = now;
+                        nextAtis = now;
+                        nextStatus = now;
+                        loginPending = false;
+                    } else {
+                        work.loginState = "error";
+                        work.loginError = result.error;
+                        publish(work);
+                    }
+                } else if (command == "logout") {
+                    client.logout();
+                    loginPending = false;
+                    work = Snapshot{};
+                    work.restoring = false;
+                    work.loginState = "signed_out";
+                    publish(work);
+                } else if (command.rfind("board:", 0) == 0) {
+                    auto rest = command.substr(6);
+                    auto colon = rest.find(':');
+                    if (colon != std::string::npos) {
+                        std::string icao = rest.substr(0, colon);
+                        std::string type = rest.substr(colon + 1);
+                        auto result = client.fetchBoard(icao, type);
+                        if (result.ok) {
+                            work.board = result.value;
+                            work.boardAirport = icao;
+                            work.boardType = type;
+                        } else {
+                            work.error = result.error;
+                        }
+                        publish(work);
+                    }
+                } else if (command == "replaylist") {
+                    auto result = client.fetchReplayRecent();
+                    if (result.ok) work.replays = result.value;
+                    else work.error = result.error;
+                    publish(work);
+                } else if (command.rfind("replay:load:", 0) == 0) {
+                    auto result = client.fetchReplay(command.substr(12));
+                    if (result.ok) work.replay = result.value;
+                    else work.error = result.error;
+                    publish(work);
+                } else if (command == "status") {
+                    auto result = client.fetchStatus();
+                    if (result.ok) {
+                        work.status = result.value;
+                        work.statusAt = (long long)time(nullptr);
+                    }
+                    publish(work);
+                } else if (command.rfind("chat:poll", 0) == 0) {
+                    const std::string scope = command.size() > 10 ? command.substr(10) : "global";
+                    auto& messages = scope == "local" ? work.chatLocalMessages : work.chatGlobal;
+                    auto& cursor = scope == "local" ? work.chatAfterLocal : work.chatAfterGlobal;
+                    auto result = client.fetchChat(scope, cursor);
+                    if (result.ok) {
+                        work.chatOnline = true;
+                        work.chatConnectionError.clear();
+                        for (auto& message : result.value.messages) {
+                            if (message.id <= cursor) continue;
+                            cursor = std::max(cursor, message.id);
+                            messages.push_back(std::move(message));
+                        }
+                        // The browser trims a channel to its last 200 messages.
+                        if (messages.size() > 260) {
+                            messages.erase(messages.begin(), messages.begin() + (long)(messages.size() - 200));
+                        }
+                        if (scope == "local") work.chatLoadedLocal = true;
+                        else work.chatLoadedGlobal = true;
+                        work.chatCanSend = result.value.canSend;
+                        work.chatGroups = std::move(result.value.groups);
+                        work.chatPositions = std::move(result.value.positions);
+                        if (result.value.serverTime > 0) work.chatServerTime = result.value.serverTime;
+                    } else {
+                        work.chatOnline = false;
+                        if (result.status == 401) {
+                            work.chatConnectionError = "Chat session expired - sign in again.";
+                        } else if (result.status == 403) {
+                            work.chatConnectionError = result.error.empty()
+                                ? "Verify your Discord account to use chat."
+                                : result.error;
+                        } else if (result.status == 0) {
+                            work.chatConnectionError = "Chat is offline - retrying.";
+                        } else {
+                            work.chatConnectionError = "Chat is unavailable (HTTP " +
+                                std::to_string(result.status) + ") - retrying.";
+                        }
+                    }
+                    publish(work);
+                } else if (command.rfind("track:", 0) == 0) {
+                    auto result = client.trackAircraft(command.substr(6));
+                    if (result.ok) {
+                        work.tracked = result.value;
+                        work.trackedAt = (long long)time(nullptr);
+                    }
+                    publish(work);
+                } else if (command == "chat:reset") {
+                    work.chatGlobal.clear();
+                    work.chatLocalMessages.clear();
+                    work.chatAfterGlobal = 0;
+                    work.chatAfterLocal = 0;
+                    work.chatLoadedGlobal = false;
+                    work.chatLoadedLocal = false;
+                    work.chatGroups.clear();
+                    work.chatPositions.clear();
+                    work.chatServerTime = 0;
+                    work.chatError.clear();
+                    work.chatConnectionError.clear();
+                    work.chatOnline = false;
+                    publish(work);
+                } else if (command.rfind("chat:send:", 0) == 0) {
+                    std::string rest = command.substr(10);
+                    const bool local = rest.rfind("local:", 0) == 0;
+                    const size_t prefix = local ? 6 : 7;
+                    const std::string text = rest.size() > prefix ? rest.substr(prefix) : std::string();
+                    auto result = client.sendChat(local ? "local" : "global", text);
+                    if (result.ok) {
+                        auto& messages = local ? work.chatLocalMessages : work.chatGlobal;
+                        auto& cursor = local ? work.chatAfterLocal : work.chatAfterGlobal;
+                        work.chatOnline = true;
+                        work.chatConnectionError.clear();
+                        if (result.value.id > cursor) {
+                            cursor = result.value.id;
+                            messages.push_back(result.value);
+                        }
+                        ++work.chatSentCount;
+                        work.chatError.clear();
+                    } else {
+                        work.chatError = result.error;
+                        ++work.chatErrorCount;
+                    }
+                    publish(work);
+                } else if (command == "atis:refresh") {
+                    auto result = client.fetchAtis();
+                    if (result.ok) {
+                        work.atis = std::move(result.value);
+                        work.atisAt = (long long)time(nullptr);
+                        work.atisStatus = 200;
+                    } else {
+                        work.atisStatus = result.status;
+                    }
+                    publish(work);
+                } else if (command.rfind("flightops:", 0) == 0) {
+                    // key|fl|squawk|dep|arr|rwy|sid|stand|rmk|cleared|type.
+                    // The panel sanitises every value before it queues this, so
+                    // the separator is unambiguous.
+                    auto parts = atc::split(command.substr(10), '|');
+                    if (parts.size() >= 11) {
+                        const std::string by = client.user.robloxName.empty()
+                            ? client.user.displayName() : client.user.robloxName;
+                        FlightOpsRecord fields;
+                        fields.fl = parts[1];
+                        fields.squawk = parts[2];
+                        fields.dep = parts[3];
+                        fields.arr = parts[4];
+                        fields.rwy = parts[5];
+                        fields.sid = parts[6];
+                        fields.stand = parts[7];
+                        fields.rmk = parts[8];
+                        fields.cleared = parts[9];
+                        fields.type = parts[10];
+                        auto result = client.updateFlightBoard(parts[0], by, fields);
+                        if (result.ok) {
+                            work.flightBoard[parts[0]] = result.value;
+                            work.flightBoardShared = true;
+                            work.flightBoardError.clear();
+                            work.flightBoardAt = (long long)time(nullptr);
+                        } else {
+                            if (result.hasValue) {
+                                // A 403 amendment gate can still have saved the
+                                // context fields and the ungated squawk. Show
+                                // what the server accepted, alongside the reason.
+                                work.flightBoard[parts[0]] = result.value;
+                                work.flightBoardShared = true;
+                                work.flightBoardAt = (long long)time(nullptr);
+                            } else {
+                                work.flightBoardShared = false;
+                            }
+                            work.flightBoardError = result.error.empty()
+                                ? "The shared flight board did not accept the change."
+                                : result.error;
+                        }
+                        publish(work);
+                    }
+                } else if (command.rfind("emergency:", 0) == 0) {
+                    // callsign:1 publishes 7700, callsign:0 clears the mark.
+                    // The dialog is on the UI thread (savePanelOps); this is
+                    // only the network half, on the same worker as board saves.
+                    auto parts = atc::split(command.substr(10), ':');
+                    if (!parts.empty()) {
+                        const bool active = parts.size() > 1 && parts[1] == "1";
+                        auto result = client.setEmergency(parts[0], active);
+                        if (result.ok) {
+                            work.flightBoardError.clear();
+                            auto hasMark = [&](const Aircraft& ac) {
+                                for (const auto& mark : client.emergencies) {
+                                    const std::string marked = upper(mark.callsign);
+                                    if ((!ac.callsign.empty() && upper(ac.callsign) == marked) ||
+                                        (!ac.filedCallsign.empty() && upper(ac.filedCallsign) == marked) ||
+                                        (!ac.key.empty() && upper(ac.key) == marked)) return true;
+                                }
+                                return false;
+                            };
+                            for (auto& ac : work.aircraft) {
+                                if (upper(ac.callsign) != upper(parts[0]) &&
+                                    upper(ac.filedCallsign) != upper(parts[0]) &&
+                                    upper(ac.key) != upper(parts[0])) continue;
+                                // Clearing a published mark must not erase a 7700
+                                // that /data.php itself still reports.
+                                ac.emergency = ac.emergencyFeed || hasMark(ac);
+                            }
+                        } else {
+                            work.flightBoardShared = false;
+                            work.flightBoardError = result.error.empty()
+                                ? "The 7700 mark was not published." : result.error;
+                        }
+                        publish(work);
+                    }
+                } else if (command == "update:check") {
+                    refreshUpdate();
+                    publish(work);
+                } else if (command == "update:download") {
+                    beginDownload();
+                    publish(work);
+                }
+            }
+
+            if (loginPending && now >= nextLoginPoll) {
+                nextLoginPoll = now + std::chrono::seconds(2);
+                auto poll = client.pollLogin({}, {});
+                if (poll.ok && poll.value == "signed_in") {
+                    persistUser();
+                    loginPending = false;
+                    dataDelay = std::chrono::milliseconds(1000);
+                    dataErrorStreak = 0;
+                    dataOkStreak = 0;
+                    nextData = now;
+                    nextAtis = now;
+                    nextStatus = now;
+                } else if (!poll.ok && poll.status != 0 && poll.status != 429) {
+                    if (poll.unauthorized()) {
+                        work.loginState = "error";
+                        work.loginError = poll.error;
+                        loginPending = false;
+                        publish(work);
+                    }
+                }
+                if (now - loginStarted > std::chrono::minutes(10)) {
+                    loginPending = false;
+                    loginBusy = false;
+                    work.loginState = "error";
+                    work.loginError = "The sign-in request expired. Try again.";
+                    publish(work);
+                }
+            }
+
+            if (client.signedIn) {
+                // src/main.js dataPollLoop(): a background tab polls every 5 s
+                // and refreshes at once when it comes back. A minimised window
+                // is this app's equivalent of document.hidden.
+                const bool hiddenNow = hwnd && IsIconic(hwnd);
+                if (hiddenNow != dataHidden) {
+                    dataHidden = hiddenNow;
+                    if (!dataHidden) nextData = now;
+                }
+                if (now >= nextData) {
+                    auto result = client.fetchAircraft();
+                    if (result.ok) {
+                        work.aircraft = std::move(result.value);
+                        dataErrorStreak = 0;
+                        ++dataOkStreak;
+                        if (dataDelay != std::chrono::milliseconds(1000) && dataOkStreak >= 30) {
+                            dataDelay = std::chrono::milliseconds(1000);
+                            dataOkStreak = 0;
+                        } else if (dataDelay == std::chrono::milliseconds(3000)) {
+                            dataDelay = std::chrono::milliseconds(2000);
+                        }
+                        // /data.php only knows the feed's own emergency flag.
+                        // A 7700 published by another controller lives in
+                        // /api-state.php, exactly as on the website, so merge
+                        // those marks before the next alert pass.
+                        for (auto& ac : work.aircraft) {
+                            for (const auto& mark : client.emergencies) {
+                                const std::string marked = upper(mark.callsign);
+                                if ((!ac.callsign.empty() && upper(ac.callsign) == marked) ||
+                                    (!ac.filedCallsign.empty() && upper(ac.filedCallsign) == marked) ||
+                                    (!ac.key.empty() && upper(ac.key) == marked)) {
+                                    ac.emergency = true;
+                                    break;
+                                }
+                            }
+                        }
+                        work.dataAt = (long long)time(nullptr);
+                        work.dataStatus = 200;
+                        work.error.clear();
+                    } else {
+                        work.dataStatus = result.status;
+                        work.error = result.error;
+                        dataOkStreak = 0;
+                        ++dataErrorStreak;
+                        if (dataDelay == std::chrono::milliseconds(1000)) {
+                            dataDelay = std::chrono::milliseconds(2000);
+                        } else if (dataErrorStreak >= 3) {
+                            dataDelay = std::chrono::milliseconds(3000);
+                        }
+                        if (result.unauthorized()) {
+                            client.clearSession();
+                            work.signedIn = false;
+                            work.loginState = "signed_out";
+                            work.sessionError = "Your session expired. Sign in again.";
+                            publish(work);
+                        } else if (result.status == 403) {
+                            work.signedIn = false;
+                            work.loginState = "error";
+                            work.loginError = result.error;
+                            work.sessionError = result.error;
+                            publish(work);
+                        }
+                    }
+                    nextData = now + (dataHidden ? std::chrono::seconds(5) : dataDelay);
+                }
+                if (now >= nextAtis) {
+                    // src/atisBoard.js polls atis-list.php?max_age=1 once a
+                    // second; the native board keeps the same freshness.
+                    nextAtis = now + std::chrono::seconds(1);
+                    auto result = client.fetchAtis();
+                    if (result.ok) {
+                        work.atis = std::move(result.value);
+                        work.atisAt = (long long)time(nullptr);
+                        work.atisStatus = 200;
+                    } else {
+                        work.atisStatus = result.status;
+                    }
+                }
+                if (now >= nextControllers) {
+                    nextControllers = now + std::chrono::seconds(8);
+                    auto result = client.fetchControllers();
+                    if (result.ok) {
+                        work.controllers = std::move(result.value);
+                        work.controllersAt = (long long)time(nullptr);
+                    }
+                }
+                if (now >= nextTracked) {
+                    nextTracked = now + std::chrono::seconds(10);
+                    auto result = client.fetchTracked();
+                    if (result.ok) {
+                        work.tracked = result.value;
+                        work.trackedAt = (long long)time(nullptr);
+                    }
+                }
+                if (now >= nextBoard) {
+                    nextBoard = now + std::chrono::seconds(8);
+                    auto result = client.fetchFlightBoard();
+                    if (result.ok) {
+                        work.flightBoard = std::move(result.value);
+                        work.flightBoardShared = true;
+                        work.flightBoardError.clear();
+                        work.flightBoardAt = (long long)time(nullptr);
+                    } else {
+                        work.flightBoardShared = false;
+                        work.flightBoardError = result.error;
+                    }
+                }
+                if (now >= nextStatus) {
+                    nextStatus = now + std::chrono::seconds(20);
+                    auto result = client.fetchStatus();
+                    if (result.ok) {
+                        work.status = result.value;
+                        work.statusAt = (long long)time(nullptr);
+                    }
+                }
+                if (now >= nextPosition) {
+                    // A queue join or an ATC claim has to appear on Discord and
+                    // in the scope within a couple of seconds, not on the next
+                    // half-minute tick.
+                    nextPosition = now + std::chrono::seconds(3);
+                    client.fetchPosition();
+                    work.position = client.position;
+                }
+            }
+
+            // The manifest is checked every 30 s even when the session has
+            // expired: the update feed is public and Settings stays useful.
+            if (now >= nextUpdate) {
+                nextUpdate = now + std::chrono::seconds(30);
+                refreshUpdate();
+            }
+            if (now >= nextReadyPoll) {
+                nextReadyPoll = now + std::chrono::seconds(2);
+                if (work.updateDownloading) {
+                    if (updateIsReady(work.update.version)) {
+                        work.updateDownloading = false;
+                        work.updateDownloaded = true;
+                        publish(work);
+                    } else if (now - downloadStarted > std::chrono::minutes(5)) {
+                        // A stuck download must not keep the card spinning
+                        // forever; the next minute retries.
+                        work.updateDownloading = false;
+                        publish(work);
+                    }
+                }
+            }
+
+            if (now - lastPublish > std::chrono::milliseconds(300)) {
+                lastPublish = now;
+                publish(work);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    });
+}
+
+void App::signIn() {
+    loginBusy = true;
+    postCommand("signin");
+}
+
+void App::signOut() {
+    loginBusy = false;
+    signingOut = true;
+    chatOpen = false;
+    chatSending = false;
+    chatUnreadGlobal = chatUnreadLocal = 0;
+    chatPrimedGlobal = chatPrimedLocal = false;
+    chatSeenGlobal = chatSeenLocal = 0;
+    stopRpc();
+    postCommand("logout");
+}
+
+int App::surfaceMode(int surface) const {
+    if (surface < 0 || surface >= 5) return theme;
+    const int mode = themeSurfaces[surface];
+    return (mode >= 0 && mode <= 4) ? mode : theme;
+}
+
+void App::setTheme(int mode) {
+    theme = std::clamp(mode, 0, 4);
+    // The website's primary Radar Mode is a complete look: it writes every
+    // surface. Advanced overrides are opt-in and survive until the next
+    // primary change, exactly like src/radarTheme.js.
+    for (int& surface : themeSurfaces) surface = theme;
+    palette::apply(surfaceMode(1));
+    saveUiPrefs();
+    static const char* names[] = {"Full dark", "Transparent", "Cyan black", "Gold", "Gold transparent"};
+    toastMessage(std::string("Radar theme: ") + names[theme]);
+    invalidate();
+}
+
+void App::setSurfaceTheme(int surface, int mode) {
+    if (surface < 0 || surface >= 5) return;
+    themeSurfaces[surface] = std::clamp(mode, 0, 4);
+    palette::apply(surfaceMode(1));
+    saveUiPrefs();
+    static const char* names[] = {"Full dark", "Transparent", "Cyan black", "Gold", "Gold transparent"};
+    static const char* surfaces[] = {"Map / scope", "Aircraft panel", "Chat", "ARR / DEP boards", "Notifications"};
+    toastMessage(std::string(surfaces[surface]) + " theme: " + names[themeSurfaces[surface]]);
+    invalidate();
+}
+
+void App::toggleBackgroundUpdates() {
+    bool next = !backgroundUpdates.load();
+    backgroundUpdates = next;
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"BackgroundUpdates", next ? L"1" : L"0");
+    toastMessage(next ? "Background downloads on. Installing still needs your click."
+                      : "Background downloads off. Updates wait for your click.");
+    publish(*snapshot());
+    invalidate();
+}
+
+void App::saveUiPrefs() {
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"Theme", std::to_wstring(theme));
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"SurfaceMap", std::to_wstring(themeSurfaces[0]));
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"SurfacePanel", std::to_wstring(themeSurfaces[1]));
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"SurfaceChat", std::to_wstring(themeSurfaces[2]));
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"SurfaceBoards", std::to_wstring(themeSurfaces[3]));
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"SurfaceToasts", std::to_wstring(themeSurfaces[4]));
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"ScopePosition", utf8ToWide(scopePosition).c_str());
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"Station", utf8ToWide(airport).c_str());
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"Notepad", utf8ToWide(notepadText).c_str());
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"Split", split ? L"1" : L"0");
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"PageOnly", pageOnly ? L"1" : L"0");
+    wchar_t ratio[16];
+    swprintf(ratio, 16, L"%.3f", splitRatio);
+    regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"SplitRatio", ratio);
+    auto number = [&](const wchar_t* name, int value) {
+        regSetString(HKEY_CURRENT_USER, PREFS_KEY, name, std::to_wstring(value));
+    };
+    auto toggle = [&](const wchar_t* name, bool value) {
+        regSetString(HKEY_CURRENT_USER, PREFS_KEY, name, value ? L"1" : L"0");
+    };
+    number(L"CentreRadius", centreRadius);
+    toggle(L"CentreAutoRoute", centreAutoRoute);
+    number(L"LabelSize", labelSize);
+    number(L"GroundLabelSize", groundLabelSize);
+    number(L"GroundLabelsNm", groundLabelsNm);
+    number(L"FixColorMode", fixColorMode);
+    number(L"FixFontSizeTenths", fixFontTenths);
+    number(L"FixSizePercent", fixSizePercent);
+    number(L"VectorMinutes", vectorMinutes);
+    number(L"TrailMode", trailMode);
+    number(L"AirspaceCapNm", airspaceCapNm);
+    number(L"AlertScope", alertScope);
+    number(L"RpcPrivacy", rpcPrivacy);
+    number(L"MasterVolume", masterVolume);
+    number(L"VolAtis", volumeAtis);
+    number(L"VolClaim", volumeClaim);
+    number(L"VolQueue", volumeQueue);
+    number(L"VolOnline", volumeOnline);
+    number(L"VolAirspace", volumeAirspace);
+    number(L"VolTraffic", volumeTraffic);
+    number(L"VolFpl", volumeFpl);
+    number(L"VolSurface", volumeSurface);
+    number(L"VolEmergency", volumeEmergency);
+    toggle(L"NotifyAtis", notifyAtis);
+    toggle(L"NotifyClaim", notifyClaim);
+    toggle(L"NotifyQueue", notifyQueue);
+    toggle(L"NotifyOnline", notifyOnline);
+    toggle(L"NotifyAirspace", notifyAirspace);
+    toggle(L"NotifyTraffic", notifyTraffic);
+    toggle(L"NotifyFpl", notifyFpl);
+    toggle(L"NotifySurface", notifySurface);
+    toggle(L"NotifyEmergency", notifyEmergency);
+    toggle(L"AllAirports", showAllAirports);
+    toggle(L"GroundAircraft", showGroundAircraft);
+    toggle(L"UtcClock", utcClock);
+    toggle(L"FplCallsignOnRadar", fplCallsignOnRadar);
+    toggle(L"CentreMode", centreMode);
+    toggle(L"CentreDebug", centreDebug);
+    toggle(L"SentenceHelper", sentenceHelperEnabled);
+    toggle(L"ShowFixes", showFixes);
+    toggle(L"FixLabels", fixLabels);
+    toggle(L"FixTypes", fixTypes);
+    toggle(L"AirspaceBounds", airspaceBounds);
+    toggle(L"GroundChart", showGroundChart);
+    toggle(L"MinimalToolbar", minimalToolbar);
+    toggle(L"SpeedVectors", speedVectors);
+    toggle(L"WindArrow", windArrow);
+    toggle(L"TrailSelected", trailSelectedOnly);
+    toggle(L"ApproachLines", approachLines);
+    toggle(L"IlsCones", ilsCones);
+    toggle(L"FollowAtis", followAtis);
+    toggle(L"VoiceAlerts", voiceAlerts);
+    toggle(L"VoiceAtis", voiceAtis);
+    toggle(L"ScopeToasts", scopeToasts);
+    toggle(L"AtisChime", atisChime);
+    toggle(L"AirspaceChime", airspaceChime);
+    toggle(L"RoutePreview", routePreview);
+    toggle(L"RouteSelectedOnly", routeSelectedOnly);
+    toggle(L"ChatOpen", chatOpen);
+    toggle(L"ChatMuted", chatMuted);
+}
+
+void App::loadUiPrefs() {
+    auto number = [&](const wchar_t* name, int& target, int fallback, int low, int high) {
+        std::wstring raw = regGetString(HKEY_CURRENT_USER, PREFS_KEY, name);
+        if (raw.empty()) { target = fallback; return; }
+        try { target = std::clamp(std::stoi(raw), low, high); } catch (...) { target = fallback; }
+    };
+    auto toggle = [&](const wchar_t* name, bool& target, bool fallback) {
+        std::wstring raw = regGetString(HKEY_CURRENT_USER, PREFS_KEY, name);
+        target = raw.empty() ? fallback : raw == L"1";
+    };
+    number(L"LabelSize", labelSize, 12, 9, 16);
+    number(L"GroundLabelSize", groundLabelSize, 12, 9, 16);
+    number(L"GroundLabelsNm", groundLabelsNm, 5, 0, 500);
+    number(L"SurfaceMap", themeSurfaces[0], theme, 0, 4);
+    number(L"SurfacePanel", themeSurfaces[1], theme, 0, 4);
+    number(L"SurfaceChat", themeSurfaces[2], theme, 0, 4);
+    number(L"SurfaceBoards", themeSurfaces[3], theme, 0, 4);
+    number(L"SurfaceToasts", themeSurfaces[4], theme, 0, 4);
+    {
+        std::wstring raw = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"ScopePosition");
+        scopePosition = wideToUtf8(raw);
+        if (scopePosition != "TWR" && scopePosition != "APP" && scopePosition != "CTR" &&
+            scopePosition != "GND" && scopePosition != "DEL") scopePosition.clear();
+    }
+    number(L"FixColorMode", fixColorMode, 0, 0, 2);
+    number(L"FixFontSizeTenths", fixFontTenths, 96, 40, 200);
+    number(L"FixSizePercent", fixSizePercent, 72, 40, 200);
+    number(L"VectorMinutes", vectorMinutes, 1, 1, 3);
+    number(L"TrailMode", trailMode, 2, 0, 2);
+    number(L"AirspaceCapNm", airspaceCapNm, 40, 5, 200);
+    number(L"CentreRadius", centreRadius, 40, 10, 150);
+    number(L"AlertScope", alertScope, 0, 0, 2);
+    number(L"RpcPrivacy", rpcPrivacy, 0, 0, 2);
+    // The website has no separate master volume row: Voice Alerts and the
+    // robotic master switch in Alerts & Audio are the switches, and each
+    // notification's slider is its volume. Keep the mixer at 100% so those
+    // sliders mean exactly what they say.
+    masterVolume = 100;
+    number(L"VolAtis", volumeAtis, 95, 0, 100);
+    number(L"VolClaim", volumeClaim, 95, 0, 100);
+    number(L"VolQueue", volumeQueue, 95, 0, 100);
+    number(L"VolOnline", volumeOnline, 95, 0, 100);
+    number(L"VolAirspace", volumeAirspace, 50, 0, 100);
+    number(L"VolTraffic", volumeTraffic, 100, 0, 100);
+    number(L"VolFpl", volumeFpl, 90, 0, 100);
+    number(L"VolSurface", volumeSurface, 90, 0, 100);
+    number(L"VolEmergency", volumeEmergency, 100, 0, 100);
+    toggle(L"NotifyAtis", notifyAtis, true);
+    toggle(L"NotifyClaim", notifyClaim, true);
+    toggle(L"NotifyQueue", notifyQueue, true);
+    toggle(L"NotifyOnline", notifyOnline, true);
+    toggle(L"NotifyAirspace", notifyAirspace, true);
+    toggle(L"NotifyTraffic", notifyTraffic, true);
+    toggle(L"NotifyFpl", notifyFpl, true);
+    toggle(L"NotifySurface", notifySurface, true);
+    toggle(L"NotifyEmergency", notifyEmergency, true);
+    toggle(L"AllAirports", showAllAirports, false);
+    toggle(L"GroundAircraft", showGroundAircraft, true);
+    toggle(L"UtcClock", utcClock, false);
+    toggle(L"FplCallsignOnRadar", fplCallsignOnRadar, true);
+    toggle(L"CentreMode", centreMode, false);
+    toggle(L"CentreDebug", centreDebug, false);
+    toggle(L"CentreAutoRoute", centreAutoRoute, true);
+    toggle(L"SentenceHelper", sentenceHelperEnabled, false);
+    toggle(L"ShowFixes", showFixes, true);
+    toggle(L"FixLabels", fixLabels, true);
+    toggle(L"FixTypes", fixTypes, false);
+    toggle(L"AirspaceBounds", airspaceBounds, true);
+    toggle(L"GroundChart", showGroundChart, true);
+    toggle(L"MinimalToolbar", minimalToolbar, true);
+    toggle(L"SpeedVectors", speedVectors, true);
+    toggle(L"WindArrow", windArrow, true);
+    toggle(L"TrailSelected", trailSelectedOnly, true);
+    toggle(L"ApproachLines", approachLines, true);
+    toggle(L"IlsCones", ilsCones, true);
+    toggle(L"FollowAtis", followAtis, true);
+    toggle(L"VoiceAlerts", voiceAlerts, true);
+    toggle(L"VoiceAtis", voiceAtis, true);
+    toggle(L"ScopeToasts", scopeToasts, true);
+    toggle(L"AtisChime", atisChime, true);
+    toggle(L"AirspaceChime", airspaceChime, true);
+    toggle(L"RoutePreview", routePreview, true);
+    toggle(L"RouteSelectedOnly", routeSelectedOnly, true);
+    toggle(L"ChatOpen", chatOpen, false);
+    toggle(L"ChatMuted", chatMuted, false);
+    // 8.4.0 shrinks the Suggested waypoint set. Existing installs still hold
+    // the old 104/90 pair in the registry, so move only that pair once; a
+    // controller who chose other values keeps them.
+    if (regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"SuggestedWaypointDefaults") != L"2") {
+        if (fixFontTenths == 104 && fixSizePercent == 90) {
+            fixFontTenths = 96;
+            fixSizePercent = 72;
+        }
+        regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"SuggestedWaypointDefaults", L"2");
+    }
+    {
+        std::wstring savedStation = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Station");
+        const std::string code = upper(wideToUtf8(savedStation));
+        if (code.size() == 4 && findAirport(code)) airport = code;
+    }
+    {
+        std::wstring savedNote = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Notepad");
+        notepadText = wideToUtf8(savedNote);
+        if (notepadText.size() > 4000) notepadText.resize(4000);
+    }
+    if (chatOpen) focusField = 20;
+}
+
+void App::openUpdater() {
+    std::wstring updater = joinPath(appDir(), L"ATC24RadarUpdater.exe");
+    if (fileExists(updater)) {
+        launchProcess(updater, L"--show", false);
+    } else {
+        openUrl(client.origin + L"/download");
+    }
+}
+
+void App::deepLink(const std::string& url) {
+    std::string query = url;
+    size_t question = query.find('?');
+    if (question == std::string::npos) return;
+    query = query.substr(question + 1);
+    std::string code;
+    for (const auto& part : atc::split(query, '&')) {
+        auto eq = part.find('=');
+        if (eq == std::string::npos) continue;
+        if (part.substr(0, eq) == "code") code = part.substr(eq + 1);
+    }
+    if (code.empty()) {
+        toastMessage("The browser did not return a sign-in code. Try again.");
+        return;
+    }
+    postCommand("deep:" + code);
+    loginBusy = false;
+}
+
+std::string App::rpcActivityText(const Snapshot& snap) const {
+    const std::string seat = snap.position.label();
+    if (!seat.empty()) return "Controlling " + seat + " at ATC24";
+    if (snap.position.queued) {
+        std::string queued = "Queued in " + snap.position.queueAirport;
+        if (snap.position.queueRank > 0) queued += " (#" + std::to_string(snap.position.queueRank) + ")";
+        return queued + " at ATC24";
+    }
+    // Privacy mode 1 shares nothing except the seat/queue line above. Mode 0
+    // also shares the page and what the controller is doing on it, which is
+    // what the website's own Rich Presence is for.
+    if (rpcPrivacy == 1) return "ATC24 Radar - desktop scope";
+
+    if (!split && !pageOnly) {
+        if (!selected.empty()) {
+            for (const auto& ac : snap.aircraft) {
+                if (ac.key != selected && ac.callsign != selected) continue;
+                const std::string callsign = ac.callsign.empty() ? ac.key : ac.callsign;
+                return "Tracking " + callsign + " on the scope";
+            }
+        }
+        return "Watching the radar at " + airport;
+    }
+
+    std::string activity;
+    switch (page) {
+        case 0: activity = "Reading the ATIS board"; break;
+        case 1: activity = "Watching the arrival / departure board"; break;
+        case 2: activity = "Checking approaches for " + airport +
+                            (approachRunway.empty() ? std::string() : " RWY " + approachRunway); break;
+        case 3:
+            activity = "Planning a flight";
+            if (!planDep.empty() && !planArr.empty()) activity = "Planning " + planDep + " to " + planArr;
+            break;
+        case 4:
+            activity = snap.replay.callsign.empty() ? "Browsing the replay archive"
+                                                     : "Replaying " + snap.replay.callsign;
+            break;
+        case 5: activity = "Checking the system status"; break;
+        case 6: activity = "Reading the desktop guide"; break;
+        case 7: activity = "Reading release notes"; break;
+        case 8: activity = "Managing the account"; break;
+        case 9: activity = "Adjusting radar settings"; break;
+        case 10: activity = chatLocal ? "Talking in local chat" : "Talking in global chat"; break;
+        case 11: activity = "Working the " + airport + " airspace"; break;
+        case 12: activity = "Browsing the most tracked aircraft"; break;
+        case 13: activity = "Viewing online ATC positions"; break;
+        case 14: activity = "In the app settings"; break;
+        default: activity = "On the radar page"; break;
+    }
+    return pageOnly ? activity + " · page only" : activity + " · split view";
+}
+
+std::string App::rpcDetailsText(const Snapshot& snap) const {
+    if (rpcPrivacy == 1 || snap.position.queued || !snap.position.label().empty()) return "ATC24 Radar";
+    wchar_t rangeText[16];
+    swprintf(rangeText, 16, L"%.0f NM", range);
+    return "ATC24 Radar · " + airport + " · " + wideToUtf8(rangeText);
+}
+
+std::string App::rpcStatusLabel() const {
+    if (rpcPrivacy == 2) return "off - privacy";
+    if (rpcClientId.empty()) return "not configured";
+    if (!rpc) return "off";
+    const std::string state = rpc->status();
+    if (state == "live") return "live";
+    if (state == "ready") return "connected";
+    if (state == "connecting") return "connecting to Discord";
+    if (state == "disconnected") return "Discord closed - retrying";
+    if (state == "error") return "Discord offline - retrying";
+    return "off";
+}
+
+void App::stopRpc() {
+    if (rpc) {
+        rpc->stop();
+        delete rpc;
+        rpc = nullptr;
+    }
+    rpcLastDetails.clear();
+    rpcLastState.clear();
+    rpcStatus = rpcPrivacy == 2 ? "off - privacy" : "off";
+}
+
+void App::restartRpc() {
+    stopRpc();
+    if (rpcPrivacy == 2 || rpcClientId.empty()) return;
+    auto snap = snapshot();
+    if (!snap->signedIn) return;
+    rpc = new RpcClient();
+    if (!rpc->start(rpcClientId)) {
+        delete rpc;
+        rpc = nullptr;
+        rpcStatus = "not configured";
+        return;
+    }
+    rpcRetryAt = GetTickCount() + 15000;
+    rpcLastUpdate = 0;
+    rpcStatus = rpc->status();
+}
+
+void App::setRpcPrivacy(int mode) {
+    rpcPrivacy = std::clamp(mode, 0, 2);
+    saveUiPrefs();
+    stopRpc();
+    if (rpcPrivacy != 2) restartRpc();
+    static const char* names[] = {
+        "Discord Rich Presence: sharing everything",
+        "Discord Rich Presence: only your ATC seat or queue place",
+        "Discord Rich Presence: sharing nothing",
+    };
+    toastMessage(names[rpcPrivacy]);
+    invalidate();
+}
+
+void App::tick() {
+    if (rpc) rpc->tick();
+    auto snap = snapshot();
+    // The selected sector is static chart geometry, not traffic data: build
+    // and shade it on selection even with an empty feed, like the website.
+    refreshAirspaceZone();
+    if (!snap->signedIn) {
+        signingOut = false;
+        notificationDataAt = -1;
+    } else if (snap->dataAt != notificationDataAt) {
+        notificationDataAt = snap->dataAt;
+        checkLiveNotifications(*snap);
+    }
+    if (rpcPrivacy == 2) {
+        if (rpc) stopRpc();
+        rpcStatus = "off - privacy";
+    } else if (snap->signedIn && !signingOut && !rpcClientId.empty()) {
+        const DWORD now = GetTickCount();
+        if (!rpc) {
+            restartRpc();
+        } else if (!rpc->ready() && now >= rpcRetryAt) {
+            // Discord may have been closed when the app started, or it may have
+            // restarted. The RPC library does not reconnect on its own, so the
+            // client is rebuilt on a 15 s cadence until READY is observed.
+            restartRpc();
+        }
+        // Presence has to follow a queue join or an ATC claim promptly; 10 s made
+        // the queue look broken on a Discord profile. Two seconds is the website's
+        // own cadence and update() still de-duplicates unchanged state.
+        if (rpc && now - rpcLastUpdate > 2000) {
+            rpcLastUpdate = now;
+            const std::string details = rpcDetailsText(*snap);
+            const std::string state = rpcActivityText(*snap);
+            rpc->update(details, state);
+            rpcStatus = rpc->status();
+            if (rpcStatus == "live") {
+                rpcUpdatedAt = (DWORD)time(nullptr);
+                rpcEverLive = true;
+                rpcLastDetails = details;
+                rpcLastState = state;
+            }
+        }
+        if (rpc) rpcStatus = rpc->status();
+    } else if ((!snap->signedIn || signingOut) && rpc) {
+        stopRpc();
+    }
+    if (replayPlaying && snap->replay.points.size() > 1) {
+        DWORD now = GetTickCount();
+        if (replayLastTick == 0) replayLastTick = now;
+        float delta = (now - replayLastTick) / 1000.0f / 120.0f;
+        replayLastTick = now;
+        replayProgress = std::min(1.0f, replayProgress + delta);
+        if (replayProgress >= 1.0f) replayPlaying = false;
+    } else {
+        replayLastTick = 0;
+    }
+    if (GetTickCount() > toastUntil) toast.clear();
+    {
+        DWORD nowTicks = GetTickCount();
+        while (!toasts.empty() && nowTicks > toasts.front().until) toasts.pop_front();
+    }
+    // chat.js polls both scopes every 2 s. Keep both cursors live even while
+    // the other tab is selected so its unread badge is truthful.
+    if (snap->signedIn && GetTickCount() - chatPollAt > 2000) {
+        chatPollAt = GetTickCount();
+        postCommand("chat:poll:global");
+        postCommand("chat:poll:local");
+    }
+    if (chatSending) {
+        const bool sent = snap->chatSentCount > chatSendBase;
+        const bool failed = snap->chatErrorCount > chatErrorBase;
+        if (sent) {
+            chatDraft.clear();
+            chatSending = false;
+            chatError.clear();
+            focusField = 20;
+        } else if (failed) {
+            chatSending = false;
+            focusField = 20;
+            pushToast("MESSAGE NOT SENT", snap->chatError.empty() ? "The server refused the message." : snap->chatError, 3);
+        } else if (GetTickCount() - chatSendAt > 12000) {
+            chatSending = false;
+            focusField = 20;
+            pushToast("MESSAGE NOT SENT", "The connection dropped. Try again.", 3);
+        }
+    }
+    scanChatNotifications(*snap);
+    invalidate();
+}
+
+void App::frame() {
+    // The feed changes about once a second but the scope must draw the 900 ms
+    // glide at screen refresh rate, not on the 120 ms tick. snapshot() already
+    // advances every glide; this keeps repainting until the last one lands.
+    // Only a live glide drives the loop - the selection pulse's animationUntil
+    // is deliberately not enough on its own to burn 60 Hz forever.
+    const DWORD frameNow = GetTickCount();
+    bool active = false;
+    for (const auto& entry : aircraftGlides) {
+        const AircraftGlide& glide = entry.second;
+        if (glide.duration > 0 && (DWORD)(frameNow - glide.start) < glide.duration) {
+            active = true;
+            break;
+        }
+    }
+    // Range easing. The world point captured at the wheel event stays under
+    // the pointer while the radius changes, so a zoom never slides the chart.
+    if (std::fabs(targetRange - range) > 0.002f) {
+        const float next = std::fabs(targetRange - range) < 0.09f
+            ? targetRange
+            : range + (targetRange - range) * 0.22f;
+        if (zoomAnchorValid && radarRect.valid()) {
+            const float radius = std::min(radarRect.w, radarRect.h) * 0.44f;
+            const float oldScale = radius / (std::max(1.0f, range) * 33.0714286f);
+            const float newScale = radius / (std::max(1.0f, next) * 33.0714286f);
+            if (oldScale > 0.0f && newScale > 0.0f) {
+                panX = zoomAnchorX - radarRect.cx() - (float)zoomWorldX * newScale;
+                panY = zoomAnchorY - radarRect.cy() - (float)zoomWorldY * newScale;
+            }
+        }
+        range = next;
+        active = true;
+    } else if (range != targetRange) {
+        range = targetRange;
+        active = true;
+    } else if (zoomAnchorValid) {
+        zoomAnchorValid = false;
+    }
+    // Fling inertia after a pan drag. 0.90 per 16 ms is a short, controlled
+    // coast, not a scroll that keeps running after the hand has stopped.
+    if (!draggingRadar && (std::fabs(panVelX) > 0.015f || std::fabs(panVelY) > 0.015f)) {
+        panX += panVelX;
+        panY += panVelY;
+        panVelX *= 0.90f;
+        panVelY *= 0.90f;
+        if (std::fabs(panVelX) < 0.015f) panVelX = 0.0f;
+        if (std::fabs(panVelY) < 0.015f) panVelY = 0.0f;
+        active = true;
+    } else if (panVelX != 0.0f || panVelY != 0.0f) {
+        panVelX = panVelY = 0.0f;
+    }
+    if (active) invalidate();
+}
+
+void App::speak(const std::string& text, int volume, bool force) {
+    if (text.empty()) return;
+    // Web Alerts & Audio -> Robotic Voice is the master switch for every
+    // spoken notification; Voice Alerts only gates emergency/traffic channels.
+    // TEST VOICE is the documented exception and still speaks with the master
+    // switch off, exactly like /atis TEST VOICE on the website.
+    if (!voiceAtis && !force) return;
+    if (masterVolume <= 0 && !force) return;
+    if (volume < 0) volume = force ? 95 : masterVolume;
+    volume = std::clamp(volume * (force ? 100 : masterVolume) / 100, 0, 100);
+    if (volume <= 0) return;
+    std::wstring sentence = utf8ToWide(text);
+    if (sentence.empty()) return;
+    {
+        std::lock_guard<std::mutex> lock(g_voiceMutex);
+        if (!g_voiceStarted) {
+            g_voiceStarted = true;
+            std::thread(voiceWorker).detach();
+        }
+        // The browser queues utterances; cap a runaway burst so a scanner loop
+        // cannot build minutes of backlog. Newest announcements matter most.
+        if (g_voiceQueue.size() >= 24) g_voiceQueue.pop_front();
+        g_voiceQueue.emplace_back(std::move(sentence), volume);
+    }
+    g_voiceCv.notify_one();
+}
+
+void App::scanChatNotifications(const Snapshot& snap) {
+    if (!snap.signedIn) {
+        chatPrimedGlobal = chatPrimedLocal = false;
+        chatSeenGlobal = chatSeenLocal = 0;
+        chatUnreadGlobal = chatUnreadLocal = 0;
+        return;
+    }
+    auto announce = [&](const std::string& scope, const ChatMessage& message) {
+        if (!chatOpen || chatLocal != (scope == "local")) {
+            if (scope == "local") ++chatUnreadLocal; else ++chatUnreadGlobal;
+        }
+        const std::string who = (message.label.empty() ? std::string("ATC") : message.label) +
+                                (message.name.empty() ? std::string() : " " + message.name);
+        pushToast(scope == "local" ? "LOCAL CHAT" : "GLOBAL CHAT", who + ": " + message.body, 0);
+        if (!chatMuted) {
+            if (scope == "local") { Beep(784, 90); Beep(988, 110); }
+            else { Beep(880, 90); Beep(1175, 110); }
+        }
+    };
+
+    if (snap.chatLoadedGlobal) {
+        long long newest = chatSeenGlobal;
+        for (const auto& message : snap.chatGlobal) newest = std::max(newest, message.id);
+        if (!chatPrimedGlobal) {
+            chatSeenGlobal = newest;
+            chatPrimedGlobal = true;
+        } else {
+            for (const auto& message : snap.chatGlobal) {
+                if (message.id <= chatSeenGlobal) continue;
+                chatSeenGlobal = std::max(chatSeenGlobal, message.id);
+                if (!message.mine) announce("global", message);
+            }
+        }
+    }
+    if (snap.chatLoadedLocal) {
+        long long newest = chatSeenLocal;
+        for (const auto& message : snap.chatLocalMessages) newest = std::max(newest, message.id);
+        if (!chatPrimedLocal) {
+            chatSeenLocal = newest;
+            chatPrimedLocal = true;
+        } else {
+            for (const auto& message : snap.chatLocalMessages) {
+                if (message.id <= chatSeenLocal) continue;
+                chatSeenLocal = std::max(chatSeenLocal, message.id);
+                if (!message.mine) announce("local", message);
+            }
+        }
+    }
+}
+
+void App::alertTone(int kind) {
+    DWORD now = GetTickCount();
+    if (now - lastAlertSound < 900) return;
+    lastAlertSound = now;
+    std::thread([kind] {
+        if (kind == 3) {
+            Beep(988, 90); Beep(1319, 130);
+        } else if (kind == 1) {
+            Beep(740, 90); Beep(988, 110);
+        } else if (kind == 2) {
+            Beep(988, 90); Beep(740, 110);
+        } else if (kind == 4) {
+            // Emergency: the website's urgent klaxon, distinct from every
+            // ordinary chime.
+            Beep(1245, 120); Beep(660, 120); Beep(1245, 120); Beep(660, 120);
+        } else {
+            Beep(880, 80); Beep(1180, 110);
+        }
+    }).detach();
+}
+
+void App::refreshAirspaceZone() {
+    if (scopeMarkAirport != airport) {
+        scopeMarkAirport = airport;
+        scopeMarks.clear();
+    }
+    const AirportPoint* field = findAirport(airport);
+    if (!field) {
+        if (!airspaceOutline.empty() || !airspaceOutlineKey.empty()) {
+            airspaceOutline.clear();
+            airspaceOutlineKey.clear();
+            airspaceInside.clear();
+            ++airspaceOutlineVersion;
+        }
+        return;
+    }
+
+    const std::string zoneKey = airport + "#" + std::to_string(airspaceCapNm);
+    if (airspaceOutlineKey == zoneKey && airspaceOutline.size() >= 3) return;
+
+    static std::map<std::string, std::vector<std::pair<float, float>>> zones;
+    auto zone = zones.find(zoneKey);
+    if (zone == zones.end()) {
+        // Port of src/airspace.js buildAirspaceZone(): 3-degree rays, the
+        // Settings radius as a STARTING cap and a 4x search limit, gap
+        // interpolation, and the documented circle fallback when the chart
+        // draws no usable boundary around the field.
+        const float cap = std::max(5, airspaceCapNm) * 33.0714286f;
+        const float search = cap * 4.0f;
+        const int rays = 120;
+        std::vector<float> reach((size_t)rays, -1.0f);
+        int bounded = 0;
+        for (int r = 0; r < rays; ++r) {
+            const float angle = (float)r * 3.14159265f / 180.0f * 3.0f;
+            const float dx = std::sin(angle), dy = -std::cos(angle);
+            float nearest = search;
+            for (int b = 0; b < mapdata::BOUNDARY_COUNT; ++b) {
+                const auto& shape = mapdata::BOUNDARIES[b];
+                for (int i = 1; i < shape.count; ++i) {
+                    const float ax = shape.points[i - 1].x;
+                    const float ay = shape.points[i - 1].y;
+                    const float sx = shape.points[i].x - ax;
+                    const float sy = shape.points[i].y - ay;
+                    const float den = dx * sy - dy * sx;
+                    if (std::fabs(den) < 1e-7f) continue;
+                    const float qx = ax - field->x;
+                    const float qy = ay - field->y;
+                    const float t = (qx * sy - qy * sx) / den;
+                    const float u = (qx * dy - qy * dx) / den;
+                    if (t > 0.5f && t < nearest && u >= 0.0f && u <= 1.0f) nearest = t;
+                }
+            }
+            if (nearest < search - 1e-3f) {
+                reach[(size_t)r] = nearest;
+                ++bounded;
+            }
+        }
+        const bool chartDerived = bounded >= std::max(3, (int)std::ceil(rays * 0.25f));
+        if (!chartDerived) {
+            for (int r = 0; r < rays; ++r) reach[(size_t)r] = cap;
+        } else {
+            for (int r = 0; r < rays; ++r) {
+                if (reach[(size_t)r] >= 0.0f) continue;
+                int back = 0, ahead = 0;
+                while (back < rays && reach[(size_t)((r - back + rays) % rays)] < 0.0f) ++back;
+                while (ahead < rays && reach[(size_t)((r + ahead) % rays)] < 0.0f) ++ahead;
+                const float prev = reach[(size_t)((r - back + rays) % rays)];
+                const float next = reach[(size_t)((r + ahead) % rays)];
+                if (back < rays && ahead < rays) {
+                    reach[(size_t)r] = prev + (next - prev) * ((float)back / (float)(back + ahead));
+                } else {
+                    reach[(size_t)r] = cap;
+                }
+            }
+        }
+        std::vector<std::pair<float, float>> polygon;
+        polygon.reserve((size_t)rays);
+        for (int r = 0; r < rays; ++r) {
+            const float angle = (float)r * 3.14159265f / 180.0f * 3.0f;
+            const float dx = std::sin(angle), dy = -std::cos(angle);
+            polygon.push_back({field->x + dx * reach[(size_t)r], field->y + dy * reach[(size_t)r]});
+        }
+        zone = zones.emplace(zoneKey, std::move(polygon)).first;
+    }
+
+    // The map shades the same polygon the entry/exit test uses, so the
+    // controller can see the sector the alerts are talking about. It is built
+    // even with no aircraft on the feed, exactly like the website: selecting a
+    // field draws its airspace regardless of traffic or ATC position.
+    airspaceOutline = zone->second;
+    airspaceOutlineKey = zoneKey;
+    airspaceInside.clear();
+    ++airspaceOutlineVersion;
+}
+
+// Port of src/handoffAlerts.js. The website derives these from position,
+// altitude, ground speed and isOnGround only; the same feed fields drive this
+// watcher. It is seeded on the first populated frame so opening the scope
+// does not announce every aircraft already parked or rolling.
+// Port of src/approachAlerts.js: the four arrival stages the website cards
+// announce (cone, established, Tower handoff, touchdown) plus go-around. The
+// geometry and thresholds are the website's own; the vertical rate is the same
+// one-second altitude trend the scope tag already uses.
+void App::checkApproachAlerts(const Snapshot& snap) {
+    const bool wanted = scopeToasts || airspaceChime;
+    if (!wanted || airport.empty() || (!approachLines && !ilsCones) ||
+        (followAtis && !atisApproachAllowed)) {
+        approachWatches.clear();
+        approachSeeded = false;
+        return;
+    }
+    if (approachWatchAirport != airport) {
+        approachWatchAirport = airport;
+        approachWatches.clear();
+        approachSeeded = false;
+    }
+    const auto* fieldRunways = runwaydata::findAirport(airport.c_str());
+    if (!fieldRunways) return;
+    std::vector<std::string> selection;
+    for (const auto& name : approachRunways) {
+        if (name.empty()) continue;
+        for (int i = 0; i < fieldRunways->count; ++i) {
+            if (name == fieldRunways->runways[i] &&
+                std::find(selection.begin(), selection.end(), name) == selection.end()) {
+                selection.push_back(name);
+            }
+        }
+    }
+    if (selection.empty() && !approachRunway.empty()) selection.push_back(approachRunway);
+    if (selection.empty() && fieldRunways->count > 0) selection.push_back(fieldRunways->runways[0]);
+    if (selection.empty()) return;
+    const bool seed = !approachSeeded && !snap.aircraft.empty();
+    auto normHeading = [](int value) { return ((value % 360) + 360) % 360; };
+    auto headingOff = [&](int a, int b) {
+        const int diff = std::abs(normHeading(a) - normHeading(b));
+        return diff > 180 ? 360 - diff : diff;
+    };
+    std::unordered_set<std::string> present;
+    for (const auto& ac : snap.aircraft) {
+        if (ac.key.empty()) continue;
+        // src/approachAlerts.js arrivalsForFields(): a filed destination that
+        // names another field of this build is not an arrival to this one.
+        if (!ac.arr.empty() && upper(ac.arr) != airport && findAirport(upper(ac.arr))) continue;
+        present.insert(ac.key);
+        int fpm = 0;
+        const auto altitude = altTrack.find(ac.key);
+        if (altitude != altTrack.end()) fpm = altitude->second.fpm;
+        struct Candidate {
+            const runwaydata::Threshold* threshold = nullptr;
+            const char* runway = nullptr;
+            double along = 0, perp = 0, distanceNm = 0;
+            bool cone = false, corridor = false, landing = false;
+        };
+        Candidate best;
+        double bestPerp = 1e18;
+        for (const auto& runway : selection) {
+            const auto* threshold = runwaydata::findThreshold(airport.c_str(), runway.c_str());
+            if (!threshold) continue;
+            const int outward = ((int)std::lround(threshold->heading) + 180) % 360;
+            const double rad = (double)outward * 3.14159265358979323846 / 180.0;
+            const double dirX = std::sin(rad), dirY = -std::cos(rad);
+            const double dx = ac.x - threshold->x, dy = ac.y - threshold->y;
+            const double along = (dx * dirX + dy * dirY) / 33.0714286;
+            const double perp = (dx * -dirY + dy * dirX) / 33.0714286;
+            const double absPerp = std::fabs(perp);
+            const double halfWidth = std::max(0.15, std::tan(5.0 * 3.14159265358979323846 / 180.0) * std::max(0.0, along));
+            const double corridor = std::min(1.5, std::max(0.7, std::tan(10.0 * 3.14159265358979323846 / 180.0) * std::max(0.0, along)));
+            const bool cone = along >= 0.0 && along <= 15.0 && absPerp <= halfWidth;
+            const bool corridorOk = along >= 0.0 && along <= 15.0 && absPerp <= corridor;
+            const bool landing = absPerp <= 0.8 && along <= 1.5 && along >= -1.0;
+            if (!cone && !corridorOk && !landing) continue;
+            if (absPerp >= bestPerp) continue;
+            bestPerp = absPerp;
+            best = {threshold, runway.c_str(), along, perp,
+                    std::sqrt(dx * dx + dy * dy) / 33.0714286, cone, corridorOk, landing};
+        }
+        auto goAround = [&](const char* runway, double distanceNm) {
+            if (scopeToasts) {
+                pushToast("GO AROUND", ac.callsign + " climbing away from runway " + runway +
+                          " - go around.", 2);
+            }
+            if (airspaceChime) alertTone(2);
+            if (voiceAlerts) speak(spokenCallsign(ac) + ", going around.", volumeAirspace);
+        };
+        auto previous = approachWatches.find(ac.key);
+        if (!best.threshold) {
+            if (previous != approachWatches.end() && previous->second.stage >= 2 &&
+                !ac.ground && fpm > 400) {
+                goAround(previous->second.runway.c_str(), 0.0);
+            }
+            approachWatches.erase(ac.key);
+            continue;
+        }
+        ApproachWatch& row = approachWatches[ac.key];
+        if (row.runway != best.runway) {
+            row.runway = best.runway;
+            row.stage = 0;
+        }
+        if (row.stage >= 2 && !ac.ground && fpm > 400) {
+            goAround(best.runway, best.distanceNm);
+            row.stage = 0;
+            continue;
+        }
+        const bool looksLikeArrival = [&]() {
+            if (fpm > 250) return false;
+            if (headingOff(ac.heading, (int)std::lround(best.threshold->heading)) > 35) return false;
+            const double speed = ac.groundspeed > 0 ? ac.groundspeed : ac.speed;
+            if (best.distanceNm >= 0.2) {
+                const double bearing = std::atan2(best.threshold->x - ac.x, ac.y - best.threshold->y) *
+                                       180.0 / 3.14159265358979323846;
+                const double closing = speed * std::cos((bearing - ac.heading) *
+                                                        3.14159265358979323846 / 180.0);
+                if (closing < 15.0) return false;
+            }
+            return true;
+        }();
+        int stage = 0;
+        if (best.landing && (ac.ground || ac.altitude <= 2000) && row.stage >= 1) {
+            stage = 4;
+        } else if (!ac.ground && looksLikeArrival) {
+            if (best.cone && best.along >= 1.0 && std::fabs(best.perp) <= 0.7) {
+                stage = best.along <= 6.0 ? 3 : 2;
+            } else if (best.corridor && best.along <= 6.0) {
+                stage = 3;
+            } else if (best.cone) {
+                stage = 1;
+            }
+        }
+        if (ac.ground && stage < 4) stage = 0;
+        if (stage <= row.stage) continue;
+        row.stage = stage;
+        if (seed) continue;
+        const std::string prefix = ac.callsign + " ";
+        if (stage == 1) {
+            if (scopeToasts) pushToast("ILS CONE", prefix + "entered the " + best.runway + " ILS cone, " +
+                                       std::to_string((int)std::lround(best.distanceNm)) + " NM.", 1);
+            if (airspaceChime) alertTone(1);
+            if (voiceAlerts) speak(spokenCallsign(ac) + ", entering the " + best.runway + " ILS cone.", volumeAirspace);
+        } else if (stage == 2) {
+            if (scopeToasts) pushToast("ESTABLISHED", prefix + "established on the " + best.runway +
+                                       " approach.", 1);
+            if (airspaceChime) alertTone(1);
+            if (voiceAlerts) speak(spokenCallsign(ac) + ", established on the " + best.runway + " approach.", volumeAirspace);
+        } else if (stage == 3) {
+            if (scopeToasts) pushToast("HANDOFF TO TOWER", prefix + "on last approach, " +
+                                       std::to_string((int)std::lround(best.distanceNm)) +
+                                       " NM - advise contact Tower.", 2);
+            if (airspaceChime) alertTone(2);
+            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact Tower.", volumeAirspace);
+        } else if (stage == 4) {
+            if (scopeToasts) pushToast("LANDED", prefix + "down runway " + best.runway + ".", 1);
+            if (airspaceChime) alertTone(1);
+            if (voiceAlerts) speak(spokenCallsign(ac) + ", landed runway " + best.runway + ".", volumeAirspace);
+        }
+    }
+    for (auto it = approachWatches.begin(); it != approachWatches.end();) {
+        if (!present.count(it->first)) it = approachWatches.erase(it); else ++it;
+    }
+    if (!snap.aircraft.empty()) approachSeeded = true;
+}
+
+void App::checkSurfaceAlerts(const Snapshot& snap) {
+    if (!notifySurface) {
+        surfaceWatches.clear();
+        surfaceSeeded = false;
+        return;
+    }
+    if (airport.empty()) return;
+    auto mentionsMe = [&](const std::string& holder) {
+        const std::string me = trim(snap.user.robloxName.empty() ? snap.user.displayName() : snap.user.robloxName);
+        // src/scopeAlerts.js positionsHeldBy(): exact case-insensitive name,
+        // not a substring. "Sam" must not inherit "Samuel"'s Tower seat.
+        return !me.empty() && lower(trim(holder)) == lower(me);
+    };
+    // src/scopeAlerts.js dutyPositionsFor(): a CTR owns Tower and Ground while
+    // nobody else is working them, and a Tower owns an unstaffed Ground. The
+    // old gate only accepted a literal TWR/GND seat, so the centre covering a
+    // field (IOCC -> ITKO) got no surface handoffs at all.
+    bool ownGnd = false, ownTwr = false, ownCtr = false;
+    bool staffGnd = false, staffTwr = false;
+    for (const auto& controller : snap.controllers) {
+        if (fieldForController(controller.airport) != airport) continue;
+        const bool mine = mentionsMe(controller.holder);
+        const std::string position = upper(controller.position);
+        if (position == "GND") {
+            if (mine) ownGnd = true; else staffGnd = true;
+        } else if (position == "TWR") {
+            if (mine) ownTwr = true; else staffTwr = true;
+        } else if (position == "CTR" && mine) {
+            ownCtr = true;
+        }
+    }
+    // src/scopeAlerts.js resolveScopePositions(): when the roster has no entry
+    // for this controller at this field, the manual Settings -> My Position is
+    // the fallback (not only when the whole roster is empty). It never proves
+    // that the other seat is offline; rosterFresh below still blocks absorption.
+    if (!ownGnd && !ownTwr && !ownCtr) {
+        if (scopePosition == "GND") ownGnd = true;
+        else if (scopePosition == "TWR") ownTwr = true;
+        else if (scopePosition == "CTR") ownCtr = true;
+    }
+    // scopeRosterKnown(): an empty/stale roster cannot prove that Tower or
+    // Ground is offline, so a centre must not silently absorb either job.
+    const long long rosterAge = snap.controllersAt > 0
+        ? (long long)time(nullptr) - snap.controllersAt : 999;
+    const bool rosterFresh = !snap.controllers.empty() && rosterAge <= 20;
+    const bool towerSeat = ownTwr || (ownCtr && rosterFresh && !staffTwr);
+    const bool groundSeat = ownGnd || (towerSeat && rosterFresh && !staffGnd);
+    if (!groundSeat && !towerSeat) {
+        surfaceWatches.clear();
+        surfaceSeeded = false;
+        return;
+    }
+    if (surfaceAirport != airport) {
+        surfaceAirport = airport;
+        surfaceWatches.clear();
+        surfaceSeeded = false;
+    }
+    const auto* runways = runwaydata::findAirport(airport.c_str());
+    if (!runways) return;
+    const bool seed = !surfaceSeeded && !snap.aircraft.empty();
+    std::unordered_set<std::string> present;
+    for (const auto& ac : snap.aircraft) {
+        if (ac.key.empty()) continue;
+        present.insert(ac.key);
+        // Nearest runway of the selected field. `along` is positive out on
+        // final and negative behind the threshold, exactly like the website.
+        struct Candidate {
+            const runwaydata::Threshold* threshold = nullptr;
+            double along = 0, perp = 0, thresholdNm = 0;
+        };
+        Candidate nearest;
+        double best = 1e18;
+        for (int i = 0; i < runways->count; ++i) {
+            const auto* threshold = runwaydata::findThreshold(airport.c_str(), runways->runways[i]);
+            if (!threshold) continue;
+            const int outward = ((int)std::lround(threshold->heading) + 180) % 360;
+            const double rad = (double)outward * 3.14159265358979323846 / 180.0;
+            const double dirX = std::sin(rad), dirY = -std::cos(rad);
+            const double dx = ac.x - threshold->x, dy = ac.y - threshold->y;
+            const double along = (dx * dirX + dy * dirY) / 33.0714286;
+            const double perp = (dx * -dirY + dy * dirX) / 33.0714286;
+            const double distance = std::sqrt(along * along + perp * perp);
+            if (distance >= best) continue;
+            best = distance;
+            nearest = {threshold, along, perp, std::sqrt(dx * dx + dy * dy) / 33.0714286};
+        }
+        if (!nearest.threshold) continue;
+        const bool onRunway = ac.ground && std::fabs(nearest.perp) <= 0.06 &&
+                              nearest.along <= 0.15 && nearest.along >= -2.0;
+        SurfaceWatch& row = surfaceWatches[ac.key];
+        const bool wasOnRunway = row.onRunway;
+        row.onRunway = onRunway;
+        if (onRunway) { row.vacated = false; row.departed = false; }
+        const bool rolling = ac.ground && ac.groundspeed > 8;
+        const bool stoppedNow = ac.ground && ac.groundspeed <= 2;
+        if (!ac.ground || rolling) row.stopped = false;
+        if (!seed && ac.ground && !onRunway && stoppedNow && row.wasRolling && !row.stopped &&
+            nearest.thresholdNm <= 0.9 && groundSeat) {
+            row.stopped = true;
+            pushToast("HANDOFF TO TOWER", ac.callsign + " stopped at the " + nearest.threshold->runway +
+                      " holding point - advise contact Tower.", 2);
+            alertTone(2);
+            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact Tower.", volumeSurface);
+        }
+        row.wasRolling = rolling;
+        if (!seed && ac.ground && wasOnRunway && !onRunway && !row.vacated && towerSeat) {
+            row.vacated = true;
+            pushToast("HANDOFF TO GROUND", ac.callsign + " vacated runway " + nearest.threshold->runway +
+                      " - advise contact Ground.", 2);
+            alertTone(2);
+            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact Ground.", volumeSurface);
+        }
+        if (ac.ground) { row.seenOnGround = true; row.departed = false; }
+        if (!seed && !ac.ground && row.seenOnGround && !row.departed && towerSeat &&
+            ac.altitude >= 1500 && nearest.thresholdNm <= 15.0) {
+            row.departed = true;
+            pushToast("HANDOFF TO CENTRE", ac.callsign + " airborne through 1,500 ft - advise contact Centre.", 2);
+            alertTone(2);
+            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact Centre.", volumeSurface);
+        }
+    }
+    for (auto it = surfaceWatches.begin(); it != surfaceWatches.end();) {
+        if (!present.count(it->first)) it = surfaceWatches.erase(it); else ++it;
+    }
+    if (!snap.aircraft.empty()) surfaceSeeded = true;
+}
+
+void App::checkLiveNotifications(const Snapshot& snap) {
+    if (!snap.signedIn) return;
+    // Emergencies are never scoped away: the website shows the red EM card and
+    // sounds the klaxon whatever Alert Scope says (src/scopeAlerts.js). The
+    // first full frame only seeds the map, so a session that opens onto an
+    // existing 7700 does not shout at the controller for every aircraft.
+    const bool seedEmergencies = !emergencySeeded;
+    emergencySeeded = true;
+    for (const auto& ac : snap.aircraft) {
+        if (ac.key.empty()) continue;
+        auto known = emergencySeen.find(ac.key);
+        if (ac.emergency) {
+            if (known != emergencySeen.end()) continue;
+            emergencySeen[ac.key] = true;
+            if (seedEmergencies) continue;
+            pushToast("EMERGENCY", ac.callsign + " squawking 7700", 3);
+            alertTone(4);
+            if (voiceAlerts && notifyEmergency)
+                speak("Emergency. " + spokenCallsign(ac) + " squawking seven seven hundred.", volumeEmergency);
+        } else if (known != emergencySeen.end()) {
+            emergencySeen.erase(known);
+            if (seedEmergencies) continue;
+            pushToast("EMERGENCY ENDED", ac.callsign + " is no longer squawking 7700", 1);
+            alertTone(0);
+        }
+    }
+
+    // Do not seed on the empty first frame after sign-in: the first real
+    // traffic frame then looks like a plan filed for every aircraft.
+    checkSurfaceAlerts(snap);
+    checkApproachAlerts(snap);
+
+    const bool seedFpl = !fplSeeded && !snap.aircraft.empty();
+    if (!snap.aircraft.empty()) fplSeeded = true;
+    for (const auto& ac : snap.aircraft) {
+        if (ac.route.empty() && ac.dep.empty() && ac.arr.empty()) continue;
+        const std::string id = ac.key.empty() ? ac.callsign : ac.key;
+        if (id.empty()) continue;
+        const bool fresh = fplSeen.insert(id).second;
+        if (!fresh || seedFpl) continue;
+        const std::string callsign = ac.callsign.empty() ? id : ac.callsign;
+        const std::string route = (ac.dep.empty() ? "----" : ac.dep) + " to " +
+                                  (ac.arr.empty() ? "----" : ac.arr);
+        pushToast("FLIGHT PLAN FILED", callsign + " · " + route, 1);
+        if (notifyFpl)
+            speak("Flight plan filed. " + spokenCallsign(ac) + ", " +
+                  spokenField(ac.dep) + " to " + spokenField(ac.arr) + ".", volumeFpl);
+    }
+
+    const std::string position = snap.position.label();
+    if (position != lastPositionLabel) {
+        if (!position.empty()) {
+            pushToast("POSITION CLAIM", "You are now " + position, 1);
+            alertTone(0);
+            if (notifyClaim) speak("You're now " + spokenPosition(position, airport) + ".", volumeClaim);
+        } else if (!lastPositionLabel.empty()) {
+            pushToast("POSITION", "ATC position released", 2);
+        }
+        lastPositionLabel = position;
+    }
+    if (snap.position.queued) {
+        const std::string queue = snap.position.queueAirport + "#" +
+                                  std::to_string(snap.position.queueRank) + "#" + snap.position.queueLabel;
+        if (queue != lastQueueLabel) {
+            const std::string label = snap.position.queueLabel.empty()
+                ? snap.position.queueAirport
+                : snap.position.queueLabel;
+            pushToast("Queued - " + label,
+                      "You are " + ordinal(snap.position.queueRank) + " in line for " + label + ".", 0);
+            alertTone(0);
+            if (notifyQueue)
+                speak("You're Queued " + spokenPosition(label, airport) + ", " +
+                      ordinal(snap.position.queueRank) + " in line.", volumeQueue);
+            lastQueueLabel = queue;
+        }
+    } else {
+        lastQueueLabel.clear();
+    }
+
+    // ATC online: the website announces a controller who appears on the
+    // online list, but only when that controller's station maps to the field
+    // currently open on the scope. The desktop used to announce every centre
+    // and tower on the network, which is why its cards did not match the web.
+    {
+        std::unordered_map<std::string, bool> previous = onlineSeen;
+        onlineSeen.clear();
+        for (const auto& controller : snap.controllers) {
+            const std::string key = controller.holder + "|" + controller.airport + "|" + controller.position;
+            onlineSeen[key] = true;
+            if (!onlineSeeded || previous.find(key) != previous.end()) continue;
+            const std::string mapped = fieldForCentre(controller.airport, airport);
+            const std::string field = mapped.empty() ? upper(controller.airport) : mapped;
+            if (field != airport) continue;
+            const std::string who = controller.holder.empty() ? std::string("A controller") : controller.holder;
+            const std::string label = controller.position.empty()
+                ? controller.airport
+                : controller.airport + "_" + controller.position;
+            if (scopeToasts) pushToast(label + " is online", who + " is now controlling " + label + ".", 0);
+            if (notifyOnline) speak(spokenPosition(label, airport) + " is online.", volumeOnline);
+        }
+        onlineSeeded = true;
+    }
+
+    // Traffic advisory: the website warns when two airborne aircraft inside
+    // 5 NM are closing with less than 1,000 ft of vertical separation. Same
+    // geometry, same per-pair chime/volume and a 90 s per-pair cooldown.
+    if (notifyTraffic) {
+        const long long nowSeconds = (long long)time(nullptr);
+        const size_t count = std::min<size_t>(snap.aircraft.size(), 60);
+        int announced = 0;
+        for (size_t i = 0; i < count && announced < 3; ++i) {
+            const Aircraft& a = snap.aircraft[i];
+            if (a.ground) continue;
+            for (size_t j = i + 1; j < count && announced < 3; ++j) {
+                const Aircraft& b = snap.aircraft[j];
+                if (b.ground || std::abs(a.altitude - b.altitude) >= 1000) continue;
+                const float dx = (float)(a.x - b.x), dy = (float)(a.y - b.y);
+                const float nm = std::sqrt(dx * dx + dy * dy) / 33.0714286f;
+                std::string key = a.key + "|" + b.key;
+                const auto previous = trafficDistance.find(key);
+                trafficDistance[key] = nm;
+                if (nm > 5.0f || previous == trafficDistance.end() || nm >= previous->second - 0.03f) continue;
+                const auto last = trafficAlertAt.find(key);
+                if (last != trafficAlertAt.end() && nowSeconds - last->second < 90) continue;
+                trafficAlertAt[key] = nowSeconds;
+                ++announced;
+                char nmBuffer[16];
+                std::snprintf(nmBuffer, sizeof nmBuffer, "%.1f", nm);
+                const std::string detail = a.callsign + " and " + b.callsign + " · " + nmBuffer +
+                                           " NM · " + std::to_string(std::abs(a.altitude - b.altitude)) + " ft apart";
+                if (scopeToasts) pushToast("TRAFFIC ADVISORY", detail, 0);
+                if (voiceAlerts && notifyTraffic) {
+                    const std::string spoken = "Traffic advisory. " + spokenCallsign(a) + " and " +
+                                               spokenCallsign(b) + ", " + std::to_string((int)std::lround(nm)) +
+                                               " miles";
+                    speak(spoken, volumeTraffic);
+                }
+            }
+        }
+        // Forget pairs that are no longer close so the map cannot grow forever.
+        if (trafficDistance.size() > 400) trafficDistance.clear();
+        if (trafficAlertAt.size() > 400) trafficAlertAt.clear();
+    }
+
+    // ATIS letter changes, station or network wide. The same pass ports the
+    // browser's Follow ATIS bridge (src/approachAtis.js): the ARR section picks
+    // the runway, and an instrument/visual cue shows or hides the aids. That
+    // runs even with Alert Scope Off - it is a display aid, not an alert.
+    for (const auto& report : snap.atis) {
+        if (report.airport.empty() || report.letter.empty()) continue;
+        auto seen = atisSeen.find(report.airport);
+        const bool firstSighting = seen == atisSeen.end();
+        const std::string previousLetter = firstSighting ? std::string() : seen->second;
+        if (!firstSighting && seen->second == report.letter) continue;
+        atisSeen[report.airport] = report.letter;
+
+        if (followAtis && report.airport == airport) {
+            const std::string raw = atisReportText(report);
+            std::vector<std::string> arrival = atisRunwaysIn(atisRunwaySection(raw, true));
+            if (arrival.empty()) arrival = atisRunwaysIn(atisRunwaySection(raw, false));
+            if (!approachRunwayManual && !arrival.empty()) {
+                // Follow ATIS for the whole ARR section, like the website:
+                // every arrival runway gets its own centreline and ILS cone,
+                // not just the first one. A manual APP SEL tick still wins.
+                approachRunway = arrival.front();
+                approachRunways = arrival;
+            }
+            const int cue = atisApproachCue(raw);
+            if (cue == 1) atisApproachAllowed = true;
+            else if (cue == 2) atisApproachAllowed = false;
+            else if (!arrival.empty()) atisApproachAllowed = true;
+        }
+
+        if (firstSighting) continue;
+        if (alertScope == 2) continue;
+        if (alertScope == 0 && report.airport != airport) continue;
+        if (scopeToasts || atisChime) {
+            pushToast("ATIS " + report.airport + " - information " + report.letter,
+                      "A new information letter is published: " + previousLetter + " to " + report.letter, 0);
+        }
+        if (atisChime) alertTone(3);
+        if (voiceAtis && notifyAtis) {
+            std::string spoken = spokenField(report.airport) + " information " + report.letter;
+            std::string detail = report.content;
+            std::replace(detail.begin(), detail.end(), '\n', ' ');
+            if (detail.size() > 220) detail = detail.substr(0, 220);
+            if (!detail.empty()) spoken += ". " + detail;
+            speak(spoken, volumeAtis);
+        }
+    }
+
+    // Airspace entry / exit. refreshAirspaceZone() has already built the same
+    // published polygon the scope shades, so this only tests the traffic.
+    if (!snap.aircraft.empty() && airspaceOutline.size() >= 3 &&
+        airspaceOutlineKey.rfind(airport + "#", 0) == 0) {
+        const auto& polygon = airspaceOutline;
+        auto insidePolygon = [&](float x, float y) {
+            bool inside = false;
+            for (size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+                const float xi = polygon[i].first, yi = polygon[i].second;
+                const float xj = polygon[j].first, yj = polygon[j].second;
+                if (((yi > y) != (yj > y)) &&
+                    (x < (xj - xi) * (y - yi) / ((yj - yi) == 0 ? 1e-6f : (yj - yi)) + xi)) {
+                    inside = !inside;
+                }
+            }
+            return inside;
+        };
+        // Web Alerts & Audio -> My Position: airspace in/out is a
+        // TWR / APP / CTR alert. Auto keeps the native, station-based
+        // behaviour; a GND or DEL choice is intentionally silent.
+        const bool surfaceAlerts = scopePosition.empty() || scopePosition == "TWR" ||
+                                   scopePosition == "APP" || scopePosition == "CTR";
+        const bool audible = alertScope != 2 && surfaceAlerts &&
+                             (scopeToasts || airspaceChime || notifyAirspace || notifyEmergency);
+        struct AirspaceChange {
+            const Aircraft* aircraft = nullptr;
+            bool inside = false;
+        };
+        std::vector<AirspaceChange> changes;
+        for (const auto& ac : snap.aircraft) {
+            const std::string key = airport + "|" + ac.key;
+            const bool inside = insidePolygon((float)ac.x, (float)ac.y);
+            auto known = airspaceInside.find(key);
+            if (known == airspaceInside.end()) {
+                airspaceInside[key] = inside;
+                continue;
+            }
+            if (known->second == inside) continue;
+            known->second = inside;
+            if (audible) changes.push_back({&ac, inside});
+        }
+
+        // The website turns one polling batch into ONE card, one chime and one
+        // sentence per direction. The native pass used to draw a card per
+        // aircraft, so a wave of arrivals produced a stack of duplicated
+        // AIRSPACE cards and a burst of tones.
+        const bool showCard = scopeToasts || airspaceChime || notifyAirspace || notifyEmergency;
+        std::vector<std::string> entered, exited, emergencyEntered;
+        for (const auto& change : changes) {
+            const std::string callsign = change.aircraft->callsign.empty()
+                ? change.aircraft->key
+                : change.aircraft->callsign;
+            int kind = 0;
+            if (!change.inside) { exited.push_back(callsign); kind = 1; }
+            else if (change.aircraft->emergency) { emergencyEntered.push_back(callsign); kind = 2; }
+            else entered.push_back(callsign);
+            if (showCard) {
+                const std::string key = change.aircraft->key.empty()
+                    ? change.aircraft->callsign
+                    : change.aircraft->key;
+                scopeMarks.erase(std::remove_if(scopeMarks.begin(), scopeMarks.end(),
+                                                [&](const ScopeMark& mark) { return mark.key == key; }),
+                                 scopeMarks.end());
+                scopeMarks.push_back({key, kind, GetTickCount() + 5000});
+            }
+        }
+        if (!entered.empty()) {
+            const std::string names = summariseCallsigns(entered);
+            if (showCard)
+                pushToast("Airspace entry - " + airport, names + " entered " + airport + " airspace", 1);
+            if (airspaceChime) alertTone(1);
+            if (notifyAirspace)
+                speak(names + " entered " + spokenField(airport) + " airspace.", volumeAirspace);
+        }
+        if (!emergencyEntered.empty()) {
+            const std::string names = summariseCallsigns(emergencyEntered);
+            if (showCard)
+                pushToast("EMERGENCY entry - " + airport,
+                          names + " in emergency entered " + airport + " airspace", 3);
+            if (airspaceChime) alertTone(4);
+            if (notifyEmergency)
+                speak("Emergency. " + names + " in emergency entered " + spokenField(airport) + " airspace.",
+                      volumeEmergency);
+        }
+        if (!exited.empty()) {
+            const std::string names = summariseCallsigns(exited);
+            if (showCard)
+                pushToast("Airspace exit - " + airport, names, 2);
+            if (airspaceChime) alertTone(2);
+            if (notifyAirspace)
+                speak("Airspace exit " + spokenField(airport) + ". " + names + ".", volumeAirspace);
+        }
+    }
+}
+
+void App::handleAction(const std::string& id) {
+    // Settings is the website's docked overlay. The status-bar gear toggles
+    // it without moving the radar into a split workspace.
+    if (id == "notepad:toggle") {
+        if (!snapshot()->signedIn) {
+            toastMessage("Sign in to use the notepad.");
+            return;
+        }
+        notepadOpen = !notepadOpen;
+        if (notepadOpen) {
+            notepadFollow = true;
+            focusField = 24;
+        } else {
+            if (focusField == 24) focusField = 0;
+            saveUiPrefs();
+        }
+        invalidate();
+        return;
+    }
+    if (id == "notepad:close") {
+        notepadOpen = false;
+        if (focusField == 24) focusField = 0;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "notepad:block") return;
+    if (id == "settings:open") {
+        settingsOpen = !settingsOpen;
+        if (settingsOpen) { scrollSettings = 0.0f; scrollSettingsTarget = 0.0f; settingsOpenedAt = GetTickCount(); animationUntil = settingsOpenedAt + 260; }
+        settingsMenu.clear();
+        focusField = 0;
+        invalidate();
+        return;
+    }
+    if (id == "nav:page:9") {
+        settingsOpen = true;
+        scrollSettings = 0.0f;
+        scrollSettingsTarget = 0.0f;
+        settingsMenu.clear();
+        focusField = 0;
+        invalidate();
+        return;
+    }
+    if (id == "settings:block") return;
+    if (id == "settings:close") {
+        settingsOpen = false;
+        settingsMenu.clear();
+        focusField = 0;
+        invalidate();
+        return;
+    }
+    if (id == "settings:menu:close") {
+        if (!settingsMenu.empty()) { settingsMenu.clear(); invalidate(); }
+        return;
+    }
+    if (id == "settings:advanced") {
+        settingsAdvanced = !settingsAdvanced;
+        invalidate();
+        return;
+    }
+    if (id == "settings:themereset") {
+        for (int& surface : themeSurfaces) surface = theme;
+        saveUiPrefs();
+        toastMessage("Every surface now uses the Radar Mode theme.");
+        invalidate();
+        return;
+    }
+    if (id.rfind("settings:slide:", 0) == 0) {
+        const std::string key = id.substr(15);
+        auto found = settingsSelectRects.find("slider:" + key);
+        if (found != settingsSelectRects.end() && found->second.valid()) {
+            const float t = std::clamp((mouseX - found->second.x) / std::max(1.0f, found->second.w), 0.0f, 1.0f);
+            const int value = std::clamp((int)std::lround(t * 20.0f) * 5, 0, 100);
+            int* target = nullptr;
+            if (key == "atis") target = &volumeAtis;
+            else if (key == "claim") target = &volumeClaim;
+            else if (key == "queue") target = &volumeQueue;
+            else if (key == "online") target = &volumeOnline;
+            else if (key == "airspace") target = &volumeAirspace;
+            else if (key == "traffic") target = &volumeTraffic;
+            else if (key == "fpl") target = &volumeFpl;
+            else if (key == "surface") target = &volumeSurface;
+            else if (key == "emergency") target = &volumeEmergency;
+            if (target) {
+                *target = value;
+                saveUiPrefs();
+                invalidate();
+            }
+        }
+        return;
+    }
+    if (id.rfind("settings:menu:", 0) == 0) {
+        const std::string key = id.substr(14);
+        settingsMenu = settingsMenu == key ? std::string() : key;
+        invalidate();
+        return;
+    }
+    if (id.rfind("settings:pick:", 0) == 0) {
+        const std::string rest = id.substr(14);
+        const size_t splitAt = rest.rfind(':');
+        if (splitAt == std::string::npos) return;
+        const std::string key = rest.substr(0, splitAt);
+        int choice = 0;
+        try { choice = std::stoi(rest.substr(splitAt + 1)); } catch (...) { return; }
+        static const int primaryModes[] = {4, 3, 0, 1, 2};
+        if (key == "radarmode") {
+            if (choice >= 0 && choice < 5) setTheme(primaryModes[choice]);
+        } else if (key == "thememap" || key == "themepanel" || key == "themechat" ||
+                   key == "themeboards" || key == "themetoasts") {
+            static const int surfaceIndex[] = {0, 1, 2, 3, 4};
+            const std::string keys[] = {"thememap", "themepanel", "themechat", "themeboards", "themetoasts"};
+            for (int i = 0; i < 5; ++i) {
+                if (key == keys[i] && choice >= 0 && choice < 5) setSurfaceTheme(surfaceIndex[i], primaryModes[choice]);
+            }
+        } else if (key == "fixcolor") {
+            fixColorMode = std::clamp(choice, 0, 2);
+        } else if (key == "vectormin") {
+            vectorMinutes = std::clamp(choice + 1, 1, 3);
+        } else if (key == "trail") {
+            trailMode = std::clamp(choice, 0, 2);
+        } else if (key == "alertscope") {
+            alertScope = std::clamp(choice, 0, 2);
+        } else if (key == "scopepos") {
+            static const char* positions[] = {"", "TWR", "APP", "CTR", "GND", "DEL"};
+            scopePosition = (choice >= 0 && choice < 6) ? positions[choice] : "";
+        }
+        settingsMenu.clear();
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    // The website's CHAT button is a floating panel toggle, not a page. Keep
+    // the existing nav id so old shortcuts still land on the real component.
+    if (id == "nav:page:10") {
+        chatOpen = true;
+        focusField = 20;
+        if (chatLocal) chatUnreadLocal = 0; else chatUnreadGlobal = 0;
+        scrollChat = 0.0f;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id.rfind("nav:page:", 0) == 0 || id.rfind("stats:", 0) == 0) {
+        if (id == "stats:aircraft") page = 12;
+        else if (id == "stats:atc") page = 13;
+        else if (id == "stats:issues") page = 5;
+        else if (id.rfind("nav:page:", 0) == 0) page = std::clamp(std::stoi(id.substr(9)), 0, 14);
+        else return;
+        split = true;
+        pageOnly = false;
+        focusField = 0;
+        airportMenu = false;
+        if (page == 4) replayListRequested = false;
+        if (page == 1) lastBoardRequest.clear();
+        if (page == 10) { chatPollAt = 0; focusField = 20; }
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "nav:radar") {
+        split = false;
+        pageOnly = false;
+        focusField = 0;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "nav:mode:radar") { split = false; pageOnly = false; saveUiPrefs(); invalidate(); return; }
+    if (id == "nav:mode:split") { split = true; pageOnly = false; saveUiPrefs(); invalidate(); return; }
+    if (id == "nav:mode:page") { split = true; pageOnly = true; saveUiPrefs(); invalidate(); return; }
+    if (id == "nav:split") {
+        split = !split;
+        pageOnly = false;
+        if (split && page < 0) page = 0;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "time:toggle") { utcClock = !utcClock; saveUiPrefs(); invalidate(); return; }
+    if (id == "ground:toggle") { showGroundAircraft = !showGroundAircraft; saveUiPrefs(); invalidate(); return; }
+    if (id == "apts:toggle") { showAllAirports = !showAllAirports; saveUiPrefs(); invalidate(); return; }
+    if (id == "airport:menu") { airportMenu = !airportMenu; invalidate(); return; }
+    if (id == "airport:menu:close") { airportMenu = false; invalidate(); return; }
+    if (id == "toast:close" || id.rfind("toast:close:", 0) == 0) {
+        if (id == "toast:close") {
+            if (!toasts.empty()) toasts.pop_front();
+        } else {
+            try {
+                const size_t index = (size_t)std::stoul(id.substr(12));
+                if (index < toasts.size()) toasts.erase(toasts.begin() + (long)index);
+            } catch (...) {}
+        }
+        if (toasts.empty()) toast.clear();
+        invalidate();
+        return;
+    }
+    if (id == "find:callsign") {
+        auto snap = snapshot();
+        int matches = 0;
+        std::string first;
+        for (const auto& ac : snap->aircraft) {
+            const std::string haystack = lower(ac.callsign + " " + ac.key + " " + ac.type + " " +
+                                               ac.dep + " " + ac.arr + " " + ac.player);
+            if (!search.empty() && haystack.find(lower(search)) != std::string::npos) {
+                ++matches;
+                if (first.empty()) first = ac.key;
+            }
+        }
+        if (!first.empty()) selected = first;
+        toastMessage(matches == 0 ? "No aircraft match that search."
+                                  : std::to_string(matches) + " aircraft match. First one selected.");
+        invalidate();
+        return;
+    }
+    if (id.rfind("airport:", 0) == 0) {
+        airportMenu = false;
+        invalidate();
+    }
+    if (id == "nav:account") {
+        page = 8;
+        split = true;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id.rfind("rpc:privacy:", 0) == 0) {
+        try { setRpcPrivacy(std::stoi(id.substr(12))); } catch (...) {}
+        return;
+    }
+    if (id == "rpc:reconnect") {
+        restartRpc();
+        toastMessage(rpcStatus == "connecting" ? "Reconnecting Discord Rich Presence..." : "Discord Rich Presence restarted.");
+        invalidate();
+        return;
+    }
+    if (id == "atis:refresh") { postCommand("atis:refresh"); toastMessage("Fetching the published ATIS now."); return; }
+    if (id == "atisgen:copy") {
+        regenerateAtis();
+        copyToClipboard(utf8ToWide(atisCommand));
+        toastMessage(atisCommand.empty() ? "Nothing to copy yet." : "ATIS command copied to the clipboard.");
+        invalidate();
+        return;
+    }
+    if (id == "atisgen:use") {
+        usePublishedAtis();
+        invalidate();
+        return;
+    }
+    if (id == "atisgen:charts") {
+        atisChartsOfficial = !atisChartsOfficial;
+        regenerateAtis();
+        invalidate();
+        return;
+    }
+    if (id.rfind("atisgen:dep:", 0) == 0 || id.rfind("atisgen:arr:", 0) == 0) {
+        const bool departure = id.rfind("atisgen:dep:", 0) == 0;
+        const std::string runway = id.substr(std::string("atisgen:dep:").size());
+        auto& list = departure ? atisDepRunways : atisArrRunways;
+        auto found = std::find(list.begin(), list.end(), runway);
+        if (found != list.end()) list.erase(found); else list.push_back(runway);
+        regenerateAtis();
+        invalidate();
+        return;
+    }
+    if (id == "atisgen:qnh") {
+        focusField = 30;
+        invalidate();
+        return;
+    }
+    if (id.rfind("atis:view:", 0) == 0) {
+        atisReportAirport = id.substr(10);
+        invalidate();
+        return;
+    }
+    if (id == "atis:report-close") {
+        atisReportAirport.clear();
+        invalidate();
+        return;
+    }
+    if (id == "atis:report-block") return;
+    if (id.rfind("atis:read:", 0) == 0) {
+        const std::string code = id.substr(10);
+        auto snap = snapshot();
+        for (const auto& report : snap->atis) {
+            if (report.airport != code) continue;
+            std::string spoken = "Information " + report.letter + ", " + report.airport + ". " + report.content;
+            std::replace(spoken.begin(), spoken.end(), '\n', ' ');
+            speak(spoken);
+            toastMessage("Reading " + code + " ATIS " + report.letter);
+            break;
+        }
+        return;
+    }
+    if (id == "airport:next") {
+        size_t count = 0;
+        const AirportPoint* airports = airportTable(count);
+        size_t index = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (airport == airports[i].code) { index = i; break; }
+        }
+        airport = airports[(index + 1) % count].code;
+        panX = panY = 0;
+        selected.clear();
+        approachRunway.clear();
+        approachRunways.clear();
+        approachRunwayManual = false;
+        atisSeen.clear();
+        atisDepRunways.clear();
+        atisArrRunways.clear();
+        atisGeneratedAirport.clear();
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id.rfind("airport:", 0) == 0) {
+        std::string code = id.substr(8);
+        if (findAirport(code)) {
+            airport = code;
+            atisReportAirport.clear();
+            panX = panY = 0;
+            selected.clear();
+            approachRunway.clear();
+            approachRunways.clear();
+            approachRunwayManual = false;
+            atisSeen.clear();
+            atisDepRunways.clear();
+            atisArrRunways.clear();
+            atisGeneratedAirport.clear();
+            saveUiPrefs();
+            invalidate();
+        }
+        return;
+    }
+    if (id == "range:+") { zoomTo(range + 5.0f); return; }
+    if (id == "range:-") { zoomTo(range - 5.0f); return; }
+    if (id.rfind("field:", 0) == 0) {
+        std::string fieldName = id.substr(6);
+        if (fieldName == "radar") focusField = 1;
+        else if (fieldName == "atis") focusField = 2;
+        else if (fieldName == "plan-callsign") focusField = 3;
+        else if (fieldName == "plan-dep") focusField = 4;
+        else if (fieldName == "plan-arr") focusField = 5;
+        else if (fieldName == "plan-route") focusField = 6;
+        else if (fieldName == "plan-level") focusField = 7;
+        else if (fieldName == "chat") focusField = 20;
+        else if (fieldName == "atisqnh") focusField = 30;
+        else if (fieldName == "scratchpad") focusField = 21;
+        else if (fieldName == "ops-fl") focusField = 22;
+        else if (fieldName == "ops-squawk") focusField = 23;
+        else if (fieldName == "ops-rwy") focusField = 31;
+        else if (fieldName == "ops-sid") focusField = 32;
+        else if (fieldName == "ops-stand") focusField = 33;
+        else if (fieldName == "ops-rmk") focusField = 34;
+        else if (fieldName == "notepad") {
+            focusField = 24;
+            notepadFollow = true;
+        }
+        if ((focusField >= 22 && focusField <= 23) || (focusField >= 31 && focusField <= 34)) {
+            auto draft = panelOpsDrafts.find(selected);
+            if (draft == panelOpsDrafts.end()) {
+                PanelOpsDraft value;
+                auto snap = snapshot();
+                auto record = snap->flightBoard.find(selected);
+                if (record == snap->flightBoard.end()) {
+                    for (const auto& ac : snap->aircraft) {
+                        if (ac.key != selected && ac.callsign != selected) continue;
+                        record = snap->flightBoard.find(ac.key.empty() ? ac.callsign : ac.key);
+                        break;
+                    }
+                }
+                if (record != snap->flightBoard.end()) {
+                    value.level = record->second.fl;
+                    value.squawk = record->second.squawk;
+                    value.rwy = record->second.rwy;
+                    value.sid = record->second.sid;
+                    value.stand = record->second.stand;
+                    value.rmk = record->second.rmk;
+                    value.cleared = record->second.cleared == "1";
+                }
+                panelOpsDrafts[selected] = value;
+            }
+        }
+        SetFocus(hwnd);
+        invalidate();
+        return;
+    }
+    if (id == "signin") {
+        signIn();
+        invalidate();
+        return;
+    }
+    if (id == "signin:open") {
+        // Reopen the exact challenge that is already pending. Starting a new
+        // sign-in here would invalidate the page the user may still have open.
+        auto snap = snapshot();
+        if (snap->authUrl.empty()) {
+            signIn();
+        } else {
+            copyToClipboard(utf8ToWide(snap->authUrl));
+            if (!openUrl(utf8ToWide(snap->authUrl))) {
+                toastMessage("Windows could not open a browser. The sign-in link is on your clipboard.");
+            }
+        }
+        invalidate();
+        return;
+    }
+    if (id.rfind("theme:", 0) == 0) {
+        try { setTheme(std::stoi(id.substr(6))); } catch (...) {}
+        return;
+    }
+    if (id == "appearance:suggested") {
+        // The website's Suggested reset returns to the gold-transparent look
+        // and a full radar, so the native client offers the same one-click
+        // reset instead of making the user find both controls separately.
+        setTheme(4);
+        split = false;
+        page = -1;
+        saveUiPrefs();
+        toastMessage("Suggested appearance restored: Gold transparent, full radar.");
+        invalidate();
+        return;
+    }
+    if (id == "signin:cancel") {
+        loginBusy = false;
+        postCommand("signin:cancel");
+        invalidate();
+        return;
+    }
+    if (id == "signin:copy") {
+        auto snap = snapshot();
+        if (!snap->authUrl.empty()) {
+            copyToClipboard(utf8ToWide(snap->authUrl));
+            toastMessage("Sign-in link copied. Paste it into any browser.");
+        } else {
+            toastMessage("Start sign-in first, then copy the link.");
+        }
+        invalidate();
+        return;
+    }
+    if (id == "window:min") { ShowWindow(hwnd, SW_MINIMIZE); return; }
+    if (id == "window:max") {
+        if (!maximized) {
+            savedPlacement.length = sizeof(savedPlacement);
+            GetWindowPlacement(hwnd, &savedPlacement);
+            MONITORINFO monitor{};
+            monitor.cbSize = sizeof(monitor);
+            GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
+            SetWindowPos(hwnd, nullptr, monitor.rcWork.left, monitor.rcWork.top,
+                         monitor.rcWork.right - monitor.rcWork.left, monitor.rcWork.bottom - monitor.rcWork.top,
+                         SWP_NOZORDER | SWP_FRAMECHANGED);
+            maximized = true;
+        } else {
+            SetWindowPos(hwnd, nullptr, savedPlacement.rcNormalPosition.left, savedPlacement.rcNormalPosition.top,
+                         savedPlacement.rcNormalPosition.right - savedPlacement.rcNormalPosition.left,
+                         savedPlacement.rcNormalPosition.bottom - savedPlacement.rcNormalPosition.top,
+                         SWP_NOZORDER | SWP_FRAMECHANGED);
+            maximized = false;
+        }
+        return;
+    }
+    if (id == "window:close") { DestroyWindow(hwnd); return; }
+    if (id == "board:dep") { boardType = "dep"; lastBoardRequest.clear(); invalidate(); return; }
+    if (id == "board:arr") { boardType = "arr"; lastBoardRequest.clear(); invalidate(); return; }
+    if (id == "board:refresh") { lastBoardRequest.clear(); invalidate(); return; }
+    if (id == "board:autosquawk") {
+        auto snap = snapshot();
+        const std::string me = snap->user.robloxName.empty() ? snap->user.displayName() : snap->user.robloxName;
+        if (me.empty() || !snap->signedIn) {
+            toastMessage("Sign in to assign shared squawks.");
+            return;
+        }
+        auto mentionsMe = [&](const std::string& holder) {
+            const std::string mine = trim(me);
+            return !mine.empty() && lower(trim(holder)) == lower(mine);
+        };
+        bool ground = false, tower = false, centre = false, otherSurface = false;
+        for (const auto& controller : snap->controllers) {
+            // The online list publishes a centre under its own "CC" code.
+            // IOCC CTR is the centre over ITKO, so a raw code comparison
+            // silently denied AUTO SQK to exactly the controller covering
+            // the field while Tower/Ground were offline.
+            if (fieldForController(controller.airport) != airport) continue;
+            const std::string position = upper(controller.position);
+            if (mentionsMe(controller.holder)) {
+                if (position == "GND") ground = true;
+                else if (position == "TWR") tower = true;
+                else if (position == "CTR") centre = true;
+            } else if (position == "GND" || position == "TWR") {
+                otherSurface = true;
+            }
+        }
+        // scopeRosterKnown(): an empty or older-than-20 s roster cannot prove
+        // that Tower/Ground are offline, so a CTR must not absorb the surface.
+        const long long rosterAge = snap->controllersAt > 0
+            ? (long long)time(nullptr) - snap->controllersAt : 999;
+        const bool rosterFresh = !snap->controllers.empty() && rosterAge <= 20;
+        const bool allowed = ground || tower || (centre && !otherSurface && rosterFresh);
+        if (!allowed) {
+            toastMessage(centre
+                ? "AUTO SQK: the online roster is stale, so CTR coverage of the surface cannot be confirmed."
+                : "AUTO SQK needs Ground/Tower at " + airport + ", or a CTR while both are offline.");
+            return;
+        }
+        std::unordered_set<std::string> used;
+        for (const auto& entry : snap->flightBoard) {
+            std::string digits;
+            for (unsigned char c : entry.second.squawk) if (std::isdigit(c)) digits.push_back((char)c);
+            if (!digits.empty()) used.insert(digits);
+        }
+        // A code already on the scope is just as taken as one typed on the board.
+        for (const auto& ac : snap->aircraft) {
+            std::string digits;
+            for (unsigned char c : ac.squawk) if (std::isdigit(c)) digits.push_back((char)c);
+            if (!digits.empty()) used.insert(digits);
+        }
+        std::mt19937 rng((unsigned)GetTickCount() ^ (unsigned)std::hash<std::string>{}(me));
+        auto makeSquawk = [&]() {
+            static const char* first = "023456";
+            static const char* next = "01234567";
+            for (int attempt = 0; attempt < 256; ++attempt) {
+                std::string code;
+                code.push_back(first[rng() % 6]);
+                for (int i = 0; i < 3; ++i) code.push_back(next[rng() % 8]);
+                if (code != "7500" && code != "7600" && code != "7700" && !used.count(code)) return code;
+            }
+            for (const char* f = first; *f; ++f) {
+                for (int n = 0; n < 512; ++n) {
+                    char buffer[8];
+                    snprintf(buffer, sizeof(buffer), "%c%03o", *f, n);
+                    if (!used.count(buffer)) return std::string(buffer);
+                }
+            }
+            return std::string();
+        };
+        // src/flightBoard.js claimFromPositions(): a row may only be amended
+        // when a position this controller holds is at one of the flight's
+        // airports, or is a CTR. AUTO SQK must use the same rule as a typed
+        // squawk; otherwise it reports assignments the server will reject.
+        auto canAmendRow = [&](const BoardRow& row) {
+            const std::string dep = upper(row.dep);
+            const std::string arr = upper(row.arr);
+            for (const auto& controller : snap->controllers) {
+                if (!mentionsMe(controller.holder)) continue;
+                const std::string position = upper(controller.position);
+                const std::string field = fieldForController(controller.airport);
+                if (position == "CTR") return true;
+                if ((!dep.empty() && field == dep) || (!arr.empty() && field == arr)) return true;
+            }
+            // No filed airports: the website accepts any held controlling seat.
+            return dep.empty() && arr.empty() &&
+                std::any_of(snap->controllers.begin(), snap->controllers.end(),
+                            [&](const Controller& controller) { return mentionsMe(controller.holder); });
+        };
+        auto cleanField = [](std::string value) {
+            std::string out;
+            for (unsigned char c : value) {
+                if (c == '|' || c == 10 || c == 13) continue;
+                out.push_back((char)std::toupper(c));
+            }
+            return trim(out);
+        };
+        int assigned = 0;
+        for (const auto& row : snap->board) {
+            const std::string key = atc::boardKey(row.callsign);
+            if (key.empty() || !canAmendRow(row)) continue;
+            auto record = snap->flightBoard.find(key);
+            if (record != snap->flightBoard.end() && !record->second.squawk.empty()) continue;
+            const std::string code = makeSquawk();
+            if (code.empty()) break;
+            used.insert(code);
+            FlightOpsRecord fields = record == snap->flightBoard.end() ? FlightOpsRecord() : record->second;
+            fields.squawk = code;
+            fields.dep = row.dep;
+            fields.arr = row.arr;
+            fields.type = row.aircraft;
+            postCommand("flightops:" + key + "|" + cleanField(fields.fl) + "|" + code + "|" +
+                        cleanField(fields.dep) + "|" + cleanField(fields.arr) + "|" + cleanField(fields.rwy) +
+                        "|" + cleanField(fields.sid) + "|" + cleanField(fields.stand) + "|" +
+                        cleanField(fields.rmk) + "|" + (fields.cleared == "1" ? "1" : "") + "|" +
+                        cleanField(fields.type));
+            ++assigned;
+        }
+        toastMessage(assigned == 0 ? "Every flight on this board already has a squawk."
+                                   : "AUTO SQK: assigning " + std::to_string(assigned) + " shared squawks.");
+        invalidate();
+        return;
+    }
+    if (id.rfind("board:row:", 0) == 0) {
+        const std::string callsign = id.substr(10);
+        const std::string wantedKey = atc::boardKey(callsign);
+        auto snap = snapshot();
+        for (const auto& ac : snap->aircraft) {
+            if (ac.callsign == callsign || ac.key == callsign ||
+                (!wantedKey.empty() && atc::boardKey(ac.callsign) == wantedKey)) {
+                handleAction("ac:" + (ac.key.empty() ? ac.callsign : ac.key));
+                return;
+            }
+        }
+        // A filed-only strip has no live scope target, but the website still
+        // opens its flight board row and lets the controller edit FL/squawk/
+        // route remarks. Build the same panel target from the board record so
+        // the footer's "click a row to edit the strip" is true for it too.
+        if (!wantedKey.empty()) {
+            for (const auto& row : snap->board) {
+                if (atc::boardKey(row.callsign) != wantedKey) continue;
+                Aircraft strip;
+                strip.key = wantedKey;
+                strip.callsign = row.callsign;
+                strip.filedCallsign = row.callsign;
+                strip.type = row.aircraft;
+                strip.dep = row.dep;
+                strip.arr = row.arr;
+                strip.route = row.route;
+                strip.rules = row.rules;
+                strip.player = row.player;
+                strip.level = row.level;
+                strip.boardOnly = true;
+                boardSelection = strip;
+                handleAction("ac:" + wantedKey);
+                return;
+            }
+        }
+        toastMessage(callsign + " is not on the scope at this range.");
+        invalidate();
+        return;
+    }
+    if (id == "replay:list") { replayListRequested = false; postCommand("replaylist"); invalidate(); return; }
+    if (id.rfind("replay:load:", 0) == 0) {
+        replaySelected = id.substr(12);
+        postCommand(id);
+        replayProgress = 0;
+        invalidate();
+        return;
+    }
+    if (id == "replay:play") {
+        if (replayProgress >= 1.0f) replayProgress = 0;
+        replayPlaying = !replayPlaying;
+        replayLastTick = GetTickCount();
+        invalidate();
+        return;
+    }
+    if (id == "replay:scrub") {
+        if (replayScrubRect.valid()) {
+            replayProgress = std::clamp((mouseX - replayScrubRect.x) / replayScrubRect.w, 0.0f, 1.0f);
+            invalidate();
+        }
+        return;
+    }
+    if (id == "replay:scope") {
+        replayOnScope = !replayOnScope;
+        if (replayOnScope && replayProgress <= 0) replayProgress = 0.01f;
+        invalidate();
+        return;
+    }
+    if (id == "replay:close") { replayOnScope = false; replayPlaying = false; invalidate(); return; }
+    if (id == "status:refresh") { postCommand("status"); toastMessage("Refreshing status…"); invalidate(); return; }
+    if (id == "update:check") { postCommand("update:check"); toastMessage("Checking for updates…"); invalidate(); return; }
+    if (id == "update:open") { page = 7; split = true; invalidate(); return; }
+    if (id == "update:install") {
+        // A build that is already in the staging folder installs straight from
+        // that verified copy, without another download. Anything else opens
+        // the updater UI, where the user still has to press INSTALL.
+        auto snap = snapshot();
+        if ((snap->updateDownloaded || snap->update.available) && !snap->update.version.empty() &&
+            startUpdater(L"--install " + utf8ToWide(snap->update.version))) {
+            return;
+        }
+        openUpdater();
+        return;
+    }
+    if (id == "update:download") {
+        postCommand("update:download");
+        toastMessage("Downloading the update in the background…");
+        invalidate();
+        return;
+    }
+    if (id == "settings:background") { toggleBackgroundUpdates(); return; }
+    if (id.rfind("settings:", 0) == 0) {
+        const std::string key = id.substr(9);
+        if (key == "label+") labelSize = std::min(16, labelSize + 1);
+        else if (key == "label-") labelSize = std::max(9, labelSize - 1);
+        else if (key == "ground+") groundLabelSize = std::min(16, groundLabelSize + 1);
+        else if (key == "ground-") groundLabelSize = std::max(9, groundLabelSize - 1);
+        else if (key == "groundnm+") groundLabelsNm = std::min(500, groundLabelsNm + 1);
+        else if (key == "groundnm-") groundLabelsNm = std::max(0, groundLabelsNm - 1);
+        else if (key == "fixfont+") fixFontTenths = std::min(200, fixFontTenths + 4);
+        else if (key == "fixfont-") fixFontTenths = std::max(40, fixFontTenths - 4);
+        else if (key == "fixsize+") fixSizePercent = std::min(200, fixSizePercent + 10);
+        else if (key == "fixsize-") fixSizePercent = std::max(40, fixSizePercent - 10);
+        else if (key == "cap+") airspaceCapNm = std::min(200, airspaceCapNm + 5);
+        else if (key == "cap-") airspaceCapNm = std::max(5, airspaceCapNm - 5);
+        else if (key == "fpl") fplCallsignOnRadar = !fplCallsignOnRadar;
+        else if (key == "fix") showFixes = !showFixes;
+        else if (key == "fixlabels") fixLabels = !fixLabels;
+        else if (key == "fixtypes") fixTypes = !fixTypes;
+        else if (key == "fixcolor") fixColorMode = (fixColorMode + 1) % 3;
+        else if (key == "bounds") airspaceBounds = !airspaceBounds;
+        else if (key == "groundmap") showGroundChart = !showGroundChart;
+        else if (key == "mintool") minimalToolbar = !minimalToolbar;
+        else if (key == "speed") speedVectors = !speedVectors;
+        else if (key == "vectormin") vectorMinutes = vectorMinutes >= 3 ? 1 : vectorMinutes + 1;
+        else if (key == "wind") windArrow = !windArrow;
+        else if (key == "trail") trailMode = (trailMode + 1) % 3;
+        else if (key == "trailselected") trailSelectedOnly = !trailSelectedOnly;
+        else if (key == "approach") approachLines = !approachLines;
+        else if (key == "ils") ilsCones = !ilsCones;
+        else if (key == "followatis") {
+            followAtis = !followAtis;
+            atisSeen.clear();
+        }
+        else if (key == "voice") voiceAlerts = !voiceAlerts;
+        else if (key == "voiceatis") voiceAtis = !voiceAtis;
+        else if (key == "toasts") scopeToasts = !scopeToasts;
+        else if (key == "atischime") atisChime = !atisChime;
+        else if (key == "airchime") airspaceChime = !airspaceChime;
+        else if (key == "routepreview") routePreview = !routePreview;
+        else if (key == "routeselected") routeSelectedOnly = !routeSelectedOnly;
+        else if (key == "alertscope") alertScope = (alertScope + 1) % 3;
+        else if (key == "master+") masterVolume = std::min(100, masterVolume + 5);
+        else if (key == "master-") masterVolume = std::max(0, masterVolume - 5);
+        else if (key.rfind("notify-", 0) == 0) {
+            const std::string name = key.substr(7);
+            if (name == "atis") notifyAtis = !notifyAtis;
+            else if (name == "claim") notifyClaim = !notifyClaim;
+            else if (name == "queue") notifyQueue = !notifyQueue;
+            else if (name == "online") notifyOnline = !notifyOnline;
+            else if (name == "airspace") notifyAirspace = !notifyAirspace;
+            else if (name == "traffic") notifyTraffic = !notifyTraffic;
+            else if (name == "fpl") notifyFpl = !notifyFpl;
+            else if (name == "surface") notifySurface = !notifySurface;
+            else if (name == "emergency") notifyEmergency = !notifyEmergency;
+        } else if (key.rfind("vol-", 0) == 0) {
+            const bool up = !key.empty() && key.back() == '+';
+            const std::string name = key.substr(4, key.size() - 5);
+            int* target = nullptr;
+            if (name == "atis") target = &volumeAtis;
+            else if (name == "claim") target = &volumeClaim;
+            else if (name == "queue") target = &volumeQueue;
+            else if (name == "online") target = &volumeOnline;
+            else if (name == "airspace") target = &volumeAirspace;
+            else if (name == "traffic") target = &volumeTraffic;
+            else if (name == "fpl") target = &volumeFpl;
+            else if (name == "surface") target = &volumeSurface;
+            else if (name == "emergency") target = &volumeEmergency;
+            if (target) *target = std::clamp(*target + (up ? 5 : -5), 0, 100);
+        }
+        else if (key == "centre") centreMode = !centreMode;
+        else if (key == "centredebug") centreDebug = !centreDebug;
+        else if (key == "scopeauto") scopePosition.clear();
+        else if (key == "sentence") sentenceHelperEnabled = !sentenceHelperEnabled;
+        else if (key == "voicetest") {
+            speak("ATC24 Radar voice check. Information Bravo, wind two five zero at eight knots, runway two five left.", -1, true);
+            toastMessage("Voice check sent to Windows speech.");
+        } else if (key == "reset") {
+            labelSize = 12; groundLabelSize = 12; groundLabelsNm = 5;
+            fplCallsignOnRadar = true; showFixes = true; fixLabels = true; fixTypes = false; fixColorMode = 0;
+            fixFontTenths = 96; fixSizePercent = 72; airspaceBounds = true; showGroundChart = true; speedVectors = true;
+            vectorMinutes = 1; windArrow = true; trailMode = 2; trailSelectedOnly = true;
+            approachLines = true; ilsCones = true; followAtis = true;
+            approachRunwayManual = false; atisApproachAllowed = true; approachRunways.clear();
+            // The website's Suggested values (src/main.js applySuggestedSettings):
+            // Voice Alerts off, robotic master on, My Position CTR, ATIS/claim
+            // 70%, queue 76%, the rest 20% (emergency 50%), traffic voice off.
+            centreMode = true; centreDebug = false; scopePosition = "CTR";
+            voiceAlerts = false; voiceAtis = true; scopeToasts = true; atisChime = true;
+            airspaceChime = true; routePreview = true; routeSelectedOnly = true;
+            airspaceCapNm = 40; alertScope = 0;
+            notifyAtis = notifyClaim = notifyQueue = notifyOnline = true;
+            notifyAirspace = true; notifyTraffic = false; notifyFpl = true;
+            notifySurface = true; notifyEmergency = true;
+            volumeAtis = volumeClaim = 70;
+            volumeQueue = 76;
+            volumeOnline = volumeAirspace = volumeTraffic = volumeFpl = volumeSurface = 20;
+            volumeEmergency = 50; masterVolume = 100;
+            minimalToolbar = true;
+            sentenceHelperEnabled = false;
+            theme = 4;
+            for (int& surface : themeSurfaces) surface = 4;
+            settingsAdvanced = false;
+            settingsMenu.clear();
+            palette::apply(surfaceMode(1));
+            toastMessage("Suggested settings applied.");
+        }
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "plan:copy") {
+        FlightPlanDraft draft;
+        draft.ingameCallsign = planIngameCallsign;
+        draft.callsign = planCallsign;
+        draft.robloxName = planRobloxName;
+        draft.aircraft = planAircraft;
+        draft.flightRules = planFlightRules;
+        draft.depIcao = planDep;
+        draft.depRunway = planDepRunway;
+        draft.arrIcao = planArr;
+        draft.arrRunway = planArrRunway;
+        draft.flightLevel = planLevel;
+        draft.airportIdent = planAirportIdent;
+        draft.fixes = planFixes;
+        const FlightPlanResult result = validateFlightPlan(draft);
+        if (!result.ok) {
+            toastMessage(result.errors.empty() ? "Complete the flight plan first." : result.errors.front());
+        } else {
+            copyToClipboard(utf8ToWide(result.command));
+            toastMessage("The /createflightplan command was copied. Paste it into ATC24 Discord.");
+        }
+        invalidate();
+        return;
+    }
+    if (id == "plan:mode") {
+        planAirportIdent = !planAirportIdent;
+        invalidate();
+        return;
+    }
+    if (id == "plan:clearfix") {
+        planFixes.clear();
+        planFixQuery.clear();
+        invalidate();
+        return;
+    }
+    if (id.rfind("plan:fix:", 0) == 0) {
+        const std::string fix = id.substr(9);
+        if (!plannerHasFix(fix)) {
+            toastMessage("That identifier is not in the Fixes table.");
+        } else if (std::find(planFixes.begin(), planFixes.end(), fix) != planFixes.end()) {
+            toastMessage(fix + " is already on the route.");
+        } else if (planFixes.size() >= 200) {
+            toastMessage("The route has reached its 200-waypoint limit.");
+        } else {
+            planFixes.push_back(fix);
+            planFixQuery.clear();
+            focusField = 0;
+            toastMessage(fix + " added to the route.");
+        }
+        invalidate();
+        return;
+    }
+    if (id.rfind("plan:remove:", 0) == 0) {
+        try {
+            const size_t index = (size_t)std::stoul(id.substr(12));
+            if (index < planFixes.size()) planFixes.erase(planFixes.begin() + (long)index);
+        } catch (...) {
+        }
+        invalidate();
+        return;
+    }
+    if (id.rfind("plan:moveup:", 0) == 0 || id.rfind("plan:movedown:", 0) == 0) {
+        const bool upwards = id.rfind("plan:moveup:", 0) == 0;
+        const size_t offset = upwards ? 12 : 14;
+        try {
+            const size_t index = (size_t)std::stoul(id.substr(offset));
+            const size_t target = upwards ? (index > 0 ? index - 1 : index)
+                                          : (index + 1 < planFixes.size() ? index + 1 : index);
+            if (index < planFixes.size() && target != index) std::swap(planFixes[index], planFixes[target]);
+        } catch (...) {
+        }
+        invalidate();
+        return;
+    }
+    if (id == "logout") {
+        signOut();
+        toastMessage("Signing out…");
+        invalidate();
+        return;
+    }
+    if (id == "ac:close") { selected.clear(); boardSelection.reset(); hdgAim = false; focusField = 0; invalidate(); return; }
+    if (id == "ac:copytag") {
+        copyToClipboard(utf8ToWide(selected));
+        toastMessage("Callsign copied: " + selected);
+        invalidate();
+        return;
+    }
+    if (id == "open:web-aircraft") {
+        if (!selected.empty()) openUrl(client.origin + L"/?aircraft=" + utf8ToWide(selected));
+        return;
+    }
+    if (id == "panel:ops-save") {
+        savePanelOps();
+        invalidate();
+        return;
+    }
+    if (id == "panel:ops-cleared") {
+        auto snap = snapshot();
+        auto draft = panelOpsDrafts.find(selected);
+        if (draft == panelOpsDrafts.end()) {
+            PanelOpsDraft value;
+            auto record = snap->flightBoard.find(selected);
+            if (record == snap->flightBoard.end()) {
+                for (const auto& ac : snap->aircraft) {
+                    if (ac.key != selected && ac.callsign != selected) continue;
+                    record = snap->flightBoard.find(ac.key.empty() ? ac.callsign : ac.key);
+                    break;
+                }
+            }
+            if (record != snap->flightBoard.end()) {
+                value.level = record->second.fl;
+                value.squawk = record->second.squawk;
+                value.rwy = record->second.rwy;
+                value.sid = record->second.sid;
+                value.stand = record->second.stand;
+                value.rmk = record->second.rmk;
+                value.cleared = record->second.cleared == "1";
+            }
+            draft = panelOpsDrafts.emplace(selected, value).first;
+        }
+        draft->second.cleared = !draft->second.cleared;
+        invalidate();
+        return;
+    }
+    if (id == "sh:toggle") {
+        sentenceHelperEnabled = !sentenceHelperEnabled;
+        toastMessage(sentenceHelperEnabled ? "Sentence helper on: real ATC phrases for this flight."
+                                          : "Sentence helper off.");
+        invalidate();
+        return;
+    }
+    if (id.rfind("sh:copy:", 0) == 0) {
+        try { copyPanelPhrase(std::stoi(id.substr(8))); } catch (...) {}
+        invalidate();
+        return;
+    }
+    if (id == "hdg:arm") {
+        if (!selected.empty()) {
+            hdgTool = true;
+            hdgAim = false;
+            toastMessage("HDG armed for " + selected + ". Click the map to aim.");
+        } else {
+            toastMessage("Select an aircraft first, then press HDG.");
+        }
+        invalidate();
+        return;
+    }
+    if (id == "ac:clear") {
+        // In HDG mode an empty scope click aims the vector instead of clearing
+        // the selection, matching the website's vector-to-point tool.
+        if (hdgTool && !selected.empty() && radarRect.contains(mouseX, mouseY)) {
+            const AirportPoint* field = findAirport(airport);
+            const float cx = radarRect.cx() + panX;
+            const float cy = radarRect.cy() + panY;
+            const float radius = std::min(radarRect.w, radarRect.h) * 0.44f;
+            const float scale = radius / (std::max(1.0f, range) * 33.0714286f);
+            if (scale > 0.0f) {
+                hdgAimX = (field ? field->x : 0.0f) + (mouseX - cx) / scale;
+                hdgAimY = (field ? field->y : 0.0f) + (mouseY - cy) / scale;
+                hdgAim = true;
+                invalidate();
+                return;
+            }
+        }
+        selected.clear();
+        boardSelection.reset();
+        hdgAim = false;
+        postCommand("track:");
+        invalidate();
+        return;
+    }
+    if (id == "hdg:toggle") {
+        hdgTool = !hdgTool;
+        if (!hdgTool) hdgAim = false;
+        invalidate();
+        return;
+    }
+    if (id.rfind("ac:", 0) == 0) {
+        const std::string next = id.substr(3);
+        // A direct live selection clears a previous filed-only panel, but the
+        // board:row handler sets boardSelection first and then calls ac:<key>;
+        // keep it when it is the row that was just selected.
+        if (!boardSelection ||
+            (boardSelection->key != next && boardSelection->callsign != next)) {
+            boardSelection.reset();
+        }
+        selected = next;
+        scrollAircraftPanel = 0.0f;
+        scrollAircraftTarget = 0.0f;
+        aircraftPanelKey.clear();
+        // Selecting an aircraft is a tracking heartbeat on the website, and it
+        // feeds the same Most Tracked ranking all clients read.
+        auto snap = snapshot();
+        for (const auto& ac : snap->aircraft) {
+            if (ac.key == selected || ac.callsign == selected) {
+                if (!ac.callsign.empty()) postCommand("track:" + ac.callsign);
+                // The live feed now owns this target; the synthetic filed-only
+                // panel must not reappear if the contact later drops out.
+                boardSelection.reset();
+                break;
+            }
+        }
+        invalidate();
+        return;
+    }
+    if (id.rfind("approach:", 0) == 0) {
+        const std::string runway = id.substr(9);
+        // APP SEL is a set, not a radio button: tick as many runways as the
+        // field has and every one of them draws its own centreline and cone.
+        auto ticked = std::find(approachRunways.begin(), approachRunways.end(), runway);
+        if (ticked != approachRunways.end()) {
+            if (approachRunways.size() > 1) approachRunways.erase(ticked);
+        } else {
+            approachRunways.push_back(runway);
+        }
+        approachRunway = approachRunways.empty() ? runway : approachRunways.front();
+        // A manual selection outranks Follow ATIS until the field changes,
+        // exactly like the website's manual runway-aid set.
+        approachRunwayManual = true;
+        invalidate();
+        return;
+    }
+    if (id == "open:web") { openUrl(client.origin); return; }
+    if (id == "open:web-account") { openUrl(client.origin + L"/account"); return; }
+    if (id == "open:web-approaches" || id == "open:approaches") {
+        // /approaches is the JSON file listing, not a page. Open the radar
+        // itself; the approach overlay lives there (APP Sel / ALL APT).
+        openUrl(client.origin);
+        toastMessage("Approach charts open from APP Sel and ALL APT in the web radar.");
+        return;
+    }
+    if (id == "open:planner") { openUrl(client.origin + L"/flight-planner"); return; }
+    if (id == "open:guide") { openUrl(client.origin + L"/guide"); return; }
+    if (id == "open:about") { openUrl(client.origin + L"/about"); return; }
+    if (id == "open:terms") { openUrl(client.origin + L"/terms"); return; }
+    if (id == "open:privacy") { openUrl(client.origin + L"/privacy"); return; }
+    if (id == "open:status") { openUrl(client.origin + L"/status"); return; }
+    if (id == "open:download") { openUrl(client.origin + L"/download"); return; }
+    if (id == "open:docs") { openUrl(client.origin + L"/docs"); return; }
+    if (id == "open:skyart") { openUrl(client.origin + L"/sky-art-maker"); return; }
+    if (id == "open:email-settings") { openUrl(client.origin + L"/verify-email?settings=1"); return; }
+    if (id == "open:replay") { page = 4; split = true; pageOnly = false; replayListRequested = false; invalidate(); return; }
+    if (id == "chat:toggle-open") {
+        chatOpen = true;
+        focusField = 20;
+        if (chatLocal) chatUnreadLocal = 0; else chatUnreadGlobal = 0;
+        scrollChat = 0.0f;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "chat:close") {
+        chatOpen = false;
+        if (focusField == 20) focusField = 0;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "chat:panel") return;
+    if (id == "chat:toggle-mute") {
+        chatMuted = !chatMuted;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "chat:scope:global" || id == "chat:scope:local") {
+        chatLocal = id == "chat:scope:local";
+        if (chatLocal) chatUnreadLocal = 0; else chatUnreadGlobal = 0;
+        scrollChat = 0.0f;
+        focusField = 20;
+        chatPollAt = 0;
+        invalidate();
+        return;
+    }
+    if (id == "chat:send") {
+        if (chatDraft.empty() || chatSending) return;
+        auto snap = snapshot();
+        chatSendBase = snap->chatSentCount;
+        chatErrorBase = snap->chatErrorCount;
+        chatSendAt = GetTickCount();
+        chatSending = true;
+        chatError.clear();
+        postCommand(std::string("chat:send:") + (chatLocal ? "local:" : "global:") + chatDraft);
+        focusField = 20;
+        invalidate();
+        return;
+    }
+    if (id == "chat:local") {
+        chatLocal = !chatLocal;
+        scrollChat = 0.0f;
+        focusField = 20;
+        invalidate();
+        return;
+    }
+    if (id == "centre:auto") { centreAutoRoute = !centreAutoRoute; saveUiPrefs(); invalidate(); return; }
+    if (id == "centre:radius-") { centreRadius = std::max(10, centreRadius - 5); saveUiPrefs(); invalidate(); return; }
+    if (id == "centre:radius+") { centreRadius = std::min(150, centreRadius + 5); saveUiPrefs(); invalidate(); return; }
+    if (id == "centre:emergency" || id == "centre:regenerate") {
+        auto snap = snapshot();
+        const Aircraft* selectedAircraft = nullptr;
+        for (const auto& ac : snap->aircraft) {
+            if (ac.key == selected || ac.callsign == selected) { selectedAircraft = &ac; break; }
+        }
+        if (!selectedAircraft) {
+            toastMessage("Select an aircraft first, then use the Centre action.");
+            invalidate();
+            return;
+        }
+        auto bearingTo = [&](float x, float y) {
+            const float dx = x - (float)selectedAircraft->x;
+            const float dy = y - (float)selectedAircraft->y;
+            return (int)std::lround(std::atan2(dx, -dy) * 180.0f / 3.14159265f + 360.0f) % 360;
+        };
+        if (id == "centre:emergency") {
+            // Nearest field by great-circle distance in the same world units
+            // as the scope. The advisory names the field, range and the heading
+            // to fly; it never mutates the filed plan behind the controller.
+            const AirportPoint* nearest = nullptr;
+            float best = 1e18f;
+            size_t count = 0;
+            const AirportPoint* airports = airportTable(count);
+            for (size_t i = 0; i < count; ++i) {
+                const float dx = airports[i].x - (float)selectedAircraft->x;
+                const float dy = airports[i].y - (float)selectedAircraft->y;
+                const float distance = dx * dx + dy * dy;
+                if (distance < best) { best = distance; nearest = &airports[i]; }
+            }
+            if (!nearest) { toastMessage("No diversion field is available."); invalidate(); return; }
+            const float nm = std::sqrt(best) / 33.0714286f;
+            char message[160];
+            snprintf(message, sizeof(message), "DIVERT %s · %.1f NM · HDG %03d · advise ATC and amend the plan.",
+                     nearest->code, nm, bearingTo(nearest->x, nearest->y));
+            pushToast("EMERGENCY DIVERT", message, 3);
+            invalidate();
+            return;
+        }
+
+        // REGENERATE: walk the filed route in order and report the next fix
+        // still ahead of the aircraft, with its range and join heading. The
+        // preview cursor is reset so the dashed line is redrawn from that fix.
+        std::string token;
+        const Aircraft* ac = selectedAircraft;
+        auto flush = [&]() -> bool {
+            if (token.empty()) return false;
+            const std::string current = token;
+            token.clear();
+            for (int i = 0; i < mapdata::FIX_COUNT; ++i) {
+                if (!mapdata::FIXES[i].id || current != mapdata::FIXES[i].id) continue;
+                const auto& fix = mapdata::FIXES[i];
+                const float dx = fix.x - (float)ac->x;
+                const float dy = fix.y - (float)ac->y;
+                const float nm = std::sqrt(dx * dx + dy * dy) / 33.0714286f;
+                if (nm > 3.0f) {
+                    char message[160];
+                    snprintf(message, sizeof(message), "Route regenerated for %s · next %s · %.1f NM · HDG %03d.",
+                             ac->callsign.c_str(), fix.id, nm, bearingTo(fix.x, fix.y));
+                    toastMessage(message);
+                    return true;
+                }
+                return false;
+            }
+            return false;
+        };
+        bool found = false;
+        for (char c : upper(ac->route)) {
+            if (std::isalnum((unsigned char)c)) {
+                token.push_back(c);
+            } else if (flush()) {
+                found = true;
+                break;
+            }
+        }
+        if (!found && !ac->route.empty()) found = flush();
+        if (!found) {
+            toastMessage(ac->route.empty() ? ac->callsign + " has no filed route to regenerate."
+                                           : "No upcoming fix is left on " + ac->callsign + "'s route.");
+        }
+        invalidate();
+        return;
+    }
+}
+
+void App::handleChar(wchar_t character) {
+    if (focusField == 0) return;
+    if (focusField == 24) {
+        if (character == 8) {
+            while (!notepadText.empty() && ((unsigned char)notepadText.back() & 0xC0) == 0x80) notepadText.pop_back();
+            if (!notepadText.empty()) notepadText.pop_back();
+        } else if (character == 13) {
+            if (notepadText.size() < 4000) notepadText.push_back('\n');
+        } else if (character >= 32 && !(character >= 0xD800 && character <= 0xDFFF)) {
+            const std::string encoded = wideToUtf8(std::wstring(1, character));
+            if (notepadText.size() + encoded.size() <= 4000) notepadText += encoded;
+        }
+        notepadFollow = true;
+        invalidate();
+        return;
+    }
+    if (focusField == 20 && chatSending) return;
+    if (focusField == 20) {
+        if (character == 8) {
+            while (!chatDraft.empty() && ((unsigned char)chatDraft.back() & 0xC0) == 0x80) chatDraft.pop_back();
+            if (!chatDraft.empty()) chatDraft.pop_back();
+        } else if (character == 13) {
+            handleAction("chat:send");
+        } else if (character == 27) {
+            focusField = 0;
+        } else if (character >= 32 && !(character >= 0xD800 && character <= 0xDFFF) &&
+                   utf8ToWide(chatDraft).size() < 280) {
+            chatDraft += wideToUtf8(std::wstring(1, character));
+        }
+        if (character != 13) invalidate();
+        return;
+    }
+    if (focusField == 1 && character == 13) {
+        // The website's callsign search submits on Enter; the FIND button and
+        // Enter run the same path.
+        handleAction("find:callsign");
+        focusField = 0;
+        invalidate();
+        return;
+    }
+    std::string* target = nullptr;
+    size_t limit = 40;
+    if (focusField == 1) { target = &search; limit = 40; }
+    else if (focusField == 2) { target = &atisSearch; limit = 40; }
+    else if (focusField == 3) { target = &planIngameCallsign; limit = 24; }
+    else if (focusField == 4) { target = &planCallsign; limit = 24; }
+    else if (focusField == 5) { target = &planRobloxName; limit = 32; }
+    else if (focusField == 6) { target = &planAircraft; limit = 32; }
+    else if (focusField == 7) { target = &planFlightRules; limit = 3; }
+    else if (focusField == 8) { target = &planLevel; limit = 12; }
+    else if (focusField == 9) { target = &planDep; limit = 4; }
+    else if (focusField == 10) { target = &planArr; limit = 4; }
+    else if (focusField == 11) { target = &planDepRunway; limit = 4; }
+    else if (focusField == 12) { target = &planArrRunway; limit = 4; }
+    else if (focusField == 13) { target = &planFixQuery; limit = 12; }
+    else if (focusField == 30) { target = &atisQnh; limit = 4; }
+    else if (focusField == 20) { target = &chatDraft; limit = 280; }
+    else if (focusField == 21) { target = &scratchpads[selected]; limit = 14; }
+    else if (focusField == 22) { target = &panelOpsDrafts[selected].level; limit = 6; }
+    else if (focusField == 23) { target = &panelOpsDrafts[selected].squawk; limit = 4; }
+    else if (focusField == 31) { target = &panelOpsDrafts[selected].rwy; limit = 8; }
+    else if (focusField == 32) { target = &panelOpsDrafts[selected].sid; limit = 12; }
+    else if (focusField == 33) { target = &panelOpsDrafts[selected].stand; limit = 10; }
+    else if (focusField == 34) { target = &panelOpsDrafts[selected].rmk; limit = 40; }
+    if (!target) return;
+    if (focusField == 20) chatError.clear();
+    if (character == 8) {
+        if (!target->empty()) target->pop_back();
+        if (focusField == 30) regenerateAtis();
+    } else if (character == 13) {
+        if (focusField == 20) {
+            handleAction("chat:send");
+        } else if (focusField == 30) {
+            regenerateAtis();
+            focusField = 0;
+        } else if ((focusField >= 22 && focusField <= 23) || (focusField >= 31 && focusField <= 34)) {
+            savePanelOps();
+            focusField = 0;
+        } else {
+            focusField = 0;
+        }
+    } else if (character == 27) {
+        focusField = 0;
+    } else if (character >= 32 && character < 127 && target->size() < limit) {
+        char c = (char)character;
+        if (focusField == 30 && !std::isdigit((unsigned char)c)) return;
+        if (focusField >= 3 && focusField != 20) c = (char)std::toupper((unsigned char)c);
+        if (focusField >= 3 && focusField != 20 &&
+            !(std::isalnum((unsigned char)c) || c == ' ' || c == '-' || c == '.' || c == '/')) {
+            return;
+        }
+        target->push_back(c);
+        if (focusField == 30) regenerateAtis();
+    }
+    invalidate();
+}
+
+void App::handleKey(WPARAM key) {
+    // Reliable settings entry even if the bottom-right pill is covered.
+    if (key == VK_F9) { handleAction("settings:open"); return; }
+    if (focusField == 0) {
+        if (key == VK_OEM_PLUS || key == VK_ADD) { zoomTo(targetRange - 2.0f); return; }
+        if (key == VK_OEM_MINUS || key == VK_SUBTRACT) { zoomTo(targetRange + 2.0f); return; }
+        if (key == VK_HOME) { panX = panY = 0.0f; panVelX = panVelY = 0.0f; zoomAnchorValid = false; zoomTo(20.0f); return; }
+        if (key == VK_LEFT || key == VK_RIGHT || key == VK_UP || key == VK_DOWN) {
+            const float step = 48.0f;
+            if (key == VK_LEFT) panX += step;
+            if (key == VK_RIGHT) panX -= step;
+            if (key == VK_UP) panY += step;
+            if (key == VK_DOWN) panY -= step;
+            zoomAnchorValid = false;
+            animationUntil = GetTickCount() + 120;
+            invalidate();
+            return;
+        }
+    }
+    if (key == VK_ESCAPE) {
+        // Escape closes the topmost transient surface, one step at a time,
+        // exactly like the website's overlays and vector tool.
+        if (!atisReportAirport.empty()) {
+            atisReportAirport.clear();
+            invalidate();
+        } else if (focusField == 24) {
+            focusField = 0;
+            saveUiPrefs();
+        } else if (focusField != 0) {
+            focusField = 0;
+        } else if (notepadOpen) {
+            notepadOpen = false;
+            saveUiPrefs();
+        } else if (settingsOpen) {
+            settingsOpen = false;
+            settingsMenu.clear();
+        } else if (airportMenu) {
+            airportMenu = false;
+        } else if (hdgAim) {
+            hdgAim = false;
+        } else if (hdgTool) {
+            hdgTool = false;
+        } else if (chatOpen) {
+            chatOpen = false;
+            saveUiPrefs();
+        }
+        invalidate();
+        return;
+    }
+    if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+        if (key == 'F') {
+            focusField = 1;
+            invalidate();
+            return;
+        }
+        if (key == 'N') {
+            handleAction("notepad:toggle");
+            return;
+        }
+        if (key == 'G' || key == 'L') {
+            chatOpen = true;
+            chatLocal = key == 'L';
+            scrollChat = 0.0f;
+            focusField = 20;
+            if (chatLocal) chatUnreadLocal = 0; else chatUnreadGlobal = 0;
+            saveUiPrefs();
+            invalidate();
+            return;
+        }
+        if (key == 'M') {
+            chatMuted = !chatMuted;
+            saveUiPrefs();
+            invalidate();
+            return;
+        }
+    }
+    if (key == VK_F5) {
+        postCommand("status");
+        postCommand("update:check");
+        toastMessage("Refreshing feeds…");
+    }
+}
+
+void App::zoomTo(float value, float anchorX, float anchorY) {
+    const float next = std::clamp(value, 3.0f, 60.0f);
+    if (anchorX < 0.0f || anchorY < 0.0f) {
+        anchorX = radarRect.cx();
+        anchorY = radarRect.cy();
+    }
+    if (radarRect.valid()) {
+        const float radius = std::min(radarRect.w, radarRect.h) * 0.44f;
+        const float scale = radius / (std::max(1.0f, range) * 33.0714286f);
+        if (scale > 0.0f) {
+            zoomAnchorX = anchorX;
+            zoomAnchorY = anchorY;
+            zoomWorldX = (anchorX - (radarRect.cx() + panX)) / scale;
+            zoomWorldY = (anchorY - (radarRect.cy() + panY)) / scale;
+            zoomAnchorValid = true;
+        }
+    }
+    targetRange = next;
+    animationUntil = GetTickCount() + 800;
+    invalidate();
+}
+
+void App::wheel(float delta, float x, float y) {
+    if (notepadOpen && notepadRect.contains(x, y)) {
+        const float maxScroll = std::max(0.0f, notepadContentH - notepadRect.h + 16.0f);
+        notepadScroll = std::clamp(notepadScroll - delta / 120.0f * 42.0f, 0.0f, maxScroll);
+        notepadFollow = notepadScroll >= maxScroll - 0.5f;
+        invalidate();
+        return;
+    }
+    if (settingsOpen && settingsPanelRect.contains(x, y)) {
+        const float maxScroll = std::max(0.0f, settingsContentH - settingsPanelRect.h + 28.0f);
+        scrollSettingsTarget = std::clamp(scrollSettingsTarget - delta / 120.0f * 48.0f, 0.0f, maxScroll);
+        animationUntil = GetTickCount() + 500;
+        invalidate();
+        return;
+    }
+    if (chatOpen && chatListRect.contains(x, y)) {
+        const float maxScroll = std::max(0.0f, chatContentH - chatListRect.h);
+        scrollChat = std::clamp(scrollChat - delta / 120.0f * 48.0f, 0.0f, maxScroll);
+        invalidate();
+        return;
+    }
+    if (!selected.empty() && aircraftPanelRect.contains(x, y)) {
+        const float maxScroll = std::max(0.0f, aircraftPanelContentH - aircraftPanelRect.h + 24.0f);
+        scrollAircraftTarget = std::clamp(scrollAircraftTarget - delta / 120.0f * 56.0f, 0.0f, maxScroll);
+        animationUntil = GetTickCount() + 500;
+        invalidate();
+        return;
+    }
+    // The fixed board columns overflow sideways instead of shrinking, like
+    // the website's overflow-x: auto overlays. Shift+wheel moves that axis.
+    if (page == 1 && GetKeyState(VK_SHIFT) < 0 && contentRect.contains(x, y)) {
+        const float amount = -delta / 120.0f * 64.0f;
+        scrollBoardX = std::max(0.0f, scrollBoardX + amount);
+        invalidate();
+        return;
+    }
+    if (split && x > splitterRect.x && y > contentRect.y) {
+        float amount = -delta / 120.0f * 64.0f;
+        if (page == 0) scrollAtis = std::max(0.0f, scrollAtis + amount);
+        else if (page == 1) scrollBoard = std::max(0.0f, scrollBoard + amount);
+        else if (page == 4) scrollReplay = std::max(0.0f, scrollReplay + amount);
+        else if (page == 3) scrollPlanner = std::max(0.0f, scrollPlanner + amount);
+        else if (page == 5) scrollStatus = std::max(0.0f, scrollStatus + amount);
+        else if (page == 6) scrollGuide = std::max(0.0f, scrollGuide + amount);
+        else if (page == 7) scrollUpdates = std::max(0.0f, scrollUpdates + amount);
+        invalidate();
+    } else if (radarRect.contains(x, y)) {
+        // Accumulate high-resolution trackpad deltas so a small gesture is not
+        // rounded away, then ease the range to the accumulated target.
+        wheelAccum += delta / 120.0f;
+        if (std::fabs(wheelAccum) >= 0.10f) {
+            zoomTo(targetRange - wheelAccum * 2.0f, x, y);
+            wheelAccum = 0.0f;
+        }
+    }
+}
+
+void App::togglePinnedAt(float x, float y) {
+    for (auto it = pinHits.rbegin(); it != pinHits.rend(); ++it) {
+        if (!it->rect.contains(x, y)) continue;
+        if (it->id.rfind("pin:", 0) != 0) return;
+        const std::string key = it->id.substr(4);
+        if (pinned.count(key)) {
+            pinned.erase(key);
+        } else {
+            pinned.insert(key);
+        }
+        invalidate();
+        return;
+    }
+}
+
+void App::regenerateAtis() {
+    auto snap = snapshot();
+    std::string letter;
+    for (const auto& report : snap->atis) {
+        if (report.airport == airport && !report.letter.empty()) { letter = report.letter; break; }
+    }
+    char code = 'A';
+    if (!letter.empty()) {
+        const char current = (char)std::toupper((unsigned char)letter[0]);
+        if (current >= 'A' && current <= 'Z') code = (char)('A' + (current - 'A' + 1) % 26);
+    }
+    std::string qnh;
+    for (unsigned char c : atisQnh) if (std::isdigit(c) && qnh.size() < 4) qnh.push_back((char)c);
+    if (qnh.empty()) qnh = "1013";
+    auto joinRunways = [](const std::vector<std::string>& list) {
+        std::string out;
+        for (const auto& runway : list) {
+            if (!out.empty()) out += ' ';
+            out += runway;
+        }
+        return out;
+    };
+    int windDir = 0, windSpd = 0;
+    const bool hasWind = atisWindFor(*snap, airport, windDir, windSpd);
+    wchar_t wind[16];
+    swprintf(wind, 16, L"%03d/%02d", hasWind ? windDir : 0, hasWind ? windSpd : 0);
+    SYSTEMTIME utc{}; GetSystemTime(&utc);
+    wchar_t clock[16];
+    swprintf(clock, 16, L"%02u%02uz", utc.wHour, utc.wMinute);
+    const AirportPoint* field = findAirport(airport);
+    const std::string fieldName = field && field->name ? upper(field->name) : airport;
+    const std::string dep = joinRunways(atisDepRunways);
+    const std::string arr = joinRunways(atisArrRunways);
+    const std::string chartPath = atisChartsPath(airport);
+    const std::string charts = atisChartsOfficial && !chartPath.empty()
+        ? "https://github.com/Treelon/ptfs-charts/tree/main/" + chartPath : std::string();
+    const std::string info(1, code);
+    atisGenerated =
+        airport + " ATIS INFO " + info + " TIME " + wideToUtf8(clock) + "\r\n" +
+        "DEP RWY " + dep + " ARR RWY " + arr + "\r\n" +
+        wideToUtf8(wind) + " 9999 OVC045 00/06 Q" + qnh + "\r\n" +
+        "ACKNOWLEDGE RECEIPT OF INFORMATION " + info + "\r\n" +
+        "AND ADVISE AFCT TYPE ON FIRST CONTACT WITH " + fieldName + "\r\n" +
+        "END OF INFORMATION " + info + "\r\n\r\n" +
+        "Charts Link: " + charts;
+    atisCommand = "/updateatis airport: " + airport + " arr_rwys: " + arr +
+        " dep_rwys: " + dep + " qnh: " + qnh + " chart_link: " + charts;
+    atisGeneratedAirport = airport;
+}
+
+void App::usePublishedAtis() {
+    auto snap = snapshot();
+    const AtisReport* current = nullptr;
+    for (const auto& report : snap->atis) {
+        if (report.airport == airport) { current = &report; break; }
+    }
+    if (!current) {
+        toastMessage("No published ATIS for " + airport + " to load.");
+        return;
+    }
+    const std::string raw = atisReportText(*current);
+    std::vector<std::string> arrival = atisRunwaysIn(atisRunwaySection(raw, true));
+    if (arrival.empty()) arrival = atisRunwaysIn(atisRunwaySection(raw, false));
+    std::vector<std::string> departure = atisRunwaysIn(atisRunwaySection(raw, false));
+    if (!arrival.empty()) atisArrRunways = arrival;
+    if (!departure.empty()) atisDepRunways = departure;
+    static const std::regex qnhPattern("Q(?:NH)?\\s*(\\d{3,4})", std::regex::icase);
+    std::smatch match;
+    if (std::regex_search(raw, match, qnhPattern) && match.size() > 1) atisQnh = match[1].str();
+    regenerateAtis();
+    toastMessage("Published ATIS loaded into the generator.");
+}
+
+void App::savePanelOps() {
+    if (selected.empty()) return;
+    auto snap = snapshot();
+    auto found = std::find_if(snap->aircraft.begin(), snap->aircraft.end(), [&](const Aircraft& ac) {
+        return ac.key == selected || ac.callsign == selected;
+    });
+    Aircraft boardOnly;
+    const Aircraft* target = found != snap->aircraft.end() ? &*found : nullptr;
+    if (!target && boardSelection &&
+        (boardSelection->key == selected || boardSelection->callsign == selected)) {
+        target = &*boardSelection;
+    }
+    if (!target) {
+        // A filed-only row clicked on the board has no live Aircraft entry.
+        // Rebuild the same minimal target here if the panel was opened from a
+        // stale snapshot; the server still owns the actual strip.
+        const std::string wanted = atc::boardKey(selected);
+        if (wanted.empty()) return;
+        for (const auto& row : snap->board) {
+            if (atc::boardKey(row.callsign) != wanted) continue;
+            boardOnly.key = wanted;
+            boardOnly.callsign = row.callsign;
+            boardOnly.filedCallsign = row.callsign;
+            boardOnly.type = row.aircraft;
+            boardOnly.dep = row.dep;
+            boardOnly.arr = row.arr;
+            boardOnly.route = row.route;
+            boardOnly.rules = row.rules;
+            boardOnly.player = row.player;
+            boardOnly.level = row.level;
+            boardOnly.boardOnly = true;
+            boardSelection = boardOnly;
+            target = &*boardSelection;
+            break;
+        }
+    }
+    if (!target) return;
+    const std::string key = atc::boardKey(target->key.empty() ? target->callsign : target->key);
+    if (key.empty()) return;
+    auto draft = panelOpsDrafts.find(selected);
+    PanelOpsDraft values;
+    if (draft != panelOpsDrafts.end()) values = draft->second;
+    auto record = snap->flightBoard.find(key);
+    const bool wasEmergency = target->emergency ||
+        (record != snap->flightBoard.end() && record->second.squawk == "7700");
+    if (record != snap->flightBoard.end()) {
+        if (draft == panelOpsDrafts.end()) {
+            values.level = record->second.fl;
+            values.squawk = record->second.squawk;
+            values.rwy = record->second.rwy;
+            values.sid = record->second.sid;
+            values.stand = record->second.stand;
+            values.rmk = record->second.rmk;
+            values.cleared = record->second.cleared == "1";
+        }
+    }
+    auto clean = [](std::string value) {
+        std::string out;
+        for (unsigned char c : value) {
+            if (c == '|') continue;
+            out.push_back((char)std::toupper(c));
+        }
+        return trim(out);
+    };
+    const std::string squawk = clean(values.squawk);
+    const bool wantsEmergency = squawk == "7700";
+    const std::string emergencyCallsign = target->callsign.empty() ? key : target->callsign;
+    if (wantsEmergency && !wasEmergency) {
+        // src/chat.js confirmEmergency(): publishing 7700 is global, so the
+        // first SAVE arms it and a second SAVE within 15 s confirms it.
+        const DWORD now = GetTickCount();
+        if (emergencyArmKey != key || now > emergencyArmUntil) {
+            emergencyArmKey = key;
+            emergencyArmUntil = now + 15000;
+            toastMessage("7700 is published on every radar. Press SAVE again to confirm for " +
+                         emergencyCallsign + ".");
+            invalidate();
+            return;
+        }
+        emergencyArmKey.clear();
+        emergencyArmUntil = 0;
+        // The controller who published it should not hear their own siren;
+        // the website adds the callsign to state.seenEmergencies the same way.
+        emergencySeen[target->key.empty() ? key : target->key] = true;
+        postCommand("emergency:" + emergencyCallsign + ":1");
+    } else if (!wantsEmergency && wasEmergency) {
+        postCommand("emergency:" + emergencyCallsign + ":0");
+    }
+    postCommand("flightops:" + key + "|" + clean(values.level) + "|" + squawk + "|" +
+                target->dep + "|" + target->arr + "|" + clean(values.rwy) + "|" + clean(values.sid) +
+                "|" + clean(values.stand) + "|" + clean(values.rmk) + "|" +
+                (values.cleared ? "1" : "") + "|" + clean(target->type));
+    toastMessage(wantsEmergency && !wasEmergency
+        ? "Publishing 7700 for " + emergencyCallsign + " and saving the strip…"
+        : "Saving the shared flight strip…");
+}
+
+std::vector<std::string> App::panelPhrases(const Aircraft& ac) {
+    std::vector<std::string> phrases;
+    const std::string callsign = ac.callsign.empty() ? ac.key : ac.callsign;
+    if (callsign.empty()) return phrases;
+    wchar_t altitude[32];
+    swprintf(altitude, 32, L"%d", ac.altitude);
+    wchar_t heading[16];
+    swprintf(heading, 16, L"%03d", ac.heading);
+    const std::string alt = wideToUtf8(altitude);
+    const std::string hdg = wideToUtf8(heading);
+
+    phrases.push_back(callsign + ", radar contact, maintain " + alt + " feet.");
+    phrases.push_back(callsign + ", turn heading " + hdg + ", maintain " + alt + " feet.");
+    phrases.push_back(callsign + ", speed " + std::to_string(ac.speed) + " knots.");
+
+    std::string runway = approachRunway;
+    if (runway.empty() && !ac.arr.empty()) {
+        const auto* field = runwaydata::findAirport(ac.arr.c_str());
+        if (field && field->count > 0) runway = field->runways[0];
+    }
+    if (!runway.empty()) phrases.push_back(callsign + ", expect runway " + runway + ".");
+
+    auto board = snapshot();
+    const auto record = board->flightBoard.find(atc::boardKey(ac.key));
+    if (record != board->flightBoard.end() && !record->second.squawk.empty()) {
+        phrases.push_back(callsign + ", squawk " + record->second.squawk + ", ident.");
+    } else if (!ac.squawk.empty()) {
+        phrases.push_back(callsign + ", squawk " + ac.squawk + ", ident.");
+    }
+    return phrases;
+}
+
+void App::copyPanelPhrase(int index) {
+    auto snap = snapshot();
+    auto found = std::find_if(snap->aircraft.begin(), snap->aircraft.end(), [&](const Aircraft& ac) {
+        return ac.key == selected || ac.callsign == selected;
+    });
+    if (found == snap->aircraft.end()) return;
+    auto phrases = panelPhrases(*found);
+    if (index < 0 || index >= (int)phrases.size()) return;
+    copyToClipboard(utf8ToWide(phrases[(size_t)index]));
+    toastMessage("Phrase copied: " + phrases[(size_t)index]);
+}
+
+namespace {
+LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    App* app = g_app;
+    switch (message) {
+        case WM_NCCALCSIZE:
+            if (wParam == TRUE) return 0;
+            break;
+        case WM_NCHITTEST: {
+            if (!app) break;
+            POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            POINT gearClient = cursor; ScreenToClient(hwnd, &gearClient);
+            if (app->settingsGearRect.contains((float)gearClient.x, (float)gearClient.y)) return HTCLIENT;
+            RECT window{};
+            GetWindowRect(hwnd, &window);
+            const int border = 6;
+            bool left = cursor.x < window.left + border;
+            bool right = cursor.x >= window.right - border;
+            bool top = cursor.y < window.top + border;
+            bool bottom = cursor.y >= window.bottom - border;
+            if (top && left) return HTTOPLEFT;
+            if (top && right) return HTTOPRIGHT;
+            if (bottom && left) return HTBOTTOMLEFT;
+            if (bottom && right) return HTBOTTOMRIGHT;
+            if (left) return HTLEFT;
+            if (right) return HTRIGHT;
+            if (top) return HTTOP;
+            if (bottom) return HTBOTTOM;
+            return HTCLIENT;
+        }
+        case WM_GETMINMAXINFO: {
+            MINMAXINFO* info = (MINMAXINFO*)lParam;
+            info->ptMinTrackSize.x = 1100;
+            info->ptMinTrackSize.y = 700;
+            return 0;
+        }
+        case WM_SIZE:
+            if (app) {
+                app->ui.resize(LOWORD(lParam), HIWORD(lParam));
+                app->invalidate();
+            }
+            return 0;
+        case WM_PAINT: {
+            PAINTSTRUCT paint{};
+            HDC dc = BeginPaint(hwnd, &paint);
+            (void)dc;
+            if (app && app->ui.begin()) {
+                app->draw();
+                app->ui.end();
+            }
+            EndPaint(hwnd, &paint);
+            return 0;
+        }
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_TIMER:
+            if (app && wParam == TIMER_TICK) app->tick();
+            else if (app && wParam == TIMER_FRAME) app->frame();
+            return 0;
+        case WM_MOUSEMOVE: {
+            if (!app) break;
+            app->mouseX = (float)GET_X_LPARAM(lParam);
+            app->mouseY = (float)GET_Y_LPARAM(lParam);
+            if (app->draggingSettingsScroll) {
+                const float maxScroll = std::max(0.0f, app->settingsContentH - app->settingsPanelRect.h + 28.0f);
+                const float t = std::clamp((app->mouseY - app->settingsScrollTrack.y) / std::max(1.0f, app->settingsScrollTrack.h), 0.0f, 1.0f);
+                app->scrollSettings = t * maxScroll;
+                app->scrollSettingsTarget = app->scrollSettings;
+                app->invalidate();
+            } else if (app->draggingSplit) {
+                float ratio = (app->mouseX - app->contentRect.x) / std::max(1.0f, app->contentRect.w);
+                app->splitRatio = std::clamp(ratio, 0.22f, 0.68f);
+                app->invalidate();
+            } else if (app->mouseDown && !app->draggingSlider.empty()) {
+                app->handleAction(app->draggingSlider);
+            } else if (app->mouseDown && app->draggingRadar) {
+                float dx = app->mouseX - app->downX;
+                float dy = app->mouseY - app->downY;
+                if (std::abs(dx) + std::abs(dy) > 4) {
+                    const DWORD now = GetTickCount();
+                    const float dt = (float)std::max<DWORD>(1, now - app->panLastAt);
+                    app->panVelX = app->panVelX * 0.55f + (dx * 16.0f / dt) * 0.45f;
+                    app->panVelY = app->panVelY * 0.55f + (dy * 16.0f / dt) * 0.45f;
+                    app->panLastAt = now;
+                    app->panX += dx;
+                    app->panY += dy;
+                    app->downX = app->mouseX;
+                    app->downY = app->mouseY;
+                    app->invalidate();
+                }
+            } else {
+                app->invalidate();
+            }
+            return 0;
+        }
+        case WM_LBUTTONDBLCLK: {
+            if (!app) break;
+            const float x = (float)GET_X_LPARAM(lParam);
+            const float y = (float)GET_Y_LPARAM(lParam);
+            bool onAircraft = false;
+            for (const auto& hit : app->hits) {
+                if (hit.rect.contains(x, y) && hit.id.rfind("ac:", 0) == 0) { onAircraft = true; break; }
+            }
+            if (!onAircraft && app->radarRect.contains(x, y)) {
+                // Website behaviour: two clicks on the scope close the aircraft
+                // panel. A single click must never do it (it is how the scope
+                // is panned). With no panel open the old double-click zoom
+                // reset is kept.
+                if (!app->selected.empty()) {
+                    app->handleAction("ac:close");
+                } else {
+                    app->panX = app->panY = 0.0f;
+                    app->panVelX = app->panVelY = 0.0f;
+                    app->zoomAnchorValid = false;
+                    app->zoomTo(20.0f);
+                }
+            }
+            return 0;
+        }
+        case WM_LBUTTONDOWN: {
+            if (!app) break;
+            app->mouseDown = true;
+            app->downX = (float)GET_X_LPARAM(lParam);
+            app->downY = (float)GET_Y_LPARAM(lParam);
+            app->mouseX = app->downX;
+            app->mouseY = app->downY;
+            if (app->settingsGearRect.contains(app->mouseX, app->mouseY)) {
+                app->settingsGearPressed = true;
+                app->handleAction("settings:open");
+                return 0;
+            }
+            if (app->splitterRect.contains(app->mouseX, app->mouseY)) {
+                app->draggingSplit = true;
+                SetCapture(hwnd);
+                return 0;
+            }
+            for (auto it = app->hits.rbegin(); it != app->hits.rend(); ++it) {
+                if (!it->rect.contains(app->mouseX, app->mouseY) || it->id != "settings:scroll") continue;
+                app->draggingSettingsScroll = true;
+                const float maxScroll = std::max(0.0f, app->settingsContentH - app->settingsPanelRect.h + 28.0f);
+                const float t = std::clamp((app->mouseY - app->settingsScrollTrack.y) / std::max(1.0f, app->settingsScrollTrack.h), 0.0f, 1.0f);
+                app->scrollSettings = t * maxScroll;
+                app->scrollSettingsTarget = app->scrollSettings;
+                SetCapture(hwnd);
+                app->invalidate();
+                return 0;
+            }
+            for (auto it = app->hits.rbegin(); it != app->hits.rend(); ++it) {
+                if (it->rect.contains(app->mouseX, app->mouseY) && it->id.rfind("settings:slide:", 0) == 0) {
+                    app->draggingSlider = it->id;
+                    app->handleAction(it->id);
+                    SetCapture(hwnd);
+                    return 0;
+                }
+            }
+            bool control = false;
+            for (const auto& hit : app->hits) {
+                if (hit.rect.contains(app->mouseX, app->mouseY) &&
+                    (hit.id.rfind("window:", 0) == 0 || hit.id.rfind("field:", 0) == 0 ||
+                     hit.id.rfind("disabled:", 0) == 0 || hit.id == "nav:account" ||
+                     hit.id == "signin" || hit.id == "settings:open")) {
+                    control = true;
+                    break;
+                }
+            }
+            if (!control && app->mouseY < 58 && app->mouseX < (float)app->ui.width() - 146) {
+                ReleaseCapture();
+                SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+                return 0;
+            }
+            if (app->radarRect.contains(app->mouseX, app->mouseY) &&
+                !app->chatPanelRect.contains(app->mouseX, app->mouseY) &&
+                !app->chatToggleRect.contains(app->mouseX, app->mouseY)) {
+                app->draggingRadar = true;
+                app->zoomAnchorValid = false;
+                app->panVelX = app->panVelY = 0.0f;
+                app->panLastAt = GetTickCount();
+                SetCapture(hwnd);
+            }
+            return 0;
+        }
+        case WM_LBUTTONUP: {
+            if (!app) break;
+            float x = (float)GET_X_LPARAM(lParam);
+            float y = (float)GET_Y_LPARAM(lParam);
+            bool moved = std::abs(x - app->downX) + std::abs(y - app->downY) > 5;
+            bool wasGear = app->settingsGearPressed;
+            app->settingsGearPressed = false;
+            bool wasSplit = app->draggingSplit;
+            bool wasScroll = app->draggingSettingsScroll;
+            bool wasRadar = app->draggingRadar;
+            app->draggingSplit = false;
+            app->draggingSettingsScroll = false;
+            app->draggingRadar = false;
+            app->draggingSlider.clear();
+            app->mouseDown = false;
+            ReleaseCapture();
+            if (wasSplit) app->saveUiPrefs();
+            if (wasRadar && !moved) app->panVelX = app->panVelY = 0.0f;
+            if (!wasSplit && !wasScroll && !wasGear && !moved) {
+                std::string action;
+                for (auto it = app->hits.rbegin(); it != app->hits.rend(); ++it) {
+                    if (it->rect.contains(x, y)) {
+                        action = it->id;
+                        break;
+                    }
+                }
+                if (!action.empty()) {
+                    app->handleAction(action);
+                } else if (wasRadar && app->hdgTool && !app->selected.empty()) {
+                    // Keep the vector-to-point tool working. Every other
+                    // empty single click does nothing: the panel now closes on
+                    // a double click, not on one stray click.
+                    app->handleAction("ac:clear");
+                }
+            }
+            app->invalidate();
+            return 0;
+        }
+        case WM_MBUTTONDOWN: {
+            if (!app) break;
+            app->togglePinnedAt((float)GET_X_LPARAM(lParam), (float)GET_Y_LPARAM(lParam));
+            return 0;
+        }
+        case WM_MOUSEWHEEL: {
+            if (!app) break;
+            POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            ScreenToClient(hwnd, &point);
+            app->wheel((float)GET_WHEEL_DELTA_WPARAM(wParam), (float)point.x, (float)point.y);
+            return 0;
+        }
+        case WM_CHAR:
+            if (app) app->handleChar((wchar_t)wParam);
+            return 0;
+        case WM_KEYDOWN:
+            if (app) app->handleKey(wParam);
+            return 0;
+        case WM_SETCURSOR: {
+            if (!app) break;
+            POINT point{};
+            GetCursorPos(&point);
+            ScreenToClient(hwnd, &point);
+            if (app->splitterRect.contains((float)point.x, (float)point.y)) {
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                return TRUE;
+            }
+            for (const auto& hit : app->hits) {
+                if (hit.rect.contains((float)point.x, (float)point.y)) {
+                    if (hit.id.rfind("disabled:", 0) == 0) SetCursor(LoadCursorW(nullptr, IDC_NO));
+                    else if (hit.id.rfind("field:", 0) == 0) SetCursor(LoadCursorW(nullptr, IDC_IBEAM));
+                    else if (hit.id.rfind("ac:", 0) != 0) SetCursor(LoadCursorW(nullptr, IDC_HAND));
+                    else SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+                    return TRUE;
+                }
+            }
+            // Radar keeps the normal Windows arrow. The old crosshair made
+            // ordinary panning and aircraft clicks feel like a drawing tool.
+            break;
+        }
+        case WM_COPYDATA: {
+            if (!app) break;
+            auto* data = (COPYDATASTRUCT*)lParam;
+            // Only our own short protocol URL is expected. Refusing oversized
+            // or empty payloads keeps a local sender from allocating an
+            // arbitrarily large command string inside the UI process.
+            if (data && data->lpData && data->cbData >= 8 && data->cbData <= 8192) {
+                std::string url((const char*)data->lpData, data->cbData);
+                app->deepLink(url);
+            }
+            return TRUE;
+        }
+        case WM_APP_STATE:
+            if (app) app->invalidate();
+            return 0;
+        case WM_APP_AUTH_URL: {
+            auto* url = (std::wstring*)lParam;
+            if (url) {
+                // Copy before launching: even a shell association that lies
+                // about success leaves the user one paste away from sign-in.
+                copyToClipboard(*url);
+                bool opened = openUrl(*url);
+                if (!opened && app) {
+                    app->toastMessage("Windows could not open a browser. The sign-in link is on your clipboard - paste it into Chrome or Edge.");
+                } else if (app) {
+                    app->toastMessage("Browser opened. The sign-in link is also on your clipboard if it opened behind this window.");
+                }
+                delete url;
+            }
+            if (app) app->loginBusy = false;
+            return 0;
+        }
+        case WM_DESTROY:
+            if (app) app->shutdown();
+            PostQuitMessage(0);
+            return 0;
+        case WM_CLOSE:
+            DestroyWindow(hwnd);
+            return 0;
+        default:
+            break;
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+}
+} // namespace
+
+int runApp(HINSTANCE instance, const std::string& initialDeepLink) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
+    wc.lpfnWndProc = windowProc;
+    wc.hInstance = instance;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    wc.hIconSm = wc.hIcon;
+    wc.hbrBackground = nullptr;
+    wc.lpszClassName = CLASS_NAME;
+    RegisterClassExW(&wc);
+
+    App app;
+    g_app = &app;
+    int width = 1440, height = 900;
+    int x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
+    int y = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
+    HWND hwnd = CreateWindowExW(0, CLASS_NAME, L"ATC24 Radar", WS_POPUP | WS_THICKFRAME | WS_CLIPCHILDREN,
+                                x, y, width, height, nullptr, nullptr, instance, nullptr);
+    if (!hwnd) return 1;
+    app.create(hwnd);
+    MARGINS margins{1, 1, 1, 1};
+    DwmExtendFrameIntoClientArea(hwnd, &margins);
+    int corner = 2;
+    DwmSetWindowAttribute(hwnd, 33, &corner, sizeof(corner));
+    ShowWindow(hwnd, SW_SHOW);
+    UpdateWindow(hwnd);
+    if (!initialDeepLink.empty()) app.deepLink(initialDeepLink);
+
+    MSG message{};
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    g_app = nullptr;
+    CoUninitialize();
+    return 0;
+}
+
+} // namespace atc

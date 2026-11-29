@@ -1,0 +1,7 @@
+/build*/
+/.vscode/
+/thirdparty/
+!/thirdparty/
+!/thirdparty/**
+.vs/
+.DS_Store

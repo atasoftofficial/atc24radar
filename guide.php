@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/inc/auth/page-guard.php';
 // ATASOFT ATC24 Radar - Guide.
 //
 // The user-facing manual: what every page, panel and button does, in the order
@@ -18,21 +19,22 @@
     <title>Guide - ATC24 Radar - ATASOFT</title>
     <meta name="description"
         content="How to use ATC24 Radar by ATASOFT: the radar scope, aircraft tags, DEP/ARR boards, ATIS, the flight planner, follow flight, Centre mode, settings and troubleshooting." />
-    <meta name="theme-color" content="#060814" />
+    <meta name="theme-color" content="#0a0803" />
 
-    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg" />
-    <link rel="alternate icon" type="image/png" href="public/assets/icon.png" />
-    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
+    <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.1.0" />
+    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.1.0" />
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
     <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>">
     <link rel="stylesheet" href="public/style-docs.css?v=<?= @filemtime(__DIR__ . '/public/style-docs.css') ?: time() ?>">
+    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
 </head>
 
-<body class="dc-body">
+<body class="dc-body" data-radar-mode="gold-transparent">
     <div id="top-bar" class="dc-topbar">
-        <a class="dc-brand" href="index.php">ATC24 Radar <span>by ATASOFT</span></a>
+        <a class="dc-brand atasoft-page-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" /></a>
         <nav class="dc-nav">
             <a href="index.php">RADAR</a>
             <a href="flight-planner.php">FLIGHT PLANNER</a>
@@ -53,8 +55,9 @@
             <p class="dc-lede">
                 A walkthrough of every page in this client: the radar scope, the aircraft tags,
                 the departure and arrival boards, ATIS, the flight planner, the follow-flight
-                view, Centre mode, the radio helper and all of Settings - plus what to do when
-                something looks wrong. Nothing here needs an account, an install or a payment.
+                view, Centre mode, the radio helper, every alert and sound the scope makes and all
+                of Settings - plus what to do when something looks wrong. Nothing here needs an
+                account, an install or a payment.
             </p>
             <div class="dc-meta">
                 <span class="dc-chip"><strong>5</strong> pages</span>
@@ -79,6 +82,7 @@
                     <li><a href="#follow">Follow flight</a></li>
                     <li><a href="#centre">Centre mode</a></li>
                     <li><a href="#helper">Radio helper (sentence helper)</a></li>
+                    <li><a href="#alerts">Alerts and sounds</a></li>
                     <li><a href="#settings">Settings reference</a></li>
                     <li><a href="#controls">Mouse and keyboard</a></li>
                     <li><a href="#trouble">Troubleshooting</a></li>
@@ -183,8 +187,12 @@
                             </tr>
                             <tr>
                                 <td><code>GROUND</code></td>
-                                <td>Shows or hides the selected field's ground diagram on the radar
-                                    itself (stand numbers, taxiways, runway markings).</td>
+                                <td>Shows or hides the <strong>ground diagrams of every field</strong> on the
+                                    radar itself (stand numbers, taxiways, runway markings). All of them are
+                                    drawn from the start - you never have to select an airport to see its
+                                    pavement - and this button takes them off the scope for a clean map.
+                                    Only the approach line and the approach drawings follow the selected
+                                    field.</td>
                             </tr>
                             <tr>
                                 <td><code>APP Sel</code></td>
@@ -270,7 +278,7 @@
                             </tr>
                             <tr>
                                 <td>Gear icon</td>
-                                <td>Settings (see <a href="#settings">section 12</a>).</td>
+                                <td>Settings (see <a href="#settings">section 13</a>).</td>
                             </tr>
                         </tbody>
                     </table>
@@ -313,6 +321,29 @@
                     onto the scope's own range - see
                     <a href="docs.php#glyphs">the symbol reference in docs.php</a>.
                 </p>
+                <p>
+                    When two aircraft are close enough that their tags would print through each other,
+                    the lower-priority one moves out of the way - first to the other side of its own
+                    aircraft, then by whole tag heights down (then up) - and its leader line follows it,
+                    so a moved tag is still visibly tied to its own target. A tag never travels further
+                    than two tag heights from its aircraft: a tag parked over the next field is not a
+                    deconflicted tag, it is a lost one. The aircraft you have selected (and one in an
+                    emergency) always keeps the tag beside its symbol; a tag you dragged yourself is
+                    never moved and the others are laid out around it. Nothing happens on a quiet
+                    scope: a tag that fits stays exactly where it was.
+                </p>
+
+                <h3>Filed route preview</h3>
+                <p>
+                    A flight that filed waypoints shows where it is going: a thin line from its symbol
+                    through the fixes still <em>ahead</em> of it to the arrival field, with the next one
+                    named and its distance printed. The waypoints are the pilot's own filed fixes in filed
+                    order - dotted, dashed and comma-joined filings ("25L-MOGTA-LOGAN", "POPPY3.NARXX")
+                    are split apart first, and runway tokens and SID names are left out. A waypoint already
+                    flown is never drawn ahead again, and nothing is drawn for aircraft on the ground or
+                    without a known fix. Settings &#8594; <strong>Filed Route Preview</strong> switches the
+                    lines off; the aircraft panel keeps naming the next waypoint either way.
+                </p>
 
                 <h3>Working with one aircraft</h3>
                 <div class="dc-table-wrap">
@@ -341,6 +372,9 @@
                     <li><strong>Route</strong>: origin, destination and the filed route, drawn as the
                         departure &#8594; arrival strip. For an aircraft with no flight plan, the two airport
                         boxes are explicitly marked as unset rather than filled with a guess.</li>
+                    <li><strong>Next waypoint</strong>: the fix the flight is actually flying toward, with
+                        its distance - the same waypoint the scope line ahead of the aircraft names. Nothing
+                        when there is no filed fix left ahead (on the ground, no plan, or everything flown).</li>
                     <li><strong>Flight plan detail</strong>: rules, filed level, squawk and everything the
                         feed carries.</li>
                     <li><strong>Live detail</strong>: altitude, ground speed, heading, vertical trend, and a
@@ -438,13 +472,14 @@
                             <strong>Amending a flight needs a position.</strong> FL, RWY, SID, STAND, RMK and the
                             cleared tick are controller actions, so they are editable only by a name that holds a
                             controlling position for one of that flight's airports (or a CTR position that covers
-                            it) on the online-controller list. Set <em>MY ATC24 NAME</em> in Settings once, and
-                            the radar checks it for you. Without a position those cells are read-only and say
-                            why.
+                            it) on the online-controller list. The name comes from your Discord account through
+                            Bloxlink, so the radar checks it for you; there is nothing to type in Settings. Without
+                            a position those cells are read-only and say why.
                         </p>
                         <p>
-                            <strong>The squawk is not an amendment</strong> - it is read off the flight and passed
-                            on, so it stays editable for everyone.
+                            <strong>The squawk is part of the same rule</strong> - it is a
+                            controller-entered field, so it is read-only until you hold a
+                            position for that flight's airport too.
                         </p>
                     </div>
                 </div>
@@ -607,6 +642,16 @@
                     with it the distance to the next waypoint, the turn and the "now heading" reading - runs
                     live between reports. Nothing is invented: the movement always follows the last report,
                     and if the feed stops, the symbol stops and the box says how old the data is.
+                </p>
+
+                <h3>Tracking and marking</h3>
+                <p>
+                    The aircraft being followed is ringed in gold - a different, heavier mark than the plain
+                    selection outline, so it reads at a glance on a crowded scope. Dragging the map to look
+                    around stays respected, but tracking is never lost to one drag: if the followed aircraft
+                    leaves the viewport, the view picks it back up by itself. Before the flight appears in the
+                    feed, the page says <em>who</em> it is waiting for and how many aircraft are online,
+                    instead of sitting on a bare "waiting".
                 </p>
 
                 <h3>The four boxes</h3>
@@ -801,9 +846,11 @@
                 </p>
                 <ol class="dc-steps">
                     <li>Settings &#8594; <strong>Centre Mode</strong> on. The <code>CENTRE</code> button appears.</li>
-                    <li>Open it and choose the airspace, and the radius in nautical miles (10-150). Airspace here
-                        is an approximate radius around the airport - this project has no real sector boundary
-                        data, and it says so rather than drawing a boundary it does not have.</li>
+                    <li>Open it and choose the airspace for a field. The outline is the sector the
+                        <strong>chart draws</strong> around that field (not a circle), and the radius in nautical
+                        miles (10-150) only caps how far the boundary is looked for when a sector runs off the
+                        edge of the chart. A field with no drawn boundary shows a dashed circle labelled
+                        <em>no drawn boundary</em>.</li>
                     <li>With <em>Auto route</em> on, selecting an aircraft generates its route. Each aircraft
                         keeps one stable route: the arrival runway is resolved once and <em>locked</em> to that
                         flight, so the route stops changing every few seconds. The alternatives are still
@@ -811,6 +858,22 @@
                     <li><strong>Regenerate Selected Route</strong> is the one action that drops the lock and
                         chooses again. <strong>Emergency Divert</strong> routes the selected aircraft to the
                         nearest suitable airport.</li>
+                    <li><strong>Route Workshop (my airways).</strong> Below the airspace list you can draw your
+                        own arrival, departure and overflight routes inside the sector you control: pick the
+                        kind (<code>ARR</code>, <code>DEP</code>, <code>OFT</code>), a name and a colour, press
+                        <strong>Draw route on map</strong> and click the points on the scope - a straight line
+                        and a zigzag are the same gesture with a different number of clicks.
+                        <strong>Finish &amp; save</strong> keeps it (in your browser, for that airspace only),
+                        <strong>Esc</strong> cancels. Several routes of each kind may exist - two arrival
+                        airways for two runways, for example - each with its own eye (show/hide) and delete.
+                        They are personal and temporary: they are never published anywhere, and they can never
+                        become airspace geometry.</li>
+                    <li><strong>Suggested route.</strong> With an aircraft selected, the workshop names the
+                        nearest fitting route for that flight - ARR when it arrives here, DEP when it departs
+                        here, OFT otherwise - draws it wider on the scope, and prints the live join heading
+                        (with turn and distance to the route), recomputed every data cycle as the aircraft
+                        moves. It is a shortcut, not an order: the kind and the name are stated so you can
+                        second-guess it.</li>
                 </ol>
                 <p>
                     Routes are drawn with the same approach line the charts and the ILS cone use, and each
@@ -829,8 +892,8 @@
                 </p>
                 <ul>
                     <li>Phrases are filtered by your position - Ground, Tower, Center, Approach, Delivery - as
-                        reported for your <em>MY ATC24 NAME</em> on the online ATC list. With no name or no
-                        position you get the general set.</li>
+                        reported for the Roblox name linked to your Discord account on the online ATC list.
+                        With no linked name or no position you get the general set.</li>
                     <li>They are pre-filled from real values: the aircraft's callsign, type and position, its
                         filed plan, the published ATIS and this build's airport records.</li>
                     <li>A value this build does not have stays visibly missing instead of being invented, and
@@ -839,8 +902,227 @@
                     <li><strong>Copying only copies.</strong> Nothing is transmitted by this page.</li>
                 </ul>
 
+                <!-- ============================ ALERTS ============================ -->
+                <h2 id="alerts"><span class="dc-h2-num">12</span>Alerts and sounds</h2>
+                <p>
+                    The moments a controller must not miss are announced twice: a card in the corner of the
+                    scope, and a short tone. Both are built from the live feed; nothing is recorded from a real
+                    radio except the emergency and traffic voice clips. Alerts follow your <em>position</em>: the
+                    scope reads the Roblox name linked to your Discord account through Bloxlink and checks what
+                    the online ATC list says you hold there. With no linked position the position-scoped alerts
+                    stay silent.
+                </p>
+
+                <h3>What is announced, and to whom</h3>
+                <div class="dc-table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Alert</th><th>Who hears it</th><th>What it reports</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>ATIS change</td>
+                                <td>any position at the open field</td>
+                                <td>The ATIS letter of the field you are working has changed - read the new
+                                    information.</td>
+                            </tr>
+                            <tr>
+                                <td>Airspace entry / exit</td>
+                                <td>TWR, APP, CTR</td>
+                                <td>An aircraft crossed the <em>drawn</em> sector boundary of the field you work
+                                    (the chart's own line, not a circle). The exit card also names the next
+                                    frequency to hand it to.</td>
+                            </tr>
+                            <tr>
+                                <td>Emergency entry</td>
+                                <td>TWR, APP, CTR</td>
+                                <td>An aircraft that is <em>already</em> in an emergency entered your airspace.
+                                    Red pulsing card and a klaxon - this one is not controlled by the alert
+                                    switches, because an emergency is not a preference.</td>
+                            </tr>
+                            <tr>
+                                <td>ILS cone, established, handoff, touchdown</td>
+                                <td>TWR, APP, CTR</td>
+                                <td>An arrival filed for this field entered the cone of the runway you work,
+                                    captured the localizer, is inside 6 NM (contact the Tower) or reached the
+                                    runway. A departure along the same centreline and an overflight clipping
+                                    the cone sideways are not announced.</td>
+                            </tr>
+                            <tr>
+                                <td>Surface handoffs</td>
+                                <td>GND, TWR - and a CTR covering an offline Tower / Ground</td>
+                                <td>An aircraft stopped at the holding point of the runway (contact Tower),
+                                    vacated the runway after landing (contact Ground), or climbed through
+                                    1500 ft after departure (contact Centre).</td>
+                            </tr>
+                            <tr>
+                                <td>Filed arrival / departure (FPL)</td>
+                                <td>CTR, TWR, GND</td>
+                                <td>A flight plan was filed <em>to your airport</em> or <em>out of it</em>, with
+                                    the route, type, level and filing time - it arrives before the aircraft is
+                                    on the scope. Only your airspace: a strip whose own end names another known
+                                    field never sounds on yours.</td>
+                            </tr>
+                            <tr>
+                                <td>Traffic</td>
+                                <td>everyone</td>
+                                <td>Two airborne aircraft are close and converging, with the clock position and
+                                    distance from each one (see below).</td>
+                            </tr>
+                            <tr>
+                                <td>Position detected / lost</td>
+                                <td>your own name</td>
+                                <td>ATC24 shows you holding a position - the radar sets itself up for it - or no
+                                    longer shows it.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h3>The card itself</h3>
+                <ul>
+                    <li>Ten seconds on screen, an <strong>X</strong> to close it early, and at most four cards:
+                        the oldest one leaves when a fifth arrives.</li>
+                    <li>Pointing at a card holds it: the timer stops while the pointer is over it and starts
+                        again, in full, when the pointer leaves. A card you are reading does not vanish.</li>
+                    <li>They are text only - a callsign from the feed can never become markup - and they never
+                        cover the radar: they sit in a corner and step aside to the other corner when a panel
+                        opens there.</li>
+                    <li>A <strong>traffic</strong> card is the exception: a conflict is a condition, not an
+                        event, so the card stays until the pair separates, rewrites its own distance and clock
+                        position as they close, and is never pushed out by ordinary cards. Closing it keeps it
+                        closed for that conflict only.</li>
+                </ul>
+
+                <h3>Traffic: two tiers</h3>
+                <p>
+                    The traffic check pairs every two confirmed-airborne aircraft, requires the same pair on two
+                    consecutive scans, and then looks at the geometry of the next few seconds:
+                </p>
+                <ul>
+                    <li><strong>Traffic - close</strong> (advisory): within 1 NM, or a projected closest
+                        approach under 1 NM within 45 seconds.</li>
+                    <li><strong>Traffic alert - converging</strong> (conflict): within 0.35 NM with under 300 ft
+                        of vertical separation, or a collision course inside 30 seconds closing to under
+                        0.45 NM. This tier also plays the alarm clips, when Voice Alerts is on.</li>
+                    <li>Both say <em>where</em> to look, in both directions: "BAW41H at 2 o'clock of QFA237,
+                        1.2 NM, 400 ft apart. QFA237 at 8 o'clock of BAW41H."</li>
+                    <li>Both repeat a short two-beep nudge every ten seconds while they last - and the nudge
+                        plays with Voice Alerts <em>off</em>, because it is generated rather than played from a
+                        clip. Whenever it plays, its card is on screen: a tone with no card to read is worse
+                        than either.</li>
+                    <li>Traffic is <strong>your airspace</strong>. A pair is carded and beeped only when it is
+                        inside the drawn sector of the field you are working - or, for a field with no drawn
+                        boundary, within &plusmn;25 NM of it. Converging traffic two sectors away is not yours
+                        to resolve and no longer appears on your scope. Alert Scope still wins: <em>Off</em>
+                        silences traffic completely, <em>All stations</em> watches the whole feed.</li>
+                    <li>Parked or slow aircraft next to each other, a rollout and a pattern, and a single bad
+                        position sample are kept out: speed, vertical separation and the near-airport check all
+                        have to agree before anything is called.</li>
+                </ul>
+
+                <h3>Filed arrivals and departures: plans to and out of your airport</h3>
+                <ul>
+                    <li>The source is the airport's own filed lists (arrivals <em>and</em> departures), which
+                        is what makes it work for a pilot who files while still parked at the departure field -
+                        you hear about the flight before there is anything to draw. A departure filed out of
+                        your own field raises <em>New departure filed</em>, so the Tower, Ground and Centre
+                        working it get the strip too, not just the destination.</li>
+                    <li>Only your airspace is announced: a plan whose own end resolves to a different known
+                        field is somebody else's strip and is dropped, while a destination this build cannot
+                        resolve stays "no evidence" and is kept. A filed destination written with extra
+                        spacing or punctuation ("Greater  Rockford") still resolves instead of alerting at
+                        every open airport.</li>
+                    <li>The first list of a field is absorbed silently: opening an airport does not announce the
+                        plans already on its board. A genuine <em>re-file</em> (same flight, new filing time) is
+                        a new event and is announced again.</li>
+                    <li>One line per plan, three lines per card: callsign, departure &#8594; arrival, aircraft
+                        type, filed level and filing time. A wave of filings does not fill the stack.</li>
+                    <li>An APP position does not get these: an approach controller meets the aircraft on the
+                        final, which is the alert above it.</li>
+                </ul>
+
+                <h3>When Tower or Ground is offline</h3>
+                <p>
+                    A centre controller owns the field when nobody below him is online. If the online ATC list
+                    shows no Tower (or no Ground) at the airport you are working, a CTR position receives those
+                    surface advisories too, and the card says so instead of naming a frequency nobody answers:
+                    "stopped at the 25L holding point - Tower is offline, the departure is yours", "vacated 25L -
+                    Ground is offline, the taxi is yours".
+                </p>
+                <ul>
+                    <li>Nothing is taken over from a position another controller holds, and a Tower position is
+                        not given Ground's job by this.</li>
+                    <li>You are never told to contact yourself: a departure through 1500 ft is not handed to the
+                        centre when the centre is you.</li>
+                    <li>It follows the list: as positions log on and off, the coverage appears and disappears on
+                        the next refresh. While the controller list has not been fetched at all nothing is taken
+                        over - "no list" is not "Tower is offline".</li>
+                </ul>
+
+                <h3>The Sounds panel</h3>
+                <p>
+                    <code>SOUNDS</code> in the right-hand panel explains every tone and keeps what has actually
+                    played in this session - newest first, with the time and the event it was about. It is
+                    written only when a tone sounded, so a muted scope leaves it empty instead of listing
+                    noises nobody heard.
+                </p>
+                <div class="dc-table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Tone</th><th>What it means</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>Two rising notes</td>
+                                <td>The ATIS letter of the airport you are working has changed.</td></tr>
+                            <tr><td>A rising pair of notes</td>
+                                <td>An aircraft entered your airspace.</td></tr>
+                            <tr><td>A falling pair of notes</td>
+                                <td>An aircraft left your airspace.</td></tr>
+                            <tr><td>Two quick taps, then a step up</td>
+                                <td>A flight plan was filed to your airport.</td></tr>
+                            <tr><td>Two short, identical beeps</td>
+                                <td>Close traffic - repeats every ten seconds while it lasts.</td></tr>
+                            <tr><td>A fast high/low klaxon</td>
+                                <td>An aircraft already in an emergency entered your airspace.</td></tr>
+                            <tr><td>A soft rising three-note chime</td>
+                                <td>ATC24 shows you holding a new position, and the radar set itself up for it.</td></tr>
+                            <tr><td>A low pair opening upward / two equal mid notes / two long notes with the
+                                second falling / two low soft notes</td>
+                                <td>The four arrival moments: ILS cone, localizer captured, Tower handoff and
+                                    touchdown.</td></tr>
+                            <tr><td>A rising and falling siren</td>
+                                <td>An aircraft on the scope declared an emergency - it carries the red EM tag.</td></tr>
+                            <tr><td>A falling pair ending low</td>
+                                <td>ATC24 no longer shows you holding your position.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="dc-callout">
+                    <span class="dc-callout-icon">NOTE</span>
+                    <div>
+                        <p>
+                            Browsers start audio suspended until you interact with the page, so the first tone
+                            of a session can be silent until you have clicked or pressed a key once. Every tone
+                            is generated in the browser; only the emergency and traffic voice clips come from
+                            files.
+                        </p>
+                    </div>
+                </div>
+
+                <h3>Limits</h3>
+                <ul>
+                    <li>These are advisories computed from the feed, not separation standards - no alert makes
+                        the scope's numbers more accurate than the numbers.</li>
+                    <li>A hidden tab, a missed frame or a feed outage delays or skips an alert, and no card is a
+                        substitute for a scan.</li>
+                    <li>Everything position-dependent is only as current as the online ATC list (a few seconds)
+                        and your linked Discord/Bloxlink name.</li>
+                </ul>
+
                 <!-- ============================ SETTINGS ============================ -->
-                <h2 id="settings"><span class="dc-h2-num">12</span>Settings reference</h2>
+                <h2 id="settings"><span class="dc-h2-num">13</span>Settings reference</h2>
                 <p>The gear at the corner of the scope opens Settings. Everything here is stored in your own browser.</p>
                 <div class="dc-table-wrap">
                     <table>
@@ -860,9 +1142,10 @@
                                     code (DAL3454). The panel always shows both.</td>
                             </tr>
                             <tr>
-                                <td>MY ATC24 NAME</td>
-                                <td>Your controller name. It is what the amendment rule checks against the online
-                                    ATC list, and it is shown as "set by" on the shared board.</td>
+                                <td>ATC24 Identity (linked)</td>
+                                <td>Read-only. The Roblox name linked to your Discord account through Bloxlink is
+                                    what the amendment rule checks against the online ATC list; it is also shown as
+                                    "set by" on the shared board. There is no field to type.</td>
                             </tr>
                             <tr>
                                 <td>Label Font Size (Radar)</td>
@@ -905,8 +1188,53 @@
                             </tr>
                             <tr>
                                 <td>Voice Alerts</td>
-                                <td>Spoken alerts for emergencies and traffic conflicts (see
-                                    <a href="#honesty">section 15</a> for what triggers them and their limits).</td>
+                                <td>Spoken clips for emergencies and confirmed traffic conflicts. The generated
+                                    chimes and the repeated traffic nudge are separate and keep working with this
+                                    off (<a href="#alerts">section 12</a>).</td>
+                            </tr>
+                            <tr>
+                                <td>Alert Scope</td>
+                                <td><em>This station</em> (default), <em>All stations</em> or <em>Off</em>. It
+                                    scopes the alert list on the map and the traffic cards to the station open in
+                                    the radar; the traffic nudge itself is network-wide, so a tone never plays
+                                    without a card.</td>
+                            </tr>
+                            <tr>
+                                <td>My Position</td>
+                                <td><em>Auto</em> follows the online ATC list for your linked name. The rest (TWR,
+                                    APP, CTR, GND, DEL) is for a linked name the list does not carry at the open
+                                    field yet - a fresh claim, a list outage, a test name. Auto with a name the
+                                    list does not know is treated as CTR.</td>
+                            </tr>
+                            <tr>
+                                <td>Pop-up Notifications</td>
+                                <td>The cards in the corner of the scope (<a href="#alerts">section 12</a>). Off
+                                    says nothing about the chimes - and a card is the caption of a tone, so an
+                                    event whose chime plays still draws its card: no tone can arrive with
+                                    nothing on screen to explain it. Switch the chime off as well to silence
+                                    that event completely.</td>
+                            </tr>
+                            <tr>
+                                <td>ATIS Change Chime</td>
+                                <td>The tone for the open field's ATIS letter changing. It still needs a position
+                                    at that field, from the list or from My Position.</td>
+                            </tr>
+                            <tr>
+                                <td>Airspace In/Out Chime</td>
+                                <td>The entry and exit tones, for a TWR, APP or CTR position. Without one of
+                                    those three, aircraft can enter and leave without a word.</td>
+                            </tr>
+                            <tr>
+                                <td>Airspace Range Cap (NM)</td>
+                                <td>How far from the field the scope may look for the drawn sector boundary. The
+                                    boundary itself always comes from the chart; the cap only matters for a
+                                    sector that runs off the sheet.</td>
+                            </tr>
+                            <tr>
+                                <td>Filed Route Preview</td>
+                                <td>Draws each filed flight's remaining waypoints ahead of it, with the next one
+                                    named (<a href="#aircraft">section 03</a>). On by default; the aircraft
+                                    panel keeps naming the next waypoint either way.</td>
                             </tr>
                             <tr>
                                 <td>Sentence Helper</td>
@@ -918,7 +1246,7 @@
                 </div>
 
                 <!-- ============================ CONTROLS ============================ -->
-                <h2 id="controls"><span class="dc-h2-num">13</span>Mouse and keyboard</h2>
+                <h2 id="controls"><span class="dc-h2-num">14</span>Mouse and keyboard</h2>
                 <div class="dc-table-wrap">
                     <table>
                         <thead>
@@ -934,7 +1262,6 @@
                             <tr><td><kbd>Esc</kbd></td><td>measuring line / overlays</td><td>Cancel the measurement; close the top overlay</td></tr>
                             <tr><td><kbd>Delete</kbd></td><td>vector or measuring line</td><td>Remove the line under the pointer, or the one being drawn</td></tr>
                             <tr><td><kbd>Enter</kbd></td><td>callsign search</td><td>Run the search</td></tr>
-                            <tr><td><kbd>Enter</kbd></td><td>MY ATC24 NAME</td><td>Save the name</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -944,7 +1271,7 @@
                 </p>
 
                 <!-- ============================ TROUBLESHOOTING ============================ -->
-                <h2 id="trouble"><span class="dc-h2-num">14</span>Troubleshooting</h2>
+                <h2 id="trouble"><span class="dc-h2-num">15</span>Troubleshooting</h2>
 
                 <h3>The status badge is not <code>LIVE</code></h3>
                 <ul>
@@ -975,9 +1302,10 @@
 
                 <h3>A board cell will not accept typing</h3>
                 <p>
-                    That is the amendment rule (<a href="#boards">section 05</a>). Check that
-                    <em>MY ATC24 NAME</em> in Settings matches the name on the online ATC list and that you hold
-                    a position at one of that flight's airports. The squawk works either way.
+                    That is the amendment rule (<a href="#boards">section 05</a>). Check that your Discord
+                    account is verified with Bloxlink and that the linked Roblox name holds a position at one of
+                    that flight's airports. Every controller-entered cell, including the squawk, needs a
+                    position.
                 </p>
 
                 <h3>Edits say <code>LOCAL ONLY</code></h3>
@@ -1023,6 +1351,37 @@
                     real.
                 </p>
 
+                <h3>A tone plays but no card appears</h3>
+                <p>
+                    A tone is always accompanied by its card - the card is what the sound means - so a
+                    chime you can hear cannot arrive without a notification in the corner. If you see
+                    nothing, the stack may be behind an open panel or moved to the other corner (the
+                    cards avoid the panel), and the <code>SOUNDS</code> panel always says what the last
+                    tone was about (<a href="#alerts">section 12</a>). With Alert Scope set to <em>Off</em>
+                    the whole alert list goes quiet, traffic included, but the emergency klaxon for an
+                    aircraft in trouble still sounds; a traffic card you closed with its X also stops that
+                    pair's nudge until the two aircraft separate.
+                </p>
+
+                <h3>Two aircraft are close but there is no traffic alert</h3>
+                <p>
+                    The alert is not "something within a mile": the pair has to be airborne, closing, and
+                    confirmed on two consecutive scans. The tiers are 1 NM (advisory) and 0.35 NM or a collision
+                    course inside 30 seconds (conflict). Two parked aircraft, a rollout next to a pattern and a
+                    pair already flying apart are deliberately quiet. A card you closed yourself stays closed
+                    until that pair separates. And the pair has to be inside <em>your</em> airspace: a conflict
+                    over another field is somebody else's traffic and is not announced here.
+                </p>
+
+                <h3>No card when a plan is filed to my airport</h3>
+                <p>
+                    Filed-arrival cards need a <strong>CTR, TWR or GND</strong> position at the open field, plus
+                    that airport's filed list. The first list of a field is absorbed without cards, so a field
+                    you have just opened only announces plans filed from then on. Check that Bloxlink has linked
+                    your Roblox name and that it holds the needed position, then allow one refresh (about ten
+                    seconds).
+                </p>
+
                 <h3>Small screens</h3>
                 <p>
                     The radar is a desktop tool: the top bar wraps, the boards scroll sideways, and the ATIS
@@ -1031,7 +1390,7 @@
                 </p>
 
                 <!-- ============================ HONESTY ============================ -->
-                <h2 id="honesty"><span class="dc-h2-num">15</span>What the data can and cannot tell you</h2>
+                <h2 id="honesty"><span class="dc-h2-num">16</span>What the data can and cannot tell you</h2>
                 <p>
                     This client shows what the ATC24 data source provides and computes the rest openly, so you
                     always know which is which.

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/inc/auth/api-guard.php';
 // ATASOFT ATC24 Radar - approach chart list endpoint.
 //
 // Replaces the old Node/Express `GET /approaches/:icao` route. Pure
@@ -6,6 +7,7 @@
 // needed. Called as approaches.php?icao=IRFD.
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
 $icao = strtoupper(trim($_GET['icao'] ?? ''));
 if (!preg_match('/^[A-Z]{4}$/', $icao)) {

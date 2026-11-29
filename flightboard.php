@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/inc/auth/api-guard.php';
 // ATASOFT ATC24 Radar - shared flight board (controller-entered ops data).
 //
 // WHY: a departure controller and an arrival controller work the same flight
@@ -28,9 +29,10 @@
 // both the departure and the arrival board already hold for the same flight.
 //
 // HONESTY / SAFETY NOTES:
-// - This endpoint has no login. The one thing it DOES check is the rule that
-//   matters for a shared board: amending a flight plan requires a controlling
-//   position on the online-controller feed (see the amendment gate below).
+// - This endpoint is behind the Discord session. On top of that it checks the
+//   rule that matters for a shared board: amending a flight plan requires a
+//   controlling position on the online-controller feed (see the amendment gate
+//   below).
 //   Everything writable here is operator annotation for a callsign - never the
 //   live feed, never another user's data. The README says so.
 // - The gate proves POSSESSION of a position, not identity: the ATC24 name in
@@ -46,7 +48,7 @@
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-cache, no-store, must-revalidate');
 
-const BOARD_FILE  = __DIR__ . '/cache/flightboard.json';
+define('BOARD_FILE', getenv('ATASOFT_FLIGHTBOARD_FILE') ?: __DIR__ . '/cache/flightboard.json');
 const ENTRY_TTL   = 43200; // 12 hours
 const MAX_FLIGHTS = 800;   // hard cap on stored records
 const MAX_FIELD   = 40;    // chars per field value
@@ -60,16 +62,16 @@ const BOARD_FIELDS = ['fl', 'squawk', 'rwy', 'sid', 'stand', 'rmk', 'cleared', '
 // controlling position: the `by` identity has to be one of the holders the
 // online-controller feed (cache/controllers.json, written by controllers.php)
 // reports, at one of the flight's own airports (dep/arr), or holding a CTR
-// position, which by definition covers the field. The SQUAWK is the one value
-// that is passed on rather than amended, so it is always accepted.
+// position, which by definition covers the field. The squawk is gated with
+// every other controller-entered field: no seat, no write.
 //
 // The client applies the same rule before it lets anyone type (see
 // src/flightBoard.js) - this is the server-side half of it, so a hand-crafted
 // POST cannot amend a flight plan either. Field names the flight plan itself
 // supplies (dep/arr/type) are context, not amendments, and are never gated.
-const AMENDMENT_FIELDS = ['fl', 'rwy', 'sid', 'stand', 'rmk', 'cleared'];
+const AMENDMENT_FIELDS = ['fl', 'squawk', 'rwy', 'sid', 'stand', 'rmk', 'cleared'];
 const CONTEXT_FIELDS = ['dep', 'arr', 'type'];
-const CONTROLLERS_CACHE = __DIR__ . '/cache/controllers.json';
+define('CONTROLLERS_CACHE', getenv('ATASOFT_CONTROLLERS_FILE') ?: __DIR__ . '/cache/controllers.json');
 const CLAIM_CACHE_MAX_AGE = 900; // s: a stale controller list cannot prove a claim
 
 function board_empty(): array {
@@ -363,7 +365,6 @@ if (!$claim['held']) {
         echo json_encode([
             'error' => $claim['why'],
             'blocked' => $blocked,
-            'allowed' => ['squawk'],
             'by' => $by,
         ]);
         exit;
@@ -401,14 +402,13 @@ if ($saved === null) {
 }
 
 if ($blocked) {
-    // What was allowed (the squawk, the plan's context) is saved; the
-    // amendment fields are refused with the reason, so the client can explain
-    // it and stop retrying what it may not write.
+    // Context fields (dep/arr/type) may still be saved; every controller-
+    // entered field is refused with the reason, so the client can explain it
+    // and stop retrying what it may not write.
     http_response_code(403);
     echo json_encode([
         'error' => $claim['why'],
         'blocked' => $blocked,
-        'allowed' => ['squawk'],
         'by' => $by,
         'record' => $saved,
     ]);

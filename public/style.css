@@ -1,0 +1,6821 @@
+:root {
+    /* ATASOFT — ATC24 Radar palette */
+    --bg: #060814;
+    --bg-elevated: #0b0e1e;
+    --panel: #11142a;
+    --panel-alt: #171b36;
+    --panel-hover: #202544;
+    --panel-deep: #08091a;
+
+    --border: rgba(150, 160, 255, 0.14);
+    --border-strong: rgba(180, 188, 255, 0.24);
+
+    --text: #f2f2fb;
+    --text-dim: rgba(242, 242, 251, 0.6);
+
+    --accent: #8b7dff;
+    --accent-2: #4fd6ff;
+    /* ATASOFT: the palette's only "lighting" value. It used to be a translucent
+       accent (--accent-glow) poured into box-shadow/filter everywhere, which is
+       what gave the UI its neon halo. It is now an OPAQUE, slightly deeper
+       accent used for hard rings, focus outlines and selection backgrounds: same
+       hue, no bloom. Nothing in this file should use it as a blur. */
+    --accent-ring: #6f63d8;
+    --accent-hover-bg: rgba(139, 125, 255, 0.16);
+
+    --success: #4fe6b3;
+    --warning: #ffb454;
+    --danger: #ff5f6d;
+
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 12px;
+    --radius-lg: 20px;
+    --radius-pill: 999px;
+
+    /* ATASOFT: a real spacing scale. Before this there was no --space-* token
+       at all anywhere in the project - every padding/gap/margin was a raw
+       pixel number chosen on the spot, which is how the project ended up with
+       19 different padding values (1px through 26px) and no two panels quite
+       agreeing on their inner spacing. New rules should reach for one of
+       these instead of a fresh raw number. */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+
+    /* ATASOFT: same problem, for letter-spacing - 24 distinct values (some in
+       px, some in em, some missing the leading zero) across the six
+       stylesheets, most of them within a hair of each other. Four buckets
+       cover the real intent: tight data digits, normal labels, the wide
+       tracked caps used for section headers, and the widest "spaced-out"
+       chip/badge caps. */
+    --tracking-tight: 0.02em;
+    --tracking-normal: 0.04em;
+    --tracking-wide: 0.06em;
+    --tracking-wider: 0.08em;
+
+    /* ATASOFT - radar map palette. The coast artwork, the airspace boundaries
+       and the range rings are vector art in the map's own units, drawn
+       originally in flat #333333 / #212121 for a white page. Those values sit
+       within a couple of percent of each other and of the background, which is
+       why the scope read as one grey smear: land, sea and boundaries were all
+       nearly the same value. Each layer now takes a colour from this block, so
+       the whole map is one decision - a true-black sea, a plain grey land with
+       a lit grey coastline, cool violet-grey airspace lines and faint glass-blue
+       rings. */
+    --map-sea: #000000;
+    --map-land: #3b3f45;
+    --map-land-edge: #8b9199;
+    --map-boundary: #2f4a80;
+    --map-boundary-label: rgba(132, 166, 224, 0.74);
+    --map-ring: rgba(120, 190, 255, 0.13);
+    --map-ring-major: rgba(130, 200, 255, 0.26);
+    --map-ring-label: rgba(150, 200, 255, 0.44);
+    /* ATASOFT: the two smallest things on the scope. The reticle marks where
+       the ranges and the published airspace are measured from; the label halo
+       is the dark edge behind every data block that keeps text legible where it
+       crosses a lit coastline. Both are variables so the scope palette stays
+       one block. */
+    --map-reticle: rgba(150, 205, 255, 0.22);
+    --label-halo: rgba(3, 6, 14, 0.92);
+
+    /* ATASOFT - two type roles, not one.
+
+       The whole app used to be set in a single monospace face - headings,
+       buttons, labels and readouts alike - which reads like a code editor and
+       makes an instrument panel look like a diff. A radar console does use a
+       monospace face, but only where it earns its keep: anywhere digits have to
+       line up in a column (altitude, speed, FL, squawk, clock, the fix table,
+       strip rows).
+
+       --font-data  monospace - tabular numbers and identifiers only.
+       --font-ui    IBM Plex Sans - headings, buttons, nav, panels, prose. Picked
+                    because it is the same superfamily as the mono face, drawn
+                    for technical/data products, and it is not the Inter/Roboto
+                    default every generated UI ships with.
+
+       --font stays defined as an alias of --font-data: every stylesheet and a
+       few inline styles still say var(--font), and those are all readouts. A
+       page that never loads the webfont still gets a real system sans/serif -
+       never a browser fallback serif in the middle of a panel. */
+    --font-ui: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --font-data: "IBM Plex Mono", ui-monospace, "Cascadia Mono", "JetBrains Mono", "Segoe UI Mono", monospace;
+    --font: var(--font-data);
+    /* Scope labels are instrument text. The gold theme deliberately swaps the
+       panel data face to Cormorant, so the map needs its own face that no
+       theme overrides: a label over moving traffic must never be set in a
+       display serif. */
+    --font-scope: "IBM Plex Mono", ui-monospace, "Cascadia Mono", "JetBrains Mono", "Segoe UI Mono", Consolas, monospace;
+}
+
+/* ATASOFT v8.1: the original radar + ATC24 | Radar logo, restored as one
+   transparent asset. It keeps its navy badge and blue sweep on every theme. */
+.atasoft-logo {
+    display: block;
+    height: 56px;
+    width: auto;
+    max-width: 100%;
+}
+.atasoft-mono-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: #d4af37;
+    text-decoration: none;
+    font-family: var(--font-ui);
+}
+
+#top-logo {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+}
+#top-logo img {
+    display: block;
+    height: 46px;
+    width: auto;
+    max-width: min(240px, 34vw);
+}
+.atasoft-mono-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid rgba(212, 175, 55, 0.62);
+    border-radius: 50%;
+    font-family: "Segoe UI Symbol", "Apple Symbols", sans-serif;
+    font-variant-emoji: text;
+    font-size: 22px;
+    line-height: 1;
+}
+.atasoft-mono-word {
+    color: var(--text, #f6eddc);
+    font-family: "Caveat", "Segoe Print", "Brush Script MT", cursive;
+    font-size: 29px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+html, body, #svg-container, .ground-svg-container, .charts-container {
+    background-color: var(--bg);
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-drag: none;
+    touch-action: none;
+    display: flex;
+    /* Page default is the UI face. The data face is opted into per selector
+       (see "Type roles" below), never inherited by accident. */
+    font-family: var(--font-ui);
+}
+
+/* The radar itself: a deeper sea than the panels use, a cold glow at the
+   centre of interest and a vignette at the edge so the traffic in the middle
+   of the scope reads before the empty corners do. Only #svg-container gets
+   this - the ground view and the charts are diagrams and keep the flat --bg
+   (they are separate children with their own background). */
+#svg-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: visible;
+    width: 100vw;
+    /* ATASOFT: one flat colour. The scope used to sit under a cyan "cold glow"
+       and a vignette, which made the middle of the map lighter than the corners
+       and fought the land/sea contrast the whole palette is built around. A
+       radar display does not light its own background; the coastline, the
+       rings and the targets carry the picture. */
+    background-color: var(--map-sea);
+    background-image: none;
+}
+
+/* ---------- Radar map layers (coast / airspace / range rings) ---------- */
+
+/* The landmass, wrapped into its own group when coast.svg is loaded so these
+   rules can never reach the charts, the fixes or the aircraft. The lit edge is
+   what makes the coastline read: it is drawn as a non-scaling hairline, so it
+   stays one crisp pixel from the widest view to the closest zoom instead of
+   turning into a thick grey band. */
+#map-svg .coast-layer path,
+#map-svg .coast-layer rect,
+#map-svg .coast-layer polygon {
+    fill: var(--map-land);
+    stroke: var(--map-land-edge);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+}
+
+/* Range rings (1 / 2.5 / 5 / 10 / 20 NM, built in main.js). Deliberately the
+   quietest thing on the scope: they give distance context without ever
+   competing with a target. */
+.range-ring {
+    fill: none;
+    stroke: var(--map-ring);
+    stroke-width: 1;
+}
+
+/* The 10 NM ring is the one a controller reads distances against (it is also
+   where the terminal area and the en-route boundary normally sit), so it gets
+   one grade more contrast than the inner ranges - a hierarchy, not a different
+   line style. The rings are geometric art, so they are stroked in screen space
+   (non-scaling-stroke) and stay a hairline at every zoom. */
+.range-ring-major {
+    stroke: var(--map-ring-major);
+}
+
+.range-ring-label {
+    fill: var(--map-ring-label);
+    font-family: var(--font);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-rendering: geometricPrecision;
+}
+
+/* Centre reticle: four short arms with a gap in the middle (built in main.js).
+   pointer-events is none, so it never steals a click from an aircraft; it is
+   the quietest line on the map on purpose. */
+.scope-reticle line {
+    stroke: var(--map-reticle);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+
+/* Airspace boundaries: the published sectors. Scoped to the boundaries group
+   itself - that nested <svg> is also the container the airport charts are
+   injected into, and repainting those would break the chart styling. */
+#boundaries-svg > #layer13 path,
+#boundaries-svg > #layer13 rect,
+#boundaries-svg > #layer13 line,
+#boundaries-svg > #layer13 polyline,
+#boundaries-svg > #layer13 polygon,
+#boundaries-svg > #layer13 ellipse {
+    stroke: var(--map-boundary);
+    vector-effect: non-scaling-stroke;
+}
+
+#boundaries-svg > #layer13 text,
+#boundaries-svg > #layer13 tspan {
+    fill: var(--map-boundary-label);
+}
+
+.ground-svg-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg);
+}
+
+.charts-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+    width: 100%;
+    background-color: var(--bg);
+}
+
+.chart-wrapper {
+    overflow: hidden;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+}
+
+.chart-image {
+    user-select: none;
+    pointer-events: none;
+    transform-origin: 0 0;
+    will-change: transform;
+    display: block;
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+button {
+    border: none;
+    background-color: var(--panel-alt);
+    cursor: pointer;
+    color: var(--text);
+    border-radius: 8px;
+}
+
+#rotate-chart {
+    position: absolute;
+    bottom: 10px;
+    left: 50px;
+    z-index: 10;
+    font-size: 16px;
+    width: 30px;
+    height: 30px;
+}
+
+.back-button {
+    font-size: 16px;
+    display: block;
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    width: 30px;
+    height: 30px;
+    z-index: 2;
+}
+
+.back-button:hover {
+  background-color: var(--panel);
+}
+
+.back-icon {
+  width: 20px;
+  height: 20px;
+}
+
+#side-display {
+    background-color: var(--bg);
+    height: 100vh;
+    width: auto;
+    position: relative;
+    transition: 0.3s ease;
+}
+
+.sidebar-button {
+    background-color: var(--panel-alt);
+    color: var(--text);
+    border: none;
+    height: 30px;
+    font-family: var(--font-ui);
+}
+
+.sidebar-button:hover { 
+    background-color: var(--panel);
+}
+
+#resizer {
+    background-color: var(--panel-hover);
+    border: none;
+    padding: 0px;
+    height: 100vh;
+    width: auto;
+    z-index: 1;
+}
+
+svg {
+    display: block;
+    overflow: visible;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+#top-bar {
+    position: absolute;
+    top: 3vh;
+    left: 5vw;
+    right: 5vw;
+    background: var(--panel);
+    color: var(--text);
+    height: 60px;
+    display: flex;
+    align-items: center;
+    border-radius: var(--radius-lg);
+    gap: 5px;
+    z-index: 10;
+}
+
+/*#top-bar {
+    position: absolute;
+    width: 100vw;
+    background: var(--panel);
+    color: var(--text);
+    height: 60px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    z-index: 10;
+}*/
+
+a {
+    color: var(--text);
+    text-decoration: none;
+}
+
+#name {
+    margin-left: 5px;
+    margin-right: 20px;
+}
+
+.menu-button {
+    background: var(--panel-alt);
+    color: var(--text);
+    border: none;
+    height: 100%;
+    font-family: var(--font-ui);
+}
+
+.menu-button:hover {
+  background-color: var(--panel-hover);
+}
+
+#ground-aircraft {
+    background-color: var(--panel-hover);
+    border: 3px solid var(--accent);
+    width: 65px;
+    padding: 1px;
+    height: 40px;
+    font-size: .7em;
+}
+
+#display-button {
+    position: absolute;
+    width: 30px;
+    height: 30px;
+    bottom: 10px;
+    left: 10px;
+    z-index: 2;
+    transition: 0.3s ease; 
+}
+
+#side-panel-content {
+    width: 100%;
+    height: 100%;
+    display: none;
+    flex-direction: column;
+}
+
+.side-window {
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    z-index: 1;
+    gap: 10px;
+    position: relative;
+}
+
+#side-window-1 {
+    height: 100%;
+    display: flex;
+}
+
+#side-window-2 {
+    height: 50%;
+    display: none;
+    border-top: 1px solid var(--panel-hover);
+}
+
+.side-window-button {
+    position: absolute;
+    width: 30px;
+    height: 30px;
+    bottom: 10px;
+    left: 10px;
+    z-index: 10;
+}
+
+#full-wide-button {
+    position: absolute;
+    width: 30px;
+    height: 30px;
+    bottom: 10px;
+    right: 10px;
+    z-index: 2;
+    display: none;
+}
+
+/* The data block is an SVG <text> INSIDE the scope, not an HTML box: its size
+   and its place are set in main.js in screen pixels (labelFontSize /
+   radarPxPerUnit), because a CSS length on an SVG element is not a screen
+   pixel - `width: 100px` on this element would mean 100 map units, i.e. a block
+   that grows with every zoom step. The position/width/height that used to be
+   here did nothing at all on a <text>, and `color` does not colour SVG text
+   either (its `fill` attribute does). Left as paint-only, on purpose. */
+/* (No rule for .aircraft-label on purpose: its paint comes from the `fill`
+   attribute main.js sets per aircraft - a CSS `fill` here would override the
+   departure/arrival colour coding, since a stylesheet beats a presentation
+   attribute.) */
+
+.time-display {
+    display: flex;
+    height: 100%;
+    align-items: center;
+    color: var(--text);
+    font-size: 1.2em;
+    gap: 5px;
+}
+
+#time {
+    padding: 2px;
+    width: 90px;
+    border: 3px solid var(--panel-alt);
+    border-radius: var(--radius-xs);
+}
+
+#time-button {
+    width: 60px;
+    height: 100%;
+    border: none;
+    transition: background 0.2s;
+    border-radius: 10px;
+    border-top-left-radius: 20px;
+    border-bottom-left-radius: 20px;
+}
+
+#airport-dropdown {
+    background-color: var(--panel-alt);
+    color: var(--text);
+    font-family: ui-monospace, "Cascadia Mono", monospace;
+    border: none;
+    border-radius: 8px;
+    padding: 6px 10px;
+    height: 40px;
+    cursor: pointer;
+    text-align: center;
+    outline: none;
+    appearance: none; /* Remove default styling in some browsers */
+}
+
+.dropdown-label {
+    width: 58px;
+    margin-left: 10px;
+    font-size: .8em;
+}
+
+#ground-button {
+    background-color: var(--panel-alt);
+    height: 40px;
+    width: 65px;
+}
+
+#approach-button {
+    background-color: var(--panel-alt);
+    height: 40px;
+    width: 50px;
+}
+
+#info-overlay {
+    bottom: 20px;
+    right: 20px;
+    width: 280px;
+    min-width: 260px;
+    display: block;
+    height: auto;
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+}
+
+.overlay {
+  position: fixed;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, visibility 0s linear 0.3s;
+  height: auto;
+
+  border: 1px solid var(--panel-hover);
+  border-radius: 5px;
+  padding: 5px;
+  z-index: 100;
+  color: var(--text);
+}
+
+.overlay.show {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.close-svg {
+    width: 15px;
+    height: 15px;
+    position: absolute;
+    top: 7px;
+    right: 2px;
+    cursor: pointer;
+}
+
+#callsign-container {
+    display: flex;
+    width: 90%;
+    height: auto;
+    align-items: center;
+    gap: 5px;
+}
+
+/* ATASOFT: airline logo shown next to callsign/type in the aircraft panel,
+   sourced from the ICAO -> logo URL map an admin fills in via /admin.php. */
+/* ATASOFT: 30 px, not 42. The logo is an identifier, not the content of the
+   panel - at 42 px it was wider than two of the flight-data values it sat
+   beside. */
+#airline-logo-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    flex-shrink: 0;
+}
+
+#airline-logo {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: var(--radius-xs);
+    display: block;
+}
+
+/* ICAO code shown in #callsign-bar gets a sub-line with the full airline name */
+#callsign-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+/* ATASOFT: the header leads with the normal callsign (see updateOverlay). */
+.callsign-code {
+    font-size: 1.15em;
+    font-weight: 700;
+    color: var(--accent-2);
+    letter-spacing: 0.5px;
+    line-height: 1.1;
+}
+
+/* ATASOFT: the constructed ICAO callsign, demoted to a quiet second line -
+   present for handoffs and strips, never competing with the callsign the
+   controller actually uses. Fixed-width digits so two panels of the same
+   altitude band line up. */
+.callsign-icao {
+    font-family: var(--font-data, monospace);
+    font-size: 0.5em;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+    color: var(--text-dim);
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.callsign-airline-name {
+    font-size: 0.55em;
+    color: var(--text-dim);
+    font-weight: 500;
+    letter-spacing: 0.4px;
+    line-height: 1.2;
+    text-transform: uppercase;
+}
+
+#aircraft-tag {
+    font-size: .6em;
+    background-color: var(--panel-hover);
+    padding: 2px;
+    padding-inline: 5px;
+    border-radius: 5px;
+}
+
+#player-name {
+    display: flex;
+    width: 90%;
+    height: 15px;
+    align-items: center;
+    font-size: .6em;
+    margin-bottom: 4px;
+}
+
+#flight-plan {
+    height: auto;
+    margin-top: 4px;
+    font-size: .7em;
+    display: flex;
+    margin-bottom: 4px;
+}
+
+#fp-info {
+    height: auto;
+    margin-block: 4px;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    gap: 2px;
+}
+
+/* ATASOFT: draws the ATC's eye straight to identity-critical fields
+   (callsign / ICAO callsign) in the aircraft panel - underlined, accent
+   colored, slightly bolder than the rest of the flight-plan block. */
+#fp-info span.fp-highlight {
+    text-decoration: underline;
+    text-decoration-color: var(--accent-2);
+    text-underline-offset: 3px;
+    color: var(--accent-2);
+    font-weight: 600;
+}
+
+/* ---------- Aircraft panel: one compact flight-plan + instrument block ----
+   The panel used to print the callsign twice, the plan twice, the airline and
+   type twice, and spread ALT/HDG/GS through small prose. These rules are the
+   single, ordered version: a FILED FLIGHT PLAN summary, then one instrument
+   grid in the data face. */
+#flight-plan {
+    display: block;
+}
+.fp-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 9px;
+}
+.fp-summary-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--border);
+}
+.fp-summary-title {
+    color: var(--accent-2);
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+}
+.fp-badge-row {
+    display: flex;
+    gap: 4px;
+}
+.fp-badge {
+    background: var(--panel-hover);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    color: var(--text-dim);
+    font-family: var(--font-data);
+    font-size: 0.66em;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 1px 5px;
+}
+.fp-badge-fl {
+    color: var(--accent-2);
+    border-color: rgba(79, 214, 255, 0.35);
+}
+.fp-route-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.fp-route-label {
+    color: var(--text-dim);
+    font-size: 0.62em;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+}
+.fp-route-val {
+    background: var(--panel);
+    border-radius: var(--radius-xs);
+    color: var(--text);
+    font-family: var(--font-data);
+    font-size: 0.78em;
+    line-height: 1.4;
+    max-height: 58px;
+    overflow-y: auto;
+    padding: 3px 6px;
+    word-break: break-word;
+}
+.fp-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    color: var(--text-dim);
+    font-size: 0.66em;
+}
+.fp-meta-row b {
+    color: var(--text);
+    font-weight: 600;
+}
+.fp-no-plan {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    background: var(--panel-deep);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-dim);
+    font-size: 0.68em;
+    padding: 7px 9px;
+}
+.fp-no-plan-title {
+    color: var(--text);
+    font-size: 0.9em;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+}
+
+/* Instrument values: big enough to read without hunting through prose. */
+.ac-data-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    margin-top: 4px;
+}
+.ac-data-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    padding: 4px 5px;
+    min-width: 0;
+}
+.ac-data-cell-wide {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+}
+.ac-data-label {
+    color: var(--text-dim);
+    font-size: 0.58em;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+}
+.ac-data-value {
+    color: var(--text);
+    font-family: var(--font-data);
+    font-size: 1.02em;
+    font-weight: 700;
+    line-height: 1.15;
+    white-space: nowrap;
+}
+.ac-data-value small {
+    color: var(--text-dim);
+    font-size: 0.55em;
+    font-weight: 500;
+    margin-left: 2px;
+}
+.ac-data-value.is-up { color: var(--success); }
+.ac-data-value.is-down { color: var(--danger); }
+
+/* ATASOFT: scratchpad - styled like a real ATC strip's scratch box (amber,
+   monospace, uppercase) so a controller's note reads instantly. */
+#scratchpad-container {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-block: 4px;
+    font-size: .65em;
+}
+#scratchpad-container label {
+    opacity: .7;
+    letter-spacing: 0.05em;
+}
+#scratchpad-input {
+    flex: 1;
+    background: rgba(255, 180, 84, 0.1);
+    border: 1px solid rgba(255, 180, 84, 0.4);
+    border-radius: var(--radius-sm);
+    color: var(--warning);
+    font-family: var(--font);
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 4px 6px;
+    letter-spacing: 0.05em;
+}
+#scratchpad-input:focus {
+    outline: none;
+    border-color: var(--warning);
+}
+
+/* ATASOFT: Flight Strip Board - a classic ATC strip bay: one horizontal
+   strip per aircraft, draggable to reorder, with an inline scratchpad and a
+   "cleared" checkbox the controller can tick off. */
+#strips-overlay {
+    width: 520px;
+    max-width: 92vw;
+    max-height: 80vh;
+    overflow-y: auto;
+}
+.strips-section-title {
+    font-size: .75em;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+    margin-bottom: 4px;
+}
+.strips-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 20px;
+}
+.strip-row {
+    display: grid;
+    grid-template-columns: 14px 1fr 1fr 1fr 1.2fr 14px;
+    align-items: center;
+    gap: 6px;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent-2);
+    border-radius: var(--radius-sm);
+    padding: 5px 7px;
+    font-size: .68em;
+    font-family: var(--font);
+    cursor: pointer;
+    user-select: none;
+}
+.strip-row:hover {
+    background: var(--panel-hover);
+}
+.strip-row.strip-cleared {
+    opacity: .45;
+    border-left-color: var(--success);
+}
+.strip-row.strip-dragging {
+    opacity: .3;
+}
+.strip-drag-handle {
+    cursor: grab;
+    opacity: .5;
+    text-align: center;
+}
+.strip-callsign {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    font-weight: 700;
+    color: var(--accent-2);
+}
+.strip-callsign span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.strip-airline-logo {
+    width: 18px;
+    height: 13px;
+    flex: 0 0 auto;
+    object-fit: contain;
+    border-radius: 2px;
+}
+.strip-route {
+    opacity: .85;
+}
+.strip-scratch {
+    width: 100%;
+    background: rgba(255, 180, 84, 0.1);
+    border: 1px solid rgba(255, 180, 84, 0.35);
+    border-radius: var(--radius-xs);
+    color: var(--warning);
+    font-family: var(--font);
+    font-size: 1em;
+    text-transform: uppercase;
+    padding: 2px 4px;
+}
+.strip-cleared-check {
+    width: 14px;
+    height: 14px;
+}
+
+/* ATASOFT: Centre Mode - airspace aircraft list + route panel block */
+#centre-overlay {
+    width: 560px;
+    max-width: 92vw;
+    max-height: 80vh;
+    overflow-y: auto;
+}
+.centre-ac-row {
+    display: grid;
+    grid-template-columns: 1fr 1.3fr .8fr 1.2fr 1fr;
+    gap: 6px;
+    align-items: center;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-sm);
+    padding: 5px 7px;
+    font-size: .68em;
+    font-family: var(--font);
+    cursor: pointer;
+}
+.centre-ac-row:hover {
+    background: var(--panel-hover);
+}
+.centre-ac-row.centre-ac-buffer {
+    opacity: .6;
+    border-left-color: var(--text-dim);
+}
+.centre-ac-row.centre-ac-selected {
+    border-left-color: var(--accent-2);
+    background: var(--panel-hover);
+}
+.centre-ac-callsign {
+    font-weight: 700;
+    color: var(--accent);
+}
+#centre-route-block {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-block: 6px;
+    font-size: .7em;
+    font-family: var(--font);
+}
+
+/* ATASOFT: compact per-airport Active-ATC button on the map, replacing one
+   text label per controller with a single grouped, expandable button. */
+.atc-airport-btn {
+    cursor: pointer;
+    pointer-events: all;
+}
+.atc-airport-btn rect {
+    fill: rgba(79, 214, 255, 0.12);
+    stroke: var(--accent-2);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+.atc-airport-btn text {
+    fill: var(--accent-2);
+}
+.atc-airport-popover rect {
+    fill: rgba(6, 8, 20, 0.92);
+    stroke: var(--accent-2);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+.atc-airport-popover text {
+    fill: var(--text);
+}
+
+/* ATASOFT: reference photo of the aircraft type - collapsed to nothing until
+   loadAircraftReferencePhoto() (main.js) has something to show, so types with
+   no Wikipedia mapping take up no space in the panel. */
+#aircraft-photo-container {
+    display: none;
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    margin-block: 8px;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+}
+#aircraft-photo-container.show {
+    display: block;
+}
+#aircraft-photo-container img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+/* A short, flat scrim behind the credit line only - for text legibility
+   against whatever is in the photo, not a decorative effect on the photo
+   itself. */
+.aircraft-photo-credit {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: var(--space-1) var(--space-2);
+    background: rgba(4, 6, 14, 0.72);
+    color: var(--text-dim);
+    font-family: var(--font-ui);
+    font-size: 0.65em;
+    letter-spacing: var(--tracking-normal);
+    text-decoration: none;
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.aircraft-photo-credit:hover {
+    color: var(--text);
+    text-decoration: underline;
+}
+
+#route-container {
+    height: 60px;
+    display: flex;
+    margin-block: 8px;
+    position: relative;
+    align-items: stretch;
+}
+
+.route {
+    background-color: var(--panel-deep);
+    width: 50%;
+    border-right: 2px solid var(--panel);
+    padding-top: 5px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    font-size: 1.4em;
+    border-radius: 5px;
+}
+
+.airport-name {
+    font-size: .4em;
+}
+
+#arrival {
+    border-left: 2px solid var(--panel);
+    border-right: none;
+}
+
+/* Centered flight plane icon badge between departure and arrival */
+#plane-icon-container {
+    width: 28px;
+    height: 28px;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: 50%;
+}
+
+#plane-icon-container svg {
+    width: 16px;
+    height: 16px;
+    display: block;
+}
+
+/* ATASOFT: clickable departure/arrival boxes used when there's no real
+   filed flight plan to show - see openAirportPicker in main.js. */
+.route-manual {
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+.route-manual:hover {
+    background-color: var(--panel-hover);
+}
+.route-unset .airport-name {
+    color: var(--accent);
+    text-decoration: underline dotted;
+}
+.route-manual select.apt-pick {
+    width: 90%;
+    background: var(--panel-deep);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-family: var(--font);
+    font-size: 0.5em;
+    padding: var(--space-1);
+}
+
+/* ATASOFT: route-completion bar - collapsed to nothing until
+   buildRouteProgressHTML() (main.js) has a real dep/arr pair to measure. */
+#route-progress-container {
+    display: none;
+}
+#route-progress-container.show {
+    display: block;
+    /* Room above the 6px bar for the plane emoji that sits on it (it is ~16px
+       tall and must not touch the DEP/ARR boxes above). */
+    margin-block: 12px 8px;
+}
+
+/* ATASOFT v6.1.6: airport names above the bar, then the ETA line below it. */
+.route-progress-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-family: var(--font-data);
+    font-size: 0.68em;
+    color: var(--text-dim);
+    letter-spacing: var(--tracking-tight);
+}
+.route-progress-airport {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    min-width: 0;
+    font-weight: 700;
+    color: var(--text);
+}
+.route-progress-airport b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font);
+    font-size: 0.9em;
+    font-weight: 500;
+    color: var(--text-dim);
+}
+.route-progress-airport.is-arrival {
+    justify-content: flex-end;
+    text-align: right;
+}
+.route-progress-airport.is-arrival b {
+    order: -1;
+}
+.route-progress-head-arrow {
+    flex: 0 0 auto;
+    color: var(--accent);
+    font-size: 1em;
+    line-height: 1;
+    opacity: 0.8;
+}
+
+/* ATASOFT: route-completion bar. A dark inset track with a faint dashed
+   "remaining" texture, endpoint dots (origin hollow, destination lit), a
+   gradient fill and the aircraft glyph riding the bar at the flown %. */
+.route-progress-track {
+    position: relative;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background:
+        repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.055) 0 5px, transparent 5px 10px),
+        var(--panel-deep);
+    border: 1px solid var(--border);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55);
+    overflow: visible;
+}
+
+/* Endpoint caps: the departure is an empty ring, the destination is lit -
+   the same "filed -> flown" reading the fill gives, without extra text. */
+.route-progress-track::before,
+.route-progress-track::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    transform: translateY(-50%);
+    background: var(--panel-deep);
+    border: 1px solid var(--accent-ring);
+    z-index: 1;
+}
+.route-progress-track::before {
+    left: -4px;
+}
+.route-progress-track::after {
+    right: -4px;
+    background: var(--accent);
+    border-color: var(--accent);
+    box-shadow: 0 0 6px var(--accent);
+}
+
+.route-progress-fill {
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: linear-gradient(90deg, var(--accent-2), var(--accent));
+    box-shadow: 0 0 10px -2px var(--accent);
+    transition: width 0.45s ease;
+}
+
+.route-progress-plane {
+    position: absolute;
+    top: 50%;
+    width: 24px;
+    height: 24px;
+    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 2;
+    transition: left 0.45s ease;
+    /* A dark chip behind the glyph, so the single-colour symbol stays clear
+       over both the filled and unfilled halves of the track. */
+    background: #0b0f1f;
+    border: 1px solid var(--accent);
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px rgba(11, 15, 31, 0.6), 0 0 9px -1px var(--accent);
+}
+
+.route-progress-plane-glyph {
+    display: block;
+    font-size: 13px;
+    line-height: 1;
+    /* One UTF-8 aircraft glyph, one colour: no emoji font, no filter. */
+    color: var(--accent-2);
+    transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .route-progress-fill,
+    .route-progress-plane {
+        transition: none;
+    }
+}
+.route-progress-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    justify-content: space-between;
+    margin-top: var(--space-1);
+    font-family: var(--font-data);
+    font-size: 0.7em;
+    color: var(--text-dim);
+    letter-spacing: var(--tracking-tight);
+}
+.route-progress-eta {
+    color: var(--accent-2);
+    white-space: nowrap;
+}
+.route-progress-eta b {
+    color: var(--text);
+    font-weight: 700;
+}
+.route-progress-flown,
+.route-progress-remain {
+    white-space: nowrap;
+}
+.route-progress-remain {
+    margin-left: auto;
+}
+
+#detailed-info-container {
+    height: auto;
+    font-size: .7em;
+    display: flex;
+}
+
+#detailed-info {
+    height: auto;
+    margin-block: 4px;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+}
+
+
+#details-spacer {
+    width: 10px;
+    background-color: var(--panel-deep);
+    border-right: 2px solid var(--panel-deep);
+    margin-right: 5px;
+    height: auto;
+    border-radius: 5px;
+}
+
+#station-info {
+    font-size: 14px;
+}
+
+#station-type {
+    font-size: .8em;
+    background-color: var(--panel);
+    color: var(--text);
+    font-family: ui-monospace, "Cascadia Mono", monospace;
+    border: none;
+    width: 0px;
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+}
+
+.settings-icon {
+    width: 20px;
+    cursor: pointer;
+    transition: transform 0.3s ease;
+    position: absolute;
+    bottom: 15px;
+    right: 15px;
+}
+
+.settings-icon > svg {
+    color: var(--text);
+}
+
+.settings-icon:hover {
+    transform: rotate(90deg);
+}
+
+hr {
+    width: 100%;
+}
+
+input {
+    background-color: var(--panel-alt); /* Dark background */
+    color: var(--text); /* White text */
+    border: 1px solid var(--border); /* Subtle border */
+    border-radius: 5px; /* Rounded corners */
+    outline: none;
+    /* Form chrome reads in the UI face; fields that hold filed values
+       (callsign/route/FL/squawk) opt back into the data face themselves. */
+    font-family: var(--font-ui);
+}
+
+.settings-input {
+    /* Border-box and wide enough for three digits plus the number spinner:
+       at 45 px of content box the value's last digit was cut off (the input
+       clips its own text), which is what a narrow window made very obvious. */
+    box-sizing: border-box;
+    width: 60px;
+    padding: var(--space-1);
+    margin-left: auto;
+}
+
+#bounds-check {
+    margin-left: auto;
+}
+
+#min-tool {
+    margin-left: auto;
+}
+
+#fix-button {
+    margin-left: auto;
+}
+
+#tools {
+    display: flex; 
+    gap: 5px;
+}
+
+#notepad-overlay {
+    right: 5vw;
+    bottom: 50vh;
+    display: block;
+    width: 200px;
+}
+
+#notepad-input {
+    background-color: transparent;
+    color: var(--text); 
+    border: none;
+    padding: none;
+    outline: none;
+    height: 200px;
+    resize: none;
+    padding-top: 5px;
+    width: 196px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+}
+
+#notepad-input::-webkit-scrollbar {
+    width: 6px; /* Thin scrollbar */
+}
+
+#notepad-input::-webkit-scrollbar-track {
+    background: transparent; /* No track background */
+}
+
+#notepad-input::-webkit-scrollbar-thumb {
+    background-color: var(--border-strong); /* Dark thumb */
+    border-radius: var(--radius-xs);
+}
+
+#notepad-input::-webkit-scrollbar-thumb:hover {
+    background-color: var(--accent); /* Slightly lighter on hover */
+}
+
+.tool-icon {
+    width: 20px;
+    height: 20px;
+    padding: 10px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+#departures-overlay {
+    right: 20vw;
+    top: 50vh;
+    /* Wider than upstream: the shared FL and SQK columns sit next to the
+       existing RWY/SID/CLMB cells. Widened again from 540 px because that
+       panel was narrower than the ten columns it holds (see the column-width
+       note below), and capped so it can never start off the left edge on a
+       small window - below its width the panel scrolls sideways instead. */
+    width: 750px;
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+#departures-table {
+    background-color: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+    font-size: .7em;
+    border-collapse: collapse;
+    table-layout: auto;
+    width: 100%;
+}
+
+#departures-table th, 
+#departures-table td {
+    border: 1px solid var(--panel);
+    padding: var(--space-1);
+    vertical-align: middle;
+}
+
+#departures-table input[type="text"] {
+    background-color: transparent;
+    color: var(--text);
+    border: none;
+    outline: none;
+    width: 100%; 
+    box-sizing: border-box; 
+    font-size: inherit; 
+}
+
+/* v6.1.6: the airline badge also sits in the board callsign cells. The logo is
+   absolute so the input keeps its full width and typing area. */
+.board-callsign-cell {
+    position: relative;
+}
+.board-callsign-cell input {
+    padding-left: 24px !important;
+}
+.board-airline-logo {
+    position: absolute;
+    left: 5px;
+    top: 50%;
+    width: 17px;
+    height: 12px;
+    transform: translateY(-50%);
+    object-fit: contain;
+    border-radius: 2px;
+    pointer-events: none;
+    z-index: 1;
+}
+
+#departures-table input[type="checkbox"] {
+    transform: scale(1.2);
+    margin: 0 auto;
+    display: block;
+}
+
+#arrivals-overlay {
+    right: 20vw;
+    top: 50vh;
+    /* Wider than upstream: FROM (auto-filled from the filed plan), FL and SQK
+       columns (FL/SQK shared with the departure board) were added. Widened
+       from 430 px for the same reason as the departures board: the panel was
+       narrower than its own columns. */
+    width: 640px;
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+#arrivals-table {
+    background-color: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+    font-size: .7em;
+    border-collapse: collapse;
+    table-layout: auto;
+    width: 100%;
+}
+
+#arrivals-table th, 
+#arrivals-table td {
+    border: 1px solid var(--panel);
+    padding: var(--space-1);
+    vertical-align: middle;
+}
+
+#arrivals-table input[type="text"] {
+    background-color: transparent;
+    color: var(--text);
+    border: none;
+    outline: none;
+    width: 100%; 
+    box-sizing: border-box; 
+    font-size: inherit; 
+}
+
+#arrivals-table input[type="checkbox"] {
+    transform: scale(1.2);
+    margin: 0 auto;
+    display: block;
+}
+
+/* ATASOFT: the boards' column widths - in pixels, and here rather than inline
+   on the colgroup, so no window size can crush them.
+   ------------------------------------------------------------
+   THE BUG THIS FIXES: these widths used to be percentages (10%, 1%, 4% ...)
+   of the panel. A percentage of a 540 px panel is a handful of pixels, so
+   the FL column of the departures board came out 37 px wide for "FL340" and
+   the callsign column 99 px for "Shuttle 96 Heavy": every input in the board
+   cut its own value off mid-word, worse the smaller the window got. That is
+   the "the text runs out of its box" report.
+
+   THE RULE FROM HERE: each column asks for the width its own content needs,
+   the table never goes below the sum of them (min-width), and where the
+   panel is narrower than the table the panel scrolls sideways instead of
+   squeezing the columns (overflow-x: auto on both overlays - they are also
+   made wide enough below that a desktop window never needs that scroll). */
+#departures-table {
+    min-width: 710px;
+}
+
+#arrivals-table {
+    min-width: 600px;
+}
+
+/* The callsign cells hold the flight's NAME ("Shuttle 96 Heavy") and the type
+   cells an aircraft model ("KING AIR 260"), which are the longest texts any
+   board column carries - the widest seen in the live feed needed 117 px and
+   82 px - so those two columns get the slack. */
+#departures-table colgroup col:nth-child(1) { width: 140px; }  /* callsign */
+#departures-table colgroup col:nth-child(2) { width: 96px; }   /* type */
+#departures-table colgroup col:nth-child(3) { width: 50px; }   /* arr */
+#departures-table colgroup col:nth-child(4) { width: 44px; }   /* fr */
+#departures-table colgroup col:nth-child(5) { width: 58px; }   /* rwy */
+#departures-table colgroup col:nth-child(6) { width: 58px; }   /* sid */
+#departures-table colgroup col:nth-child(7) { width: 66px; }   /* fl */
+#departures-table colgroup col:nth-child(8) { width: 54px; }   /* sqk */
+#departures-table colgroup col:nth-child(9) { width: 30px; }   /* cleared */
+#departures-table colgroup col:nth-child(10) { width: 100px; } /* rmk */
+
+#arrivals-table colgroup col:nth-child(1) { width: 120px; }    /* callsign */
+#arrivals-table colgroup col:nth-child(2) { width: 96px; }     /* type */
+#arrivals-table colgroup col:nth-child(3) { width: 54px; }     /* from */
+#arrivals-table colgroup col:nth-child(4) { width: 46px; }     /* rwy */
+#arrivals-table colgroup col:nth-child(5) { width: 76px; }     /* fl */
+#arrivals-table colgroup col:nth-child(6) { width: 46px; }     /* sqk */
+#arrivals-table colgroup col:nth-child(7) { width: 60px; }     /* stand */
+#arrivals-table colgroup col:nth-child(8) { width: 84px; }     /* rmk */
+
+/* ATASOFT: rows that come from the filed-plan feed (airport-flights.php) and
+   have no live aircraft behind them yet. They show what was filed - pilot,
+   callsign, type, rules, level - and nothing else, so they are drawn dimmer
+   than a row backed by radar telemetry. Hovering the row explains it. */
+#departures-table tr.fpl-only-row,
+#arrivals-table tr.fpl-only-row {
+    opacity: 0.62;
+    font-style: italic;
+}
+
+#departures-table tr.fpl-only-row td:first-child,
+#arrivals-table tr.fpl-only-row td:first-child {
+    box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.25);
+}
+
+#departures-table tr.fpl-only-row:hover,
+#arrivals-table tr.fpl-only-row:hover {
+    opacity: 0.95;
+}
+
+/* ATASOFT: level check - the FL cell turns green when the aircraft's live
+   altitude is on the level written in that cell (see applyLevelMatch). */
+#departures-table input.fl-level-match,
+#arrivals-table input.fl-level-match {
+    color: var(--success);
+    font-weight: 600;
+    box-shadow: inset 2px 0 0 var(--success);
+}
+
+/* ...and a much quieter hint for a flight that is clearly not on its level
+   (still climbing/descending), so "no mark" is not read as "no data". */
+#departures-table tr.fl-level-mismatch input[name="climb"],
+#arrivals-table tr.fl-level-mismatch input[name="fl"] {
+    color: var(--text-dim);
+}
+
+#atis-overlay {
+    display: flex;
+    top: 200px;
+    left: 400px;
+    font-size: .7em;
+    height: auto;
+    padding: 10px;
+    gap: 15px;
+}
+
+.left input {
+    width: 100%;
+    border-radius: var(--radius-xs);
+    margin-top: 1px;
+    border: none;
+    height: 17px;
+}
+
+.left h4 {
+    margin: 0;
+    margin-bottom: 5px;
+}
+
+.left input[type="checkbox"] {
+    width: auto;
+}
+
+.left {
+    display: grid;
+    gap: 15px;
+    grid-template-columns: 100px 140px;
+    grid-template-rows: auto auto;
+}
+
+
+#output {
+    white-space: pre-wrap;
+    border: 1px solid var(--border-strong);
+    padding: 10px;
+    height: 130px;
+    width: 300px;
+    overflow-y: auto;
+    font-size: 1em;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+}
+
+#output::-webkit-scrollbar {
+    width: 6px; /* Thin scrollbar */
+}
+
+#output::-webkit-scrollbar-track {
+    background: transparent; /* No track background */
+}
+
+#output::-webkit-scrollbar-thumb {
+    background-color: var(--border-strong); /* Dark thumb */
+    border-radius: var(--radius-xs);
+}
+
+#output::-webkit-scrollbar-thumb:hover {
+    background-color: var(--accent); /* Slightly lighter on hover */
+}
+
+.left  textarea {
+    width: 200%;
+    height: 100%;
+    resize: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+}
+
+.left  textarea::-webkit-scrollbar {
+    width: 6px; /* Thin scrollbar */
+}
+
+.left  textarea::-webkit-scrollbar-track {
+    background: transparent; /* No track background */
+}
+
+.left  textarea::-webkit-scrollbar-thumb {
+    background-color: var(--border-strong); /* Dark thumb */
+    border-radius: var(--radius-xs);
+}
+
+.left  textarea::-webkit-scrollbar-thumb:hover {
+    background-color: var(--accent); /* Slightly lighter on hover */
+}
+
+
+#atis-gen-button {
+    font-size: 1em;
+    font-family: inherit;
+    padding: 5px;
+}
+
+#copied-text {
+    margin-top: 5px; 
+    color: var(--success);
+}
+
+#wind-container {
+    width: auto;
+    font-size: 14px;
+}
+
+#top-info-cont {
+    display: flex; 
+    flex-direction: column; 
+    margin-left: auto; 
+    align-items: center; 
+    font-size: .7em;
+}
+
+#credits {
+    position: absolute;
+    right: 45px;
+    bottom: 20px;
+    margin: 0 auto;
+    color: var(--text-dim);
+    font-size: .5em;
+    width: fit-content;
+}
+
+#approach-overlay {
+    right: 30vw;
+    bottom: 50vh;
+    display: flex;
+    flex-direction: column;
+    width: 100px;
+    gap: 10px;
+}
+
+#airport-dropdown-app {
+    background-color: var(--panel-alt);
+    color: var(--text);
+    font-family: inherit;
+    border-radius: 8px;
+    padding: 6px 10px;
+    width: 100px;
+    cursor: pointer;
+    text-align: center;
+    outline: none;
+}
+
+#changes-overlay {
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    margin: auto;
+    width: 350px;
+    height: 265px;
+    display: block;
+}
+
+#dowtime-overlay {
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    margin: auto;
+    width: 350px;
+    height: 135px;
+    display: block;
+}
+
+#vector-overlay {
+    right: 70vw;
+    bottom: 50vh;
+    display: flex;
+    flex-direction: column;
+    width: 200px;
+    gap: 10px;
+}
+
+.vector-button {
+    background-color: var(--panel-alt);
+    color: var(--text);
+    border: none;
+    height: 30px;
+    width: 100%;
+    font-family: var(--font-ui);
+}
+
+.vector-button:hover {
+  background-color: var(--panel-hover);
+}
+
+.vector:focus {
+  outline: 2px solid var(--panel-hover);
+  border-radius: 2px;
+}
+
+.atis-dropdown {
+    background-color: var(--panel-alt);
+    color: var(--text);
+    font-family: ui-monospace, "Cascadia Mono", monospace;
+    border: none;
+    border-radius: var(--radius-xs);
+    width: 100%;
+    height: 19px;
+    cursor: pointer;
+    text-align: center;
+    outline: none;
+    display: flex;
+    box-sizing: border-box;
+    flex-direction: column;
+    position: relative;
+    user-select: none;
+}
+
+.multiselect-dropdown {
+    display: flex;
+    border-radius: var(--radius-xs);
+    height: 19px;
+    border: none;
+    background-color: var(--panel-hover);
+    position: relative;
+    width: 100%;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23ffffff' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M2 5l6 6 6-6'/%3e%3c/svg%3e");
+    background-repeat: no-repeat;
+    background-position: right .1rem center;
+    background-size: 16px 12px;
+    align-items: center;
+}
+
+.multiselect-dropdown span.optext,
+.multiselect-dropdown span.placeholder {
+    margin-inline: 3px;
+    padding: 1px 0;
+    border-radius: var(--radius-xs);
+    display: inline-block;
+}
+
+.multiselect-dropdown span.optext {
+    background-color: var(--panel-hover);
+    padding: 1px 0.75em;
+}
+
+.multiselect-dropdown span.placeholder {
+    color: var(--text-dim);
+}
+
+.multiselect-dropdown-list-wrapper {
+    z-index: 100;
+    border-radius: var(--radius-xs);
+    outline:none;
+    display: none;
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    background: var(--panel-hover);
+}
+
+.multiselect-dropdown-list {
+    padding: 2px;
+    height: auto;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.multiselect-dropdown-list::-webkit-scrollbar {
+    width: 6px;
+}
+
+.multiselect-dropdown-list::-webkit-scrollbar-thumb {
+    background-color: var(--border-strong);
+    border-radius: var(--radius-xs);
+}
+
+.multiselect-dropdown-list div {
+    padding: 5px;
+    display: flex;
+    align-items: center;
+}
+
+.multiselect-dropdown-list input {
+    height: 1.15em;
+    width: 1.15em;
+    margin-right: 0.35em;
+}
+
+.multiselect-dropdown-list div:hover {
+    background-color: var(--accent-hover-bg);
+}
+
+
+.multiselect-dropdown-all-selector {
+    border-bottom: solid 1px var(--border-strong);
+}
+
+#station-overlay {
+    left: 30vw;
+    top: 15vh;
+    display: flex;
+    flex-direction: column;
+    width: 100px;
+    gap: 10px;
+}
+
+#station-toggles {
+    display: flex;
+    flex-direction: column;
+}
+
+.topdown-div {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+/* ==========================================================================
+   ATASOFT — visual refinement pass
+   Layered on top of the rules above: keeps every existing id/class and
+   DOM hook the JS relies on, only restyles appearance.
+   ========================================================================== */
+
+* {
+    scrollbar-width: thin;
+}
+
+body {
+    font-family: var(--font-ui);
+}
+
+/* ---------- Type roles ----------
+   The data face, listed explicitly rather than inherited: an aircraft data
+   block sits inside the map, a strip row inside a UI panel, and both are
+   monospace because their columns are the point. Everything NOT in this list
+   reads in the UI face. Keep new readouts here when adding one. */
+.aircraft-label,
+.ground-aircraft-label,
+.range-ring-label,
+.atc-map-label,
+.fix-label,
+.fix-svg,
+.fpl-route-val,
+.atis-pub-text,
+.strip-row,
+.strips-scratch,
+.centre-ac-row,
+#centre-route-block,
+#scratchpad-input,
+.strip-scratch,
+/* The clock itself is a readout (#time); the LOCAL/ZULU button beside it is a
+   control and stays in the UI face. */
+.flight-ops-row input,
+#time,
+#departures-table,
+#arrivals-table,
+.follow-readout,
+.fp-nav-value,
+.aircraft-value,
+.fix-type {
+    font-family: var(--font-data);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Every piece of type drawn on the scope uses the instrument face, including
+   in the gold theme where --font-data is a serif. This covers aircraft data
+   blocks, fixes, range rings, chart lettering, the HDG readout and the route
+   preview without changing any panel typography. */
+#map-svg text,
+#ground-container text,
+#hdg-tool-layer text,
+.scope-mark-label,
+.intro-scope-readout {
+    font-family: var(--font-scope);
+    font-variant-numeric: tabular-nums;
+}
+
+.aircraft-label,
+.ground-aircraft-label {
+    font-weight: 600;
+}
+
+/* The vector-to-point readout sits directly on the moving map, so it gets the
+   same halo as a data block plus a heavier weight. Without the halo the gold
+   glyphs disappear into coastlines and range rings. */
+#hdg-tool-layer text {
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    paint-order: stroke fill;
+    stroke: var(--label-halo, rgba(8, 6, 3, 0.92));
+    stroke-width: 0.3em;
+    stroke-linejoin: round;
+}
+
+/* Headings, buttons, nav, prose and form chrome read in the UI face even when
+   they sit inside a data panel (the reverse of the list above). */
+h1, h2, h3, h4, h5, h6,
+button,
+input[type="button"],
+input[type="submit"],
+select,
+label,
+legend,
+summary,
+th,
+.fp-button,
+.menu-button,
+.settings-title,
+.settings-section-title,
+.fp-card-title,
+.overlay-title,
+.panel-title {
+    font-family: var(--font-ui);
+}
+
+::selection {
+    background: var(--accent-ring);
+    color: #0b0e1e;
+}
+
+/* ---------- Top bar ---------- */
+
+/* ATASOFT: a solid instrument strip - flat fill, one border, no blur behind it
+   and no floating shadow. It reads as part of the console instead of a glass
+   card hovering over the map. */
+#top-bar {
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    box-shadow: none;
+}
+
+#name {
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#name::before {
+    content: "";
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    background-image: url("assets/favicon.svg");
+    background-size: contain;
+    background-repeat: no-repeat;
+}
+
+/* ATASOFT live connection indicator */
+.atasoft-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    margin-right: 6px;
+    font-size: 0.68em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    border-radius: var(--radius-pill);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+}
+
+/* The state is carried by the dot's own colour (and, while a connection is
+   being established, by the blink) - not by a halo around a 7 px dot. */
+.atasoft-status__dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    box-shadow: none;
+    transition: background 200ms ease;
+}
+
+.atasoft-status__dot[data-state="live"] {
+    background: var(--success);
+}
+
+.atasoft-status__dot[data-state="connecting"] {
+    background: var(--accent-2);
+    animation: atasoft-pulse 1.2s ease-in-out infinite;
+}
+
+.atasoft-status__dot[data-state="reconnecting"] {
+    background: var(--warning);
+    animation: atasoft-pulse 1.2s ease-in-out infinite;
+}
+
+.atasoft-status__dot[data-state="stale"] {
+    background: var(--danger);
+}
+
+@keyframes atasoft-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+
+/* ---------- Buttons ---------- */
+
+button {
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    border-radius: var(--radius-sm);
+}
+
+.menu-button,
+.sidebar-button,
+.vector-button {
+    border-radius: var(--radius-sm);
+}
+
+/* A hovered control is marked with a crisp inner ring, not a glow: on a dark
+   panel a 1 px accent outline is unambiguous at any viewing distance. */
+.menu-button:hover,
+.sidebar-button:hover,
+.vector-button:hover {
+    outline: 1px solid var(--accent-ring);
+    outline-offset: -1px;
+    color: #fff;
+}
+
+#time-button:hover {
+    background: var(--panel-hover);
+}
+
+#ground-aircraft {
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+}
+
+#ground-aircraft:hover {
+    outline: 1px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.tool-icon {
+    transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.tool-icon:hover {
+    background: var(--accent-hover-bg);
+    border-color: var(--accent);
+}
+
+#airport-dropdown,
+#airport-dropdown-app,
+.atis-dropdown {
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+}
+
+/* ---------- Overlays / panels ---------- */
+
+/* ATASOFT: panels are solid, opaque and flat-edged. The blur, the translucency
+   and the drop shadow made them float over the scope like frosted glass - and
+   made their own text less legible over a busy map. A single border separates
+   a panel from the scope; nothing else is needed. */
+.overlay {
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: none;
+    padding: 14px;
+}
+
+.close-svg {
+    opacity: 0.85;
+    transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.close-svg:hover {
+    opacity: 1;
+    transform: scale(1.08);
+}
+
+#info-overlay {
+    border-top: 2px solid var(--accent);
+}
+
+#callsign-bar {
+    color: var(--accent-2);
+    font-weight: 600;
+}
+
+#aircraft-tag {
+    border-radius: var(--radius-sm);
+}
+
+.route {
+    border-radius: var(--radius-sm);
+}
+
+.settings-icon:hover > svg {
+    fill: var(--accent);
+}
+
+/* Scrollbar accent on hover (webkit) already routed through var(--accent) above */
+
+/* ---------- Changelog / credits ---------- */
+
+#changes-overlay .changes-header {
+    color: var(--accent-2);
+}
+
+#credits {
+    font-size: 0.62em;
+    letter-spacing: 0.03em;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    padding: 4px 10px;
+}
+
+/* ATASOFT: the build label sits above the source pill, which is stacked above
+   #credits in the bottom-right corner. Its value comes from inc/version.php. */
+#build-version {
+    position: absolute;
+    right: 45px;
+    bottom: 76px;
+    z-index: 3;
+    color: var(--text-dim);
+    font-family: var(--font-data);
+    font-size: 0.58em;
+    letter-spacing: 0.06em;
+    line-height: 1.2;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    padding: 3px 9px;
+    pointer-events: none;
+    opacity: 0.9;
+}
+
+/* ATASOFT: the source-code pill, stacked directly above #credits (which owns
+   the bottom-right corner). GPL-3.0 wants the source reachable from the app
+   users actually get, so it sits on the radar itself, not only on about.html. */
+#source {
+    position: absolute;
+    right: 45px;
+    bottom: 46px;
+    margin: 0;
+    width: fit-content;
+    color: var(--text-dim);
+    font-size: 0.62em;
+    letter-spacing: 0.03em;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    padding: 4px 10px;
+}
+
+#source:hover {
+    color: var(--accent-2);
+    border-color: var(--accent-2);
+}
+
+/* ---------- Aircraft icon states (selected / pinned) ---------- */
+
+/* Hide legacy solid circle elements so they never obscure the oriented airplane glyph */
+.aircraft-icon,
+.ground-aircraft-icon {
+    display: none !important;
+}
+
+/* Highlight the actual oriented airplane glyph.
+   ATASOFT: the silhouette is filled in its class colour and outlined with a
+   SCREEN-space hairline (main.js writes stroke-width in px together with
+   vector-effect:non-scaling-stroke). A scaled outline is the wrong tool here:
+   at 0.6 map units it was a sub-pixel - i.e. no edge at all - on a wide view,
+   and a thick grey band once the scope was zoomed in, which is what made the
+   symbols look soft and washy. A fixed 1 px rim keeps the planform, the engine
+   nacelles and the rotor disc defined at every zoom. */
+.aircraft-plane-shape,
+.ground-aircraft-plane-shape {
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+    shape-rendering: geometricPrecision;
+    transition: stroke 140ms ease;
+}
+
+/* ATASOFT: the turning rotor of a rotary-wing aircraft (main.js draws it: a
+   static translucent disc so the rotor area still reads between blade passes,
+   and two blades animated about the hub). The disc is deliberately faint - it
+   is the swept area, not the aircraft - and the blades are the solid part, so
+   a helicopter looks like a helicopter even at the ~12 px the scope draws.
+   Both are inside .rotor-scale, the group the wheel handlers keep at a constant
+   on-screen size alongside the symbol itself. */
+.rotor-hub {
+    pointer-events: none;
+}
+
+.rotor-disc {
+    fill: rgba(79, 214, 255, 0.11);
+    stroke: rgba(79, 214, 255, 0.30);
+    stroke-width: 0.6;
+    vector-effect: non-scaling-stroke;
+}
+
+.rotor-blade {
+    fill: #cff7e8;
+    stroke: #1d3b33;
+    stroke-width: 0.7;
+    vector-effect: non-scaling-stroke;
+    shape-rendering: geometricPrecision;
+}
+
+/* A rotor the user has selected is highlighted with the rest of the symbol,
+   so the selected-aircraft marking cannot stop at the fuselage. */
+.aircraft-plane-shape.selected-aircraft ~ .rotor-hub .rotor-blade,
+.ground-aircraft-plane-shape.selected-aircraft ~ .rotor-hub .rotor-blade {
+    fill: #ffd84d;
+    stroke: #4a3600;
+}
+
+/* ATASOFT: a dark halo behind every radar data block. The land is a lighter
+   shape on the new map, and a 1 px label sitting directly on it (or on a
+   coastline) was losing its last character. paint-order draws the halo under
+   the letters instead of over them, and the width is in em so it stays
+   proportional to the label's own size at every font-size setting.
+   0.15em rather than the 0.2em it was: at the sizes the scope actually draws
+   (single digit px on a narrow window) a fat halo eats the counters of the
+   glyphs and the text reads as a smear, while a hairline halo still separates
+   it from the land. Tabular digits + a small letter gap are the rest of what
+   keeps the numbers crisp and aligned column to column.
+
+   NOT `text-rendering: geometricPrecision`, however, even though it was here to
+   sharpen the glyphs. Every data block is kept 12 SCREEN pixels, so the SVG has
+   to be given a font-size in map units - and the deeper the scope is zoomed, the
+   smaller that number gets (0.036 map units at ~330 px per unit). With
+   geometricPrecision the renderer lays text out at a "precisely scaled" size
+   with its own minimum, so at those tiny map-unit sizes the metrics it reported
+   bore no relation to the glyphs it drew: a three-line block whose real ink is
+   0.2 map units measured 3.1, i.e. ~16x too wide and ~25x too tall. That number
+   is what main.js has to work from (block width, which side the block goes on,
+   the leader line, and where the airline badge is mounted), so at depth the
+   badge was flung a whole block-width away from its own text and the label's hit
+   box - the same inflated number - ended up beside the aircraft instead of under
+   the pointer. Plain `auto` gives metrics that match the paint at every zoom. */
+.aircraft-label,
+.ground-aircraft-label {
+    paint-order: stroke fill;
+    stroke: var(--label-halo);
+    stroke-width: 0.15em;
+    stroke-linejoin: round;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The leader line from a data block to its aircraft: screen-space hairline in
+   main.js, held back a little so a busy scope stays readable. */
+.label-connector,
+.ground-label-connector {
+    vector-effect: non-scaling-stroke;
+    stroke-opacity: 0.6;
+}
+
+/* ATASOFT: the selected aircraft keeps the yellow airliner silhouette it was
+   already drawn in - the selection is said with a solid cyan rim and a heavier
+   rim, not with a glow. A halo around a 15 px symbol both blurred its edge and
+   washed out the planform, which is the one thing the drawing exists to show.
+   No !important: the emergency rule below has to be able to override this one
+   when the aircraft the controller selected IS the emergency. */
+.aircraft-plane-shape.selected-aircraft,
+.ground-aircraft-plane-shape.selected-aircraft,
+.aircraft-symbol.selected-aircraft path {
+    fill: #ffd84d;
+    stroke: var(--accent-2);
+    stroke-width: 1.6px;
+}
+
+/* ATASOFT: an aircraft in a declared emergency - or one the app's own monitor
+   flagged (rapid descent, sudden turn, low altitude) - flashes between the
+   danger red and white. A hard step flash rather than a pulse of light: the
+   symbol has to be findable at arm's length on a scope full of yellow targets,
+   and it keeps its shape (and its rim) through the whole cycle. */
+.aircraft-plane-shape.is-emergency,
+.ground-aircraft-plane-shape.is-emergency,
+.aircraft-symbol.selected-aircraft .aircraft-plane-shape.is-emergency,
+.aircraft-symbol.selected-aircraft .ground-aircraft-plane-shape.is-emergency {
+    stroke: #ffffff;
+    stroke-width: 1.3px;
+    /* No stroke fade here: a flashing target's rim has to be on the same beat
+       as its fill, not 140 ms behind it. */
+    transition: none;
+    animation: aircraft-emergency-flash 0.7s steps(1, end) infinite;
+}
+
+@keyframes aircraft-emergency-flash {
+    0%, 49.99% { fill: var(--danger); }
+    50%, 100% { fill: #ffffff; }
+}
+
+/* A flashing symbol is exactly what a reduce-motion setting exists to stop, so
+   those users get the same information as a steady state: a red aircraft with
+   a white rim, held still. It stays as findable as the flash, just not as
+   strobed. */
+@media (prefers-reduced-motion: reduce) {
+    .aircraft-plane-shape.is-emergency,
+    .ground-aircraft-plane-shape.is-emergency,
+    .aircraft-symbol.selected-aircraft .aircraft-plane-shape.is-emergency,
+    .aircraft-symbol.selected-aircraft .ground-aircraft-plane-shape.is-emergency {
+        animation: none;
+        fill: var(--danger);
+    }
+}
+
+/* ATASOFT: the turning rotor over a rotary-wing symbol's own drawing. The
+   artwork already shows the blades from above, so the animated pair is kept
+   deliberately light: a faint disc (the swept area between blade passes) and a
+   half-opacity blade pair on top of the drawn ones. That reads as a rotor that
+   is RUNNING, and - because both sit under the counter-scale group with the
+   aircraft - it keeps its size at every zoom level. Nothing here is clickable:
+   the symbol's own paths stay the click target. */
+.rotor-disc {
+    opacity: 0.16;
+    stroke: none;
+    pointer-events: none;
+}
+
+.rotor-blade {
+    opacity: 0.62;
+    stroke: none;
+    pointer-events: none;
+}
+
+.rotor-hub,
+.rotor-blades {
+    pointer-events: none;
+}
+
+.aircraft-group:has(.aircraft-label[pinned="true"]) .aircraft-plane-shape {
+    stroke: var(--warning);
+    stroke-width: 1px;
+}
+
+/* Hide any legacy selection ring / nişangah completely */
+.aircraft-selection-ring {
+    display: none !important;
+}
+
+/* ATASOFT: the "Sounds" panel (src/soundLog.js) - what every tone on the scope
+   means, and the ones this session has played. It lives in the right-hand side
+   panel (the Sounds button), so it is read at leisure rather than disappearing
+   after five seconds like a notification card. */
+.sound-log {
+    /* It is a sibling of the side-panel buttons, inside a flex row (the same
+       slot the ground view and the charts open into), so it asks for the whole
+       width the buttons leave and scrolls inside itself rather than growing the
+       panel. Without the explicit width it was squeezed to the width of the
+       button stack (~30 px) and every sentence wrapped to one word per line. */
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0.8rem 0.9rem 1.1rem;
+    color: var(--text);
+    font-size: 0.8rem;
+    line-height: 1.35;
+    overflow-y: auto;
+    overflow-x: hidden;
+    box-sizing: border-box;
+}
+
+.sound-log__title {
+    margin: 0 0 0.3rem;
+    font-size: 0.95rem;
+    letter-spacing: 0.02em;
+}
+
+.sound-log__intro,
+.sound-log__empty {
+    margin: 0 0 0.7rem;
+    color: var(--text-dim);
+    font-size: 0.74rem;
+}
+
+.sound-log__subtitle {
+    margin: 1rem 0 0.4rem;
+    font-size: 0.82rem;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+}
+
+.sound-log__legend,
+.sound-log__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.sound-log__legend-row {
+    padding: 0.4rem 0.5rem;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--border-strong);
+    border-radius: var(--radius-xs);
+    background: var(--panel);
+}
+
+/* The legend's left edge carries the same colour as that sound's notification
+   card, so a controller can match "the green one" to the sentence about it. */
+.sound-log__legend-row--atis { border-left-color: #6fb5ff; }
+.sound-log__legend-row--enter { border-left-color: #43d97b; }
+.sound-log__legend-row--exit { border-left-color: #f0a63c; }
+.sound-log__legend-row--traffic { border-left-color: #ffd466; }
+.sound-log__legend-row--claim { border-left-color: #35c8c0; }
+.sound-log__legend-row--emergency,
+.sound-log__legend-row--siren { border-left-color: #ff3b3b; }
+
+.sound-log__legend-name {
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.sound-log__legend-sound {
+    color: var(--accent-2);
+    font-size: 0.72rem;
+}
+
+.sound-log__legend-meaning {
+    margin-top: 0.15rem;
+    color: var(--text-dim);
+}
+
+.sound-log__row {
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+    align-items: baseline;
+    gap: 0.45rem;
+    padding: 0.35rem 0.5rem;
+    border-left: 3px solid var(--border-strong);
+    border-radius: var(--radius-xs);
+    background: var(--panel-alt);
+}
+
+.sound-log__row--atis { border-left-color: #6fb5ff; }
+.sound-log__row--enter { border-left-color: #43d97b; }
+.sound-log__row--exit { border-left-color: #f0a63c; }
+.sound-log__row--traffic { border-left-color: #ffd466; }
+.sound-log__row--claim { border-left-color: #35c8c0; }
+.sound-log__row--emergency,
+.sound-log__row--siren { border-left-color: #ff3b3b; }
+
+.sound-log__time {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-dim);
+    font-size: 0.7rem;
+}
+
+.sound-log__name {
+    font-weight: 700;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.sound-log__text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.sound-log__clear {
+    margin-top: 0.8rem;
+}
+
+/* ATASOFT: scope pop-up notifications (src/scopeToasts.js). A column in the
+   top-right corner of the scope - the one area the data blocks, the strip bay
+   and the status bar never use. Cards are pointers-off (a click on a card must
+   not pan the scope) except for their own X. Kept above the map overlays but
+   below the panels. */
+.scope-toasts {
+    position: fixed;
+    /* Base anchor only; toastPlacement measures the real (wrapping) top bar
+       and rewrites this through --scope-toasts-safe-top on first layout. */
+    top: 6.4rem;
+    right: 1rem;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    width: min(20rem, 42vw);
+    pointer-events: none;
+    transition: top 0.16s ease, bottom 0.16s ease, left 0.16s ease, right 0.16s ease;
+}
+
+/* ATASOFT: the stack moves when a panel owns the usual corner (see
+   src/toastPlacement.js). These are the alternative anchors; the class is
+   switched by JS, the positions stay here. The top-left anchor starts BELOW the
+   top bar - --scope-toasts-safe-top is measured from the bar, not guessed. */
+.scope-toasts--top-left {
+    top: var(--scope-toasts-safe-top, 4.2rem);
+    left: 1rem;
+    right: auto;
+}
+
+/* Last resort, for the rare case where both top corners are taken: bottom-left,
+   lifted above the side-panel toggle that lives in that corner. */
+.scope-toasts--bottom-left {
+    top: auto;
+    bottom: 3rem;
+    left: 1rem;
+    right: auto;
+}
+
+/* Every corner taken - the slide-out panel AND the aircraft panel open on a
+   narrow window. The cards then go over the panels instead of behind them; they
+   still dismiss themselves, and a hidden notification helps nobody. */
+.scope-toasts--raised {
+    z-index: 110;
+}
+
+.scope-toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.4rem;
+    padding: 0.55rem 0.5rem 0.55rem 0.7rem;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-left-width: 4px;
+    background: rgba(12, 16, 24, 0.92);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    color: #e8eef6;
+    font-size: 0.82rem;
+    line-height: 1.25;
+    animation: scope-toast-in 160ms ease-out;
+}
+
+/* The kind is the left edge, not the whole card: a scope full of cards must
+   stay readable, not turn into a row of coloured blocks. */
+.scope-toast--atis { border-left-color: #6fb5ff; }
+.scope-toast--in { border-left-color: #43d97b; }
+.scope-toast--out { border-left-color: #f0a63c; }
+.scope-toast--info { border-left-color: #8a94a6; }
+/* A position was just claimed on ATC24 and the radar was set up for it: the one
+   card in the set that reports the radar's own configuration, so it reads as a
+   confirmation (teal) rather than as traffic. */
+.scope-toast--claim { border-left-color: #35c8c0; }
+/* The two tones that used to play with no card at all (see showSoundCard):
+   the traffic nudge is amber/yellow - "look, two aircraft are close" - and the
+   emergency siren is the urgent red of the EM tag, so it cannot be mistaken for
+   an ordinary status card. Both carry the sentence with the callsigns. */
+.scope-toast--traffic { border-left-color: #ffd466; }
+.scope-toast--traffic .scope-toast__title { color: #ffd466; }
+
+.scope-toast--siren {
+    border-left-color: #ff3b3b;
+    border-color: rgba(255, 59, 59, 0.55);
+    background: rgba(46, 8, 10, 0.94);
+}
+
+.scope-toast--siren .scope-toast__title {
+    color: #ff6b6b;
+    letter-spacing: 0.06em;
+}
+
+/* The arrival alerts (src/approachAlerts.js), in the order they happen: an
+   aircraft entering the cone, the localizer captured, the Tower handoff, the
+   touchdown. Blue -> green -> amber -> soft green reads as a progression down
+   the final, not four unrelated cards. */
+.scope-toast--cone { border-left-color: #7ec8ff; }
+.scope-toast--cone .scope-toast__title { color: #7ec8ff; }
+
+.scope-toast--approach { border-left-color: #43d97b; }
+.scope-toast--approach .scope-toast__title { color: #6fe6a0; }
+
+.scope-toast--handoff { border-left-color: #ffd466; }
+.scope-toast--handoff .scope-toast__title { color: #ffd466; }
+
+.scope-toast--landed { border-left-color: #35c8c0; }
+.scope-toast--landed .scope-toast__title { color: #62dcd4; }
+
+/* The controller's own position ended (see reportLostClaims). Amber, not the
+   emergency red: the scope is not in danger, but nothing on it is his any more. */
+.scope-toast--lost {
+    border-left-color: #ffa93b;
+    border-color: rgba(255, 169, 59, 0.45);
+    background: rgba(34, 22, 8, 0.94);
+}
+
+.scope-toast--lost .scope-toast__title { color: #ffbe66; }
+
+/* A filed arrival for a field this controller works (src/fplAlerts.js). Violet,
+   unlike every moving-traffic colour: it is paper, not a radar contact - nothing
+   on the scope has to be looked at yet, the strip for it is coming. */
+.scope-toast--fpl { border-left-color: #b48cff; }
+.scope-toast--fpl .scope-toast__title { color: #c9aaff; }
+
+/* An aircraft in an emergency entering the sector is not an ordinary entry:
+   this card is red, pulses while it lives, and is not controlled by the
+   notification switches (see updateScopeAirspace). */
+.scope-toast--emergency {
+    border-left-color: #ff3b3b;
+    border-color: rgba(255, 59, 59, 0.55);
+    background: rgba(46, 8, 10, 0.94);
+    animation: scope-toast-in 160ms ease-out, scope-toast-emergency 1s ease-in-out infinite;
+}
+
+.scope-toast--emergency .scope-toast__title {
+    color: #ff6b6b;
+    letter-spacing: 0.06em;
+}
+
+@keyframes scope-toast-emergency {
+    0%, 100% { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 0 0 rgba(255, 59, 59, 0.55); }
+    50% { box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5), 0 0 14px 3px rgba(255, 59, 59, 0.5); }
+}
+
+.scope-toast__body { flex: 1 1 auto; min-width: 0; }
+
+.scope-toast__title {
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    word-break: break-word;
+}
+
+.scope-toast__detail {
+    margin-top: 0.15rem;
+    opacity: 0.82;
+    word-break: break-word;
+    /* ATASOFT: an exit card now lists one line per handoff contact ("QFA-2376
+       - contact IBTH Control 128.600"), and the cards are built with
+       textContent, so the newline has to survive as a line break. */
+    white-space: pre-line;
+}
+
+.scope-toast__close {
+    flex: 0 0 auto;
+    width: 1.35rem;
+    height: 1.35rem;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.08);
+    color: inherit;
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.scope-toast__close:hover,
+.scope-toast__close:focus-visible {
+    background: rgba(255, 255, 255, 0.22);
+}
+
+.scope-toast--leaving {
+    opacity: 0;
+    transform: translateX(6px);
+    transition: opacity 160ms ease-in, transform 160ms ease-in;
+}
+
+@keyframes scope-toast-in {
+    from { opacity: 0; transform: translateX(8px); }
+    to   { opacity: 1; transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .scope-toast,
+    .scope-toast--leaving {
+        animation: none;
+        transition: none;
+    }
+}
+
+/* ATASOFT: airspace entry/exit marks (Settings -> Alerts & Audio, drawn by
+   updateScopeAirspace/renderScopeMarks in main.js). One ring around the
+   aircraft for five seconds: green = entered the airspace, amber = left it. The
+   stroke is a screen-space hairline (vector-effect) so the ring reads the same
+   at every zoom, while its RADIUS is computed in map units per frame - the mark
+   has to sit around the symbol, not around a screen-space box that would drift
+   off the target when the scope is panned. */
+.scope-mark {
+    fill: none;
+    vector-effect: non-scaling-stroke;
+    stroke-width: 1.6px;
+    opacity: 0.95;
+}
+
+.scope-mark--in {
+    stroke: #43d97b;
+}
+
+.scope-mark--out {
+    stroke: #f0a63c;
+    stroke-dasharray: 4 3;
+}
+
+/* Emergency entry: a heavier red ring, labelled EM, so it cannot be read as a
+   routine green entry even by someone who only glances at the scope. */
+.scope-mark--emergency {
+    stroke: #ff3b3b;
+    stroke-width: 2.4px;
+}
+
+/* NOTE: font-size and stroke-width are NOT set here. They are map units in
+   SVG, so a fixed 9px label grew with every zoom step until one "IN" covered
+   half the scope; renderScopeMarks() converts 9 screen pixels into map units
+   per frame instead (see the comment there). These rules keep the look only. */
+.scope-mark-label {
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    paint-order: stroke fill;
+    stroke: rgba(0, 0, 0, 0.85);
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.scope-mark-label--in {
+    fill: #43d97b;
+}
+
+.scope-mark-label--out {
+    fill: #f0a63c;
+}
+
+.scope-mark-label--emergency {
+    fill: #ff5f5f;
+}
+
+.trail-segment {
+    transition: opacity 200ms ease;
+}
+
+/* ATASOFT: a track whose flight ended (landed, left the feed, or stopped
+   being the selected aircraft) is not deleted between two polls - it stays
+   where it was flown and fades to nothing over one minute, so a busy scope
+   calms down visibly. The duration lives here rather than inline so
+   prefers-reduced-motion can cut it short. */
+.trail-fading {
+    opacity: 1;
+    transition: opacity 60s linear;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .trail-fading {
+        transition-duration: 1ms;
+    }
+}
+
+/* ---------- Responsive ---------- */
+
+
+@media (max-width: 720px) {
+    #top-bar {
+        left: 2vw;
+        right: 2vw;
+        flex-wrap: wrap;
+        height: auto;
+        padding: 6px;
+        border-radius: var(--radius-md);
+        row-gap: 6px;
+    }
+
+    .dropdown-label {
+        display: none;
+    }
+
+    #top-info-cont {
+        display: none;
+    }
+}
+
+/* ATASOFT: "All Airports" ground/approach overview */
+.all-airports-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: var(--bg);
+    flex-direction: column;
+    padding: 18px 22px;
+    box-sizing: border-box;
+}
+.all-airports-overlay.show { display: flex; }
+.all-airports-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: var(--text);
+    font-size: 1.05em;
+    margin-bottom: 14px;
+    flex-shrink: 0;
+}
+.all-airports-x {
+    cursor: pointer;
+    color: var(--text-dim);
+    font-size: 1.2em;
+    padding: 4px 10px;
+    border-radius: var(--radius-sm);
+}
+.all-airports-x:hover { color: var(--text); background: var(--panel-hover); }
+.all-airports-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 12px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+.all-airport-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.all-airport-card h4 {
+    margin: 0;
+    color: var(--text);
+    font-size: 0.85em;
+    display: flex;
+    justify-content: space-between;
+}
+.all-airport-card h4 .apt-name { color: var(--text-dim); font-weight: 400; font-size: 0.85em; }
+.all-airport-ground-thumb {
+    width: 100%;
+    height: 110px;
+    object-fit: contain;
+    /* ATASOFT: the ground SVGs are black/grey ink on a transparent background,
+       drawn at world coordinates rather than framed to their own paper. They
+       are now framed by main.js (chartUrl) and shown on a light chart surface,
+       where the original black linework reads exactly like the published
+       plate. On the old dark tile they were invisible - the whole ALL APT tab
+       read as blank black cards. */
+    background: #e9edf6;
+    border-radius: var(--radius-sm);
+    cursor: zoom-in;
+    transition: filter 0.15s ease, background-color 0.15s ease;
+}
+.all-airport-ground-thumb:hover {
+    background: #f5f7fc;
+    filter: brightness(1.04);
+}
+.all-airport-approaches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.all-airport-approach-btn {
+    background: var(--panel-hover);
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-ui);
+    font-size: 0.68em;
+    padding: 3px 7px;
+    cursor: pointer;
+}
+.all-airport-approach-btn:hover { color: var(--text); border-color: var(--accent); }
+
+.all-airports-lightbox {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(4, 5, 12, 0.96);
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+}
+.all-airports-lightbox.show { display: flex; }
+.all-airports-lightbox-title { color: var(--text); font-size: 0.9em; }
+.all-airports-lightbox #all-airports-lightbox-img {
+    max-width: 90vw;
+    max-height: 82vh;
+    /* Same framed-chart, light-surface treatment as the thumbnails. */
+    background: #eef2fa;
+    border-radius: var(--radius-sm);
+    padding: var(--space-2);
+    box-sizing: border-box;
+}
+.all-airports-lightbox .all-airports-x {
+    position: absolute;
+    top: 14px;
+    right: 18px;
+}
+
+/* ---------- Flight Plan Extra Card (emoji-free, professional) ---------- */
+.fpl-details-card {
+    margin-top: 8px;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px;
+    font-size: 0.73em;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* Header: "FLIGHT PLAN" title + IFR/FL badges */
+.fpl-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 6px;
+}
+
+.fpl-section-title {
+    color: var(--accent-2);
+    font-size: 0.78em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+}
+
+.fpl-badges-row {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+}
+
+/* DEP → ARR route strip */
+.fpl-route-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    background: var(--panel);
+    border-radius: 5px;
+    padding: 6px 8px;
+}
+
+.fpl-apt {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    flex: 1;
+}
+
+.fpl-apt-arr {
+    align-items: flex-end;
+    text-align: right;
+}
+
+.fpl-apt-code {
+    font-size: 1.3em;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: 0.5px;
+    line-height: 1;
+}
+
+.fpl-apt-name {
+    font-size: 0.82em;
+    color: var(--text-dim);
+    max-width: 90px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fpl-apt-role {
+    font-size: 0.7em;
+    color: var(--accent-2);
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    margin-top: 1px;
+}
+
+.fpl-route-arrow {
+    font-size: 1.1em;
+    color: var(--text-dim);
+    flex-shrink: 0;
+    padding: 0 4px;
+}
+
+/* Route string */
+.fpl-route-string {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.fpl-field-label {
+    font-size: 0.75em;
+    color: var(--text-dim);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.fpl-route-val {
+    font-family: var(--font-data);
+    font-size: 0.88em;
+    color: var(--text);
+    background: var(--panel);
+    border-radius: var(--radius-xs);
+    padding: 4px 6px;
+    word-break: break-all;
+    max-height: 50px;
+    overflow-y: auto;
+    line-height: 1.4;
+}
+
+/* Pilot + Filed meta row */
+.fpl-meta-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+}
+
+.fpl-meta-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.fpl-meta-val {
+    color: var(--text);
+    font-weight: 500;
+    font-size: 0.95em;
+}
+
+/* IFR / VFR / FL badges */
+.fpl-badge {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: var(--radius-xs);
+    font-size: 0.82em;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+}
+
+.fpl-badge.ifr {
+    background: rgba(79, 214, 255, 0.12);
+    color: var(--accent-2);
+    border: 1px solid rgba(79, 214, 255, 0.35);
+}
+
+.fpl-badge.vfr {
+    background: rgba(72, 251, 153, 0.12);
+    color: #48fb99;
+    border: 1px solid rgba(72, 251, 153, 0.35);
+}
+
+.fpl-badge.fl {
+    background: rgba(139, 125, 255, 0.12);
+    color: var(--accent);
+    border: 1px solid rgba(139, 125, 255, 0.35);
+}
+
+/* ---------- Online ATC Overlay & Cards ---------- */
+#atc-overlay {
+    right: 25vw;
+    top: 15vh;
+    width: 388px;
+    max-height: 72vh;
+    background:
+        linear-gradient(160deg, rgba(79, 214, 255, 0.045), transparent 42%),
+        var(--panel);
+}
+
+.atc-list-container {
+    overflow-y: auto;
+    max-height: 54vh;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    padding-right: 4px;
+}
+
+.atc-empty {
+    padding: 14px 8px;
+    color: var(--text-dim);
+    font-size: 0.82em;
+    text-align: center;
+}
+
+.atc-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.atc-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--border);
+}
+
+.atc-group-code {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent-2);
+    font-size: 0.78em;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+}
+
+.atc-group-count {
+    color: var(--text-dim);
+    font-size: 0.68em;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.atc-online-dot,
+.atc-holder-dot {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: #5be2a1;
+    box-shadow: 0 0 7px rgba(91, 226, 161, 0.65);
+}
+
+.atc-card {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(135deg, rgba(79, 214, 255, 0.035), transparent 60%), var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    transition: border-color 120ms ease, background 120ms ease;
+}
+
+.atc-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 2px;
+    background: var(--accent-2);
+    opacity: 0.7;
+}
+
+.atc-card:hover {
+    border-color: var(--border-strong);
+    background: linear-gradient(135deg, rgba(79, 214, 255, 0.07), transparent 60%), var(--panel-deep);
+}
+
+.atc-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.atc-airport-code {
+    font-weight: 700;
+    color: var(--text);
+    font-size: 0.9em;
+    letter-spacing: 0.08em;
+}
+
+.atc-position-pill {
+    padding: 2px 7px;
+    border-radius: var(--radius-xs);
+    font-size: 0.68em;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.atc-pos-CTR { background: var(--accent-hover-bg); color: var(--accent); border: 1px solid var(--accent); }
+.atc-pos-TWR { background: rgba(79, 214, 255, 0.2); color: var(--accent-2); border: 1px solid var(--accent-2); }
+.atc-pos-GND { background: rgba(252, 226, 65, 0.2); color: #fce241; border: 1px solid #fce241; }
+.atc-pos-APP { background: rgba(253, 87, 84, 0.2); color: #fd5754; border: 1px solid #fd5754; }
+
+.atc-holder {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85em;
+    color: var(--text);
+}
+
+.atc-queue-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 0.7em;
+    color: var(--text-dim);
+}
+
+.atc-queue-info.is-empty {
+    opacity: 0.58;
+}
+
+.atc-queue-badge {
+    padding: 1px 6px;
+    border: 1px solid rgba(255, 191, 91, 0.28);
+    border-radius: 999px;
+    color: #ffbf5b;
+    background: rgba(255, 191, 91, 0.07);
+    font-size: 0.95em;
+    white-space: nowrap;
+}
+
+.atc-queue-info.is-empty .atc-queue-badge {
+    border-color: var(--border);
+    color: var(--text-dim);
+    background: transparent;
+}
+
+.atc-queue-next {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.8;
+}
+
+/* Map ATC Label */
+.atc-map-label {
+    pointer-events: none;
+    user-select: none;
+    font-family: var(--font-data);
+    font-weight: 700;
+    font-size: 11px;
+    fill: var(--accent-2);
+    text-shadow: 0 0 4px #060814, 0 0 8px #060814;
+}
+
+/* ==========================================================================
+   ATASOFT Emergency & Traffic Awareness System (TCAS) Styles
+   ========================================================================== */
+
+/* Top bar button pulse */
+.emergency-top-btn {
+    background: rgba(255, 59, 48, 0.15) !important;
+    border: 1px solid rgba(255, 59, 48, 0.4) !important;
+    color: #ff5f6d !important;
+    font-weight: 700 !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.2s ease;
+}
+
+.emergency-top-btn:hover {
+    background: rgba(255, 59, 48, 0.3) !important;
+    border-color: #ff3b30 !important;
+}
+
+.emergency-active-pulse {
+    animation: atasoft-pulse-border 1.2s infinite alternate ease-in-out;
+}
+
+/* ATASOFT: the alert badge flashes its border and its fill, not a shadow
+   around itself - the point is "this needs attention", and a 3 px red border
+   says that from across a room without lighting up the toolbar behind it. */
+@keyframes atasoft-pulse-border {
+    0% {
+        border-color: rgba(255, 59, 48, 0.55);
+        background: rgba(255, 59, 48, 0.12);
+    }
+    100% {
+        border-color: var(--danger);
+        background: rgba(255, 59, 48, 0.34);
+    }
+}
+
+/* Red hollow incident ring on radar map */
+.incident-red-ring {
+    animation: ring-pulse 1.4s infinite ease-out;
+    transform-origin: center;
+}
+
+@keyframes ring-pulse {
+    0% {
+        stroke-opacity: 1;
+    }
+    50% {
+        stroke-opacity: 0.85;
+    }
+    100% {
+        stroke-opacity: 0.35;
+    }
+}
+
+/* Selected aircraft TRAFFIC warning banner inside #info-overlay */
+.traffic-warning-banner {
+    background: var(--danger);
+    color: #ffffff;
+    font-weight: 800;
+    text-align: center;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 8px;
+    letter-spacing: 0.8px;
+    font-size: 0.85em;
+    animation: banner-flash 0.9s infinite alternate;
+}
+
+/* Flashes the fill, holds the text perfectly still. Scaling a warning banner
+   made its letters shimmer, which is the opposite of what an alert needs. */
+@keyframes banner-flash {
+    0% { background: var(--danger); }
+    100% { background: #c81e28; }
+}
+
+/* Emergency & Traffic Drawer / Overlay */
+.emergency-overlay {
+    width: 380px;
+    max-height: 80vh;
+    overflow-y: auto;
+}
+
+.emergency-overlay-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-right: 25px;
+}
+
+.emergency-list-container {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+.incident-card {
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.incident-card.active {
+    border-left: 3px solid var(--danger);
+}
+
+.incident-card.past {
+    border-left: 3px solid var(--text-dim);
+    opacity: 0.75;
+}
+
+.incident-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.incident-type-tag {
+    font-size: 0.7em;
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: var(--radius-xs);
+}
+
+.incident-type-tag.critical {
+    background: rgba(255, 59, 48, 0.2);
+    color: var(--danger);
+    border: 1px solid rgba(255, 59, 48, 0.3);
+}
+
+.incident-type-tag.warning {
+    background: rgba(255, 180, 84, 0.2);
+    color: var(--warning);
+    border: 1px solid rgba(255, 180, 84, 0.3);
+}
+
+.incident-type-tag.advisory {
+    background: rgba(255, 180, 84, 0.15);
+    color: var(--warning);
+    border: 1px solid rgba(255, 180, 84, 0.25);
+}
+
+.incident-type-tag.resolved {
+    background: rgba(150, 160, 255, 0.1);
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+}
+
+.incident-time {
+    font-size: 0.72em;
+    color: var(--text-dim);
+}
+
+.incident-desc {
+    font-size: 0.8em;
+    color: var(--text);
+    line-height: 1.3;
+}
+
+.incident-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.incident-btn {
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    color: var(--text);
+    font-size: 0.72em;
+    padding: 3px 8px;
+    cursor: pointer;
+    transition: background 0.15s;
+    font-family: var(--font-ui);
+}
+
+.incident-btn:hover {
+    background: var(--panel-hover);
+    border-color: var(--border-strong);
+}
+
+.incident-btn.view-snap {
+    background: rgba(139, 125, 255, 0.2);
+    color: var(--accent-2);
+    border-color: rgba(79, 214, 255, 0.3);
+}
+
+.incident-btn.view-snap:hover {
+    background: rgba(139, 125, 255, 0.35);
+}
+
+/* Dedicated Incident FDR Snapshot Modal ("Geçmişten İncele") */
+.incident-snapshot-modal {
+    width: 480px;
+    max-width: 90vw;
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    z-index: 1000;
+    padding: var(--space-4);
+}
+
+.snapshot-header {
+    margin-bottom: 12px;
+}
+
+.snap-headline {
+    font-size: 1.05em;
+    font-weight: 800;
+    color: var(--accent-2);
+    letter-spacing: 0.5px;
+}
+
+.snap-sub {
+    font-size: 0.75em;
+    color: var(--text-dim);
+    margin-top: 2px;
+}
+
+.snapshot-details-strip {
+    display: flex;
+    justify-content: space-between;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    font-size: 0.78em;
+    margin-bottom: 12px;
+}
+
+.snapshot-details-strip strong {
+    color: var(--text);
+}
+
+.snapshot-comparison-container {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.snap-ac-box {
+    flex: 1;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.snap-ac-title {
+    font-size: 0.95em;
+    font-weight: 700;
+    color: var(--accent);
+}
+
+.snap-ac-pilot {
+    font-size: 0.72em;
+    color: var(--text-dim);
+    margin-bottom: 4px;
+}
+
+.snap-data-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 3px;
+    font-size: 0.76em;
+    color: var(--text-dim);
+}
+
+.snap-data-grid strong {
+    color: var(--text);
+}
+
+.snap-fpl-route {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+    font-size: 0.7em;
+    color: var(--accent-2);
+}
+
+.snap-ac-vs {
+    display: flex;
+    align-items: center;
+    font-weight: 800;
+    font-size: 0.85em;
+    color: var(--danger);
+}
+
+.snap-notice {
+    font-size: 0.7em;
+    color: var(--text-dim);
+    font-style: italic;
+    text-align: center;
+}
+
+
+
+/* ATASOFT: active state for toggle-style top-bar buttons (HDG tool, etc.) */
+.menu-button-active {
+    background: var(--accent, #8b7dff) !important;
+    color: #0b0b13 !important;
+    border-color: var(--accent, #8b7dff) !important;
+}
+
+/* ============================================================
+   ATASOFT: layout polish patch  (overrides only - NOT a redesign)
+   Aim: make the existing UI less cluttered and more consistent
+   in sizing/spacing, without changing the structure or markup.
+   ============================================================ */
+
+/* Top bar: uniform, compact buttons so the row reads as one clean strip */
+#top-bar {
+    gap: 6px;
+    padding: 6px 10px;
+}
+#top-bar .menu-button {
+    min-width: 0;
+    height: 26px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    white-space: nowrap;
+    letter-spacing: 0.4px;
+    border: 1px solid var(--border);
+    background: var(--panel-alt);
+    color: var(--text-dim);
+    transition: background .12s ease, color .12s ease, border-color .12s ease;
+}
+#top-bar .menu-button:hover {
+    background: var(--panel-hover);
+    color: var(--text);
+    border-color: var(--border-strong);
+}
+#top-bar .menu-button-active {
+    color: #0b0b13 !important;
+}
+
+/* Account controls live at the far right of the top strip, not as a floating
+   button over the scope. */
+#top-bar .top-auth {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    margin-left: auto;
+}
+
+#top-bar .top-logout-form {
+    display: flex;
+    margin: 0;
+}
+
+#top-bar .top-auth .menu-button {
+    height: 26px;
+}
+
+#top-bar .top-logout-button {
+    color: #ffb3b8;
+    border-color: rgba(253, 87, 84, 0.38);
+    background: rgba(253, 87, 84, 0.07);
+}
+
+#top-bar .top-logout-button:hover {
+    color: #fff;
+    border-color: rgba(253, 87, 84, 0.7);
+    background: rgba(253, 87, 84, 0.16);
+}
+
+/* Panels / overlays: single consistent card treatment */
+.overlay {
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--panel);
+    box-shadow: none;
+}
+
+/* Section titles: calmer, uppercase, evenly spaced */
+.strips-section-title {
+    text-transform: uppercase;
+    letter-spacing: 0.7px;
+    color: var(--text-dim);
+    opacity: 0.9;
+}
+
+/* Rows in list panels: subtle separators instead of heavy borders */
+.strips-body > div,
+.centre-ac-row {
+    border-bottom: 1px solid var(--border);
+}
+.strips-body > div:last-child,
+.centre-ac-row:last-child {
+    border-bottom: none;
+}
+
+/* ==========================================================================
+   ATASOFT: shared FL / squawk card in the aircraft panel (flightBoard.js).
+   Kept visually quiet: it is operational annotation, not radar data.
+   ========================================================================== */
+.flight-ops-card {
+    margin-top: 8px;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    font-size: 0.73em;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.flight-ops-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.flight-ops-title {
+    color: var(--accent-2);
+    font-size: 0.78em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+}
+
+.flight-ops-status {
+    font-size: 0.75em;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: var(--radius-xs);
+    letter-spacing: 0.4px;
+}
+
+.flight-ops-status.shared {
+    background: rgba(79, 230, 179, 0.12);
+    color: var(--success);
+    border: 1px solid rgba(79, 230, 179, 0.35);
+}
+
+.flight-ops-status.local {
+    background: rgba(255, 95, 109, 0.12);
+    color: var(--danger);
+    border: 1px solid rgba(255, 95, 109, 0.35);
+}
+
+.flight-ops-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.flight-ops-row label {
+    color: var(--text-dim);
+    font-size: 0.85em;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.flight-ops-row input {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 0.95em;
+    padding: 3px 6px;
+    width: 68px;
+}
+
+.flight-ops-row input:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.flight-ops-note {
+    color: var(--text-dim);
+    font-size: 0.85em;
+    line-height: 1.35;
+    white-space: pre-line;
+}
+
+/* ==========================================================================
+   ATASOFT: published ATIS panel (atisPanel.js). Read-only upstream reports -
+   styled like a strip bay, with the fields being worked listed first.
+   ========================================================================== */
+#atis-published-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 8px;
+    width: 300px;
+}
+
+#atis-published-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+}
+
+.atis-pub-title {
+    color: var(--accent-2);
+    font-size: 0.8em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+}
+
+#atis-published-status {
+    margin-left: auto;
+    color: var(--text-dim);
+    font-size: 0.8em;
+}
+
+#atis-published-status.offline {
+    color: var(--danger);
+}
+
+#atis-published-refresh {
+    background: var(--panel-hover, var(--panel));
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 0.9em;
+    line-height: 1;
+    padding: 2px 6px;
+}
+
+#atis-published-refresh:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+#atis-published-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 190px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+}
+
+.atis-pub-empty {
+    color: var(--text-dim);
+    font-size: 0.85em;
+    padding: 4px 0;
+}
+
+.atis-pub-item {
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 5px 7px;
+}
+
+.atis-pub-item.worked {
+    border-color: var(--accent);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.atis-pub-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.atis-pub-apt {
+    font-weight: 700;
+    letter-spacing: 0.4px;
+}
+
+.atis-pub-letter {
+    background: rgba(79, 214, 255, 0.12);
+    border: 1px solid rgba(79, 214, 255, 0.35);
+    border-radius: var(--radius-xs);
+    color: var(--accent-2);
+    font-weight: 700;
+    padding: 0 5px;
+}
+
+.atis-pub-editor {
+    color: var(--text-dim);
+    font-size: 0.85em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.atis-pub-use {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 0.8em;
+    font-weight: 700;
+    margin-left: auto;
+    padding: 1px 6px;
+}
+
+.atis-pub-use:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.atis-pub-text {
+    color: var(--text-dim);
+    font-family: var(--font);
+    font-size: 0.9em;
+    line-height: 1.35;
+    margin: 4px 0 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* ============================================================
+   ATASOFT: flight-plan amendment rule (see src/flightBoard.js)
+   ------------------------------------------------------------
+   Amending a flight needs a controlling position, so the cells that
+   amend it are shown as read-only WITH the reason on them (a silently
+   dead input reads as a broken app). The squawk cell is never locked.
+   ============================================================ */
+
+.ops-locked {
+    background: rgba(255, 160, 120, 0.07);
+    border: 1px solid rgba(255, 160, 120, 0.35);
+    color: var(--text-dim);
+    cursor: not-allowed;
+}
+
+.ops-locked:focus {
+    outline: none;
+}
+
+.flight-ops-note--locked {
+    color: #ffb27a;
+}
+
+.atasoft-claim-status {
+    font-size: 0.62em;
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    max-width: 60%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.atasoft-claim-status--yes {
+    color: #7ce38b;
+    border-color: rgba(124, 227, 139, 0.45);
+}
+
+.atasoft-claim-status--no {
+    color: #ffb27a;
+    border-color: rgba(255, 178, 122, 0.45);
+}
+
+/* ============================================================
+   ATASOFT: panels stay inside the window
+   ------------------------------------------------------------
+   THE BUG THIS FIXES: the floating panels are `position: fixed`
+   with a design width and ONE edge offset. At a window narrower
+   than the panel plus that offset they were simply drawn past the
+   opposite edge - the ATIS generator was pinned at `left: 400px`
+   with ~614 px of content, so at 760 px the window it hung 254 px
+   off the right-hand side, text and all, with no way to reach it.
+   Measured at 760 px: 129 elements outside the viewport, all of
+   them inside that one panel.
+
+   THE RULE FROM HERE: a panel is never wider than the window, and
+   never anchored so far out that it leaves it. Wide/tabular content
+   scrolls inside its own panel instead of spilling onto the map.
+   No `!important`, so dragging a panel by hand (inline left/top)
+   still wins over these rules.
+   ============================================================ */
+
+.overlay {
+    box-sizing: border-box;
+    max-width: calc(100vw - 16px);
+}
+
+/* A control's own border/padding must be counted INSIDE its width, or a field
+   set to width: 100% is a few pixels wider than the column it sits in and its
+   text hangs out of the panel (the ATIS generator's fields and the aircraft
+   panel's scratchpad both did exactly that). */
+.overlay input:not([type="checkbox"]):not([type="radio"]),
+.overlay textarea,
+.overlay select {
+    box-sizing: border-box;
+    max-width: 100%;
+    min-width: 0;
+}
+
+/* The ATIS generator sits 200 px down and grows with every published report;
+   it scrolls inside itself rather than off the bottom of the window. */
+#atis-overlay {
+    max-height: calc(100vh - 220px);
+    overflow-y: auto;
+}
+
+@media (max-width: 1100px) {
+    /* The ATIS generator: was pinned 400 px from the left. Anchored to both
+       edges instead, and its two columns wrap onto a second line rather than
+       pushing the output box (and the published reports) off the screen. */
+    #atis-overlay {
+        left: 8px;
+        right: 8px;
+        width: auto;
+        flex-wrap: wrap;
+    }
+
+    #atis-overlay .left {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    #atis-overlay .left > div,
+    #atis-overlay .right {
+        min-width: 0;
+    }
+
+    #atis-overlay .left input,
+    #atis-overlay .left select,
+    #atis-overlay #output {
+        min-width: 0;
+    }
+
+    /* Each field's caption sits above its own control instead of on the same
+       line as it: at this size the caption plus a 100%-wide input was a few
+       pixels wider than its column, which is what pushed text out of the box. */
+    #atis-overlay .left label {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+    }
+
+    #atis-overlay .left label > input,
+    #atis-overlay .left label > select,
+    #atis-overlay .left .multiselect-dropdown {
+        width: 100%;
+    }
+
+    #atis-overlay #output {
+        width: auto;
+        flex: 1 1 240px;
+    }
+
+    /* The boards are tables: they scroll sideways inside the panel instead of
+       running out of it. */
+    #departures-overlay,
+    #arrivals-overlay {
+        overflow-x: auto;
+        overflow-y: auto;
+    }
+}
+
+@media (max-width: 900px) {
+    /* Panels anchored with a viewport-proportional offset (right: 20vw and
+       friends) can end up off the LEFT edge at this size - pin them to the
+       right edge instead, where their own max-width caps them. */
+    #departures-overlay,
+    #arrivals-overlay,
+    #settings-overlay,
+    #notepad-overlay,
+    #atc-overlay,
+    #vector-overlay,
+    #approach-overlay,
+    #info-overlay,
+    .emergency-overlay {
+        left: auto;
+        right: 8px;
+    }
+
+    #info-overlay {
+        min-width: 0;
+    }
+
+    /* Small tool panels that are anchored to the middle of the screen by
+       `bottom: 50vh` and given a 100 px width: their own captions are wider
+       than that, so the text left the panel, and at this window height the
+       whole panel started above the top of the screen. They now size to their
+       content and sit just above the bottom edge, scrolling if they are tall. */
+    #approach-overlay,
+    #vector-overlay {
+        width: auto;
+        min-width: 0;
+        bottom: 8px;
+        top: auto;
+        max-height: 45vh;
+        overflow-y: auto;
+    }
+
+    #approach-overlay > div,
+    #approach-toggles {
+        flex-wrap: wrap;
+        min-width: 0;
+    }
+}
+
+@media (max-width: 560px) {
+    /* Phone-width window: a panel gets the whole width (a 520 px board in a
+       480 px window would otherwise have to shrink to nothing useful). */
+    #departures-overlay,
+    #arrivals-overlay,
+    #settings-overlay,
+    #notepad-overlay,
+    #atc-overlay,
+    #vector-overlay,
+    #approach-overlay,
+    #info-overlay,
+    .emergency-overlay,
+    #strips-overlay,
+    #centre-overlay {
+        left: 8px;
+        right: 8px;
+        width: auto;
+        min-width: 0;
+    }
+}
+
+/* ============================================================
+   ATASOFT: narrow-window layout fix
+   ------------------------------------------------------------
+   THE BUG THIS FIXES: #top-bar is a fixed-height (60px) flex row of
+   nowrap buttons. On any window narrower than roughly 1500 px the row
+   is physically wider than the panel, so every item past the edge was
+   painted OUTSIDE the bar - over the map, over the station/wind
+   readout and over the buttons beside it. That is the "text sitting
+   inside other text" report at small window sizes.
+
+   THE RULE FROM HERE: the bar wraps onto as many lines as it needs and
+   the controls get tighter as the window narrows. Nothing that does
+   something is ever hidden - only the two decorative "|" separators
+   and the STATION SELECT caption above the dropdown (which the
+   existing 720 px rule already hid) go away, plus the wind/station
+   readout below 1150 px, where the same numbers are on the wind arrow
+   and the settings panel anyway.
+   ============================================================ */
+
+#top-bar {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 60px;
+    row-gap: 6px;
+    align-content: center;
+    box-sizing: border-box;
+}
+
+/* Nothing inside the bar may be wider than the bar itself, and nothing may be
+   squeezed below the width of its own label either - a flex item that shrinks
+   under its text lets the text print straight over the button beside it, which
+   is the second half of the overlap report ("GROUND AIRCRAFT" needed 76 px and
+   was being given 48). Buttons are now sized by their text, always. */
+#top-bar > * {
+    max-width: 100%;
+    min-width: 0;
+}
+
+#top-bar .menu-button {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+#top-bar #ground-aircraft {
+    width: auto;
+    min-width: 74px;
+    padding: 0 8px;
+}
+
+#top-bar #approach-button {
+    width: auto;
+    min-width: 56px;
+}
+
+#top-bar #callsign-search {
+    min-width: 0;
+    flex: 0 1 auto;
+}
+
+#top-bar #name {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Tighter strip as the window narrows (buttons first, then type size). */
+@media (max-width: 1500px) {
+    #top-bar {
+        gap: 5px;
+        padding: 5px 8px;
+    }
+
+    #top-bar .menu-button {
+        height: 24px;
+        padding: 0 7px;
+        font-size: 0.9em;
+    }
+
+    #top-bar #callsign-search {
+        width: 104px;
+    }
+
+    #top-bar #name {
+        font-size: 0.9em;
+    }
+}
+
+@media (max-width: 1200px) {
+    #top-bar {
+        font-size: 0.88em;
+    }
+
+    #top-bar .menu-button {
+        height: 22px;
+        padding: 0 6px;
+    }
+
+    /* The decorative pipes next to the search box and the tools. */
+    #top-bar > div[style*="2em"] {
+        display: none;
+    }
+
+    #top-bar #callsign-search {
+        width: 88px;
+    }
+
+    /* Same readout the wind arrow and the settings panel already show. */
+    #top-info-cont {
+        display: none;
+    }
+}
+
+@media (max-width: 900px) {
+    #top-bar {
+        left: 2vw;
+        right: 2vw;
+        font-size: 0.8em;
+    }
+
+    #top-bar .menu-button {
+        height: 21px;
+        padding: 0 5px;
+        letter-spacing: 0.2px;
+    }
+}
+
+/* ==========================================================================
+   ATASOFT — Settings panel, grouped
+   --------------------------------------------------------------------------
+   The panel used to be one flat column: the Centre Mode box, the name field,
+   five size inputs, three graphics toggles and the audio/helper switches all
+   ran together with <hr> between some of them. Each related group is now a
+   heading + its own block, with real space between the blocks, so a setting can
+   be found by looking rather than by reading every line. Everything here uses
+   the panel's own palette and the same 140/160 ms transitions as the rest of
+   the UI.
+   ========================================================================== */
+
+#settings-overlay {
+    /* Choice A: one docked position. The panel is fixed to the right edge;
+       it is never centred, so the old left:50% / translate(-50%) pair is gone.
+       Wide enough for a label and its control on one line and for the notes to
+       run at 3-5 lines instead of 11. */
+    display: block;
+    left: auto;
+    right: max(14px, 4vw);
+    top: 88px;
+    bottom: auto;
+    width: min(410px, calc(100vw - 28px));
+    max-height: calc(100vh - 100px);
+    padding: 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: none;
+    transition: opacity 160ms ease, visibility 0s linear 160ms;
+}
+
+#settings-overlay.show {
+    transform: none;
+    transition-delay: 0s;
+}
+
+.settings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    /* Room for the close button, which is absolutely positioned in the panel's
+       top-right corner (it has to stay the panel's direct child - see index.php). */
+    margin-bottom: 10px;
+    padding-right: 30px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+}
+
+#settings-overlay > .close-svg {
+    top: 12px;
+    right: 12px;
+    width: 14px;
+    height: 14px;
+}
+
+.settings-title {
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    color: var(--accent-2);
+}
+
+
+
+.settings-section {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+}
+
+.settings-section:first-of-type {
+    border-top: none;
+    padding-top: 4px;
+}
+
+.settings-section-title {
+    margin: 0 0 6px;
+    font-size: 0.64em;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+}
+
+.settings-row,
+.settings-row-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.settings-row {
+    padding: 3px 0;
+    font-size: 0.7em;
+}
+
+.settings-row label,
+.settings-row-head label {
+    color: var(--text);
+    cursor: pointer;
+}
+
+.settings-row-head {
+    font-size: 0.76em;
+    font-weight: 600;
+}
+
+/* A setting that needs a sentence of explanation stacks instead of trying to
+   fit "Centre Mode" + a paragraph + a checkbox on one line. */
+.settings-row-stack {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    padding: 6px 0;
+    font-size: 0.78em;
+}
+
+.settings-row-stack .settings-row-head {
+    font-size: 1em;
+}
+
+.settings-row-stack + .settings-row-stack {
+    border-top: 1px dashed var(--border);
+}
+
+.settings-row-sub {
+    font-size: 0.86em;
+    font-weight: 400;
+    opacity: 0.82;
+}
+
+.settings-note {
+    margin: 0;
+    /* 10 px at the panel's own scale. The notes are reference text, not labels:
+       they sit a step below the setting they describe, and at 0.78em the panel
+       is a list of settings again rather than an essay with switches in it. */
+    font-size: 0.8em;
+    line-height: 1.4;
+    color: var(--text-dim);
+}
+
+#settings-overlay input[type="checkbox"] {
+    width: 13px;
+    height: 13px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+#settings-overlay input,
+#settings-overlay select {
+    transition: border-color 140ms ease, background 140ms ease;
+}
+
+#settings-overlay input:focus,
+#settings-overlay select:focus {
+    border-color: var(--accent);
+    outline: none;
+}
+
+.settings-input:focus {
+    background: var(--panel-hover);
+}
+
+.settings-text {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 5px 8px;
+    font-family: var(--font-ui);
+    font-size: 0.9em;
+    color: var(--text);
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+
+.settings-text:focus {
+    background: var(--panel-alt);
+}
+
+#settings-overlay select {
+    background: var(--panel-alt);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-ui);
+    font-size: 0.95em;
+    padding: 2px 4px;
+}
+
+.settings-row-link {
+    padding-top: 4px;
+}
+
+#settings-overlay .about-link {
+    color: var(--accent-2);
+    text-decoration: none;
+    font-size: 0.9em;
+    border-bottom: 1px solid transparent;
+    transition: border-color 140ms ease, color 140ms ease;
+}
+
+#settings-overlay .about-link:hover {
+    color: var(--text);
+    border-bottom-color: var(--accent-2);
+}
+
+/* ==========================================================================
+   ATASOFT — first-visit intro (index.php markup, src/introSequence.js)
+   --------------------------------------------------------------------------
+   One fixed layer, three screens, one static radar scope. Same two rules as
+   the rest of this file: the palette is the palette (no new colours) and
+   nothing here glows - the only motion is the sweep line and the blips, which
+   are the thing the screen is depicting.
+
+   The layer is hidden by `html.intro-skip`, which the inline gate in
+   index.php sets BEFORE first paint for a returning visitor. Note the skip
+   BUTTON is .intro-skip-link: the <html> flag and a button class must not
+   share a name, or the flag would style the root element.
+   ========================================================================== */
+
+html.intro-skip #intro-sequence {
+    display: none !important;
+}
+
+.intro {
+    position: fixed;
+    inset: 0;
+    z-index: 9000;
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    align-items: center;
+    justify-items: center;
+    gap: clamp(24px, 5vw, 72px);
+    padding: clamp(24px, 5vw, 64px);
+    background: var(--bg);
+    color: var(--text);
+    opacity: 1;
+    transition: opacity 260ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+.intro.is-dismissed {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* ---------- the scope artwork ---------- */
+
+.intro-scope {
+    width: min(34vw, 400px);
+    min-width: 220px;
+    aspect-ratio: 1;
+}
+
+.intro-scope svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.intro-ring {
+    fill: none;
+    stroke: var(--map-ring);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+
+.intro-ring-major {
+    stroke: var(--map-ring-major);
+}
+
+.intro-axis {
+    stroke: var(--map-ring);
+    stroke-width: 1;
+    stroke-dasharray: 3 7;
+    vector-effect: non-scaling-stroke;
+}
+
+/* The sweep is a hard line plus two short trailing lines - the trailing edges
+   are what make it read as rotation without a gradient or a blur. */
+.intro-sweep {
+    transform-box: view-box;
+    transform-origin: 180px 180px;
+    animation: intro-sweep-rotate 7s linear infinite;
+}
+
+.intro-sweep-line {
+    stroke: var(--success);
+    stroke-width: 1.6;
+    vector-effect: non-scaling-stroke;
+}
+
+.intro-sweep-trail {
+    stroke: var(--success);
+    stroke-width: 1.6;
+    opacity: 0.18;
+    vector-effect: non-scaling-stroke;
+}
+
+@keyframes intro-sweep-rotate {
+    to { transform: rotate(360deg); }
+}
+
+/* Blips light up just after the sweep passes them and fade back out - a hard
+   step, not a soft pulse, because a target on a scope is either lit or not. */
+.intro-blip {
+    fill: var(--accent-2);
+    opacity: 0.12;
+    animation: intro-blip-beat 3.2s steps(1, end) infinite;
+}
+
+@keyframes intro-blip-beat {
+    0%, 22% { opacity: 1; }
+    23%, 100% { opacity: 0.12; }
+}
+
+.intro-reticle {
+    fill: var(--accent-2);
+    opacity: 0.55;
+}
+
+/* ---------- the copy ---------- */
+
+.intro-body {
+    /* Positioned so a screen that is fading out can be taken out of the flow
+       (position:absolute) while the next one lays itself out underneath it. */
+    position: relative;
+    width: 100%;
+    max-width: 34rem;
+    justify-self: start;
+}
+
+.intro-kicker {
+    margin: 0 0 14px;
+    font-family: var(--font-data);
+    font-size: 0.72rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+}
+
+.intro-title {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: clamp(1.9rem, 4vw, 3rem);
+    font-weight: 600;
+    line-height: 1.06;
+    letter-spacing: -0.01em;
+    color: var(--text);
+}
+
+.intro-by {
+    margin: 10px 0 0;
+    font-family: var(--font-data);
+    font-size: 0.8rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--accent-2);
+}
+
+.intro-lead {
+    margin: 18px 0 26px;
+    max-width: 30rem;
+    font-size: 1rem;
+    line-height: 1.6;
+    color: var(--text-dim);
+}
+
+/* ---------- screens ---------- */
+
+/* Only the active screen is in the layout; the others are display:none so the
+   panel never reserves space for text nobody can see. */
+.intro-step {
+    display: none;
+}
+
+.intro-step.is-active {
+    display: block;
+    animation: intro-step-in 320ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+@keyframes intro-step-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* The outgoing screen keeps painting for one short beat while it fades and
+   drifts, and the incoming one fades in over it (see show() in
+   src/introSequence.js). Positioned absolutely so the two never fight over
+   layout, and click-through so a stray click during the beat cannot hit the
+   screen that is on its way out. */
+.intro-step.is-leaving {
+    display: block;
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+    animation: intro-step-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes intro-step-out {
+    from { opacity: 1; transform: none; }
+    to { opacity: 0; transform: translateY(-6px); }
+}
+
+/* ---------- actions ---------- */
+
+/* An instrument-panel button: a 1 px frame and the accent as ink. The hover
+   fills the frame instead of lighting it up. */
+.intro-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    /* border-box matters at phone width, where these buttons are width:100%:
+       otherwise the padding and border are added on top and the button
+       overhangs the panel it is supposed to sit inside (388 px inside 342 px). */
+    box-sizing: border-box;
+    max-width: 100%;
+    padding: 11px 22px;
+    margin: 0;
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-ui);
+    font-size: 0.9rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.intro-action:hover {
+    background: var(--accent-hover-bg);
+    color: var(--text);
+    border-color: var(--accent);
+}
+
+.intro-action:focus-visible {
+    outline: 2px solid var(--accent-2);
+    outline-offset: 3px;
+}
+
+.intro-action-quiet {
+    margin-left: 10px;
+    color: var(--text-dim);
+    border-color: var(--border-strong);
+}
+
+.intro-action-quiet:hover {
+    color: var(--text);
+    background: var(--panel-hover);
+}
+
+/* ---------- skip ---------- */
+
+.intro-skip-link {
+    position: absolute;
+    right: clamp(16px, 3vw, 32px);
+    bottom: clamp(16px, 3vw, 28px);
+    box-sizing: border-box;
+    padding: 6px 8px;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid transparent;
+    color: var(--text-dim);
+    font-family: var(--font-ui);
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: color 140ms ease, border-color 140ms ease;
+}
+
+.intro-skip-link:hover {
+    color: var(--text);
+    border-bottom-color: var(--text-dim);
+}
+
+.intro-skip-link:focus-visible {
+    outline: 2px solid var(--accent-2);
+    outline-offset: 2px;
+}
+
+/* ---------- small screens ---------- */
+
+@media (max-width: 860px) {
+    .intro {
+        grid-template-columns: minmax(0, 1fr);
+        grid-auto-rows: min-content;
+        align-content: center;
+        justify-items: start;
+        gap: 26px;
+    }
+
+    /* The scope stays, smaller and above the copy - it is the thing that says
+       "this is a radar" before any text is read. */
+    .intro-scope {
+        width: min(46vw, 210px);
+        min-width: 0;
+    }
+
+    .intro-body {
+        max-width: 100%;
+    }
+
+    .intro-action,
+    .intro-action-quiet {
+        width: 100%;
+        margin-left: 0;
+    }
+
+    .intro-step.is-active .intro-action + .intro-action-quiet {
+        margin-top: 10px;
+    }
+}
+
+/* A spinning sweep and blinking blips are exactly what this setting exists to
+   stop. The screen keeps its meaning without them: the rings, the sweep line
+   and the lit blips are all still drawn, just held still. */
+@media (prefers-reduced-motion: reduce) {
+    .intro,
+    .intro-sweep,
+    .intro-blip,
+    .intro-step.is-active,
+    .intro-action,
+    .intro-skip-link {
+        animation: none !important;
+        transition: none !important;
+    }
+
+    .intro-blip {
+        opacity: 1;
+    }
+}
+
+/* ==========================================================================
+   ATASOFT — intro motion pass
+   --------------------------------------------------------------------------
+   The first-visit screens above are static except for the sweep and the blips.
+   This block gives the two screens the controller actually reads - welcome and
+   the Discord invite - a real entrance: the scope powers up, the headline rises
+   word by word, a rule draws itself under it, the invite card slides in behind
+   its own heading, and the three-step bar fills as you move through the flow.
+
+   Rules kept, same as everywhere else in this file:
+     * no glow and no gradient - the only light in the scene is the sweep line,
+       the lit blips and the accent ink of the buttons;
+     * every animated element's BASE state is its final, visible state, and the
+       hidden state lives in the keyframe's `from`. That is what makes the
+       reduced-motion path at the bottom of this block a complete rendering
+       rather than a half-drawn one;
+     * delays are per-element CSS animation-delay, so a screen change is one
+       class toggle, not a JS animation loop.
+   ========================================================================== */
+
+/* ---------- scope: power-up ---------- */
+
+/* Ticks around the outside of the scope, drawn with a dash pattern instead of
+   36 hand-written elements. It drifts one turn a minute, in the opposite
+   direction to the sweep, so the dial is alive without competing with it. */
+.intro-tick-ring {
+    fill: none;
+    stroke: var(--map-ring);
+    stroke-width: 2;
+    stroke-dasharray: 2 14;
+    transform-box: view-box;
+    transform-origin: 180px 180px;
+    vector-effect: non-scaling-stroke;
+    animation: intro-ticks-in 900ms ease-out both, intro-ticks-drift 60s linear 900ms infinite;
+}
+
+@keyframes intro-ticks-in {
+    from { opacity: 0; transform: rotate(-12deg) scale(0.94); }
+    to { opacity: 1; transform: rotate(0deg) scale(1); }
+}
+
+@keyframes intro-ticks-drift {
+    to { transform: rotate(360deg); }
+}
+
+/* The ripple a blip leaves behind. Base opacity 0: without its animation this
+   element is simply not painted, which is exactly what reduced motion wants. */
+.intro-blip-ping {
+    fill: none;
+    stroke: var(--accent-2);
+    stroke-width: 1.4;
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: center;
+    vector-effect: non-scaling-stroke;
+    animation: intro-blip-ping 3.2s ease-out infinite;
+}
+
+@keyframes intro-blip-ping {
+    0% { opacity: 0; transform: scale(0.6); }
+    8% { opacity: 0.75; }
+    40% { opacity: 0; transform: scale(3.4); }
+    100% { opacity: 0; transform: scale(3.4); }
+}
+
+/* Two small readouts on the scope itself, in the data face. */
+.intro-scope-readout {
+    fill: var(--map-ring-label);
+    font-family: var(--font-data);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+}
+
+/* ---------- copy: staggered entrance ---------- */
+
+/* The kicker tightens its tracking as it fades in - a scanner-label effect that
+   costs one property and needs no wrapper elements. */
+.intro-kicker {
+    animation: intro-kicker-in 520ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+@keyframes intro-kicker-in {
+    from { opacity: 0; letter-spacing: 0.42em; }
+    to { opacity: 1; letter-spacing: 0.22em; }
+}
+
+/* Word-by-word rise. --i is the stagger index, set inline in index.php. */
+.intro-word {
+    display: inline-block;
+    animation: intro-word-in 520ms cubic-bezier(0.16, 0.84, 0.24, 1) both;
+    animation-delay: calc(120ms + var(--i, 0) * 90ms);
+}
+
+@keyframes intro-word-in {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* The rule under each heading: scaleX only, so it draws from the left without
+   ever reflowing the line it sits under. */
+.intro-rule {
+    display: block;
+    width: 74px;
+    height: 2px;
+    margin: 14px 0 0;
+    background: var(--accent);
+    transform-origin: left center;
+    animation: intro-rule-in 620ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+    animation-delay: 460ms;
+}
+
+@keyframes intro-rule-in {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+}
+
+.intro-by {
+    animation: intro-line-in 460ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+    animation-delay: 560ms;
+}
+
+.intro-lead {
+    animation: intro-line-in 460ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+    animation-delay: 660ms;
+}
+
+@keyframes intro-line-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* The invite card: one block, so the heading is read first and the card arrives
+   under it. Its contents stagger inside it. */
+.intro-invite {
+    margin-top: 4px;
+    animation: intro-card-in 480ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+    animation-delay: 460ms;
+}
+
+@keyframes intro-card-in {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: none; }
+}
+
+.intro-invite .intro-lead {
+    animation-delay: 560ms;
+}
+
+.intro-invite .intro-action {
+    animation: intro-line-in 420ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+    animation-delay: 640ms;
+}
+
+.intro-invite .intro-action-quiet {
+    animation-delay: 720ms;
+}
+
+.intro-invite-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 10px;
+}
+
+.intro-invite-url {
+    font-family: var(--font-data);
+    font-size: 0.85rem;
+    letter-spacing: 0.06em;
+    color: var(--text);
+    /* The address is the point of the card: it gets a hard 1 px underline
+       rather than a colour change, so it reads as a value, not a link. */
+    border-bottom: 1px solid var(--border-strong);
+    padding-bottom: 1px;
+}
+
+/* A live dot on the same hard step-blink the scope's blips use. */
+.intro-invite-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+    animation: intro-dot-beat 1.6s steps(1, end) infinite;
+}
+
+@keyframes intro-dot-beat {
+    0%, 55% { opacity: 1; }
+    56%, 100% { opacity: 0.25; }
+}
+
+/* The welcome screen's own button arrives last, after the copy it belongs to. */
+.intro-step[data-intro-step="welcome"] .intro-action {
+    animation: intro-line-in 420ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+    animation-delay: 760ms;
+}
+
+/* A one-pixel lift on hover, in the same 140 ms as the rest of the console. */
+.intro-action:hover {
+    transform: translateY(-1px);
+}
+
+/* ---------- the three-step bar ---------- */
+
+.intro-progress {
+    position: absolute;
+    left: clamp(16px, 3vw, 32px);
+    bottom: clamp(18px, 3vw, 30px);
+    display: flex;
+    gap: 6px;
+}
+
+.intro-progress-seg {
+    display: block;
+    width: 26px;
+    height: 3px;
+    background: var(--border);
+    transition: background-color 200ms ease;
+}
+
+.intro-progress-seg.is-on {
+    background: var(--accent);
+}
+
+/* ---------- reduced motion ---------- */
+
+/* Everything above lands on its final state when the animation is dropped, so
+   the screens stay complete: the words are in place, the rule is drawn, the
+   card is visible, the bar still shows which step you are on. The ripple and
+   the drift are the two things that vanish - a ripple with no motion is just a
+   ring around every target, and the tick ring is already drawn. */
+@media (prefers-reduced-motion: reduce) {
+    .intro-tick-ring,
+    .intro-blip-ping,
+    .intro-kicker,
+    .intro-word,
+    .intro-rule,
+    .intro-by,
+    .intro-lead,
+    .intro-invite,
+    .intro-invite .intro-action,
+    .intro-step[data-intro-step="welcome"] .intro-action,
+    .intro-invite-dot,
+    .intro-step.is-leaving {
+        animation: none !important;
+    }
+
+    .intro-action:hover {
+        transform: none;
+    }
+
+    .intro-kicker {
+        letter-spacing: 0.22em;
+    }
+}
+
+/* ATASOFT: filed route preview - the line through the fixes still ahead of
+   each flight and the next waypoint's name. Thin and quiet on purpose: it is
+   context under the traffic, not an instruction. The label gets the same
+   halo treatment as fix names so it stays readable over the chart. */
+#route-preview-layer {
+    pointer-events: none;
+}
+#route-preview-layer text {
+    paint-order: stroke fill;
+    stroke: var(--label-halo, #04070f);
+    stroke-linejoin: round;
+    font-family: var(--font-data);
+    letter-spacing: 0.03em;
+}
+
+/* =====================================================================
+   ATASOFT: aircraft panel arrival briefing
+   ---------------------------------------------------------------------
+   The three values a controller scans for before keying the strip: the
+   estimated arrival runway (highlighted), the alternatives (None when there
+   are none) and the field's arrival/departure count. An occupied runway turns
+   the estimate red and makes the alternatives blink - the visual half of the
+   REQ GO AROUND call.
+   ===================================================================== */
+#arrival-briefing {
+    margin: 4px 0 6px;
+    font-size: 0.7em;
+}
+
+.briefing-card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 7px 8px;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent-2);
+    border-radius: var(--radius-sm);
+}
+
+.briefing-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border);
+    color: var(--accent-2);
+    font-size: 0.9em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+}
+
+.briefing-icao {
+    font-family: var(--font-data);
+    color: var(--text-dim);
+    letter-spacing: 0.12em;
+}
+
+.briefing-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 1.45em;
+}
+
+.briefing-label {
+    color: var(--text-dim);
+    font-size: 0.82em;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+}
+
+.briefing-runway {
+    padding: 1px 6px;
+    border-radius: var(--radius-xs);
+    background: rgba(79, 214, 255, 0.16);
+    border: 1px solid rgba(79, 214, 255, 0.5);
+    color: var(--accent-2);
+    font-family: var(--font-data);
+    font-size: 1.1em;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+}
+
+.briefing-runway.is-occupied {
+    background: rgba(255, 95, 109, 0.18);
+    border-color: rgba(255, 95, 109, 0.65);
+    color: #ff8f98;
+}
+
+.briefing-alt {
+    color: var(--text);
+    font-weight: 700;
+    text-align: right;
+}
+
+.briefing-alt.is-blink {
+    color: #ffb454;
+    animation: atasoft-briefing-blink 1s steps(2, end) infinite;
+}
+
+.briefing-traffic b {
+    color: var(--accent-2);
+    font-family: var(--font-data);
+    font-size: 1.1em;
+}
+
+.briefing-warn {
+    margin-top: 2px;
+    padding: 3px 5px;
+    background: rgba(255, 95, 109, 0.12);
+    border-left: 2px solid #ff5f6d;
+    color: #ff8f98;
+    font-size: 0.9em;
+    font-weight: 700;
+}
+
+.briefing-note {
+    color: var(--text-dim);
+    font-size: 0.78em;
+    opacity: 0.75;
+}
+
+@keyframes atasoft-briefing-blink {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0.25; }
+}
+
+/* The Centre's immediate-action advice: the user asked for the dangerous case
+   to blink red rather than sit in the same cyan as an ordinary heading. */
+.fp-highlight.is-critical {
+    color: #ff5f6d;
+    animation: atasoft-briefing-blink 1s steps(2, end) infinite;
+}
+
+/* ------------------------------------------------------------------ */
+/* ATASOFT: waypoint / fix readability and Notifications settings.     */
+/* ------------------------------------------------------------------ */
+
+#fix-container .fix-svg svg path,
+#fix-container .fix-svg svg circle,
+#fix-container .fix-svg svg rect,
+#fix-container .fix-svg text {
+    fill: currentColor;
+}
+#fix-container .fix-svg text {
+    paint-order: stroke;
+}
+#fix-container[data-fix-color="type"] .fix-svg[data-fix-type="waypoint"] { color: #6fe7ff; }
+#fix-container[data-fix-color="type"] .fix-svg[data-fix-type="vordme"] { color: #ffc857; }
+#fix-container[data-fix-color="type"] .fix-svg[data-fix-type="vortac"] { color: #7dffb0; }
+#fix-container[data-fix-color="classic"] .fix-svg { color: #ffffff; }
+#fix-container[data-fix-color="contrast"] .fix-svg { color: #fff27a; }
+#fix-container[data-fix-color="contrast"] .fix-svg .fix-type-label { color: #ffffff; }
+#fix-container[data-fix-labels="false"] .fix-svg .fix-name { display: none; }
+#fix-container[data-fix-types="false"] .fix-svg .fix-type-label { display: none; }
+#fix-container .fix-svg .fix-type-label {
+    opacity: 0.78;
+    letter-spacing: 0.04em;
+}
+
+.fix-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    align-items: center;
+}
+.fix-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-data);
+    font-size: 0.86em;
+    font-weight: 700;
+}
+.fix-legend-item::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.fix-legend-waypoint { color: #6fe7ff; }
+.fix-legend-vordme { color: #ffc857; }
+.fix-legend-vortac { color: #7dffb0; }
+
+.notification-list {
+    display: grid;
+    gap: 7px;
+    margin-block: 8px;
+}
+.notification-item {
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.025);
+}
+.notification-item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 0.9em;
+}
+.notification-item-head label {
+    cursor: pointer;
+}
+.notification-volume {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 5px;
+}
+.notification-volume input[type="range"] {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--accent-2);
+    cursor: pointer;
+}
+.notification-volume output {
+    min-width: 38px;
+    text-align: right;
+    color: var(--text-dim);
+    font-family: var(--font-data);
+    font-size: 0.78em;
+}
+.notification-volume input[type="range"]:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+/* ==========================================================================
+   ATASOFT 2026-11 - clean radar pass
+   --------------------------------------------------------------------------
+   Additive only: every existing id, class and control is kept. This block
+   makes the top strip wrap instead of pushing its right-hand controls off
+   screen, gives the generated Centre route an explicit Show/Hide collar,
+   adds the runway-traffic strip to the arrival briefing, and implements the
+   three display themes through data attributes written by radarTheme.js.
+   ========================================================================== */
+
+/* ---------- Top command strip ---------- */
+#top-bar {
+    top: 8px;
+    left: 10px;
+    right: 10px;
+    height: auto;
+    min-height: 46px;
+    padding: 5px 7px;
+    gap: 3px;
+    flex-wrap: wrap;
+    align-content: center;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--panel) 96%, transparent);
+}
+
+#top-bar > * {
+    flex: 0 0 auto;
+}
+
+#top-bar > div[style*="font-size: 2em"] {
+    display: none; /* decorative separators only - no control is hidden */
+}
+
+#top-bar .menu-button {
+    height: 30px;
+    padding: 0 9px;
+    font-size: 0.72em;
+    font-weight: 600;
+    letter-spacing: 0.045em;
+    border: 1px solid transparent;
+    background: var(--panel-alt);
+}
+
+#top-bar .menu-button:hover {
+    border-color: var(--border-strong);
+    background: var(--panel-hover);
+}
+
+#top-bar .tool-icon {
+    width: 30px;
+    height: 30px;
+    padding: 6px;
+    border-radius: var(--radius-sm);
+    background: var(--panel-alt);
+}
+
+#top-bar #tools {
+    gap: 2px;
+}
+
+#top-bar .time-display {
+    height: 30px;
+    gap: 4px;
+    font-size: 0.78em;
+}
+
+#top-bar #time-button {
+    width: 47px;
+    height: 30px;
+    padding: 0 6px;
+    border-radius: var(--radius-sm);
+}
+
+#top-bar #time {
+    width: 74px;
+    height: 30px;
+    padding: 0 6px;
+    border-width: 1px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.02em;
+}
+
+#top-bar #ground-aircraft {
+    width: auto;
+    height: 30px;
+    padding: 0 9px;
+    border-width: 1px;
+    font-size: 0.68em;
+}
+
+#top-bar .dropdown-label {
+    width: auto;
+    margin-left: 2px;
+    font-size: 0.62em;
+    color: var(--text-dim);
+    letter-spacing: 0.06em;
+}
+
+#top-bar #airport-dropdown {
+    height: 30px;
+    width: 82px;
+    padding: 0 6px;
+    font-size: 0.72em;
+    font-weight: 600;
+}
+
+#top-bar #ground-button,
+#top-bar #approach-button {
+    height: 30px;
+    width: auto;
+    padding: 0 8px;
+}
+
+#top-bar #callsign-search-box {
+    gap: 3px;
+}
+
+#top-bar #callsign-search {
+    width: 104px !important;
+    height: 30px;
+    padding: 0 7px !important;
+    font-size: 0.72em !important;
+}
+
+#top-bar #callsign-search-btn {
+    height: 30px;
+}
+
+#top-bar #top-info-cont {
+    flex-direction: row;
+    align-items: center;
+    gap: 9px;
+    margin-left: 0;
+    padding-inline: 4px;
+    font-size: 0.64em;
+    white-space: nowrap;
+}
+
+#top-bar #station-info,
+#top-bar #wind-container {
+    font-size: 1em;
+}
+
+#top-bar .atasoft-status {
+    height: 30px;
+    margin-right: 0;
+    padding: 0 8px;
+}
+
+#top-bar #name {
+    margin-left: 6px;
+    margin-right: 0;
+    font-size: 0.76em;
+    white-space: nowrap;
+}
+
+#top-bar .top-auth {
+    margin-left: 0;
+    gap: 3px;
+}
+
+#top-bar .top-auth .menu-button {
+    height: 30px;
+}
+
+/* The minimal toolbar keeps every control; it only compresses spacing and
+   drops the decorative labels. */
+#top-bar.is-minimal {
+    top: 0;
+    left: 0;
+    right: 0;
+    min-height: 38px;
+    padding: 3px 6px;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-top: 0;
+}
+
+#top-bar.is-minimal .dropdown-label,
+#top-bar.is-minimal #top-info-cont {
+    display: none;
+}
+
+#top-bar.is-minimal .menu-button,
+#top-bar.is-minimal .tool-icon,
+#top-bar.is-minimal #top-bar .top-auth .menu-button {
+    height: 28px;
+}
+
+/* ---------- Settings readability ---------- */
+.settings-suggested {
+    background: transparent;
+    border: 1px solid var(--accent-2);
+    color: var(--accent-2);
+    border-radius: var(--radius-sm);
+    padding: 4px 9px;
+    font-size: 0.67em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+}
+
+.settings-suggested:hover,
+.settings-suggested.is-applied {
+    background: rgba(79, 214, 255, 0.14);
+    color: var(--text);
+}
+
+.settings-select {
+    width: 148px;
+    min-width: 120px;
+}
+
+.settings-advanced {
+    width: 100%;
+    margin-top: 7px;
+    padding: 7px 9px;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius-sm);
+    font: 600 0.76em var(--font-ui);
+    letter-spacing: 0.04em;
+    text-align: left;
+    cursor: pointer;
+}
+
+.settings-advanced:hover {
+    background: var(--panel-hover);
+    border-color: var(--border-strong);
+}
+
+.settings-advanced-panel {
+    margin-top: 7px;
+    padding: 9px;
+    border: 1px solid var(--border);
+    border-left: 2px solid var(--accent-2);
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.12);
+}
+
+.settings-advanced-panel[hidden] {
+    display: none;
+}
+
+.settings-advanced-panel .settings-row {
+    padding-block: 4px;
+}
+
+/* ---------- Boards: compact toolbar + AUTO SQK ---------- */
+.board-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 18px 6px 2px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 6px;
+}
+
+.board-toolbar > span {
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--text-dim);
+}
+
+.board-auto-squawk {
+    height: 24px;
+    padding: 0 8px;
+    background: transparent;
+    border: 1px solid var(--accent-2);
+    color: var(--accent-2);
+    border-radius: var(--radius-xs);
+    font: 700 0.64em var(--font-ui);
+    letter-spacing: 0.06em;
+    cursor: pointer;
+}
+
+.board-auto-squawk:hover,
+.board-auto-squawk.is-done {
+    background: rgba(79, 214, 255, 0.15);
+    color: var(--text);
+}
+
+/* AUTO SQK needs a Ground/Tower seat (or a CTR covering both offline). The
+   reason is in the button's tooltip; the dimmed state makes the restriction
+   visible before the controller tries to click it. */
+.board-auto-squawk:disabled,
+.board-auto-squawk.is-locked {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+.board-auto-squawk:disabled:hover,
+.board-auto-squawk.is-locked:hover {
+    background: transparent;
+    color: var(--accent-2);
+}
+
+/* ---------- Generated Centre route: collapsed collar ---------- */
+.centre-route-shell {
+    margin: 7px 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.12);
+    overflow: hidden;
+}
+
+.centre-route-shell.is-emergency {
+    border-color: rgba(255, 95, 109, 0.55);
+}
+
+.centre-route-toggle {
+    width: 100%;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 7px;
+    background: transparent;
+    border: 0;
+    color: var(--text);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+}
+
+.centre-route-toggle:hover {
+    background: var(--panel-hover);
+}
+
+.centre-route-toggle-title {
+    color: var(--accent-2);
+    font: 700 0.66em var(--font-ui);
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+}
+
+.centre-route-toggle-meta {
+    color: var(--text-dim);
+    font: 500 0.61em var(--font-ui);
+    letter-spacing: 0.04em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.centre-route-toggle-action {
+    padding: 2px 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-xs);
+    color: var(--text);
+    font: 700 0.55em var(--font-ui);
+    letter-spacing: 0.08em;
+}
+
+.centre-route-hint {
+    padding: 0 7px 6px;
+    color: var(--text-dim);
+    font: 400 0.6em var(--font-ui);
+}
+
+.centre-route-expanded {
+    padding: 0 7px 7px;
+    border-top: 1px solid var(--border);
+}
+
+.centre-route-expanded #centre-route-block {
+    margin-block: 5px 0;
+}
+
+/* ---------- Arrival briefing traffic ---------- */
+.briefing-traffic-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 2px;
+}
+
+.briefing-traffic-row {
+    display: grid;
+    grid-template-columns: 1.2fr 0.9fr 1.1fr;
+    gap: 5px;
+    padding: 3px 5px;
+    border-left: 2px solid var(--border-strong);
+    background: rgba(255, 255, 255, 0.025);
+    font-size: 0.9em;
+}
+
+.briefing-traffic-row span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.briefing-traffic-row.is-self {
+    border-left-color: var(--accent-2);
+    color: var(--accent-2);
+}
+
+.briefing-traffic-row.is-conflict {
+    border-left-color: var(--danger);
+    color: #ff8f98;
+}
+
+.briefing-sequence {
+    padding: 3px 5px;
+    border-left: 2px solid var(--accent-2);
+    background: rgba(79, 214, 255, 0.06);
+    font-size: 0.9em;
+}
+
+.briefing-sequence.is-conflict {
+    border-left-color: var(--danger);
+    background: rgba(255, 95, 109, 0.08);
+}
+
+.briefing-check {
+    margin-top: 4px;
+    border-top: 1px solid var(--border);
+    padding-top: 4px;
+    font-size: 0.86em;
+}
+
+.briefing-check summary {
+    color: var(--accent-2);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    list-style: none;
+}
+
+.briefing-check summary::-webkit-details-marker {
+    display: none;
+}
+
+.briefing-check summary::before {
+    content: "> ";
+}
+
+.briefing-check[open] summary::before {
+    content: "v ";
+}
+
+.briefing-wind {
+    color: var(--text-dim);
+    padding: 3px 0;
+}
+
+.briefing-check-row {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr 1fr;
+    gap: 5px;
+    padding: 2px 4px;
+    border-left: 2px solid var(--border);
+}
+
+.briefing-check-row.is-selected {
+    border-left-color: var(--success);
+    color: var(--text);
+    background: rgba(79, 230, 179, 0.06);
+}
+
+.briefing-check-rwy {
+    font-family: var(--font-data);
+    white-space: nowrap;
+}
+
+/* ---------- Approach / app selector: never off screen ---------- */
+#approach-overlay {
+    top: auto;
+    right: 320px;
+    bottom: 18px;
+    width: 258px;
+    max-width: calc(100vw - 24px);
+    max-height: min(72vh, 620px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+#approach-overlay #airport-dropdown-app {
+    width: 100%;
+    min-width: 0;
+}
+
+/* ---------- Surface themes ---------- */
+/* Each theme is a complete, flat look. The data attributes are written once
+   by radarTheme.js; no aircraft or panel logic knows about colour. */
+
+body[data-surface-map="transparent"] {
+    /* Transparency is a PANEL treatment. The chart itself stays a radar
+       chart: pitch-black sea, flat grey land, lit grey coastline. */
+    --map-sea: #000000;
+    --map-land: #3b3f45;
+    --map-land-edge: #8b9199;
+    --map-boundary: #6b7682;
+    --map-boundary-label: rgba(225, 232, 240, 0.72);
+    --map-ring: rgba(225, 234, 245, 0.11);
+    --map-ring-major: rgba(225, 234, 245, 0.21);
+    --map-ring-label: rgba(232, 239, 247, 0.5);
+    --map-reticle: rgba(235, 242, 250, 0.22);
+    --label-halo: rgba(12, 16, 22, 0.86);
+}
+
+body[data-surface-map="transparent"] #svg-container {
+    background-color: #000000;
+    background-image:
+        linear-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px);
+    background-size: 64px 64px;
+}
+
+body[data-surface-map="cyan"] {
+    --map-sea: #01080b;
+    --map-land: #06232a;
+    --map-land-edge: #16899e;
+    --map-boundary: #0e5a68;
+    --map-boundary-label: rgba(111, 226, 240, 0.66);
+    --map-ring: rgba(82, 226, 242, 0.12);
+    --map-ring-major: rgba(82, 226, 242, 0.25);
+    --map-ring-label: rgba(147, 240, 248, 0.48);
+    --map-reticle: rgba(82, 226, 242, 0.22);
+    --label-halo: rgba(0, 8, 11, 0.92);
+}
+
+body[data-surface-map="cyan"] #svg-container {
+    background-color: #01080b;
+    background-image:
+        linear-gradient(rgba(79, 226, 242, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(79, 226, 242, 0.03) 1px, transparent 1px);
+    background-size: 56px 56px;
+}
+
+/* Aircraft panel ------------------------------------------------------- */
+body[data-surface-panel="transparent"] #info-overlay {
+    /* 99% transparent glass: just enough tint to separate the pane from the
+       scope, with the map clearly readable through it. */
+    background: rgba(4, 8, 14, 0.01);
+    border-color: rgba(255, 255, 255, 0.34);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.025);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+}
+
+body[data-surface-panel="transparent"] #info-overlay .ac-data-cell,
+body[data-surface-panel="transparent"] #info-overlay .route,
+body[data-surface-panel="transparent"] #info-overlay #aircraft-photo-container,
+body[data-surface-panel="transparent"] #info-overlay .briefing-card,
+body[data-surface-panel="transparent"] #info-overlay .centre-route-shell,
+body[data-surface-panel="transparent"] #info-overlay .fp-card,
+body[data-surface-panel="transparent"] #info-overlay .flight-ops-card {
+    background: rgba(4, 8, 14, 0.01);
+    border-color: rgba(255, 255, 255, 0.22);
+}
+
+body[data-surface-panel="transparent"] #info-overlay,
+body[data-surface-panel="transparent"] #info-overlay * {
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+body[data-surface-panel="cyan"] #info-overlay {
+    background: #03151b;
+    border-color: #0b5663;
+    border-top-color: #1cc4dc;
+}
+
+body[data-surface-panel="cyan"] #info-overlay .ac-data-cell,
+body[data-surface-panel="cyan"] #info-overlay .route,
+body[data-surface-panel="cyan"] #info-overlay .briefing-card,
+body[data-surface-panel="cyan"] #info-overlay .centre-route-shell {
+    background: #062028;
+    border-color: #0c4652;
+}
+
+body[data-surface-panel="cyan"] #info-overlay .callsign-code,
+body[data-surface-panel="cyan"] #info-overlay .briefing-check summary {
+    color: #47e3f4;
+}
+
+/* ARR / DEP boards ----------------------------------------------------- */
+body[data-surface-boards="transparent"] #departures-overlay,
+body[data-surface-boards="transparent"] #arrivals-overlay {
+    background: rgba(4, 8, 14, 0.01);
+    border-color: rgba(255, 255, 255, 0.34);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.025);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+}
+
+body[data-surface-boards="transparent"] #departures-table,
+body[data-surface-boards="transparent"] #arrivals-table,
+body[data-surface-boards="transparent"] #departures-table th,
+body[data-surface-boards="transparent"] #departures-table td,
+body[data-surface-boards="transparent"] #arrivals-table th,
+body[data-surface-boards="transparent"] #arrivals-table td {
+    background: transparent;
+    border-color: rgba(255, 255, 255, 0.2);
+}
+
+body[data-surface-boards="transparent"] #departures-overlay,
+body[data-surface-boards="transparent"] #arrivals-overlay,
+body[data-surface-boards="transparent"] #departures-table,
+body[data-surface-boards="transparent"] #arrivals-table {
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+body[data-surface-boards="cyan"] #departures-overlay,
+body[data-surface-boards="cyan"] #arrivals-overlay {
+    background: #03151b;
+    border-color: #0b5663;
+}
+
+body[data-surface-boards="cyan"] #departures-table,
+body[data-surface-boards="cyan"] #arrivals-table,
+body[data-surface-boards="cyan"] #departures-table th,
+body[data-surface-boards="cyan"] #departures-table td,
+body[data-surface-boards="cyan"] #arrivals-table th,
+body[data-surface-boards="cyan"] #arrivals-table td {
+    background: transparent;
+    border-color: #0b4350;
+}
+
+body[data-surface-boards="cyan"] .board-auto-squawk {
+    border-color: #35d7ea;
+    color: #62e6f3;
+}
+
+/* Notifications -------------------------------------------------------- */
+body[data-surface-toasts="transparent"] .scope-toast {
+    background: rgba(3, 7, 12, 0.01);
+    border-color: rgba(255, 255, 255, 0.24);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.025);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+body[data-surface-toasts="transparent"] .scope-toast--siren,
+body[data-surface-toasts="transparent"] .scope-toast--emergency {
+    background: rgba(46, 8, 10, 0.02);
+}
+
+body[data-surface-toasts="transparent"] .scope-toast--lost {
+    background: rgba(34, 22, 8, 0.02);
+}
+
+body[data-surface-toasts="cyan"] .scope-toast {
+    background: #041a20;
+    border-color: #0d5562;
+    color: #d8f8fb;
+}
+
+body[data-surface-toasts="cyan"] .scope-toast__close {
+    background: rgba(79, 226, 242, 0.12);
+}
+
+/* Transparent map keeps the command strip legible without making it solid. */
+body[data-surface-map="transparent"] #top-bar {
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
+
+/* Compact scope on very narrow windows: nothing may leave the viewport. */
+@media (max-width: 900px) {
+    #top-bar {
+        left: 6px;
+        right: 6px;
+        padding: 4px;
+    }
+
+    #top-bar #name {
+        order: 20;
+        margin-left: 0;
+    }
+
+    #top-bar .top-auth {
+        order: 21;
+        margin-left: auto;
+    }
+
+    #top-bar #top-info-cont {
+        display: none;
+    }
+
+    #settings-overlay {
+        right: 10px;
+        top: 74px;
+        width: calc(100vw - 20px);
+        max-height: calc(100vh - 84px);
+    }
+
+    #approach-overlay {
+        right: 10px;
+        bottom: 10px;
+        width: 232px;
+        max-height: 62vh;
+    }
+}
+
+.centre-route-expanded[hidden] {
+    display: none !important;
+}
+
+/* The CTR panel is an ARR/DEP surface too: its theme follows the boards
+   selector so a controller can keep the map dark while the working panels
+   are glass. Existing colours remain the Full dark default. */
+body[data-surface-boards="transparent"] #centre-overlay {
+    background: rgba(10, 14, 18, 0.01) !important;
+    border-color: rgba(235, 242, 248, 0.32) !important;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.025) !important;
+    backdrop-filter: blur(2px) !important;
+    -webkit-backdrop-filter: blur(2px) !important;
+}
+body[data-surface-boards="transparent"] #centre-overlay .briefing-card,
+body[data-surface-boards="transparent"] #centre-overlay .centre-route-shell {
+    background: rgba(12, 17, 22, 0.01) !important;
+    border-color: rgba(235, 242, 248, 0.24) !important;
+}
+body[data-surface-boards="cyan"] #centre-overlay {
+    background: rgba(4, 20, 29, 0.94) !important;
+    border-color: rgba(34, 211, 238, 0.44) !important;
+    box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.08), 0 18px 48px rgba(0, 0, 0, 0.48) !important;
+}
+body[data-surface-boards="cyan"] #centre-overlay .briefing-card,
+body[data-surface-boards="cyan"] #centre-overlay .centre-route-shell {
+    background: rgba(5, 29, 40, 0.84) !important;
+    border-color: rgba(34, 211, 238, 0.28) !important;
+}
+
+/* The default anchor also follows the measured command strip, so a wrapped
+   top bar never leaves cards floating over it or far below it. */
+.scope-toasts--top-right {
+    top: var(--scope-toasts-safe-top, 6.4rem);
+}
+
+/* Centre layers are advisory paint: they must never intercept a map click
+   (selecting an aircraft, opening a chart point, vectoring to a fix). */
+#centre-boundary-layer,
+#centre-routes-layer,
+#centre-user-routes-layer {
+    pointer-events: none;
+}
+
+/* The selected sector is part of the active palette. Before this, both the
+   live scope and Centre Mode hard-coded the old violet, so Gold and Gold
+   transparent still showed a purple airspace boundary after every other
+   control had turned gold. Keep the geometry in JS and the colour here. */
+.scope-airspace-zone {
+    fill: var(--accent);
+    fill-opacity: .08;
+    stroke: var(--accent);
+    stroke-opacity: .85;
+    stroke-width: 1.4px;
+    vector-effect: non-scaling-stroke;
+}
+.centre-airspace-outline {
+    fill: var(--accent);
+    fill-opacity: .10;
+    stroke: var(--accent);
+    stroke-opacity: .85;
+    stroke-width: 1.4px;
+    vector-effect: non-scaling-stroke;
+}
+.centre-airspace-buffer {
+    fill: none;
+    stroke: var(--accent);
+    stroke-opacity: .35;
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+}
+.centre-airspace-ring {
+    fill: var(--accent);
+    fill-opacity: .04;
+    stroke: var(--accent);
+    stroke-opacity: .85;
+    stroke-width: 1.2px;
+    vector-effect: non-scaling-stroke;
+}
+.centre-airspace-label {
+    fill: var(--accent-2);
+}
+
+/* ATASOFT v6.1.7: what the ATIS auto selector picked, right above the runway
+   list in the Approach Selector. Quiet enough not to compete with the runway
+   checkboxes, but always readable while the overlay is open. */
+.atis-approach-status {
+    font-size: .62em;
+    letter-spacing: .02em;
+    opacity: .78;
+    margin: 0 0 4px;
+    color: var(--accent, #8fd3ff);
+    white-space: normal;
+}
+
+/* ==========================================================================
+   ATASOFT v6.2 - interface refinement
+   --------------------------------------------------------------------------
+   A hand-tuned pass over the surfaces the controller reads all shift: the
+   command strip, the panels, the DEP/ARR boards, the aircraft panel and
+   Settings. It is deliberately additive - no id, class, data attribute,
+   markup node, column width or JS hook is renamed, moved or removed, so the
+   radar's behaviour cannot change here. The palette is the existing one: the
+   same navy plate, violet ring and cyan readout, redistributed into three
+   surface tones with hairlines between them.
+
+   The rules this block follows:
+     * one light source - a single 1 px inset highlight on a plate, never a
+       glow, gradient or coloured bloom;
+     * one accent per section - a 2 px tick before a section label, not a
+       tinted background;
+     * rules instead of boxes - internal separators are hairlines, so a dense
+       panel reads as a grid rather than a pile of cards;
+     * motion only answers a pointer - 120 ms colour/border fades and a 1 px
+       press on the command strip. Nothing animates on load.
+   ========================================================================== */
+
+:root {
+    /* Two steps around the existing --panel plate: a recessed trough for
+       readouts, tool trays and strip holes, and the hairlines that draw every
+       internal rule. Not new colours - the same hue at lower values. */
+    --trough: #090b1a;
+    --hairline: rgba(150, 160, 255, 0.10);
+    --hairline-strong: rgba(180, 188, 255, 0.20);
+    --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+    --fast: 120ms;
+}
+
+/* --- type: crisp edges, and digits that keep their column ----------------- */
+body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+/* The caret is the one accent the controller sees while typing a callsign or
+   a level: cyan, like the live readout, not the violet used for chrome. */
+input,
+textarea {
+    caret-color: var(--accent-2);
+}
+
+/* A rule inside a panel is a hairline, never the browser's inset groove. */
+hr {
+    border: 0;
+    border-top: 1px solid var(--hairline);
+}
+
+/* Slashed zeros only where a 0/O mix-up would be read as a callsign, a level
+   or a squawk. Prose keeps its normal zero. */
+#time,
+.ac-data-value,
+.callsign-icao,
+.fp-badge-fl,
+.settings-input,
+#departures-table input[type="text"],
+#arrivals-table input[type="text"] {
+    font-variant-numeric: tabular-nums slashed-zero;
+}
+
+/* --- panels: a plate with one lit edge ----------------------------------- */
+/* 1 px, neutral and inset. It describes the material - it does not glow, and
+   it is the only thing that separates a panel from the scope. */
+.overlay {
+    border-color: var(--hairline-strong);
+    border-radius: 10px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+/* Section labels carry a 2 px accent tick: the eye finds the section and the
+   panel itself stays quiet. Inline-block, so no heading's layout changes. */
+.settings-section-title::before,
+.board-toolbar > span::before,
+.strips-section-title::before,
+.fp-summary-title::before {
+    content: "";
+    display: inline-block;
+    width: 2px;
+    height: 0.82em;
+    margin-right: 7px;
+    vertical-align: -0.06em;
+    border-radius: 1px;
+    background: var(--accent-ring);
+}
+
+/* --- command strip -------------------------------------------------------- */
+/* Solid plate, one hairline border, a 1 px hard edge underneath (no blur) - a
+   strip that sits on the console instead of hovering over the map. */
+#top-bar {
+    background: var(--panel);
+    border-color: var(--hairline-strong);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 0 rgba(2, 4, 10, 0.55);
+}
+
+#top-bar .menu-button {
+    border: 1px solid transparent;
+    background: var(--panel-alt);
+    letter-spacing: 0.05em;
+}
+
+#top-bar .menu-button:hover {
+    background: var(--panel-hover);
+    border-color: var(--hairline-strong);
+}
+
+/* An active control reads as "this tool is on": accent wash plus the ring,
+   never a filled block that competes with the map. */
+#top-bar .menu-button.is-active {
+    background: var(--accent-hover-bg);
+    border-color: var(--accent-ring);
+    color: #ffffff;
+}
+
+#top-bar .menu-button:active {
+    background: var(--accent-hover-bg);
+    border-color: var(--accent-ring);
+}
+
+/* The icon tools are one instrument cluster, not five loose squares: a
+   recessed tray with a hairline, and icons that stay flat until hovered. */
+#top-bar #tools {
+    gap: 2px;
+    padding: 2px;
+    background: var(--trough);
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+}
+
+#top-bar #tools .tool-icon {
+    background: transparent;
+    border: 1px solid transparent;
+    /* Concentric with the tray: 8 px outer minus the 2 px inset. */
+    border-radius: 6px;
+}
+
+#top-bar #tools .tool-icon:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: var(--hairline-strong);
+    outline: none;
+}
+
+/* In minimal mode the tray disappears rather than adding 6 px to a 38 px
+   strip: the icons go back to being one flat cluster. */
+#top-bar.is-minimal #tools {
+    padding: 0;
+    background: transparent;
+    border: 0;
+}
+
+/* Station and wind are one readout: a hairline splits them, the digits keep
+   their advance so the strip never twitches as the values change. */
+#top-bar #top-info-cont {
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+}
+
+#top-bar #wind-container {
+    padding-left: 9px;
+    border-left: 1px solid var(--hairline);
+}
+
+#top-bar .atasoft-status {
+    background: var(--trough);
+    border-color: var(--hairline);
+}
+
+#top-bar .atasoft-status__label {
+    letter-spacing: 0.09em;
+    font-variant-numeric: tabular-nums;
+}
+
+#top-bar .dropdown-label {
+    color: var(--text-dim);
+    opacity: 0.9;
+}
+
+/* --- DEP / ARR boards ----------------------------------------------------- */
+/* The board is a form, so it reads as a ruled grid: a darker header band, one
+   hairline per cell, and a row that lights as the pointer crosses it. The
+   column widths above are untouched - the verifier still owns those. */
+#departures-table th,
+#arrivals-table th {
+    background: var(--trough);
+    border-color: var(--hairline);
+    color: var(--text-dim);
+    font-weight: 600;
+    letter-spacing: var(--tracking-wide);
+}
+
+#departures-table td,
+#arrivals-table td {
+    border-color: var(--hairline);
+}
+
+#departures-table tbody tr:hover td,
+#arrivals-table tbody tr:hover td {
+    background: rgba(139, 125, 255, 0.06);
+}
+
+#departures-table input[type="text"]::placeholder,
+#arrivals-table input[type="text"]::placeholder {
+    color: var(--text-dim);
+    opacity: 0.7;
+}
+
+.board-toolbar {
+    border-bottom-color: var(--hairline-strong);
+}
+
+.board-toolbar > span {
+    color: var(--text-dim);
+    letter-spacing: var(--tracking-wider);
+}
+
+.board-auto-squawk {
+    border-color: var(--hairline-strong);
+}
+
+.board-auto-squawk:hover,
+.board-auto-squawk.is-done {
+    background: rgba(79, 214, 255, 0.12);
+    border-color: var(--accent-2);
+}
+
+/* --- aircraft panel and filed plan --------------------------------------- */
+/* The plate is already the panel; the blocks inside it are holes, not more
+   cards. One hairline each, and the values opt into the slashed zero above. */
+#info-overlay {
+    border-top-color: var(--accent-ring);
+}
+
+#aircraft-tag {
+    background: var(--accent-hover-bg);
+    border: 1px solid var(--accent-ring);
+}
+
+.fp-summary,
+.fp-no-plan {
+    background: var(--trough);
+    border-color: var(--hairline);
+}
+
+.fp-summary-head {
+    border-bottom-color: var(--hairline);
+}
+
+.fp-badge {
+    background: var(--panel-alt);
+    border-color: var(--hairline);
+}
+
+.fp-route-val {
+    background: var(--panel-deep);
+    border: 1px solid var(--hairline);
+}
+
+.ac-data-grid {
+    gap: 5px;
+}
+
+.ac-data-cell {
+    background: var(--trough);
+    border-color: var(--hairline);
+}
+
+.ac-data-label {
+    letter-spacing: var(--tracking-wide);
+}
+
+.ac-data-value {
+    letter-spacing: var(--tracking-tight);
+}
+
+/* --- Settings ------------------------------------------------------------- */
+.settings-section {
+    border-top-color: var(--hairline);
+}
+
+.settings-section-title {
+    color: var(--text-dim);
+    letter-spacing: var(--tracking-wider);
+}
+
+/* Only the one-line rows: a stacked row keeps its own 6 px rhythm. */
+.settings-row:not(.settings-row-stack) {
+    padding: 4px 0;
+}
+
+.settings-row-stack + .settings-row-stack {
+    border-top-color: var(--hairline);
+}
+
+#settings-overlay select {
+    background: var(--bg-elevated);
+    border-color: var(--hairline);
+}
+
+#settings-overlay input[type="checkbox"] {
+    accent-color: var(--accent-ring);
+}
+
+.settings-advanced {
+    background: var(--bg-elevated);
+    border-color: var(--hairline);
+}
+
+.settings-advanced:hover {
+    background: var(--panel-hover);
+    border-color: var(--hairline-strong);
+}
+
+.settings-advanced-panel {
+    background: var(--trough);
+    border-color: var(--hairline);
+    border-left-color: var(--accent-ring);
+}
+
+/* --- scrollbars ----------------------------------------------------------- */
+/* One slim scrollbar for every panel, drawn inside its own track so it never
+   looks like a second border. */
+.overlay {
+    scrollbar-width: thin;
+    scrollbar-color: var(--hairline-strong) transparent;
+}
+
+.overlay::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+}
+
+.overlay::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.overlay::-webkit-scrollbar-thumb {
+    background: var(--hairline-strong);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: var(--radius-pill);
+}
+
+.overlay::-webkit-scrollbar-thumb:hover {
+    background: var(--accent-ring);
+    background-clip: padding-box;
+}
+
+/* --- keyboard focus ------------------------------------------------------- */
+/* Visible for keyboard users on every control, including the Settings inputs
+   whose :focus rule above removes the default outline. */
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent-ring);
+    outline-offset: 2px;
+}
+
+#settings-overlay input:focus-visible,
+#settings-overlay select:focus-visible,
+#settings-overlay button:focus-visible {
+    outline: 2px solid var(--accent-ring);
+    outline-offset: 2px;
+}
+
+/* --- micro-interactions --------------------------------------------------- */
+/* Colour and border ease in 120 ms; only the command strip answers a press,
+   and only by a single pixel. No card lifts, no fades, no entrance motion. */
+#top-bar .menu-button,
+#top-bar .tool-icon,
+.settings-advanced,
+.settings-suggested,
+.board-auto-squawk,
+#settings-overlay select {
+    transition-property: background-color, border-color, color;
+    transition-duration: var(--fast);
+    transition-timing-function: var(--ease-out);
+}
+
+#top-bar .menu-button:active,
+#top-bar .tool-icon:active {
+    transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #top-bar .menu-button,
+    #top-bar .tool-icon,
+    .settings-advanced,
+    .settings-suggested,
+    .board-auto-squawk,
+    #settings-overlay select {
+        transition: none;
+    }
+
+    #top-bar .menu-button:active,
+    #top-bar .tool-icon:active {
+        transform: none;
+    }
+}
+
+/* ==========================================================================
+   ATASOFT v7.0.5 - phone layout for the radar shell
+   --------------------------------------------------------------------------
+   The radar is used from a phone at the field. The desktop bar was allowed to
+   wrap onto several rows, which eats the map; here it becomes one swipeable
+   strip, the aircraft panel becomes a bottom sheet, and the floating tools
+   that only make sense with a mouse (side strip, logo, status link) step out
+   of the way. Nothing that commands the scope is removed from the strip.
+   ========================================================================== */
+@media (max-width: 760px) {
+    #top-bar {
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 50px;
+        min-height: 50px;
+        padding: 5px 6px;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 4px;
+        border-radius: 0;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-x;
+    }
+
+    #top-bar::-webkit-scrollbar { display: none; }
+    #top-bar > * { flex: 0 0 auto; }
+
+    #top-bar .menu-button,
+    #top-bar .top-auth .menu-button,
+    #top-bar .top-login-button {
+        height: 34px;
+        min-height: 34px;
+        padding: 0 8px;
+        font-size: 0.7rem;
+    }
+
+    #top-bar #ground-aircraft {
+        width: auto;
+        min-width: 72px;
+        height: 34px;
+    }
+
+    #top-bar #approach-button { min-width: 52px; }
+
+    #top-bar #callsign-search {
+        width: 132px;
+        height: 34px;
+        font-size: 0.75rem;
+    }
+
+    #top-bar #callsign-search-btn { height: 34px; }
+    #top-bar .time-display { flex: 0 0 auto; }
+    #top-bar #time { font-size: 0.68rem; }
+
+    #top-bar #name,
+    #top-bar #top-info-cont,
+    #top-bar .dropdown-label,
+    #top-bar > div[style*="font-size: 2em"] {
+        display: none !important;
+    }
+
+    #top-bar #tools {
+        display: flex;
+        flex: 0 0 auto;
+    }
+
+    #top-bar #tools .tool-icon {
+        width: 30px;
+        height: 30px;
+        flex: 0 0 auto;
+    }
+
+    #top-bar .top-auth {
+        display: flex;
+        flex: 0 0 auto;
+        gap: 4px;
+    }
+
+    #top-bar .top-login-button {
+        display: inline-flex;
+        align-items: center;
+        white-space: nowrap;
+    }
+
+    /* The floating brand, the desktop side strip and its resize handle have no
+       room on a phone; the commands they carried are in the top strip. */
+    #top-logo,
+    #status-link,
+    #display-button,
+    #side-display,
+    #resizer {
+        display: none !important;
+    }
+
+    #svg-container {
+        width: 100%;
+        height: 100%;
+    }
+
+    /* The live aircraft panel is a bottom sheet, not a 280 px column that
+       covers half of a 390 px screen. */
+    #info-overlay {
+        left: 8px;
+        right: 8px;
+        bottom: 8px;
+        width: auto;
+        min-width: 0;
+        max-height: 58vh;
+        border-radius: 12px;
+    }
+
+    .overlay {
+        max-height: calc(100vh - 58px);
+        max-height: calc(100dvh - 58px);
+        overflow-y: auto;
+        box-sizing: border-box;
+    }
+
+    /* Desktop panels were positioned off their own widths and a percentage
+       from the right, which puts several of them partly off a 390 px screen.
+       On a phone they dock below the command strip and use the full width. */
+    #settings-overlay,
+    #atc-overlay,
+    #strips-overlay,
+    #centre-overlay {
+        left: 8px;
+        right: 8px;
+        top: 56px;
+        bottom: 8px;
+        width: auto;
+        max-width: none;
+        max-height: none;
+        overflow-y: auto;
+    }
+
+    #atc-overlay .atc-list-container { max-height: 52vh; }
+
+    #departures-overlay,
+    #arrivals-overlay {
+        left: 8px;
+        right: 8px;
+        top: auto;
+        bottom: 8px;
+        width: auto;
+        max-width: none;
+        max-height: 68vh;
+        overflow-x: auto;
+        overflow-y: auto;
+    }
+
+    #notepad-overlay {
+        left: 8px;
+        right: 8px;
+        top: auto;
+        bottom: 76px;
+        width: auto;
+        max-height: 50vh;
+    }
+
+    #notepad-input {
+        width: 100%;
+        height: 140px;
+    }
+
+    .scope-toasts {
+        left: 8px;
+        right: 8px;
+        bottom: 76px;
+    }
+
+    #scope-stats {
+        left: 8px;
+        bottom: 64px;
+    }
+
+    .scope-stat {
+        min-width: 92px;
+        padding: 6px 8px;
+    }
+
+    .tracked-panel { bottom: 64px; }
+}
+
+@media (max-width: 480px) {
+    #top-bar .menu-button,
+    #top-bar .top-auth .menu-button,
+    #top-bar .top-login-button {
+        height: 32px;
+        min-height: 32px;
+        padding: 0 6px;
+        font-size: 0.66rem;
+    }
+
+    #top-bar #callsign-search { width: 118px; }
+    #info-overlay { max-height: 62vh; }
+    #info-overlay #aircraft-photo-container { display: none; }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "atc24radar-atasoft",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "verify:traffic-ai": "node tools/verify-traffic-ai.mjs",
+    "verify:radar-theme": "node tools/verify-radar-theme.mjs"
+  }
+}

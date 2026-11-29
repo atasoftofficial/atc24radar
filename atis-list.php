@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/inc/auth/api-guard.php';
 // ATASOFT ATC24 Radar - published ATIS *list* endpoint.
 //
 // atis.php returns only the ATIS letter for one airport (all the ATIS panel
@@ -22,6 +23,7 @@
 // once per second.
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 require_once __DIR__ . '/inc/upstream.php';
 
 const UPSTREAM_URL  = 'https://ws.awdevsoftware.org/atis';

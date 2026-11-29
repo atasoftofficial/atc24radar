@@ -1,4 +1,8 @@
 <?php
+// ATASOFT v6.1.4: this file does not use the shared auth bootstrap (the public
+// ATIS board must stay readable), so it includes the maintenance guard itself.
+require_once __DIR__ . '/inc/maintenance.php';
+atasoft_maintenance_guard();
 // ATIS and the ATIS board, on one URL.
 //
 // This file has always been the ATIS *endpoint*: GET /atis upstream returns
@@ -26,8 +30,18 @@ const CACHE_MAX_AGE = 6; // seconds - matches 24data's recommended poll rate
 // page.
 $wantsJson = isset($_GET['icao']) || (isset($_GET['format']) && strtolower((string) $_GET['format']) === 'json');
 
+require_once __DIR__ . '/inc/auth/bootstrap.php';
+if ($wantsJson) {
+    atasoft_auth_no_store();
+    $atasoftUser = atasoft_auth_require_api();
+} else {
+    $atasoftUser = atasoft_auth_require_page();
+    require_once __DIR__ . '/inc/update-guard.php';
+}
+
 if ($wantsJson) {
     header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     require_once __DIR__ . '/inc/upstream.php';
 
     $icao = strtoupper(trim($_GET['icao'] ?? ''));
@@ -94,11 +108,11 @@ if ($wantsJson) {
     <meta charset="UTF-8" />
     <title>ATIS Board - ATC24 Radar - ATASOFT</title>
     <meta name="description" content="Every published ATIS report at once, searchable by 4-letter airport code, refreshed once a second without reloading the page." />
-    <meta name="theme-color" content="#060814" />
+    <meta name="theme-color" content="#0a0803" />
 
-    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg" />
-    <link rel="alternate icon" type="image/png" href="public/assets/icon.png" />
-    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
+    <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.1.0" />
+    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.1.0" />
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
@@ -111,11 +125,12 @@ if ($wantsJson) {
         window.ATASOFT_API_HOST = null;
     </script>
     <script type="module" src="src/atisBoard.js?v=<?= @filemtime(__DIR__ . '/src/atisBoard.js') ?: time() ?>"></script>
+    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
 </head>
 
-<body class="fp-body at-body">
+<body class="fp-body at-body" data-radar-mode="gold-transparent">
     <div id="top-bar" class="fp-topbar">
-        <a id="name" href="index.php">ATC24 Radar <span style="opacity:.55; font-weight:500;">by ATASOFT</span></a>
+        <a id="name" class="atasoft-page-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" /></a>
         <div class="fp-nav">
             <a class="menu-button fp-navlink" href="index.php">&larr; RADAR</a>
             <a class="menu-button fp-navlink" href="flight-planner.php">FLIGHT PLANNER</a>
@@ -148,7 +163,13 @@ if ($wantsJson) {
             <button id="at-live" class="fp-mini fp-toggle is-on" type="button"
                 title="Fetch the published ATIS once a second. Pause to stop polling in this tab.">AUTO 1s</button>
             <button id="at-refresh" class="fp-mini" type="button" title="Fetch the published ATIS now">REFRESH</button>
+            <button id="at-voice-test" class="fp-mini" type="button"
+                title="Read the sample IRFD Information KILO with the robot voice">TEST VOICE</button>
         </section>
+
+        <!-- ATASOFT: the ATIS-change notification for the airport in the search
+             box. The full report is read by src/voice.js one second later. -->
+        <div id="at-notice" class="at-notice" role="status" aria-live="assertive"></div>
 
         <div id="at-note" class="fp-hint">
             Every published report, verbatim, from the same ATIS list Centre mode and the

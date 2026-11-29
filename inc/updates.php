@@ -1,0 +1,1214 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * ATASOFT ATC24 Radar - release notes and the one-time /update gate.
+ *
+ * The current release is keyed by ATASOFT_VERSION (inc/version.php). A signed-in
+ * account sees /update until it opens that page; opening the page writes the
+ * read receipt, so the "I've read this" button is a convenience, not the thing
+ * that unlocks the radar. Publishing a new version changes the key and the
+ * redirect starts again for everyone.
+ */
+
+require_once __DIR__ . '/version.php';
+
+/**
+ * Newest release first. Every string is plain text: update.php escapes it at
+ * render time. Keep the notes in English - the page is the public-facing
+ * release record, even though the rest of the operator conversation is Turkish.
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function atasoft_update_releases(): array
+{
+    return [
+        [
+            'version' => '8.4.3',
+            'date' => '29 November 2026',
+            'title' => 'WEB PARITY: ILS, SHAPES, VOICE, CHAT',
+            'summary' => 'v8.4.3 brings the desktop scope closer to the website: every arrival runway from ATIS gets its ILS cone, every aircraft model resolves to its own shape, entry/exit rings appear on the scope, the Windows readback is the same David voice for every sentence, chat accepts the desktop token, and the ATC list uses the website field cards with queue information.',
+            'sections' => [
+                ['heading' => 'Approach and scope', 'items' => [
+                    'Follow ATIS now applies every runway in the ARR section, not only the first one; a manual Approach Selector tick still wins.',
+                    'The model-to-shape lookup compares case-insensitively, so Boeing, Airbus, Embraer, helicopter and GA types no longer collapse onto the 737 symbol.',
+                    'Aircraft positions glide over 900 ms while the nose eases through the turn; the data block and panel keep printing the instantaneous feed heading.',
+                    'IN, OUT and EM rings stay for five seconds around the aircraft that crossed the selected airspace, matching the website marks and colours.',
+                    'A single empty scope click no longer closes the aircraft panel; two clicks close it (with no panel open the old double-click zoom reset remains).',
+                ]],
+                ['heading' => 'Voice and connectivity', 'items' => [
+                    'One persistent SAPI voice queue replaces the per-sentence PowerShell process: Microsoft David, rate -1, sequential sentences and per-event volume.',
+                    'Chat GET and POST send the paired desktop session as a Bearer token as well as the cookie; an expired cookie no longer produces a permanent 401, and the drawer shows the real HTTP/session state.',
+                    'Discord RPC shutdown clears its global connection before destroying it, so Reconnect and the 15 s retry work after Discord restarts or another RPC app was open first.',
+                    'Aircraft polling stays on a one-second cadence with a short request timeout, so a stalled feed cannot freeze positions for twelve seconds.',
+                ]],
+                ['heading' => 'Website and logos', 'items' => [
+                    'Online ATCs is grouped by field and drawn as the website card grid: airport code, position pill, holder, waiting count and next handle.',
+                    'Notification cards sit top-right under the command strip and move to the free corner while the aircraft, settings or chat panel covers that space.',
+                    'The logo store downloads any missing Imgur logo to public/assets/airline-logos/<ICAO>.png, validates the PNG, and rewrites airline-logos.json to the local URL on first web request.',
+                ]],
+            ],
+        ],
+
+        [
+            'version' => '8.4.2',
+            'date' => '29 November 2026',
+            'title' => 'AIRSPACE ALIGNED, VOICE RESTORED',
+            'summary' => 'v8.4.2 keeps the selected airspace on the field after rotated chart labels, turns an entry or exit wave into one website-style card, and restores the robotic readback for airspace, claim, queue, online and ATIS events.',
+            'sections' => [
+                ['heading' => 'Airspace', 'items' => [
+                    'The selected sector no longer jumps to raw chart coordinates after a rotated label: every world layer keeps the map transform.',
+                    'Entry and exit alerts are batched once per poll, with the website title/detail wording and the 4-callsign +N more summary.',
+                    'The sector is still rebuilt when the field or Airspace Range Cap changes, without rebuilding the same geometry every tick.',
+                ]],
+                ['heading' => 'Voice and notifications', 'items' => [
+                    'Airspace, claim, queue and online calls no longer depend on Voice Alerts; that switch now only mutes emergency and traffic speech.',
+                    'The Windows voice selects Microsoft David Desktop, slows to the website readback rate, and gives every utterance its own text file so two alerts cannot overwrite each other.',
+                    'ATC ONLINE cards and speech use the website label and detail, and stay scoped to the field open on the scope.',
+                    'ATIS cards use the website information-letter wording and name the previous letter.',
+                ]],
+            ],
+        ],
+
+        [
+            'version' => '8.4.1',
+            'date' => '29 November 2026',
+            'title' => 'AIRSPACE RESTORED, LOGOS EMBEDDED',
+            'summary' => 'v8.4.1 restores the selected sector fill and the airspace entry/exit alerts, which were never reaching the live notification pass, and embeds all 47 airline logos so the aircraft box never waits for the website upload or Imgur.',
+            'sections' => [
+                ['heading' => 'Airspace', 'items' => [
+                    'Selecting a field draws and shades its published sector immediately, even with no aircraft on the feed.',
+                    'The sector is rebuilt when the field or Airspace Range Cap changes, and reseeded so switching stations cannot fire a burst of false entry/exit cards.',
+                    'Airspace entry and exit now run once per successful aircraft snapshot: toast card, entry/exit chime and the optional voice readback all fire.',
+                    'The same pass now also delivers the other live cards (ATIS, traffic, online ATC, queue and emergencies) that depended on it.',
+                ]],
+                ['heading' => 'Logos', 'items' => [
+                    'All 47 published PNGs are embedded in the executable and extracted to the local media cache on first use.',
+                    'The website copy is still preferred when it is available; the embedded copy is the offline and pre-upload fallback, so Imgur 403 responses and a missing server upload no longer leave the aircraft box blank.',
+                ]],
+            ],
+        ],
+
+        [
+            'version' => '8.4.0',
+            'date' => '29 November 2026',
+            'title' => 'GROUND CHARTS, CLEANER ROUTES, SERVER LOGOS',
+            'summary' => 'v8.4.0 puts every field\'s ground chart on the scope, limits route previews to the selected aircraft, makes heading instantaneous and serves airline logos from the site instead of Imgur.',
+            'sections' => [
+                ['heading' => 'Ground charts', 'items' => [
+                    'All 20 published GROUND.svg charts are baked into the native scope as world-space geometry: runways, taxiways, ramps, aprons and buildings.',
+                    'Charts are cached as Direct2D paths, so panning and zooming do not reparse or rasterise artwork.',
+                    'The chart sits under airspace, fixes and traffic, and follows the published ChartOffsets correction.',
+                    'Settings -> Graphics -> Ground Charts turns the layer off without touching the rest of the map.',
+                ]],
+                ['heading' => 'Routes and waypoints', 'items' => [
+                    'Settings -> Alerts & Audio -> Only Selected Aircraft Route limits filed-route previews to the tagged aircraft; turn it off to see every route.',
+                    'Suggested waypoint symbols and labels are smaller (72% symbols, 96 label size), so a filed route no longer covers the scope.',
+                ]],
+                ['heading' => 'Instant heading', 'items' => [
+                    'Aircraft heading now snaps to the feed value; only the position keeps the 900 ms glide, so the nose and speed vector never lag the tag.',
+                ]],
+                ['heading' => 'Server logos', 'items' => [
+                    'All 47 airline logos are hosted under public/assets/airline-logos/ and served by /api/logos.php and airline-logos.json.',
+                    'The native panel reads the server copy, so Imgur 403 responses no longer leave the aircraft box without a logo.',
+                ]],
+            ],
+        ],
+
+        [
+            'version' => '8.3.0',
+            'date' => '29 November 2026',
+            'title' => 'SCOPE FEEL AND WEB PARITY',
+            'summary' => 'v8.3.0 makes the scope feel alive: eased pointer-anchored zoom, drag inertia, hover feedback, a selected-aircraft pulse, animated panels, smooth wheel scrolling, keyboard navigation and altitude-coloured trails.',
+            'sections' => [
+                ['heading' => 'Feel', 'items' => [
+                    'Wheel zoom eases to its target and keeps the world point under the pointer pinned.',
+                    'High-resolution trackpad deltas accumulate instead of being rounded away.',
+                    'Pan drags coast briefly with decaying inertia; a click never flings the chart.',
+                    'Hovering an aircraft draws a cyan ring and lifts its label and leader line.',
+                    'Hover is limited to the scope, so the panel and chat do not leave a stuck highlight.',
+                    'The selected aircraft keeps a restrained pulse while its panel is open.',
+                    'The aircraft panel slides in and scrolls with easing; Settings does the same.',
+                    'Buttons show a pressed state, not just a hover colour.',
+                    'Plus/minus, arrow keys, Home and double-click give keyboard and mouse view control.',
+                    'Ended trails fade for one minute instead of disappearing between polls.',
+                ]],
+                ['heading' => 'Web parity', 'items' => [
+                    'Trail segments use the website altitudeToColor amber-cyan-purple ramp.',
+                    'Ground trail segments are the grey 3/2.5 px dash from main.js.',
+                    'Trails are one screen pixel wide; the selected trail is 1.6 px.',
+                    'Every data-block line uses the CSS 600 weight, not only the callsign.',
+                    'Leader lines use the CSS 0.6 stroke opacity, lifted on hover.',
+                ]],
+            ],
+        ],
+
+        [
+            'version' => '8.2.0.9',
+            'date' => '29 November 2026',
+            'title' => 'TITLE-BAR GEAR OPENS APP SETTINGS',
+            'summary' => 'v8.2.0.9 routes the top-right gear to the docked app settings instead of the legacy APP SETTINGS page, and stops the title-bar drag region from swallowing the click.',
+            'sections' => [['heading' => 'Fix', 'items' => ['The title-bar gear and the bottom-right SETTINGS pill both toggle the docked settings overlay.', 'F9 remains a keyboard shortcut.']]],
+        ],
+
+        [
+            'version' => '8.2.0.8',
+            'date' => '29 November 2026',
+            'title' => 'SETTINGS DOUBLE-TOGGLE AND PANEL CSS',
+            'summary' => 'v8.2.0.8 stops the settings gear from opening and immediately closing, adds F9, and matches the website info overlay: 280 px, 5 px padding, 5 px radius.',
+            'sections' => [['heading' => 'Fixes', 'items' => ['The gear opens on mouse-down and its mouse-up action is suppressed, so settings stay open.', 'F9 toggles settings.', 'Info panel padding and radius follow public/style.css (.overlay: 5 px).']]],
+        ],
+
+        [
+            'version' => '8.2.0.7',
+            'date' => '29 November 2026',
+            'title' => 'PHOTO LEAK FIXED IN INFO PANEL',
+            'summary' => 'v8.2.0.7 clips the reference photo to its box and repaints the panel body below it, so the cover bitmap can no longer tint the whole information card blue. Small placeholder images are skipped.',
+            'sections' => [['heading' => 'Fix', 'items' => ['The aircraft panel body stays dark on every theme; only the photo box may contain an image.']]],
+        ],
+
+        [
+            'version' => '8.2.0.6',
+            'date' => '29 November 2026',
+            'title' => 'DARK INFO PANEL AND WORKING SETTINGS GEAR',
+            'summary' => 'v8.2.0.6 pins the aircraft info overlay to its dark glass plate, forces readable panel text, dims the reference photo, and routes the bottom-right SETTINGS gear directly so the settings panel opens on the first click.',
+            'sections' => [['heading' => 'Fixes', 'items' => ['The aircraft panel no longer inherits a light-blue surface; its plate and cells are explicit dark values on every theme.', 'Panel text and photo are readable over the dark plate.', 'The SETTINGS gear is handled on mouse-down and is excluded from the resize border.']]],
+        ],
+
+        [
+            'version' => '8.2.0.5',
+            'date' => '29 November 2026',
+            'title' => 'SETTINGS AUDIT: EVERY CONTROL BOUND',
+            'summary' => 'v8.2.0.5 is a settings pass: every checkbox, +/- stepper and dropdown in the docked Radar Settings panel is bound to the field the scope reads, so size, fixes, vectors, trails, approach aids, audio and notification changes apply on the next frame.',
+            'sections' => [
+                [
+                    'heading' => 'Radar settings',
+                    'items' => [
+                        'Label and ground label size, ground label range, fix font and fix symbol size now change the live scope immediately.',
+                        'Draw Fixes, Fix Names, Fix Type Tags, Airspace Bounds, Speed Vector, Wind Arrow, Selected Trail, Approach Centerlines and ILS Cones are wired to the renderer.',
+                        'Themes, notification switches and per-event volumes keep their values in the registry across restarts.',
+                    ],
+                ],
+                [
+                    'heading' => 'Build',
+                    'items' => ['Version 8.2.0.5 is a new release, so an installed 8.2.0.4 updates through the normal updater instead of being treated as current.'],
+                ],
+            ],
+        ],
+
+        [
+            'version' => '8.2.0.4',
+            'date' => '29 November 2026',
+            'title' => 'WEBSITE PARITY: PANELS, TOOLTIPS AND LIVE CONTROLS',
+            'summary' => 'v8.2.0.4 closes the step-five parity pass against the published website source: the aircraft panel uses the site 12 px radius token, the scope bar stays readable down to 1100 px, tooltips and toast stacking follow the CSS, and controls that were previously decorative now perform real actions.',
+            'sections' => [
+                [
+                    'heading' => 'Aircraft panel and surfaces',
+                    'items' => [
+                        'The aircraft information panel now uses the website --radius-md value of 12 px, with the same 14 px padding, 2 px top accent, cell separators and callsign colours.',
+                        'Panel plates follow the website surfaces: transparent, gold-transparent, cyan and gold, while headings and data stay on the global theme instead of switching with the panel.',
+                        'Scope text keeps its outline on transparent plates, so callsigns, altitudes and types stay legible over coastlines and range rings.',
+                    ],
+                ],
+                [
+                    'heading' => 'Chrome and responsive layout',
+                    'items' => [
+                        'The top bar and scope bar are themed through the same palette as every other page, with clickable A, C, ATC and ISS readouts and a tooltip for each control.',
+                        'The scope bar switches to its compact layout at 1520 px instead of 1440 px, so labels and readouts no longer collide between 1100 and 1519 px.',
+                        'Right-side readouts follow the window width, the account card stays usable in a narrow window, and toasts cap at 320 px with an 8 px radius and a 4 px left accent.',
+                    ],
+                ],
+                [
+                    'heading' => 'Controls that now work',
+                    'items' => [
+                        'The notepad is real and persistent: it is stored in the registry with the rest of the preferences instead of disappearing with the session.',
+                        'Centre mode can divert or regenerate traffic, stats rows open their pages, board rows select the flight and each toast can be closed by its own index.',
+                        'Keyboard parity with the site: Ctrl+F search, Ctrl+N notepad, Ctrl+G guide, Ctrl+L account, Ctrl+M mute, Enter to run a search, and Esc with the same priority order.',
+                    ],
+                ],
+                [
+                    'heading' => 'Stability and parity limits',
+                    'items' => [
+                        'Direct2D device loss releases the render target together with its brushes, bitmaps and logo cache, and null bitmaps or logos are guarded before every draw.',
+                        'The desktop source contains no TODO, FIXME, placeholder or stub. The only compiler warnings left come from vendored Windows and rapidjson headers.',
+                        'Known limits carried openly: the SVG chart gallery, the full vector drawing tool, flight-strip drag reordering and CSS backdrop blur are not reproduced in Direct2D.',
+                        'The version is 8.2.0.4. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '8.2.0.3',
+            'date' => '28 November 2026',
+            'title' => 'FULL NATIVE PORT + READABLE SCOPE',
+            'summary' => 'v8.2.0.3 ships the complete native port: the vector chart, fixes, airspace sectors, approach aids, route previews, wind, three-line data blocks and the full settings surface, not the reduced scope from the earlier build. It also makes every radar label use the clean instrument face instead of the gold display serif, and brings the website vector-to-point HDG tool to the Windows app.',
+            'sections' => [
+                [
+                    'heading' => 'The complete scope is back',
+                    'items' => [
+                        'The Windows app now carries the full port that was built against this exact website source: coast, boundaries, boundary labels and minimum-altitude sectors from the published SVGs, all 143 fixes, airport and runway geometry, approach centrelines and ILS cones.',
+                        'Aircraft are drawn with the website planforms and the same trail, speed-vector, wind-arrow, route-preview and three-line data-block rules. Callsign colour, filed callsign preference, label sizes and every Radar Aids setting come from the same values as the browser.',
+                        'The installer now ships ATC24Uninstaller.exe and registers it with Apps & features; the earlier package did not contain the full native app.',
+                    ],
+                ],
+                [
+                    'heading' => 'Scope typography',
+                    'items' => [
+                        'Aircraft data blocks, fixes, airport and range labels, chart lettering, route previews and the replay readout now use the same IBM Plex Mono / Consolas instrument face on the website and in the desktop app.',
+                        'The gold theme still uses Cormorant for panels, headings and prose, but no longer for anything drawn on the scope. Data blocks keep their halo and gain a heavier weight; the wind-arrow caption is mono as well.',
+                    ],
+                ],
+                [
+                    'heading' => 'HDG vector-to-point',
+                    'items' => [
+                        'The website HDG button now has a native equivalent: select an aircraft, arm HDG under the search box, then click the scope. The dashed line, aim dot and HDG LEFT/RIGHT 000 degrees 0.0 NM readout follow the live aircraft position.',
+                        'The readout uses the clean mono face with a halo and flips to the other side of the aim point near the right edge instead of running off the scope. Web and desktop apply the same shortest-turn rule: within 4 degrees no LEFT/RIGHT is printed.',
+                        'The version is 8.2.0.3. Existing installations update through the normal delta updater.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '8.2.0.2',
+            'date' => '28 November 2026',
+            'title' => 'WINDOWS UNINSTALLER',
+            'summary' => 'v8.2.0.2 adds ATC24Uninstaller.exe. Windows Apps & features now opens a native uninstaller that closes the app and its background updater, removes the shortcuts, the atc24radar:// protocol, the startup entry, the Add/Remove Programs registration and the program folder, while keeping your settings and saved sign-in for a later reinstall. It ships in the install folder and arrives through the normal delta updater.',
+            'sections' => [
+                [
+                    'heading' => 'One uninstaller, no leftover registration',
+                    'items' => [
+                        'ATC24Uninstaller.exe is installed beside ATC24Radar.exe and is registered as the app\'s uninstall command in Settings > Apps and in Programs and Features.',
+                        'It shows the exact install location first and asks for confirmation. On approval it closes ATC24 Radar and ATC24RadarUpdater.exe before touching a file.',
+                        'The atc24radar:// protocol, the ATC24RadarUpdater startup entry, the Add/Remove Programs key and the desktop, Start Menu and public desktop shortcuts are removed. The program folder is deleted after the uninstaller exits, so its own image cannot block removal.',
+                    ],
+                ],
+                [
+                    'heading' => 'What stays',
+                    'items' => [
+                        'Settings, the saved session and local data in %LOCALAPPDATA%\\ATC24 Radar stay in place, so a later install keeps your sign-in and preferences.',
+                        'ATC24Uninstaller.exe also accepts --quiet for managed removal. The installer and updater register it automatically, and existing 8.2.0.1 installations receive it through the normal delta update.',
+                        'The version is 8.2.0.2.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '8.2.0.1',
+            'date' => '28 November 2026',
+            'title' => 'FULL NATIVE PORT + 30 SECOND UPDATES',
+            'summary' => 'v8.2.0.1 closes the gap between the browser radar and the Windows app. The scope is drawn entirely from the website vector data, data blocks use the web layout and colours, and queue, ATC claims, ATIS letters and airspace entry/exit now raise toasts, chimes, speech and Discord Rich Presence. Settings gains every website section. The updater checks every 30 seconds, and the installer asks before reinstalling over an existing copy while keeping its settings and sign-in.',
+            'sections' => [
+                [
+                    'heading' => 'A vector radar, not a picture of one',
+                    'items' => [
+                        'Coastline, sector boundaries, boundary labels, minimum-altitude sectors and all 143 fixes are generated from the same SVG and JavaScript sources the website serves, then drawn as vectors. The old raster world map is gone.',
+                        'Aircraft are drawn with the real planforms from the web shape library: 63 shapes, 758 polygons and 9,215 points, mapped through the same 102 model rules.',
+                        'Range rings, trail colours, speed vectors, wind arrows, approach centrelines and selected-aircraft highlighting use the website palette, including the gold theme.',
+                    ],
+                ],
+                [
+                    'heading' => 'Data blocks and callsigns match the web',
+                    'items' => [
+                        'Each tag is the same three-line block the browser draws: callsign, then altitude with climb/descent arrows and ground speed, then heading and aircraft type. Font sizes, offsets, halo, connector and the left flip near the right edge are ported.',
+                        'Callsign colour follows the flight rules: white by default, blue for departures, yellow for arrivals and green for VFR. Emergency aircraft flash red and white and show EM.',
+                        'Settings can show the filed callsign or the raw feed key, matching the website preference.',
+                    ],
+                ],
+                [
+                    'heading' => 'Queue, RPC and live notifications',
+                    'items' => [
+                        'Position is refreshed every five seconds, so joining a queue or claiming an ATC station appears in the app and on the Discord profile within seconds instead of half a minute.',
+                        'Rich Presence now has a public fallback application id, so installs whose install.json predates the field, and portable builds, still publish Controlling, Queued and scope states.',
+                        'Queue changes, ATC claim/release, ATIS letter changes and airspace entry/exit raise the same in-app toast, chime and Windows speech alert. The ATIS letter is read aloud with its text.',
+                        'Airspace entry and exit use a polygon cast from the published boundary lines around the open field, matching the website approach, with a configurable range cap.',
+                    ],
+                ],
+                [
+                    'heading' => 'Settings parity and release plumbing',
+                    'items' => [
+                        'Settings now has Operations, Sizes, Waypoints / Fixes, Graphics, Radar Aids, Alerts & Audio, Updates and Web & Account sections, with the same toggles and steppers and persistence per Windows account.',
+                        'The updater polls every 30 seconds and still never installs without a click. The installer detects an existing ATC24 Radar installation and asks for confirmation before reinstalling; settings, sign-in and data are preserved.',
+                        'The coast, boundary, ring and favicon SVGs are installed beside the executable in Program Files (x86), so the open-source cartography is present on the user computer as well as in the repository.',
+                        'The version is 8.2.0.1. Existing 8.2.0 and 8.1.0 installations update through the normal delta updater.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '8.2.0',
+            'date' => '28 November 2026',
+            'title' => 'SIGN-IN CLARITY + UPDATE CONTROL',
+            'summary' => 'v8.2.0 rebuilds the Windows sign-in card so the brand, headline and help text no longer overlap, and gives the desktop app a Settings tab with explicit update control. The background updater checks once a minute, downloads only when the controller allows it, and never installs without a click. Gold transparent stays the Suggested theme; the other theme choices are unchanged.',
+            'sections' => [
+                [
+                    'heading' => 'A sign-in card that reads cleanly',
+                    'items' => [
+                        'The Segoe Print headline that printed over its own subtitle is gone. One Georgia display line, a measured gap and a quiet body line now give the logo, heading and help text their own bands at every supported window size, from 1100 x 700 up.',
+                        'The waiting state has a progress ring and a two-line browser instruction, so OPEN AGAIN, COPY LINK and CANCEL sit below it instead of colliding with the copy.',
+                        'The legal note and the web-radar link sit under a hairline rule with real bottom padding. The faint scope rings behind the card gained a cardinal crosshair, and the card itself got a softer edge and a wider shadow.',
+                    ],
+                ],
+                [
+                    'heading' => 'Settings owns the update controls',
+                    'items' => [
+                        'A tenth tab, SETTINGS, keeps the desktop-only choices in English: installed version, current update state, CHECK NOW, DOWNLOAD NOW, INSTALL UPDATE and the background-download switch.',
+                        'Download updates in the background is off by default. When it is on, a new build downloads silently into the per-user staging folder; installing still needs INSTALL UPDATE and, on a Program Files install, the normal Windows administrator prompt.',
+                        'The updater checks once a minute and never opens a window for an automatic check. A downloaded build produces no banner or top-bar badge; it waits until the controller opens Settings. The installer re-hashes every staged file before replacing anything, and a same-version rebuild is never offered as an update.',
+                    ],
+                ],
+                [
+                    'heading' => 'Kept from 8.1.0',
+                    'items' => [
+                        'Gold transparent remains the Suggested theme, with Gold, Full dark, Transparent and Cyan black still selectable. Split view, its divider and the selected theme are still remembered per Windows account.',
+                        'Browser verification still falls back through Chrome and Edge before COPY LINK is offered. The native aircraft card still reads airspeed, wind and the filed level from the same feed as the web radar.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release path',
+                    'items' => [
+                        'The website, desktop binaries and manifests read v8.2.0. Existing 8.1.0 installs update through the normal delta updater and keep their settings, signed-in session and account data.',
+                        'The 8.1.0 payload remains in the release archive so a delayed install can still complete. No web endpoint, response shape, account gate or security check was removed.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '8.1.0',
+            'date' => '28 November 2026',
+            'title' => 'GOLD CONSOLE UPDATE',
+            'summary' => 'v8.1.0 gives ATC24 Radar its gold identity. Gold transparent is now the Suggested look: a warm gold accent, clear panels over the live scope and the same Cormorant / Caveat type on the website and in the Windows app. Gold, Full dark, Transparent and Cyan black remain available per surface. Split view is persisted across launches, the native aircraft card carries the same live fields as the web panel, and browser sign-in now copies the link before launch and falls back through ShellExecute, Chrome, Edge, the URL handler and cmd start, so the verification page always opens or is one paste away.',
+            'sections' => [
+                [
+                    'heading' => 'Gold is the new Suggested look',
+                    'items' => [
+                        'Settings -> Suggested now applies Gold transparent to all five surfaces: map, aircraft panel, chat, ARR/DEP boards and notifications. It is the suggested default for a browser with no saved radar theme, and an existing saved choice is never overwritten until the controller presses SUGGESTED.',
+                        'Two new Radar Modes are available: Gold (the solid warm console) and Gold transparent (the gold accent over clear glass panels). Full dark, Transparent and Cyan black are unchanged, and every mode can still be mixed per surface in Advanced.',
+                        'The gold palette is built from old gold #d4af37, pale gold #f0d78c and warm ink surfaces. Borders, focus rings, active tabs, rings, boards and chat are all part of the same family rather than a tinted copy of the violet theme.',
+                        'Selected airspace boundaries in the live scope and Centre Mode now use the active accent, so Gold and Gold transparent paint the sector gold instead of leaving the old violet behind.',
+                    ],
+                ],
+                [
+                    'heading' => 'Gold type and the original logo',
+                    'items' => [
+                        'Gold surfaces use Cormorant Garamond for headings, labels, buttons and prose, with Caveat reserved for the brand and the largest display lines. The old IBM Plex faces remain on Full dark, Transparent and Cyan black.',
+                        'The original transparent ATC24 Radar logo - the radar badge plus the ATC24 | Radar wordmark - is restored on the radar, sign-in, verification, account, status, legal, download and desktop approval pages. The old four-point star / emoji is gone; no page loads it as a text glyph.',
+                        'The Windows client embeds the same transparent logo as an executable resource, so the app, installer and updater show the real mark without an adjacent file. Gold surfaces keep Georgia for UI copy and Segoe Print only for the brand-adjacent display text.',
+                    ],
+                ],
+                [
+                    'heading' => 'Split view that remembers',
+                    'items' => [
+                        'The split-view divider ratio, the open/closed split state and the selected theme are written to the current Windows account on every change and restored on the next launch.',
+                        'The split toggle now says FULL RADAR while a pane is open and SPLIT VIEW while the radar is full-width. The signed-out hint no longer overlaps the ACCOUNT tab at the minimum window size.',
+                        'Settings -> Account now includes an Appearance section with all five radar themes, the Suggested note and the current selection. No registry value, saved session or account data is reset by the update.',
+                    ],
+                ],
+                [
+                    'heading' => 'Same live fields as the web radar',
+                    'items' => [
+                        'The native aircraft card now shows altitude, airspeed, ground speed, heading, wind, flight status, filed level, departure/arrival and the full filed route from the same data.php snapshot the browser reads.',
+                        'Ground state uses the same isOnGround/isTaxiing pair, emergency state uses the same isEmergencyOccuring marker, and the trail uses the server’s full-flight trail store. The client no longer invents a ground speed from airspeed when the feed reports zero.',
+                        'ATIS, controller positions, board, replay, status, flight planner records and Discord presence still read the existing web endpoints with the existing account gates.',
+                    ],
+                ],
+                [
+                    'heading' => 'Browser verification is harder to miss',
+                    'items' => [
+                        'Sign-in copies the one-time URL before launch, opens the device approval page with ShellExecuteEx, then tries ShellExecute and the installed Chrome and Edge executables, then the Windows URL protocol handler and finally cmd start. This is the same /desktop-auth flow, not a second login.',
+                        'A failed /api/v24/auth.php start now releases the waiting card and shows the actual server error. Before 8.1 a failed start left the card stuck on "Waiting for your browser" even though no browser request had been made; that state bug is fixed.',
+                        'Sign-in storage now falls back to a rollback journal when a shared host cannot create SQLite WAL files, upgrades an older desktop_auth table column by column, and returns JSON storage_unavailable instead of a host-branded HTML 503. That keeps the app able to show the real problem while the operator fixes the database permissions.',
+                        'If every browser launch fails, the sign-in URL is already on the clipboard and the app says so. The waiting screen also has a COPY LINK button, so verification can be completed by pasting the link into any browser.',
+                        'The approval page keeps the normal /verify and /verify-email gates. A device cannot approve an account the website would not let into the radar, and no password is ever sent to the app.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release and upgrade path',
+                    'items' => [
+                        'The website, desktop binaries and manifests read v8.1.0. Existing 8.0.0 and 8.0.1 installs update through the normal delta updater and keep their settings, sessions and account data.',
+                        'The v8.0.1 payload stays in the release archive so a delayed install can still complete; the live update feed points at v8.1.0. No web endpoint, response shape or security gate was removed.',
+                        'The GitHub source copy uses the same build, with secrets, databases, logs, cache, local binaries and archives excluded. README.md and DEVELOPMENT.md describe the public setup instead.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '8.0.1',
+            'date' => '28 November 2026',
+            'title' => 'ACCOUNT + QUEUE UPDATE',
+            'summary' => 'v8.0.1 makes the desktop hand-off and the account lifecycle clearer. The Windows app now opens the browser verification page through Chrome, Edge or the default browser with a real fallback, the native flight planner builds and validates the same ATC24 command as the website, Discord Rich Presence shows Queued in IBCC at ATC24 while waiting for a seat, transactional email has a sharper account-first design, and /account gives every signed-in controller a place to manage email preferences and browser sessions.',
+            'sections' => [
+                [
+                    'heading' => 'Sign in where you already are',
+                    'items' => [
+                        'Sign in opens /desktop-auth in the default browser; if that association fails, the app tries Chrome and Edge directly before showing an actionable error. The approval page still uses the normal Discord session and the same revocable 30-day device handoff.',
+                        'If the account is not verified yet, the browser continues to the normal /verify and /verify-email gates before returning to device approval. No verification step is skipped and no password is sent to the app.',
+                    ],
+                ],
+                [
+                    'heading' => 'A native flight planner that files the same command',
+                    'items' => [
+                        'The PLANNER pane now carries in-game callsign, flight-plan callsign, Roblox name, aircraft, IFR/VFR, flight level, departure and arrival airports, runways and the real Fixes table. Route waypoints are searched from the project records; nothing is invented.',
+                        'Validation uses the same required fields and real airport/runway/fix records as the web planner. COPY FLIGHT PLAN produces the exact /createflightplan command with the documented field order and route tokens.',
+                        'The website planner remains the full map and live navigation workspace; the native pane now does the filing work instead of calling itself a scratchpad.',
+                    ],
+                ],
+                [
+                    'heading' => 'Queue-aware Discord presence',
+                    'items' => [
+                        'When the signed-in account is waiting in an ATC24 queue and does not hold a seat, Rich Presence reads Queued in IBCC at ATC24 (or the actual airport code) instead of a generic desktop message.',
+                        'Holding a seat still shows Controlling <position> at ATC24. The DOWNLOAD ATC24 APP button and the application icon remain unchanged.',
+                    ],
+                ],
+                [
+                    'heading' => 'Account and email',
+                    'items' => [
+                        'New signed-in /account page: identity and linked Roblox name, email verification state, notification preference, member dates, and every active browser session. You can sign out other browsers or sign out everywhere with a CSRF-protected action.',
+                        'The account page is linked from the radar settings and from transactional mail. Signing out browsers does not close the Windows app\'s separate device session.',
+                        'Verification, queue, ATC-active and ATC-lost emails now share a clearer account-first layout with a numbered next-step block, a direct Manage account link and a real plain-text alternative. Queue subjects include the place in line.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release notes',
+                    'items' => [
+                        'The build badge, desktop binaries, manifests and web version read v8.0.1. Existing 8.0.0 installs update through the normal delta updater; no settings or account data are reset.',
+                        'The desktop endpoints remain additive. No existing web endpoint, response shape or security gate was removed.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '8.0.0',
+            'date' => '28 November 2026',
+            'title' => 'HUGE UPDATE',
+            'summary' => 'ATC24 Radar is now a real Windows application as well as a website. The new native scope renders with Direct2D instead of a browser engine, opens RADAR and ATIS as two resizable panes, signs in through the website with a one-time PKCE handoff, mirrors the public status feed, and updates itself by downloading only the files that changed. A single ATC24RadarInstaller.exe fetches its own design and the latest payload from the site, installs to Program Files (x86), offers a desktop shortcut, and leaves ATC24RadarUpdater running in the background.',
+            'sections' => [
+                [
+                    'heading' => 'A native Windows scope',
+                    'items' => [
+                        'ATC24Radar.exe is a Direct2D/DirectWrite application for Windows 10 and 11 x64. It does not embed WebView2, Chromium or any browser control: the scope, panels, lists and dialogs are drawn natively, and the web page source is never shipped inside the EXE.',
+                        'The workspace keeps the live radar on the left and a second pane on the right. The divider can be dragged, so a controller can widen the scope and shrink ATIS, or give the board, approaches, replay, status, guide or account page the larger half.',
+                        'Radar traffic, trails, altitude colouring, airport selection, range rings, search, selecting an aircraft and the emergency state all come from the same data.php feed the browser uses. ATIS reads atis-list.php, the board reads airport-flights.php, replay reads api-replay.php and status reads the public status feed.',
+                        'The top bar carries the connection state, UTC clock, signed-in controller and an update badge. The bottom strip shows aircraft and controller counts, the active Discord presence and the client version.',
+                    ],
+                ],
+                [
+                    'heading' => 'Sign-in that never touches your password',
+                    'items' => [
+                        'The app creates a 32-byte verifier and sends only its SHA-256 challenge to /api/v24/auth.php. Your default browser opens /desktop-auth, the normal Discord session is checked, and the device is approved explicitly.',
+                        'The browser returns to atc24radar:// with a single-use code. The app exchanges that code plus the verifier for its own revocable 30-day session; the verifier never leaves the PC. If the custom protocol is blocked, the app polls the same authorization instead.',
+                        'The session token is encrypted with Windows DPAPI, never written to logs, never placed in a URL and can be revoked from the app. A 401 from any endpoint returns the app to the sign-in screen instead of showing stale traffic.',
+                        'Verification, email confirmation and the current Terms revision are still enforced server-side. A device cannot skip a gate the website requires.',
+                    ],
+                ],
+                [
+                    'heading' => 'Installer, updater and shortcuts',
+                    'items' => [
+                        'ATC24RadarInstaller.exe is one file. It calls /api/v24/installer.php for its own colours and English copy, the logo, the release manifest and the application files, so there is no skin folder beside it and no design asset to lose.',
+                        'Every downloaded file is checked against the SHA-256 in the manifest before it is moved into place. The installer registers the atc24radar:// protocol, writes an uninstall entry, creates Start menu shortcuts and asks at the end whether to create a Desktop shortcut.',
+                        'ATC24RadarUpdater.exe starts with the app, checks /api/v24/update.php once a minute and hashes the installed files locally. Only differing files are downloaded. The user can update now, postpone, or close the app and update.',
+                        'The installer and updater refuse paths outside the chosen application directory and never execute a file they have not verified.',
+                    ],
+                ],
+                [
+                    'heading' => 'Discord Rich Presence and status parity',
+                    'items' => [
+                        'The app uses the latest official discord-rpc C++ library over Discord IPC. Its presence reads ATC24 Radar, shows the controller position (for example Controlling IBCC at ATC24), carries the ATC24 Radar logo asset and offers the DOWNLOAD ATC24 APP button linking to /download/latest-version.',
+                        'The public status summary is the same feed the website renders. Maintenance, an open incident or the API overloaded message appears in the app with the same wording and tone as the status page, and clears when the server recovers.',
+                        'The web download page lists the current build and the full release archive, with the installer, requirements and the direct latest-version link.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release and compatibility',
+                    'items' => [
+                        'The build badge reads v8.0.0. The web radar, planner, ATIS board, replay, status site and admin panel keep their existing endpoints, signatures, rate limits and data shapes.',
+                        'The desktop endpoints are additive: /api/v24/installer.php, /api/v24/update.php, /api/v24/auth.php and /api/v24/status.php. None of them changes an existing response.',
+                        'The installer is distributed without an Authenticode certificate, so Windows SmartScreen may ask for confirmation on first run. A code-signing certificate can be attached to the same build without changing the payload format.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '7.0.4',
+            'date' => '24 November 2026',
+            'title' => 'Replay becomes a permanent, full-scope record',
+            'summary' => 'The replay panel now builds the same aircraft card as the live radar - callsign, type, photo, route, flight-plan summary, instrument grid and altitude history - and the map draws every other aircraft recorded in the same second. Share links use the callsign ATC filed, and recordings are no longer deleted: a flight stays in the archive after landing.',
+            'sections' => [
+                [
+                    'heading' => 'A panel that matches the live radar',
+                    'items' => [
+                        'The card is built from the same blocks as the index.php aircraft panel: the cyan callsign header with the type badge and airline, the pilot line, the departure/arrival boxes with airport names, and the reference photo of the type.',
+                        'FILED FLIGHT PLAN now shows the filed route, rules, cruise level, status, ETA and pilot. A flight with no plan says so once instead of leaving the block blank.',
+                        'The instrument grid carries altitude, heading, airspeed, groundspeed, vertical speed and the aircraft-reported wind. A compact altitude-history sparkline covers the part of the flight already played.',
+                        'The straight-line DEP to ARR progress bar uses the same airport positions as the live panel, and its ETA is computed from the recorded second, not from today.',
+                    ],
+                ],
+                [
+                    'heading' => 'The whole scope at that second',
+                    'items' => [
+                        'Every other aircraft recorded at the same second is drawn around the replay aircraft in a cooler symbol, with its filed callsign and altitude. This is the context a troll report or an odd flight needs.',
+                        'The panel lists the nearest ten aircraft with distance and bearing from the replay aircraft. Click a row to highlight that aircraft on the map; click again to clear it.',
+                        'The snapshot ages honestly: when it is more than twenty recorded seconds from the replay clock the ghosts are hidden rather than drawn where those aircraft no longer were. Pause or slow the replay to inspect a second closely.',
+                    ],
+                ],
+                [
+                    'heading' => 'Permanent archive and filed-callsign shares',
+                    'items' => [
+                        'The seven-day window and the one-in-ten thinning are gone. No sample is deleted when a flight ends; the archive keeps every recorded second permanently.',
+                        'Share buttons in the archive list and in the replay bar copy a link with the callsign ATC filed. The archive resolves that callsign back to the in-game recording key, so old in-game links keep opening the same flight.',
+                        'Archive search and Recent now cover the whole archive instead of the last week.',
+                    ],
+                ],
+                [
+                    'heading' => 'Privacy, storage and compatibility',
+                    'items' => [
+                        'The Privacy Policy now states that replay samples form a permanent archive. The consent revision is 2026-11-24, so every account confirms the updated policy once.',
+                        'The archive grows by one row per aircraft per recorded second. flight_tracks gains route, rules, level, speed and fpm; the existing migration adds them automatically without rewriting a row.',
+                        'No endpoint, response field or security rule was removed. Old recordings without the new columns show a dash for airspeed and vertical speed rather than a false zero. The build badge reads v7.0.4.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '7.0.3',
+            'date' => '22 November 2026',
+            'title' => 'Replay labels the flight with the callsign ATC filed',
+            'summary' => 'When an aircraft has a filed flight plan, replay now shows the plan\u2019s own callsign instead of the game\u2019s display name - in the archive list, on the map label and in the aircraft panel. Each recorded second carries the filed callsign, so a plan written after the flight was already being recorded appears on the whole track as soon as the next sample lands. Search also matches the filed callsign. Archive keys, share links and Locate live still use the in-game callsign, so nothing that already worked breaks.',
+            'sections' => [
+                [
+                    'heading' => 'What replay shows now',
+                    'items' => [
+                        'A flight with a plan is listed as its plan callsign, for example DLH-6700, with the in-game name (Lifthansa-6715) kept as a small note so a controller can still recognise the aircraft. A flight without a plan keeps its in-game callsign exactly as before.',
+                        'The replay panel title and the label beside the aircraft use the filed callsign too. The aircraft photo lookup also prefers that callsign\u2019s airline prefix.',
+                        'Searching the archive by plan callsign finds the recording: DLH-6700 and DLH both reach a flight whose live key is Lifthansa-6715.',
+                    ],
+                ],
+                [
+                    'heading' => 'When the plan is written',
+                    'items' => [
+                        'The recorder sends the filed callsign with every one-second sample. If a pilot files or re-files a plan while the flight is already being recorded, the newest non-empty callsign becomes the label for that recorded flight - there is no need to restart the replay or re-record the flight.',
+                        'Older rows written before this release have no stored plan callsign; they fall back to the in-game name. No existing recording is deleted or rewritten.',
+                    ],
+                ],
+                [
+                    'heading' => 'What did not change',
+                    'items' => [
+                        'The archive still keys every sample, session and share link by the in-game callsign. Two flights that filed the same plan callsign stay separate recordings.',
+                        'No endpoint, response field or retention rule was removed. The database gains one nullable-in-practice column, fpl_callsign, added automatically on the next request.',
+                        'The build badge reads v7.0.3; the version still comes from inc/version.php.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '7.0.2.2',
+            'date' => '22 November 2026',
+            'title' => 'International access audit: IPv6 /64 budgets and verified edge ranges',
+            'summary' => 'Requests from other countries were audited end to end: the real client address behind Cloudflare, IPv6, time zones, latency, VPN/CGNAT sharing and session binding. The trusted Cloudflare list matches the official 22 ranges exactly, IPv6 is now budgeted and banned per /64 instead of per rotating address, and live replay samples carry the server\u2019s own time so a wrong device clock cannot split a track. No country is blocked and no endpoint changed.',
+            'sections' => [
+                [
+                    'heading' => 'How a request from another country is handled',
+                    'items' => [
+                        'Cloudflare reaches the origin from one of its 22 published ranges (15 IPv4, 7 IPv6). CF-Connecting-IP is read only when the socket peer is in that list, so a direct visitor cannot choose its own rate-limit bucket; a forwarded chain is walked from the right and private or proxy addresses are skipped.',
+                        'The list was compared with Cloudflare\u2019s official list and API on 22 November 2026 and matches exactly. It is compiled in rather than fetched at request time, so DNS or the Cloudflare API being unreachable never changes who a visitor is; an operator can extend or disable it with ATASOFT_TRUST_CLOUDFLARE and ATASOFT_TRUSTED_PROXIES.',
+                        'IPv6 budgets, violation counters and bans are now counted per /64. A residential or mobile ISP gives a customer a whole /64 and rotates the interface identifier, so per-address limits could be reset - and bans dodged - by changing the last 64 bits. IPv4 stays per address.',
+                    ],
+                ],
+                [
+                    'heading' => 'Time, latency and sessions',
+                    'items' => [
+                        'Every stored time is a server epoch and every displayed archive/status time is UTC with a Z suffix, so a visitor in any time zone reads the same instant. Live replay samples are now stamped by the server: a device clock minutes off can no longer store a second shifted copy of the same flight.',
+                        'A session is not tied to an IP address or user agent, so travelling, changing network or using a VPN does not sign a controller out; the address is stored only as a pseudonym for diagnostics.',
+                        'One radar tab sends about 5.3 requests a second. Even at a 600 ms round trip (roughly the far side of the world) that is about 3.2 requests in flight, inside the browser\u2019s six-connection limit per host; the origin firewall adds about 0.52 ms per request, independent of distance.',
+                        'No country is blocked: the gate has no geo rule and does not read CF-IPCountry. Households, offices, mobile CGNAT and VPN exits are budgeted per signed-in session, with a 7,200 requests/minute per-IP ceiling as the flood backstop.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release and the rest of the radar',
+                    'items' => [
+                        'The build badge reads v7.0.2.2; the version still comes from inc/version.php.',
+                        'No endpoint, response shape, signature rule, size gate or auth rule changed. Live traffic, replay playback, charts, alerts, ATIS, emergency handling, maintenance mode, the status site and the admin panel are otherwise untouched.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '7.0.2.1',
+            'date' => '22 November 2026',
+            'title' => 'WAF audit: budgets measured from the radar’s real traffic',
+            'summary' => 'Every request the radar makes was inventoried and timed: one open scope is about 318 requests a minute, and the follow-flight and sky-art pages were polling the one-second feed four times a second. The origin firewall is now sized from those measurements with headroom for eight tabs, and the two auxiliary pages poll at the feed’s own one-second resolution. No visible behaviour or security rule changed.',
+            'sections' => [
+                [
+                    'heading' => 'What the audit measured',
+                    'items' => [
+                        'One radar tab: data.php and the ATIS letter once a second, the replay recorder once a second, chat twice every two seconds, player state every three seconds, the flight board every four, tracking every six, controllers every eight, filed departures/arrivals every ten, status every twenty, logos and aircraft images once a minute. Total: about 318 requests a minute.',
+                        'Only one tab per browser records, so N tabs cost N × 318 − (N − 1) × 60: two tabs 576, four 1,092, eight 2,124 requests a minute.',
+                        'The follow-flight and sky-art pages polled data.php at 250 ms = 240 requests a minute each, while data.php answers from a one-second cache. Three quarters of those requests could never return a newer sample.',
+                        'The origin gate costs about 0.52 ms per request on the test host, almost all of it the two counter files; one radar tab therefore adds roughly 165 ms of firewall work a minute.',
+                    ],
+                ],
+                [
+                    'heading' => 'What changed',
+                    'items' => [
+                        'The per-session radar budget is now 3,600 requests a minute (was 1,800), enough for eight tabs plus a follow page and a sky-art page (about 2,244) with room to spare.',
+                        'The per-IP flood ceiling is now 7,200 requests a minute (was 3,600), so several controllers behind one household, office or CGNAT are not merged into one budget.',
+                        'The form-write budget is now 1,200 requests a minute (was 600). JSON API posts are still charged once, to the radar budget only.',
+                        'Follow-flight and sky-art now poll the feed once a second, matching the feed cache. The aircraft and guidance still update every 100 ms between samples, so nothing on screen becomes choppy.',
+                        'The ban rules are unchanged from 7.0.2: twenty refusals in 15 minutes, and a radar/polling refusal is never counted as abuse.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release and the rest of the radar',
+                    'items' => [
+                        'The build badge reads v7.0.2.1; the version still comes from inc/version.php.',
+                        'No endpoint, response shape, signature rule, size gate or auth rule changed. Live traffic, replay recordings, charts, alerts, ATIS, emergency handling, maintenance mode, the status site and the admin panel are otherwise untouched.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '7.0.2',
+            'date' => '22 November 2026',
+            'title' => 'WAF hotfix: the radar can no longer rate-limit itself',
+            'summary' => 'The origin firewall now budgets the radar as the 1 Hz client it is. A single open scope polls aircraft data once a second and the replay recorder posts once a second; the previous per-IP budgets counted that normal traffic as an attack and turned five refusals into a five-minute ban, which is what left the scope on STALE / RECONNECTING. Limits are now per signed-in session for the app endpoints, a polling budget notice can never ban a controller, and ban state from the old engine cannot survive the update.',
+            'sections' => [
+                [
+                    'heading' => 'What was wrong',
+                    'items' => [
+                        'The origin gate allowed 240 API requests a minute per IP and 40 writes a minute per IP. One radar tab sends about 60 data.php polls and 60 replay-recorder posts a minute, so the app tripped its own firewall within a minute.',
+                        'Every refusal raised a violation counter, and five in 15 minutes became a five-minute ban for the whole address. That is why the radar kept switching between STALE and RECONNECTING and showed the WAF “Request blocked” page instead of aircraft.',
+                        'The write budget was charged again on the same JSON POST, so the recorder alone could exhaust it even with a generous API budget.',
+                    ],
+                ],
+                [
+                    'heading' => 'The fixed engine',
+                    'items' => [
+                        'Radar endpoints are budgeted per signed-in session (a keyed hash of the session cookie), not per public address, so several controllers behind one household, office or CGNAT are no longer merged into one budget. Signed-out requests fall back to the address budget.',
+                        'Defaults are 1,800 requests a minute per session on the app’s JSON endpoints, 600 form writes a minute per session, 30 login/consent/admin requests a minute per IP, and a 3,600 requests a minute per-IP flood ceiling. JSON POSTs are charged once, not to both budgets.',
+                        'Twenty refusals in 15 minutes are needed for a ban, and only auth, write or global refusals count. A radar/polling budget notice is never treated as abuse.',
+                        'Ban files and violation counters are keyed by the WAF engine version, so a corrected deploy starts clean and does not inherit a ban written by the old limits.',
+                        'The Cloudflare rate-limit template is raised to match: 1,800/min API, 600/min writes and 3,600/min dynamic requests per IP.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release and the rest of the radar',
+                    'items' => [
+                        'The build badge reads v7.0.2; the version still comes from inc/version.php.',
+                        'No endpoint, response shape or security check changed. The signature rules, size gates, auth budgets and allowlist behaviour are the same; live traffic, replay recordings, charts, alerts, ATIS, emergency handling, maintenance mode, the status site and the admin panel are otherwise untouched.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '7.0.1',
+            'date' => '22 November 2026',
+            'title' => 'Performance optimization and higher concurrency',
+            'summary' => 'ATASOFT ATC24Radar API 7.0.1 reduces the work done by every request: application authorization and rate limits use a shared in-memory cache where APCu is available, SQLite accounting is batched, and SSE clients share one prepared snapshot and encoded frame instead of rebuilding them per connection. Existing endpoints, response shapes, security checks and rate rules are unchanged.',
+            'sections' => [
+                [
+                    'heading' => 'Performance update',
+                    'items' => [
+                        'Improved in-memory caching.',
+                        'Optimized SQLite database operations.',
+                        'Reduced unnecessary database queries.',
+                        'Improved SSE resource management.',
+                        'RAM-based shared snapshots.',
+                        'Batched request statistics.',
+                        'Improved concurrent request handling.',
+                        'Reduced CPU and memory overhead.',
+                        'Improved server stability.',
+                    ],
+                ],
+                [
+                    'heading' => 'What happens under the hood',
+                    'items' => [
+                        'APCu is the primary shared cache. When APCu is unavailable the API falls back to the existing SQLite authorization and rate-limit path; a cache outage never bypasses domain approval, bans, revocation, CORS or admin authorization.',
+                        'Admin approve, revoke, ban, unban and interval changes invalidate the cached application immediately. Open SSE streams re-check authorization every five seconds, and temporary access expiry is checked against the stored expiry time.',
+                        'SQLite now uses WAL mode with synchronous=NORMAL, a five-second busy timeout, new query indexes and a larger page cache. Request totals are aggregated in memory and flushed every five seconds or at the record threshold in one transaction.',
+                        'Aircraft, controllers, ATIS and flight plans share the existing cache files, prepared aircraft payload and snapshot JSON. Connected SSE clients receive the same encoded event bytes instead of serialising the same dataset once per client.',
+                        'The HTTP admission target is 60 concurrent requests with a bounded queue of 24. This is a configuration target, not a promise about an undersized PHP-FPM pool; staging load results are reported separately.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '7.0.0',
+            'date' => '22 November 2026',
+            'title' => 'Public API, developer portal and overload protection',
+            'summary' => 'ATASOFT now runs a public read-only API for approved external tools: live aircraft, controllers, ATIS, flight plans, departures and arrivals over JSON, plus a live SSE stream. Developers register a domain, prove ownership, and manage their applications and usage in /api/my-apps; operators approve, rate-limit and ban from the existing admin panel. Overload is handled with a bounded queue and a public incident on the status site.',
+            'sections' => [
+                [
+                    'heading' => 'A public, domain-gated API',
+                    'items' => [
+                        '/api/acft-data, /api/controllers, /api/atis, /api/fpls, /api/dep/{ICAO}, /api/arr/{ICAO} and /api/health answer JSON; /api/sse/acft-data carries aircraft, controllers, ATIS and flight plans on one stream.',
+                        'Access is granted per registered domain after ownership is proven with a file at /.well-known/atc24radar-verify.txt. Origin and Referer headers are attribution, not proof, and every approved application is checked on every request.',
+                        'Aircraft and flight plans are paired only when acft-data.playerName equals fpls.robloxName. Nothing is invented for an aircraft without a filed plan, and its flightPlan is null.',
+                        'One shared snapshot serves every client, normal endpoints are limited to one request per second per endpoint, and the stream is capped for five minutes with a heartbeat.',
+                    ],
+                ],
+                [
+                    'heading' => 'The developer portal',
+                    'items' => [
+                        '/api/register creates an application for the signed-in account: name, domain and intended use. /api/my-apps lists every application with its state, rate limit, ban, last request and totals.',
+                        'Each application shows daily, monthly and all-time requests, successful, failed and rate-limited counts, average requests per minute, an hourly chart, per-endpoint usage with SSE separate, the latest requests with pagination, and read-only moderation notes.',
+                        'Verification, rejection, revocation and bans are visible in the portal. The portal is read-only for moderation, cannot open another account’s application, and every action is CSRF-protected.',
+                    ],
+                ],
+                [
+                    'heading' => 'Operations: rate limits, overload and incidents',
+                    'items' => [
+                        'Approved applications start at one request every second per endpoint. An operator can set a custom interval, extend it, or return it to the default; a temporary ban blocks all API traffic until it is lifted.',
+                        'Requests pass a bounded admission queue (24 active, 16 waiting, about 800 ms). When the server cannot keep up, the API answers 429 SERVER_OVERLOADED with Retry-After instead of growing an unbounded queue.',
+                        'An overload opens one incident on the existing status site, shown as a red NOW with the public message “Our Servers Are overloaded”. Recovery resolves it automatically. Customer domains, identities, counts and exact times are never published.',
+                        'The existing operator Discord webhook receives the emergency and recovery notices. Webhook URLs and credentials are never written to the API log.',
+                    ],
+                ],
+                [
+                    'heading' => 'Security and the rest of the radar',
+                    'items' => [
+                        'Every query is a prepared statement; responses are JSON with a consistent error object, no stack traces and no-store caching. Private directories are refused by the web server and .php never appears in a public URL.',
+                        'The API has its own tables in the existing SQLite database, migrated in place without touching live traffic, accounts, replay, status or admin data.',
+                        'Admin gains a Public API access card with approvals, rejections, revocations, bans, rate limits, request totals and the latest operator actions.',
+                        'The build badge reads v7.0.0; the version still comes from inc/version.php. Live traffic, charts, alerts, ATIS, emergency handling, maintenance mode, replay, Most Tracked, the status site and the admin panel are otherwise unchanged.',
+                    ],
+                ],
+            ],
+        ],        [
+            'version' => '6.1.9',
+            'date' => '21 November 2026',
+            'title' => 'Replay on the live map, whole-flight recordings and a smarter search',
+            'summary' => 'Replay now plays a recorded flight on the real radar map with a live-style aircraft panel, photo, altitude, speed and heading from takeoff to landing, at /replay and /replay.php. The scope search now also finds aircraft by type, airport and pilot name, including aircraft with no filed flight plan.',
+            'sections' => [
+                [
+                    'heading' => 'Replay on the real scope',
+                    'items' => [
+                        'Choosing a recorded flight closes the archive dialog and plays the flight on the actual radar map: the recorded track, the live scope’s own aircraft glyph and data block, and the same map and airport pavement the controller already knows.',
+                        'A live-style panel on the right shows the aircraft photo from the admin image library, callsign, type, pilot, departure and arrival airports, altitude, groundspeed, heading and ON GROUND / AIRBORNE state.',
+                        'The camera starts at the scope’s usual 20 NM range in the cruise; on the ground it closes to 3 NM and below 3,000 ft to 5 NM, keeping the airport diagram, runways and taxiways readable. Fit route shows the whole recorded track and Follow returns to the aircraft.',
+                        'Playback can be paused, scrubbed, and run at 1x, 8x, 32x or 120x. The flown part of the track is drawn brighter than the part still ahead.',
+                        '/replay and /replay.php open the archive directly on the same signed-in radar page, so there is no second map or separate login.',
+                    ],
+                ],
+                [
+                    'heading' => 'Takeoff to landing',
+                    'items' => [
+                        'Radar clients now record ground samples as well as airborne ones, so a future replay starts on the takeoff roll and ends on the landing roll.',
+                        'Each sample also stores the pilot name, the filed departure and arrival airports and the aircraft type; older recordings keep working with empty route fields.',
+                        'Recordings remain limited to seven days and roughly one sample per aircraft per ten seconds, so the archive stays compact.',
+                    ],
+                ],
+                [
+                    'heading' => 'Search the scope without a callsign',
+                    'items' => [
+                        'The radar search box now accepts an aircraft type, a departure or arrival airport (ICAO or published name) or a pilot name, in addition to callsigns and flight numbers.',
+                        'Aircraft with no flight plan are included, because the search reads the live feed row rather than only the filed plan.',
+                        'The archive search at /replay accepts the same fields, so a flight can be found by pilot, airport or aircraft as well as callsign.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release and the rest of the radar',
+                    'items' => [
+                        'The build badge reads v6.1.9; the version still comes from inc/version.php.',
+                        'This release leaves live traffic, charts, alerts, ATIS, emergency handling, maintenance mode, Most Tracked, the status site and the admin panel unchanged.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '6.1.8',
+            'date' => '21 November 2026',
+            'title' => 'Terms gate, Most Tracked, flight replay and a public status site',
+            'summary' => 'Verified accounts now accept the Terms of Service and Privacy Policy before the radar opens, the scope gains Most Tracked Aircraft with live viewer counts and a scrubbable replay of recorded flights, and /status publishes every maintenance window and incident under a permanent reference.',
+            'sections' => [
+                [
+                    'heading' => 'Terms and Privacy acceptance gate',
+                    'items' => [
+                        'Discord sign-in and the Bloxlink/Roblox check now lead to a consent page: the radar does not open until the Terms of Service, the Privacy Policy and the age/eligibility confirmation are all accepted.',
+                        'The accepted revision is stored on the account with the time it was accepted. Changing the revision in inc/version.php asks every account once more on its next visit, and the API answers consent_required until then.',
+                        'Both documents were rewritten for the features this build adds: replay recordings, live viewer counts, the public status register, moderation, data retention and account removal.',
+                    ],
+                ],
+                [
+                    'heading' => 'Most Tracked Aircraft and live viewer counts',
+                    'items' => [
+                        'A new TRACKED panel lists the callsigns controllers are watching right now, with the number of distinct signed-in controllers watching each one in the last 90 seconds.',
+                        'Clicking a callsign selects that aircraft on the map and opens its panel. The panel closes with its X, and the choice is remembered in this browser; the TRACKED button brings it back.',
+                        'Watching is a heartbeat, not a history: one row per account and callsign, refreshed while the tab is open, and ignored as soon as the tab stops posting.',
+                    ],
+                ],
+                [
+                    'heading' => 'Flight replay',
+                    'items' => [
+                        'REPLAY opens a search over the last seven days of recorded flights. Searching a callsign lists every recorded flight for it with its start, end, duration and sample count.',
+                        'Choosing a flight draws its track on a dedicated replay scope with a moving aircraft marker, altitude, groundspeed and heading readouts at the scrub position.',
+                        'The timeline can be scrubbed backwards and forwards, and playback runs at 1x, 8x, 32x or 120x. Locate live selects the same callsign on the live map when it is still flying.',
+                        'Recordings are written by radar clients while they are open, at roughly one sample per aircraft per ten seconds, and are kept for seven days.',
+                    ],
+                ],
+                [
+                    'heading' => 'Live figures and the public status site',
+                    'items' => [
+                        'Small tiles on the scope show how many aircraft are flying, how many ATC positions are online and how many status records are open. Each tile opens a compact table, and the whole strip can be collapsed and reopened.',
+                        '/status is a public status page: the radar state at the top, every open maintenance window, incident and degraded period below it, and the full resolved history.',
+                        'Every record has a permanent reference of the form ATC24RDR-XXXXXXXX-XXXXXXX at /status/<reference>, with start, expected end, resolution time, affected systems and a timeline of updates.',
+                        'Admin can publish a record, move it to monitoring, add a public note or mark it resolved. The maintenance switch opens and closes its own maintenance record automatically.',
+                        'The status site and every record stay reachable during maintenance, and the maintenance screen links to them. Every PHP page now answers at a clean URL without .php in the address bar.',
+                    ],
+                ],
+                [
+                    'heading' => 'Brand and the rest of the radar',
+                    'items' => [
+                        'The ATC24 Radar logo is now used across the product: above the radar top bar, on sign-in, verification, release notes, admin, consent and every status page.',
+                        'Charts, traffic, alerts, the ATIS auto selector, radar aids, emergency marks and the 7700 behaviour are unchanged by this release.',
+                        'The build badge reads v6.1.8; the version still comes from inc/version.php.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '6.1.7',
+            'date' => '18 November 2026',
+            'title' => 'The ATIS auto selector now selects the approach runway',
+            'summary' => 'Follow ATIS reads the arrival runway from the published report and selects that runway in the Approach Selector on its own, with the extended centerline and ILS cone following the report even when the ATIS chime is off.',
+            'sections' => [
+                [
+                    'heading' => 'ATIS auto selector',
+                    'items' => [
+                        'A published "ARR RWY 25L" now ticks RWY 25L in the Approach Selector and draws its extended centerline and ILS cone automatically. A new report moves the selection to the new runway.',
+                        'The previous build only reacted to the words ILS or VISUAL inside the report. Most fields publish just the departure/arrival runways and the weather, so the auto mode never selected anything and looked broken.',
+                        'A visual/VFR report still hides the aids and an instrument report shows them, but a runway the controller ticks by hand always wins and keeps the lines on the scope.',
+                        'The auto selector polls the published ATIS on its own every ten seconds, so it works with the ATIS chime turned off and without a claimed ATC position. The one-second chime poll still takes over while that is active.',
+                        'A status line in the Approach Selector reports what the report selected, for example "ATIS AUTO IRFD - RWY 25L selected, ILS/APP lines shown", and runways selected from the report are marked ATIS in the list.',
+                    ],
+                ],
+                [
+                    'heading' => 'Aids, charts and the rest of the scope',
+                    'items' => [
+                        'The approach-aid master switches keep working exactly as before: turning an aid off in Settings keeps it off, whatever the report says.',
+                        'The extended centreline, its distance ticks and the shaded ILS cone are unchanged, so a selected runway still reads the same on the scope.',
+                        'Runway designators, charts, traffic, alerts and the rest of the radar are untouched by this release.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release notes and version',
+                    'items' => [
+                        'The /update page carries these English notes and records a per-account read receipt for v6.1.7.',
+                        'The build badge now reads v6.1.7; the version still comes from inc/version.php.',
+                        'The existing radar, chart, zoom, session, maintenance, release-announcement and 7700 publishing behaviour is preserved.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '6.1.6',
+            'date' => '18 November 2026',
+            'title' => 'Approach-aid controls, admin aircraft images and a clearer ETA panel',
+            'summary' => 'Approach centerlines and ILS cones can be controlled separately or follow the ATIS, admins can add airline and model-specific aircraft images, airline matching covers world carriers by ICAO/IATA/callsign, and the aircraft panel gains a cleaner ETA bar.',
+            'sections' => [
+                [
+                    'heading' => 'Approach and ILS display controls',
+                    'items' => [
+                        'Settings -> Radar Aids now has separate Approach Centerlines and ILS Cones switches. Both are on by default, so the existing scope picture is unchanged for controllers who do not touch them.',
+                        '"Follow ATIS" is on by default. A report that publishes an ILS, localizer, RNAV, RNP or instrument approach shows both aids; a visual/VFR report hides them. A report with no clear cue leaves the current setting alone.',
+                        'The two master switches remain authoritative. Turning an aid off in Settings keeps it off regardless of the ATIS, and the choice is remembered in this browser, so the active runway picture stays under the controller\'s control.',
+                    ],
+                ],
+                [
+                    'heading' => 'Admin-managed aircraft images',
+                    'items' => [
+                        'Admin has a new Aircraft images card. Each entry is an airline, an optional aircraft model and a public image URL, with an optional credit line.',
+                        'The airline can be entered as an ICAO code (THY), an IATA code (TK), a radio callsign (TURKISH) or the airline name. A blank model is the airline-wide image; a filled model is only used when the aircraft type matches.',
+                        'When an aircraft is selected, its airline and model are matched against the library. The admin image is shown first; the existing manual type override and Wikipedia type photo remain the fallback when no library image matches.',
+                        'The library is read through aircraft-images.php and refreshed every minute, so an admin change appears without a redeploy or a page reload.',
+                    ],
+                ],
+                [
+                    'heading' => 'World airline identities and logos',
+                    'items' => [
+                        'A global airline registry covers major world carriers that may not be flying in the current game session. Each record carries ICAO, IATA, radio callsign, name and common aliases.',
+                        'Callsign and logo resolution now uses that registry, so a flight plan that only carries an ICAO prefix or a callsign still resolves to the right airline and logo.',
+                        'Airline logos are used in more places: the scope data block, the aircraft panel, flight strips, and both the departure and arrival boards. The callsign stays fully readable beside each badge.',
+                    ],
+                ],
+                [
+                    'heading' => 'Aircraft panel ETA bar',
+                    'items' => [
+                        'The route-completion block now names the departure and arrival airports above the bar, so the airport identity is readable without decoding the four-letter codes.',
+                        'A dedicated ETA line shows the estimated arrival clock and minutes remaining, alongside distance flown and distance remaining.',
+                        'The marker is a single-colour UTF-8 aircraft glyph (✈) instead of a multicolour emoji: simpler, cleaner and consistent with the scope palette.',
+                    ],
+                ],
+                [
+                    'heading' => '7700 across every controller',
+                    'items' => [
+                        'A 7700 published by any controller continues to drive the red EM tag, the siren and the chat toast on every signed-in radar.',
+                        'The Emergency & Traffic Center now also lists network 7700 marks with the callsign, the declaring controller and the time. The top-bar ALERTS count includes them, even when Alert Scope is set to Off.',
+                        'The publishing controller still owns the mark and can clear it; other controllers see it until it is cleared or expires after 15 minutes.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release notes and version',
+                    'items' => [
+                        'The /update page carries these English notes and records a per-account read receipt for v6.1.6.',
+                        'The build badge now reads v6.1.6; the version still comes from inc/version.php.',
+                        'The existing radar, chart, zoom, session, maintenance, release-announcement and 7700 publishing behaviour is preserved.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '6.1.5',
+            'date' => '14 November 2026',
+            'title' => 'Runway numbers on wide views, shorter ILS cones and operator Discord announcements',
+            'summary' => 'Pavement runway numbers now stay visible on the wide ground view, the shaded ILS cone is shortened to 8 NM, maintenance posts a "radar back online" notice, and operators gain free-form announcements plus automatic critical-event alerts.',
+            'sections' => [
+                [
+                    'heading' => 'Runway numbers and approach aids',
+                    'items' => [
+                        'Runway designators are no longer hidden by the old 8 NM view limit. They are painted while the field\'s pavement is still at least 220 px wide on screen, which is exactly the wide view where they were missing.',
+                        'The numbers are still small pavement markings, rotated to each runway course and kept at a constant screen size. They redraw when a chart finishes loading, when the GROUND layer is toggled and when the scope zooms.',
+                        'The shaded ILS localizer cone is shortened from 15 NM to 8 NM, so it no longer covers most of the approach view. The extended centreline, its 1 NM ticks and its distance labels still run the full 15 NM.',
+                    ],
+                ],
+                [
+                    'heading' => 'Radar status announcements',
+                    'items' => [
+                        'Turning maintenance off now posts a green "ATC24 Radar — back online" embed to the maintenance Discord channel and pings the Emergency / ATC24 Down role.',
+                        'The restored notice includes the reopening time, how long maintenance lasted and the running version, so the channel has a matching close to every maintenance opening.',
+                        'The maintenance card shows the last restored-notice time and delivery status next to the existing maintenance-notice status.',
+                    ],
+                ],
+                [
+                    'heading' => 'Operator announcements and critical events',
+                    'items' => [
+                        'Admin has a free-form operator announcement card. The message is posted to the announcements Discord channel in an English embed and pings the announcement role once.',
+                        'The announcement form requires a deliberate confirmation before sending, is CSRF-protected and is limited to 1500 characters.',
+                        'A controller-declared 7700 emergency is posted automatically to the same channel with callsign, declaring controller, ATC position, declaration time and expiry.',
+                        'Routine traffic, position updates, traffic conflicts and runway incursions are deliberately not posted. Emergency alerts use a 15-minute per-callsign cooldown so a double click cannot spam the channel.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release notes and version',
+                    'items' => [
+                        'The /update page carries these English notes and records a per-account read receipt for v6.1.5.',
+                        'The build badge now reads v6.1.5; the version still comes from inc/version.php.',
+                        'The existing radar, chart, zoom, session, maintenance and release-announcement behaviour is preserved.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '6.1.4',
+            'date' => '14 November 2026',
+            'title' => 'Pavement runway numbers, quieter charts, maintenance mode and Discord status',
+            'summary' => 'Runway designators are now small pavement markings that stay out of the way on wide views, airport charts use a calmer slate palette, and operators gain maintenance mode plus one-click Discord status announcements.',
+            'sections' => [
+                [
+                    'heading' => 'Runway designators and airport charts',
+                    'items' => [
+                        'Runway numbers are painted inside the runway threshold like real pavement markings, at a small constant screen size instead of giant labels floating over the airport.',
+                        'Designators disappear when the view is wider than 8 NM, so the full-map view stays clean and traffic remains the priority.',
+                        'The old neon pink and purple chart accents have been replaced with a muted slate-blue palette and softer lettering, keeping charts as reference detail behind the aircraft.',
+                        'Chart labels now share the map scale when a hidden layer is first measured, which stops taxiway letters and designators from exploding in size after zooming.',
+                    ],
+                ],
+                [
+                    'heading' => 'Maintenance mode',
+                    'items' => [
+                        'Admin can enable or disable maintenance mode, enter a reason and set an estimated completion date from /admin.php.',
+                        'While maintenance is active, every public page shows the maintenance screen at the URL the visitor requested. The browser address bar does not redirect to /maintenance.',
+                        'Admin remains reachable, and disabling maintenance restores the requested pages immediately.',
+                        'The maintenance screen shows the reason, estimated completion, start time and a safe retry action in English.',
+                    ],
+                ],
+                [
+                    'heading' => 'Discord status and release announcements',
+                    'items' => [
+                        'Enabling maintenance posts a structured English Discord embed with the reason and estimated completion, and pings the Emergency / ATC24 Down role.',
+                        'Admin has a separate button to send or resend the maintenance notice intentionally, without spamming it on every settings save.',
+                        'The admin panel can post the current v6.1.4 patch notes to the updates channel in a medium-length English embed and ping the update role.',
+                        'A repeated release send asks for confirmation, so the announcement cannot go out twice by accident.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release notes and version',
+                    'items' => [
+                        'The /update page carries these English notes and records a per-account read receipt for v6.1.4.',
+                        'The build badge now reads v6.1.4; the version still comes from inc/version.php.',
+                        'The existing radar, chart, zoom, session and admin behaviour is preserved.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '6.1.3',
+            'date' => '14 November 2026',
+            'title' => 'Charts, automatic taxiways, zoom limits and release notes',
+            'summary' => 'Airport charts are easier to read, every taxiway overlay loads by itself, runway designators are painted at every threshold, the scope has safe zoom limits, and a new release-notes page tells you what changed before you fly.',
+            'sections' => [
+                [
+                    'heading' => 'Approach Selector and airport charts',
+                    'items' => [
+                        'The published TAXIWAYS.svg overlay now loads automatically for every airport that ships one. Its checkbox is checked and locked, so there is no layer to remember before taxiing.',
+                        'Taxiway centre lines use a sharp, high-contrast stroke, and taxiway letters are larger, heavier and haloed so they stay readable against the apron and the runway markings.',
+                        'Approach and runway charts receive the same dark-map treatment as the ground chart: one-pixel non-scaling linework, visible pavement, and a brighter green 4 NM centreline.',
+                        'Switching airports clears the previous field chart cleanly; reopening the same field no longer stacks duplicate overlays.',
+                    ],
+                ],
+                [
+                    'heading' => 'Runway designators at every threshold',
+                    'items' => [
+                        'Every runway end at every airport now has an automatic designator painted on the pavement: 07R, 25L, 33, and so on.',
+                        'The numbers follow the runway\'s own inbound course, sit just inside the threshold, and keep a constant screen size while zooming.',
+                        'A dark halo and heavy weight keep the designator readable over bright charts; leading zeroes are restored for two-digit runways.',
+                        'The labels are independent of the selected airport and of the Approach Selector, so the whole scope is labelled at once.',
+                    ],
+                ],
+                [
+                    'heading' => 'Scope zoom limits',
+                    'items' => [
+                        'Mouse-wheel zoom-out stops at the fitted, full-map view. The scope cannot drift out into empty space beyond the map.',
+                        'Zoom-in stops at a one-nautical-mile window, which is close enough to work a single aircraft and its data block without losing the surrounding picture.',
+                        'The limits are enforced on the actual viewBox, so aircraft symbols, labels, range rings and chart lettering stay in step even when a wheel step is clipped.',
+                    ],
+                ],
+                [
+                    'heading' => 'Release notes and read receipts',
+                    'items' => [
+                        'A new /update page carries the English release notes for the current build and the releases before it.',
+                        'If the current release has not been opened by this account, the radar redirects to /update before loading. Opening the page is enough to record it as read.',
+                        'The "I\'ve read this - take me to the radar" button returns to the scope. The page will not appear again until a newer release is published.',
+                        'A read receipt is stored per account, so reading the notes on one device clears the gate for that account, not for everybody.',
+                        'The build badge now reads v6.1.3; the version still comes from inc/version.php.',
+                    ],
+                ],
+            ],
+        ],
+        [
+            'version' => '6.1.2',
+            'date' => '14 November 2026',
+            'title' => 'Discord sessions in admin and the build badge',
+            'summary' => 'The admin panel gained a live Discord session overview with avatars, and the source-code link gained a version badge.',
+            'sections' => [
+                [
+                    'heading' => 'Admin - Discord sessions',
+                    'items' => [
+                        'Accounts, active sessions, signed-in users and live users in the last two minutes are shown as separate counts.',
+                        'Each row carries the Discord avatar, display name, username, Discord ID, Roblox name, LIVE/IDLE state and the number of active devices.',
+                        'Expired and revoked sessions are excluded. Tokens, CSRF values and email addresses are never selected for the view.',
+                        'The table is read-only and remains behind the admin password and Discord page guard.',
+                    ],
+                ],
+                [
+                    'heading' => 'Radar and speech',
+                    'items' => [
+                        'The source-code link now has a v6.1.2 build badge directly above it; the version is read from inc/version.php.',
+                        'EXEC1F is spoken as Echo X-ray Echo Charlie one Foxtrot; IRFD reads Greater Rockford; A-B reads Alpha Bravo.',
+                        'Frequencies read digit by digit with "decimal", and ATIS/WIND remain words instead of being spelled as codes.',
+                    ],
+                ],
+            ],
+        ],
+    ];
+}
+
+/**
+ * The release whose key is the running build. If a deployment bumps the
+ * version before its note was added, the newest available note is used rather
+ * than opening a blank page.
+ *
+ * @return array<string, mixed>|null
+ */
+function atasoft_latest_update(): ?array
+{
+    $releases = atasoft_update_releases();
+    if (!$releases) {
+        return null;
+    }
+    $version = atasoft_version();
+    foreach ($releases as $release) {
+        if ((string) ($release['version'] ?? '') === $version) {
+            return $release;
+        }
+    }
+    return $releases[0];
+}
+
+function atasoft_latest_update_key(): string
+{
+    $latest = atasoft_latest_update();
+    return $latest ? (string) ($latest['version'] ?? '') : '';
+}
+
+/**
+ * The receipt table is part of the auth-store migration, but an installation
+ * that upgrades only the release-notes files must still work. Creating it here
+ * is idempotent and keeps the /update gate independent of which inc/auth file
+ * happened to be uploaded.
+ */
+function atasoft_updates_ensure_table(PDO $pdo): void
+{
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS update_reads (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            update_key TEXT NOT NULL,
+            read_at INTEGER NOT NULL,
+            PRIMARY KEY (user_id, update_key)
+        )'
+    );
+}
+
+function atasoft_update_is_read(int $userId, string $key): bool
+{
+    if ($userId <= 0 || $key === '') {
+        return false;
+    }
+    try {
+        $pdo = atasoft_auth_db();
+        atasoft_updates_ensure_table($pdo);
+        $stmt = $pdo->prepare(
+            'SELECT 1 FROM update_reads WHERE user_id = ? AND update_key = ? LIMIT 1'
+        );
+        $stmt->execute([$userId, $key]);
+        return (bool) $stmt->fetchColumn();
+    } catch (Throwable $e) {
+        // A broken receipt table must not lock a controller out of the radar.
+        return true;
+    }
+}
+
+function atasoft_update_mark_read(int $userId, string $key): bool
+{
+    if ($userId <= 0 || $key === '') {
+        return false;
+    }
+    try {
+        $pdo = atasoft_auth_db();
+        atasoft_updates_ensure_table($pdo);
+        $stmt = $pdo->prepare(
+            'INSERT INTO update_reads (user_id, update_key, read_at) VALUES (?, ?, ?)
+             ON CONFLICT(user_id, update_key) DO UPDATE SET read_at = excluded.read_at'
+        );
+        $stmt->execute([$userId, $key, time()]);
+        return true;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+/**
+ * Does this signed-in account still owe the current release a visit?
+ *
+ * @param array<string, mixed>|null $user
+ */
+function atasoft_update_needs_ack(?array $user): bool
+{
+    if (!$user) {
+        return false;
+    }
+    $userId = (int) ($user['id'] ?? 0);
+    $key = atasoft_latest_update_key();
+    if ($userId <= 0 || $key === '') {
+        return false;
+    }
+    return !atasoft_update_is_read($userId, $key);
+}

@@ -1,0 +1,589 @@
+#pragma once
+
+#include "client.h"
+#include "media.h"
+#include "ui.h"
+
+#include <deque>
+#include <memory>
+#include <optional>
+#include <unordered_set>
+
+namespace atc {
+
+struct Snapshot {
+    bool signedIn = false;
+    bool restoring = true;
+    User user;
+    Position position;
+    std::string sessionError;
+    std::string loginState = "idle"; // idle | waiting | error | signed_out
+    std::string loginError;
+    std::string authUrl;
+
+    std::vector<Aircraft> aircraft;
+    std::vector<AtisReport> atis;
+    std::vector<Controller> controllers;
+    StatusSnapshot status;
+    std::vector<BoardRow> board;
+    std::string boardType = "dep";
+    std::string boardAirport;
+    // /api-chat.php is polled per scope, exactly like chat.js's
+    // state.messages/cursors pair. Both tabs stay live while the panel is open.
+    std::vector<ChatMessage> chatGlobal;
+    std::vector<ChatMessage> chatLocalMessages;
+    long long chatAfterGlobal = 0;
+    long long chatAfterLocal = 0;
+    bool chatLoadedGlobal = false;
+    bool chatLoadedLocal = false;
+    std::vector<std::string> chatGroups;
+    std::vector<Position> chatPositions;
+    long long chatServerTime = 0;
+    TrackedSnapshot tracked;
+    std::unordered_map<std::string, FlightOpsRecord> flightBoard;
+    bool flightBoardShared = false;
+    std::string flightBoardError;
+    long long flightBoardAt = 0;
+    long long trackedAt = 0;
+    bool chatCanSend = false;
+    std::string chatError;
+    // Live poll health, separate from a failed POST. A 401 is visible.
+    std::string chatConnectionError;
+    bool chatOnline = false;
+    // Monotonic counters let the main thread consume a worker POST result
+    // without the worker touching the composer's text.
+    long long chatSentCount = 0;
+    long long chatErrorCount = 0;
+    std::vector<ReplayFlight> replays;
+    ReplayTrack replay;
+    UpdateInfo update;
+    bool updateDownloading = false;
+    bool updateDownloaded = false;
+    bool backgroundUpdates = false;
+    long long updateCheckedAt = 0;
+
+    long long dataAt = 0;
+    long long atisAt = 0;
+    long long statusAt = 0;
+    // Last successful /controllers.php frame. The website refuses to infer
+    // "Tower is offline" from an empty/stale roster (20 s), so native duty
+    // absorption and AUTO SQK have to know the same age.
+    long long controllersAt = 0;
+    int dataStatus = 0;
+    int atisStatus = 0;
+    std::string error;
+    bool rpcEnabled = true;
+};
+
+struct SharedState {
+    std::mutex mutex;
+    std::shared_ptr<Snapshot> snap = std::make_shared<Snapshot>();
+};
+
+struct Hit {
+    Rect rect;
+    std::string id;
+};
+
+struct AirportPoint {
+    const char* code;
+    const char* name;
+    float x;
+    float y;
+};
+
+const AirportPoint* airportTable(size_t& count);
+const AirportPoint* findAirport(const std::string& code);
+
+struct App {
+    // One glide per aircraft. src/aircraftMotion.js keeps the same state in the
+    // browser: linear position, shortest-turn heading, and a hold for reports
+    // that would drag a fixed-wing aircraft backwards.
+    struct AircraftGlide {
+        double fromX = 0, fromY = 0, toX = 0, toY = 0;
+        double fromHeading = 0, turn = 0;
+        DWORD start = 0, duration = 0;
+        int backwardPolls = 0;
+    };
+    HWND hwnd = nullptr;
+    Ui ui;
+    Client client;
+    SharedState shared;
+    std::thread worker;
+    std::atomic<bool> running{true};
+    std::mutex commandMutex;
+    std::deque<std::string> commands;
+
+    // 0 ATIS, 1 BOARD, 2 APPROACHES, 3 PLANNER, 4 REPLAY, 5 STATUS, 6 GUIDE,
+    // 7 UPDATES, 8 ACCOUNT, 9 SETTINGS, 10 CHAT, 11 CENTRE, 12 TRACKED,
+    // 13 ONLINE ATCS
+    int page = 0;
+    // The website's three screen layouts: radar only, radar + page (split),
+    // page only. `split` is kept as the second case so every existing draw
+    // path keeps working; pageOnly is the third.
+    bool pageOnly = false;
+    int theme = (int)palette::Theme::GoldTransparent; // Settings -> Appearance
+    // Settings -> Sizes / Waypoints / Graphics / Radar Aids. The values are
+    // the website's own; the scope reads them every frame.
+    int labelSize = 12;
+    int groundLabelSize = 12;
+    int groundLabelsNm = 5;
+    bool fplCallsignOnRadar = true;
+    bool showFixes = true;
+    int fixColorMode = 0; // 0 by type, 1 classic white, 2 high contrast
+    bool fixLabels = true;
+    bool fixTypes = false;
+    int fixFontTenths = 96;
+    int fixSizePercent = 72;
+    bool airspaceBounds = true;
+    bool showGroundChart = true;
+    bool minimalToolbar = true;
+    bool speedVectors = true;
+    int vectorMinutes = 1;
+    bool windArrow = true;
+    int trailMode = 2; // 0 off, 1 last 60 s, 2 full flight
+    bool trailSelectedOnly = true;
+    bool approachLines = true;
+    bool ilsCones = true;
+    bool followAtis = true;
+    bool voiceAlerts = true;
+    bool voiceAtis = true;
+    bool scopeToasts = true;
+    bool atisChime = true;
+    bool airspaceChime = true;
+    bool routePreview = true;
+    bool routeSelectedOnly = true;
+    // Settings -> Notifications. Each event has its own switch AND its own
+    // volume, exactly like the website's notification list; the master switch
+    // stays Voice Alerts above.
+    bool notifyAtis = true;
+    bool notifyClaim = true;
+    bool notifyQueue = true;
+    bool notifyOnline = true;
+    bool notifyAirspace = true;
+    bool notifyTraffic = true;
+    bool notifyFpl = true;
+    bool notifySurface = true;
+    bool notifyEmergency = true;
+    int volumeAtis = 95;
+    int volumeClaim = 95;
+    int volumeQueue = 95;
+    int volumeOnline = 95;
+    int volumeAirspace = 50;
+    int volumeTraffic = 100;
+    int volumeFpl = 90;
+    int volumeSurface = 90;
+    int volumeEmergency = 100;
+    int masterVolume = 90;
+    // Centre Mode (website header CENTRE): airspace picker, radius and the
+    // auto-route switch. The scope already draws the derived sector; these are
+    // the controls the header exposes for it.
+    bool centreMode = false;
+    bool centreAutoRoute = true;
+    int centreRadius = 40;
+    // Chat drawer state.
+    std::string chatDraft;
+    std::string chatError;
+    bool chatLocal = false;
+    bool chatOpen = false;
+    bool chatMuted = false;
+    bool chatSending = false;
+    long long chatSendBase = 0;
+    long long chatErrorBase = 0;
+    DWORD chatSendAt = 0;
+    long long chatSeenGlobal = 0;
+    long long chatSeenLocal = 0;
+    long long chatLastDrawnGlobal = 0;
+    long long chatLastDrawnLocal = 0;
+    bool chatPrimedGlobal = false;
+    bool chatPrimedLocal = false;
+    int chatUnreadGlobal = 0;
+    int chatUnreadLocal = 0;
+    std::string lastChatError;
+    float scrollChat = 0;
+    float chatContentH = 0;
+    Rect chatPanelRect{};
+    Rect chatToggleRect{};
+    Rect chatListRect{};
+    DWORD chatPollAt = 0;
+    int airspaceCapNm = 40;
+    int alertScope = 0; // 0 station, 1 all, 2 off
+    bool split = false;
+    bool airportMenu = false;
+    bool showAllAirports = false;
+    bool showGroundAircraft = true;
+    bool utcClock = false;
+    float splitRatio = 0.34f;
+    bool draggingSplit = false;
+    bool draggingWindow = false;
+    bool draggingRadar = false;
+    bool maximized = false;
+    WINDOWPLACEMENT savedPlacement{};
+
+    std::string airport = "IRFD";
+    // Per-aircraft scratchpad, kept like the website's local scratchpad: it is
+    // a controller note, never sent to the feed.
+    std::unordered_map<std::string, std::string> scratchpads;
+    float range = 20.0f;
+    float targetRange = 20.0f;
+    float panX = 0.0f;
+    float panY = 0.0f;
+    // Smooth zoom keeps the world point under the cursor pinned while the
+    // range eases to the wheel target, like the animated browser viewBox.
+    float zoomAnchorX = 0.0f, zoomAnchorY = 0.0f;
+    double zoomWorldX = 0.0, zoomWorldY = 0.0;
+    bool zoomAnchorValid = false;
+    // Drag inertia, in screen pixels per 16 ms frame.
+    float panVelX = 0.0f, panVelY = 0.0f;
+    DWORD panLastAt = 0;
+    float wheelAccum = 0.0f;
+    std::string selected;
+    // Synthetic panel target for a filed-only board strip that has no live
+    // Aircraft in the feed (the website can still edit those strips).
+    std::optional<Aircraft> boardSelection;
+    // Aircraft the controller pinned with the website's middle click. A star
+    // is printed in the first label line and the symbol keeps a warning rim.
+    std::unordered_set<std::string> pinned;
+    std::shared_ptr<MediaCache> media = std::make_shared<MediaCache>();
+    // Drafts for the shared FL / squawk fields. The server record is the
+    // source unless the controller is typing in that field.
+    struct PanelOpsDraft {
+        std::string level;
+        std::string squawk;
+        std::string rwy;
+        std::string sid;
+        std::string stand;
+        std::string rmk;
+        bool cleared = false;
+    };
+    std::unordered_map<std::string, PanelOpsDraft> panelOpsDrafts;
+    bool sentenceHelperEnabled = false;
+    // The website asks for confirmation before publishing a global 7700. The
+    // native OPS SAVE is the same two-step: the first SAVE arms this, the
+    // second within 15 s publishes and saves the strip.
+    std::string emergencyArmKey;
+    DWORD emergencyArmUntil = 0;
+    // Settings is the website's docked overlay, not a workspace page. The
+    // panel keeps its own scroll and an open select menu, exactly as the web
+    // <select> does; both are UI state and are not persisted.
+    bool settingsOpen = false;
+    bool settingsAdvanced = false;
+    std::string settingsMenu;
+    std::string draggingSlider;
+    std::unordered_map<std::string, Rect> settingsSelectRects;
+    Rect settingsPanelRect{};
+    Rect settingsGearRect{};
+    bool settingsGearPressed = false;
+    Rect settingsScrollTrack{};
+    bool draggingSettingsScroll = false;
+    Rect settingsBodyRect{};
+    float settingsContentH = 0.0f;
+    // Website #notepad-overlay: a free-text scratchpad docked above the
+    // bottom-left half of the scope. It is local-only, never sent to the feed.
+    // Published ATIS full-text viewer, opened from a report card's VIEW
+    // button. Empty means closed; the card preview stays on the ATIS page.
+    std::string atisReportAirport;
+    bool notepadOpen = false;
+    std::string notepadText;
+    float notepadScroll = 0.0f;
+    bool notepadFollow = true;
+    Rect notepadRect{};
+    float notepadContentH = 0.0f;
+    // Web Operations: Centre Mode, the debug readout and the flight-plan tag
+    // switch. Debug draws live route/field values in the Centre page.
+    bool centreDebug = false;
+    // Web Alerts & Audio -> My Position. Empty means Auto (online ATC list),
+    // otherwise TWR / APP / CTR / GND / DEL. Airspace in/out alerts only run
+    // for the surface positions the website supports.
+    std::string scopePosition;
+    // Web Graphics -> Advanced: five independent surfaces. 0 Full dark,
+    // 1 Transparent, 2 Cyan black, 3 Gold, 4 Gold transparent.
+    int themeSurfaces[5] = {4, 4, 4, 4, 4};
+    float scrollAircraftPanel = 0.0f;
+    Rect aircraftPanelRect;
+    float aircraftPanelContentH = 0.0f;
+    std::string aircraftPanelKey;
+    // Website vector-to-point (HDG) tool: with an aircraft selected, HDG arms
+    // the scope and the next empty click stores a world aim point. The native
+    // side previously had no such tool, so there was nothing to read.
+    bool hdgTool = false;
+    bool hdgAim = false;
+    float hdgAimX = 0.0f;
+    float hdgAimY = 0.0f;
+    std::string hoverCallsign;
+    std::string search;
+    bool searchFocus = false;
+    int focusField = 0; // 0 none, 1 radar search, 2 atis search, 3 planner callsign, ...
+    std::string atisSearch;
+    // ATIS Generator (the website's #atis-overlay). QNH, the ticked runways
+    // and the charts choice are UI state; the generated text is the exact
+    // report and /updateatis command the Copy button puts on the clipboard.
+    // Nothing is published by the desktop client itself.
+    std::string atisQnh = "1013";
+    std::vector<std::string> atisDepRunways;
+    std::vector<std::string> atisArrRunways;
+    bool atisChartsOfficial = false;
+    std::string atisGenerated;
+    std::string atisCommand;
+    std::string atisGeneratedAirport;
+    std::string planCallsign;
+    std::string planIngameCallsign;
+    std::string planRobloxName;
+    std::string planAircraft;
+    std::string planFlightRules = "IFR";
+    std::string planDep = "IRFD";
+    std::string planArr = "IPPH";
+    std::string planDepRunway = "25L";
+    std::string planArrRunway = "15";
+    std::string planLevel = "180";
+    std::string planFixQuery;
+    std::vector<std::string> planFixes;
+    bool planAirportIdent = false;
+    float scrollPlanner = 0;
+
+    float scrollAtis = 0;
+    float scrollBoard = 0;
+    float scrollBoardX = 0;
+    float scrollStatus = 0;
+    float scrollReplay = 0;
+    float scrollGuide = 0;
+    float scrollUpdates = 0;
+    float scrollSettings = 0;
+    float scrollSettingsTarget = 0;
+    float scrollAircraftTarget = 0;
+
+    std::string boardType = "dep";
+    std::string replaySelected;
+    bool replayOnScope = false;
+    float replayProgress = 0.0f;
+    bool replayPlaying = false;
+    DWORD replayLastTick = 0;
+
+    float mouseX = -1, mouseY = -1;
+    bool mouseDown = false;
+    float downX = 0, downY = 0;
+    float lastClickX = 0, lastClickY = 0;
+    DWORD lastClickTick = 0;
+    std::vector<Hit> hits;
+    std::vector<Hit> pinHits;
+    Rect radarRect;
+    Rect splitterRect;
+    Rect contentRect;
+    bool showLoginOverlay = false;
+    // Written by the UI thread (button) and the worker (failed start/timeout),
+    // so keep the flag atomic. It is only a paint hint; loginState is the
+    // authoritative state shown on the sign-in card.
+    std::atomic<bool> loginBusy{false};
+    // Settings -> Updates. Off by default: an update is downloaded only when
+    // the user asks for it. When on, new builds download silently but are
+    // still installed only after the user presses Update.
+    std::atomic<bool> backgroundUpdates{false};
+    std::string lastBoardRequest;
+    // The website refreshes the filed DEP/ARR lists every ten seconds; the
+    // native board used to fetch only when the airport or type changed.
+    DWORD boardRequestedAt = 0;
+    std::string approachRunway;
+    std::vector<std::string> approachRunways; // every runway ticked in APP SEL
+    // The website lets a manual runway tick outrank Follow ATIS; with one
+    // selected runway in the native selector the equivalent is this latch.
+    bool approachRunwayManual = false;
+    std::unordered_map<std::string, AircraftGlide> aircraftGlides;
+    std::shared_ptr<Snapshot> renderSnapshot;
+    long long glideDataAt = -1;
+    DWORD animationUntil = 0;
+    DWORD aircraftPanelOpenedAt = 0;
+    DWORD settingsOpenedAt = 0;
+    std::string aircraftPanelShown;
+    // Website trail-fading: a track whose flight ended stays on the scope for
+    // one minute, fading linearly, instead of vanishing between two polls.
+    struct FadingTrail { std::vector<std::array<double, 4>> points; DWORD until = 0; };
+    std::unordered_map<std::string, FadingTrail> fadingTrails;
+    std::unordered_map<std::string, std::vector<std::array<double, 4>>> lastTrails;
+    long long trailDataAt = -1;
+    std::string trailAirport;
+    // Set by the ATIS approach cue: a visual/VFR report hides the centreline
+    // and cone while Follow ATIS is on, an instrument report shows them.
+    bool atisApproachAllowed = true;
+    bool replayListRequested = false;
+    std::string toast;
+    DWORD toastUntil = 0;
+    struct ToastCard {
+        std::string text;
+        std::string title;
+        int tone = 0; // 0 notice, 1 success, 2 warning, 3 danger
+        DWORD until = 0;
+    };
+    std::deque<ToastCard> toasts;
+
+    // Data-block trend (the website's ↥ / ↧ fpm readout) and alert memory.
+    struct AltSample { int alt = 0; DWORD at = 0; int fpm = 0; };
+    std::unordered_map<std::string, AltSample> altTrack;
+    struct RouteCursor { std::string route; int cursor = 0; };
+    std::unordered_map<std::string, RouteCursor> routeCursors;
+    std::unordered_map<std::string, std::vector<int>> routeFixCache;
+    std::unordered_map<std::string, std::string> atisSeen;
+    std::unordered_map<std::string, bool> airspaceInside;
+    std::vector<std::pair<float, float>> airspaceOutline;
+    std::string airspaceOutlineKey;
+    int airspaceOutlineVersion = 0;
+    // Website SCOPE_MARK_MS: a 5 s IN / OUT / EM ring around the aircraft
+    // that just crossed the selected sector. The key follows the live
+    // symbol, so the ring moves with it.
+    struct ScopeMark { std::string key; int kind = 0; DWORD until = 0; };
+    std::vector<ScopeMark> scopeMarks;
+    std::string scopeMarkAirport;
+    std::unordered_map<std::string, bool> emergencySeen;
+    bool emergencySeeded = false;
+    // Flight-plan-filed alerts: a new filed plan is a new strip, not a
+    // position change. Seeded on the first frame so opening the app does not
+    // read every plan already on the feed.
+    std::unordered_set<std::string> fplSeen;
+    bool fplSeeded = false;
+
+    // Website src/handoffAlerts.js: holding-point, runway-vacated and
+    // departure-through-1500 surface handoffs, derived from the same feed.
+    struct SurfaceWatch {
+        bool onRunway = false;
+        bool wasRolling = false;
+        bool seenOnGround = false;
+        bool stopped = false;
+        bool vacated = false;
+        bool departed = false;
+    };
+    std::unordered_map<std::string, SurfaceWatch> surfaceWatches;
+    std::string surfaceAirport;
+    bool surfaceSeeded = false;
+
+    // Website src/approachAlerts.js: cone / established / Tower handoff /
+    // touchdown / go-around. One runway per aircraft at a time, like the site.
+    struct ApproachWatch {
+        std::string runway;
+        int stage = 0;
+    };
+    std::unordered_map<std::string, ApproachWatch> approachWatches;
+    std::string approachWatchAirport;
+    bool approachSeeded = false;
+    std::unordered_map<std::string, bool> onlineSeen;
+    bool onlineSeeded = false;
+    std::unordered_map<std::string, float> trafficDistance;
+    std::unordered_map<std::string, long long> trafficAlertAt;
+    std::string lastPositionLabel;
+    std::string lastQueueLabel;
+    DWORD lastAlertSound = 0;
+    // checkLiveNotifications() runs once per successful aircraft snapshot, not
+    // once per 16 ms paint: it owns the airspace transitions and every other
+    // live card, and it was previously never called at all.
+    long long notificationDataAt = -1;
+
+    // Discord Rich Presence privacy. 0 = share the page/activity too,
+    // 1 = only the ATC seat or queue place, 2 = share nothing and disconnect.
+    int rpcPrivacy = 0;
+    std::string rpcStatus = "off";
+    class RpcClient* rpc = nullptr;
+    std::string rpcClientId;
+    DWORD rpcLastUpdate = 0;
+    DWORD rpcRetryAt = 0;
+    DWORD rpcUpdatedAt = 0;
+    bool rpcEverLive = false;
+    bool signingOut = false;
+    std::string rpcLastDetails;
+    std::string rpcLastState;
+    Rect replayScrubRect;
+
+    void create(HWND window);
+    void shutdown();
+    void startWorker();
+    void postCommand(const std::string& command);
+    void invalidate();
+    void draw();
+    void drawTopBar();
+    void drawNav();
+    void drawScopeBar();
+    void drawStatusBar();
+    void drawToasts();
+    void drawTooltip();
+    void drawAirportMenu(Rect rect);
+    void drawChatOverlay();
+    void drawSettingsOverlay();
+    void drawNotepadOverlay();
+    void drawAtisReportOverlay();
+    void scanChatNotifications(const Snapshot& snap);
+    void drawOnlineAtcs(Rect rect);
+    void drawCentre(Rect rect);
+    void drawTracked(Rect rect);
+    void drawLogin(Rect rect);
+    void drawPane(Rect rect);
+    void drawBanner(Rect rect);
+    void drawRadar(Rect rect);
+    void drawReplayOverlay(Rect rect);
+    void drawAircraftPanel(Rect rect, const Aircraft& ac);
+    void togglePinnedAt(float x, float y);
+    std::vector<std::string> panelPhrases(const Aircraft& ac);
+    void copyPanelPhrase(int index);
+    void savePanelOps();
+    void regenerateAtis();
+    void usePublishedAtis();
+    void handleAction(const std::string& id);
+    void handleChar(wchar_t character);
+    void handleKey(WPARAM key);
+    void wheel(float delta, float x, float y);
+    void zoomTo(float value, float anchorX = -1.0f, float anchorY = -1.0f);
+    void tick();
+    void frame();
+    void publish(const Snapshot& snapshot);
+    std::shared_ptr<Snapshot> snapshot();
+    void toastMessage(const std::string& message);
+    std::string selectedAirportName() const;
+    // src/positionClaim.js airspaceFieldFor(): the field whose airspace a CTR
+    // code covers (IOCC -> ITKO and the pinned IBCC/IPCC/IGCC cases).
+    std::string fieldForController(const std::string& code) const;
+    // Mirrors the website's disabled state for .board-auto-squawk: the same
+    // Ground/Tower/CTR coverage rule the action itself enforces. It takes the
+    // already-copied frame snapshot so drawing does not clone the whole feed a
+    // second time.
+    bool autoSquawkAllowed(const Snapshot& snap);
+    void openUpdater();
+    void signIn();
+    void signOut();
+    void deepLink(const std::string& url);
+    void setTheme(int mode);
+    int surfaceMode(int surface) const;
+    void setSurfaceTheme(int surface, int mode);
+    void toggleBackgroundUpdates();
+    std::string rpcActivityText(const Snapshot& snap) const;
+    std::string rpcDetailsText(const Snapshot& snap) const;
+    std::string rpcStatusLabel() const;
+    void setRpcPrivacy(int mode);
+    void restartRpc();
+    void stopRpc();
+    void saveUiPrefs();
+    void loadUiPrefs();
+    void speak(const std::string& text, int volume = -1, bool force = false);
+    void pushToast(const std::string& title, const std::string& text, int tone = 0);
+    void alertTone(int kind);
+    void refreshAirspaceZone();
+    void checkLiveNotifications(const Snapshot& snap);
+    void checkSurfaceAlerts(const Snapshot& snap);
+    void checkApproachAlerts(const Snapshot& snap);
+
+    void button(Rect rect, const std::string& label, const std::string& id, bool primary = false,
+                bool small = false, bool disabled = false);
+    void hit(Rect rect, const std::string& id);
+    void sectionTitle(Rect rect, const std::string& kicker, const std::string& title);
+    void field(Rect rect, const std::string& value, const std::string& placeholder,
+               const std::string& id, int fieldId, bool mono = false);
+    void pill(Rect rect, const std::string& text, Color color, const std::string& id = {});
+    bool hovered(Rect rect) const { return rect.contains(mouseX, mouseY); }
+    std::wstring W(const std::string& value) const { return utf8ToWide(value); }
+    const wchar_t* brandFamily() const { return palette::brandFont(); }
+    Color toneColor(const std::string& tone) const;
+};
+
+int runApp(HINSTANCE instance, const std::string& initialDeepLink);
+
+std::wstring clockUtc();
+std::wstring ageLabel(long long epoch);
+std::wstring shortTime(long long epoch);
+std::string fmtInt(int value);
+
+} // namespace atc

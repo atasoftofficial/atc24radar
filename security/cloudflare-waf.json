@@ -1,0 +1,101 @@
+{
+  "name": "ATASOFT ATC24 Radar WAF",
+  "custom_rules": {
+    "name": "ATASOFT WAF custom rules",
+    "kind": "zone",
+    "phase": "http_request_firewall_custom",
+    "rules": [
+      {
+        "action": "block",
+        "enabled": true,
+        "description": "ATASOFT WAF: sensitive paths and build artefacts",
+        "expression": "(http.request.uri.path matches \"(?i)^/(\\.git|\\.env|\\.svn|\\.hg|\\.aws|\\.ssh|wp-admin|wp-login\\.php|xmlrpc\\.php|phpmyadmin|pma|adminer|vendor|composer\\.(json|lock)|backups?|server-status|server-info|cgi-bin)(/|$)\")"
+      },
+      {
+        "action": "block",
+        "enabled": true,
+        "description": "ATASOFT WAF: known attack tools",
+        "expression": "(lower(http.user_agent) matches \"(sqlmap|nikto|nmap|masscan|dirbuster|gobuster|ffuf|feroxbuster|nuclei|wpscan|acunetix|nessus|openvas|zgrab|w3af|arachni|skipfish)\")"
+      },
+      {
+        "action": "block",
+        "enabled": true,
+        "description": "ATASOFT WAF: AI crawlers and training bots (Googlebot and Bingbot stay allowed)",
+        "expression": "(lower(http.user_agent) matches \"(gptbot|oai-searchbot|chatgpt-user|claudebot|claude-web|claude-searchbot|claude-user|anthropic-ai|ccbot|perplexitybot|perplexity-user|bytespider|amazonbot|applebot-extended|google-extended|meta-externalagent|meta-externalfetcher|facebookbot|cohere-ai|cohere-training-data-crawler|diffbot|omgilibot|omgili|timpibot|imagesiftbot|youbot|duckassistbot|ai2bot|ai2bot-dolma|pangubot|webzio-extended|friendlycrawler|mistralai-user)\")"
+      },
+      {
+        "action": "block",
+        "enabled": true,
+        "description": "ATASOFT WAF: SQL injection, XSS and wrapper probes in the query string",
+        "expression": "(http.request.uri.query matches \"(?i)(union\\s+select|information_schema|sleep\\s*\\(|benchmark\\s*\\(|load_file\\s*\\(|into\\s+(out|dump)file|xp_cmdshell|<script|javascript:|on(error|load|click|mouseover)\\s*=|document\\.cookie|php://|data://|expect://)\")"
+      },
+      {
+        "action": "block",
+        "enabled": true,
+        "description": "ATASOFT WAF: traversal and methods this app never serves",
+        "expression": "(http.request.uri.path contains \"../\" or http.request.uri.path contains \"..%2f\" or http.request.uri.path contains \"..%5c\" or http.request.method in {\"TRACE\" \"TRACK\" \"CONNECT\" \"PUT\" \"DELETE\" \"PATCH\" \"PROPFIND\" \"MKCOL\" \"COPY\" \"MOVE\"})"
+      },
+      {
+        "action": "managed_challenge",
+        "enabled": true,
+        "description": "ATASOFT WAF: high Cloudflare threat score, except ownership proofs",
+        "expression": "(cf.threat_score gt 40 and not http.request.uri.path contains \"/.well-known/\")"
+      }
+    ]
+  },
+  "rate_limit_rules": {
+    "name": "ATASOFT WAF rate limits",
+    "kind": "zone",
+    "phase": "http_ratelimit",
+    "rules": [
+      {
+        "action": "block",
+        "enabled": true,
+        "description": "ATASOFT WAF: JSON API per IP (the radar is a 1 Hz client)",
+        "expression": "(starts_with(http.request.uri.path, \"/api/\") and not starts_with(http.request.uri.path, \"/api/assets/\") and not starts_with(http.request.uri.path, \"/api/docs\"))",
+        "ratelimit": {
+          "characteristics": ["ip.src"],
+          "period": 60,
+          "requests_per_period": 3600,
+          "mitigation_timeout": 600
+        }
+      },
+      {
+        "action": "block",
+        "enabled": true,
+        "description": "ATASOFT WAF: sign-in, consent and admin per IP",
+        "expression": "(http.request.uri.path in {\"/login\" \"/logout\" \"/consent\" \"/verify\" \"/admin\"} or starts_with(http.request.uri.path, \"/auth/\") or starts_with(http.request.uri.path, \"/api/register\") or starts_with(http.request.uri.path, \"/api/my-apps\") or starts_with(http.request.uri.path, \"/api/playground\"))",
+        "ratelimit": {
+          "characteristics": ["ip.src"],
+          "period": 60,
+          "requests_per_period": 20,
+          "mitigation_timeout": 600
+        }
+      },
+      {
+        "action": "block",
+        "enabled": true,
+        "description": "ATASOFT WAF: writes outside the API per IP (the replay recorder posts once a second)",
+        "expression": "(http.request.method eq \"POST\" and not starts_with(http.request.uri.path, \"/api/\"))",
+        "ratelimit": {
+          "characteristics": ["ip.src"],
+          "period": 60,
+          "requests_per_period": 1200,
+          "mitigation_timeout": 300
+        }
+      },
+      {
+        "action": "block",
+        "enabled": true,
+        "description": "ATASOFT WAF: dynamic page and endpoint ceiling per IP (several tabs share one address)",
+        "expression": "(not starts_with(http.request.uri.path, \"/public/\") and not starts_with(http.request.uri.path, \"/src/\") and not starts_with(http.request.uri.path, \"/api/assets/\"))",
+        "ratelimit": {
+          "characteristics": ["ip.src"],
+          "period": 60,
+          "requests_per_period": 7200,
+          "mitigation_timeout": 60
+        }
+      }
+    ]
+  }
+}

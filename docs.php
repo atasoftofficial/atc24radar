@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/inc/auth/page-guard.php';
 // ATASOFT ATC24 Radar - Docs.
 //
 // The technical companion to guide.php: architecture, every endpoint and its
@@ -19,21 +20,22 @@
     <title>Docs - ATC24 Radar - ATASOFT</title>
     <meta name="description"
         content="Technical reference for ATC24 Radar by ATASOFT: architecture, PHP endpoints and caches, data shapes, navigation maths, the flight-plan command contract, aircraft silhouettes and verification tools." />
-    <meta name="theme-color" content="#060814" />
+    <meta name="theme-color" content="#0a0803" />
 
-    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg" />
-    <link rel="alternate icon" type="image/png" href="public/assets/icon.png" />
-    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
+    <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.1.0" />
+    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.1.0" />
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
     <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>">
     <link rel="stylesheet" href="public/style-docs.css?v=<?= @filemtime(__DIR__ . '/public/style-docs.css') ?: time() ?>">
+    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
 </head>
 
-<body class="dc-body">
+<body class="dc-body" data-radar-mode="gold-transparent">
     <div id="top-bar" class="dc-topbar">
-        <a class="dc-brand" href="index.php">ATC24 Radar <span>by ATASOFT</span></a>
+        <a class="dc-brand atasoft-page-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" /></a>
         <nav class="dc-nav">
             <a href="index.php">RADAR</a>
             <a href="flight-planner.php">FLIGHT PLANNER</a>
@@ -174,7 +176,10 @@
                             <tr><td><code>flightboard.php</code></td><td>Shared controller board (read + write).</td></tr>
                             <tr><td><code>logos.php</code></td><td>Serves the airline-logo index (<code>public/assets/airline-logos.json</code>).</td></tr>
                             <tr><td><code>admin.php</code></td><td>Local admin/editor for the logo index.</td></tr>
-                            <tr><td><code>inc/upstream.php</code></td><td>Shared upstream helper: cURL fetch, flat-file cache with <code>flock</code>, stale-on-failure fallback.</td></tr>
+                            <tr><td><code>client-log.php</code></td><td>Browser error beacon: failed images/scripts and JS errors are appended to <code>error.log</code> (same-origin POST only).</td></tr>
+                            <tr><td><code>inc/upstream.php</code></td><td>Shared upstream helper: cURL fetch, flat-file cache with <code>flock</code>, stale-on-failure fallback, failure logging.</td></tr>
+                            <tr><td><code>inc/fpl-match.php</code></td><td>Flight-plan &lt;-&gt; aircraft matching: exact/normalised callsign, Roblox player identity, alphanumeric core, then flight number - every match validated so another pilot's plan is never attached.</td></tr>
+                            <tr><td><code>inc/error-log.php</code></td><td><code>error.log</code> writer: one JSON line per event, 512 KB rotation, identical entries throttled.</td></tr>
                             <tr><td><code>src/main.js</code></td><td>The radar: fetch loop, scope rendering, labels, boards, overlays, tools.</td></tr>
                             <tr><td><code>src/flightPlanCore.js</code></td><td>Shared flight-plan maths: validation, command builder, legs, bearing, sequencing, session, advisories. Used by the planner <em>and</em> the follow page, so the two can never disagree.</td></tr>
                             <tr><td><code>src/flightPlanner.js</code></td><td>Planner UI and its own scope wiring.</td></tr>
@@ -606,19 +611,48 @@
                         dead-reckoned position (<code>src/livePosition.js</code>), so the heading, the distance
                         and the turn move with the aircraft between its one-second reports rather than stepping
                         with them.</li>
-                    <li><strong>Sequencing is the shared rule, with the drawing's own tolerance.</strong>
+                    <li><strong>Sequencing is the shared rule, on the drawing's own tolerance.</strong>
                         <code>advanceCursor()</code>/<code>legBehind()</code> decide which point is next, one
-                        point at a time, in the order the points were placed. The radius passed in is
-                        <code>ART_RADIUS_NM = 1</code> rather than the route's 3 NM: a 3 NM sphere marks a
-                        point reached up to 3 NM early, which on a drawing flown by hand reads as the aircraft
-                        turning early and cutting the corner of its own picture. A point is still only ever
-                        handed over when it is really behind - on the point inside that radius, or measurably
-                        past it along the leg that ends there and still on the drawing, on the gate
-                        <code>legGateNm()</code> derives from the aircraft's own turn radius at its speed. A
-                        point that is ahead is never written off, which matters more here than anywhere else: a
-                        drawing doubles back on itself constantly, so a "nearest point" shortcut would skip
-                        points the aircraft has not reached - and a flat tolerance would write off points the
-                        aircraft was miles away from, which is exactly what was reported.</li>
+                        point at a time, in the order the points were placed - and "reached" now means the
+                        drawing's own resolution at that point, not one flat figure for every drawing. For
+                        each point, <code>artCellNm()</code> is the distance to the nearest other point of
+                        the drawing, and <code>artRadiusNm()</code> is half of it, capped by
+                        <code>ART_RADIUS_NM = 1</code> (a drawing whose points are far apart still gets the
+                        mile) and floored by <code>MIN_CELL_NM = 0.2</code> (two points on top of each other
+                        cannot make the drawing unflyable). So the aircraft has to be nearer to the point
+                        than to any other point of the picture before it counts as reached.</li>
+                    <li><strong>The corridor never exceeds the picture.</strong> Believing "the aircraft is
+                        past this point" also needs how far off the line it may be: that is
+                        <code>legGateNm()</code>, the width of the aircraft's own turn at the speed in the
+                        feed, but bounded by the drawing's own resolution (<code>artGateNm()</code>) - on a
+                        route between real fixes the turn width is the right corridor, while on a picture it
+                        would run wider than the picture itself. A point that is ahead is never written off,
+                        which matters more here than anywhere else: a drawing doubles back on itself
+                        constantly, so a "nearest point" shortcut would skip points the aircraft has not
+                        reached. What was reported was the opposite fault of the same cause: one flat 1 NM
+                        tolerance on a picture drawn about a mile apart reaches several of its points at
+                        once, so a run of them was marked flown in a single update ("it jumps from 10 to
+                        20") while the aircraft had only reached the first.</li>
+                    <li><strong>Two points in one place are one place.</strong> When the reach of two
+                        points overlaps - being close enough to have reached one is close enough to have
+                        reached the other - they are handed over together, so the route list names the pair
+                        (<span class="sa-route-same">&asymp; ART-1</span>) and a counter that steps over both
+                        in one update is not read as skipped waypoints. On an evenly spaced drawing this
+                        never fires: there, two neighbours' reach only touches at their midpoint. A click
+                        that lands on a point already drawn - <code>SAME_CLICK_PX</code> screen pixels, so it
+                        is the same click at any zoom - is refused in plain words instead of quietly becoming
+                        a second waypoint.</li>
+                    <li><strong>Progress is re-earned, never remembered.</strong> Which points are flown is a
+                        fact about this flight's position, not about the picture, so the only thing stored with
+                        the drawing is the drawing itself - the points, the callsign and the finished flag, and
+                        never the cursor. A page opened on a drawing left from an earlier sortie therefore
+                        starts at the first point instead of inheriting progress nobody can prove. While the
+                        feed says the aircraft is <strong>on the ground or taxiing</strong> the walk starts at
+                        the first point every cycle: a parked aircraft reads <code>0 / 28, ART-1 next</code>,
+                        a taxiing one keeps the points it really rolls past, and an airborne one keeps the
+                        forward-only cursor a dropped feed sample must never walk back. The stored drawing used
+                        to carry its cursor, so a drawing from an earlier flight came back saying
+                        <code>1 / 28 flown</code> for an aircraft sitting at the gate - the reported fault.</li>
                     <li><strong>The corner is called before it arrives.</strong> Each point's turn is measured
                         from the course in and the course out, and announced at the fly-by distance for the
                         aircraft's own speed (<code>TURN RIGHT 90&deg; IN 0.4 NM</code>, then <code>NOW</code>),
@@ -649,36 +683,40 @@
                 </p>
                 <h3>The amendment rule</h3>
                 <p>
-                    Amending a flight (FL, RWY, SID, STAND, RMK, the cleared tick) requires a controlling
-                    position at one of that flight's airports, or a CTR position that covers the field, on
-                    the online-controller feed. The client's name is set once in Settings as <em>MY ATC24
-                    NAME</em>.
+                    Amending a flight - FL, RWY, SID, STAND, RMK, the squawk and the cleared tick - requires a
+                    controlling position at one of that flight's airports, or a CTR position that covers the
+                    field, on the online-controller feed. The controller name comes from Discord through
+                    Bloxlink, so it cannot be typed or spoofed in the page.
                 </p>
                 <ul>
                     <li>Enforced in <strong>both</strong> places: the client makes those cells read-only and
                         says why, and <code>flightboard.php</code> re-checks the write, so a hand-made POST
                         cannot skip the rule.</li>
                     <li>The client treats a refusal as a decision - it is not retried forever.</li>
-                    <li>The squawk is deliberately exempt: it is read off the flight and passed on, not an
-                        amendment.</li>
+                    <li>The squawk is part of the same rule: it is a controller-entered field, so it is
+                        read-only until a position is held.</li>
                     <li>No name, no position, or a failed check all mean "not confirmed", which is the
                         read-only side. Nothing is assumed in the controller's favour.</li>
                     <li>The gate proves <em>possession</em> of a position, not identity: the name in a write is
-                        taken at face value, exactly as the upstream feed does. This endpoint has no login,
-                        and it stores operator annotation for a callsign and nothing else.</li>
+                        taken at face value, exactly as the upstream feed does. The endpoint is behind the
+                        Discord session, and it stores operator annotation for a callsign and nothing else.</li>
                 </ul>
 
                 <!-- ============================ CENTRE ============================ -->
                 <h2 id="centre"><span class="dc-h2-num">09</span>Centre mode</h2>
                 <p>
                     Centre mode (<code>src/centre.js</code>) is the en-route layer: an airspace is selected
-                    as an approximate radius around an airport (10-150 NM), airborne traffic in or near it is
-                    listed and marked, and selecting an aircraft generates a temporary route with required
-                    heading.
+                    for a field, airborne traffic in or near it is listed and marked, and selecting an
+                    aircraft generates a temporary route with required heading.
                 </p>
                 <ul>
-                    <li><strong>Airspace is approximate, and labelled as such.</strong> This project has no
-                        sector boundary data, so it draws a radius rather than inventing a boundary.</li>
+                    <li><strong>Airspace is the drawn sector.</strong> <code>src/airspace.js</code> casts a
+                        fan of rays from the field and stops each one at the first line of the published
+                        boundary layer (<code>public/assets/boundaries.svg</code>), closing the gaps between
+                        rays that found one. The outline drawn on the scope is therefore the chart's own
+                        boundary, not a radius. The radius setting (10-150 NM) is only a cap, for a field
+                        whose sector runs off the sheet; a field with no drawn boundary around it falls back
+                        to a circle and says <em>no drawn boundary</em>.</li>
                     <li><strong>Routes are built from the same approach line</strong> (<code>src/approachLine.js</code>)
                         the ILS cone and the extended-centreline tool use, so a route, the chart and the cone
                         cannot disagree about where final is. The route's arrival runway is taken from the
@@ -730,6 +768,10 @@
                             <tr>
                                 <td>Which side of its symbol a block goes on is decided per aircraft, and stored on the label.</td>
                                 <td>Sharing one <code>textAlign</code> across the scope meant one block flipping over flipped every later one.</td>
+                            </tr>
+                            <tr>
+                                <td>Two blocks never share the same space, and a block never leaves its own aircraft: it flips to the other side of its symbol first, then steps by whole block heights, never past two heights.</td>
+                                <td>Close traffic printed its callsign, altitude and heading through the neighbouring block, so neither could be read; and a first version that only stepped downwards walked an ITKO aircraft's block onto the IRFD chart, which is not a deconflicted tag but a lost one. The other side of the symbol is tried before any long step because it is still beside the target; sideways travel is not offered at all, since that would lay a block across another aircraft's symbol. The selected aircraft and one in an emergency keep their place, a dragged tag is never moved, a placement that would leave the scope is rejected, and a block that already fits is left at offset 0 so a quiet scope is untouched. <code>src/labelDeconflict.js</code>, checked by <code>tools/verify-label-deconflict.mjs</code>.</td>
                             </tr>
                             <tr>
                                 <td>Symbol rims are screen-space hairlines.</td>
@@ -949,8 +991,11 @@ node tools/build-chart-from-published.mjs # (maintenance) rebuild a chart layer<
                             </tr>
                             <tr>
                                 <td>Airspace</td>
-                                <td>No sector boundary data exists here. Centre mode's airspace is an approximate
-                                    radius around a field, and says so on screen.</td>
+                                <td>There is no published sector table (names, floors, ceilings, controlling
+                                    unit), so the airspace is derived geometrically from the boundary lines the
+                                    chart draws (<code>src/airspace.js</code>): the shape is the drawn one, but the
+                                    vertical limits and the unit that owns it are not shown. Where the chart has
+                                    no boundary around a field, a circle is used and labelled as such.</td>
                             </tr>
                             <tr>
                                 <td>Predicted track</td>

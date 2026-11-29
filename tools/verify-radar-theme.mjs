@@ -1,0 +1,79 @@
+/**
+ * ATASOFT ATC24 Radar - gold theme contract.
+ *
+ * Imports the browser module directly under Node. The only environment the
+ * module touches is `document.body.setAttribute` and `localStorage`; both are
+ * supplied as small stand-ins here, so this verifies the real serializer and
+ * defaults without a browser or a build step.
+ *
+ * Run: node tools/verify-radar-theme.mjs
+ */
+import assert from 'node:assert/strict';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const modulePath = join(here, '..', 'src', 'radarTheme.js');
+const theme = await import(pathToFileURL(modulePath).href);
+
+assert.equal(theme.DEFAULT_RADAR_MODE, 'gold-transparent', 'Suggested mode must be gold-transparent');
+assert.deepEqual(
+    theme.RADAR_MODES,
+    ['gold-transparent', 'gold', 'full', 'transparent', 'cyan'],
+    'the five shipped modes must stay in one order',
+);
+
+const attributes = {};
+const fakeDocument = {
+    body: {
+        setAttribute(name, value) {
+            attributes[name] = value;
+        },
+    },
+};
+
+const storageData = new Map();
+const storage = {
+    getItem(key) {
+        return storageData.has(key) ? storageData.get(key) : null;
+    },
+    setItem(key, value) {
+        storageData.set(key, String(value));
+    },
+};
+
+const fresh = theme.loadRadarTheme(storage);
+assert.equal(fresh.mode, 'gold-transparent', 'a new browser gets the Suggested mode');
+for (const surface of ['map', 'panel', 'chat', 'boards', 'toasts']) {
+    assert.equal(fresh.surfaces[surface], 'gold-transparent', `${surface} starts gold-transparent`);
+}
+
+theme.applyRadarTheme(fresh, fakeDocument);
+assert.equal(attributes['data-radar-mode'], 'gold-transparent');
+for (const surface of ['map', 'panel', 'chat', 'boards', 'toasts']) {
+    assert.equal(attributes[`data-surface-${surface}`], 'gold-transparent');
+}
+
+const gold = theme.setRadarMode('gold', fakeDocument);
+assert.equal(gold.mode, 'gold');
+for (const surface of ['map', 'panel', 'chat', 'boards', 'toasts']) {
+    assert.equal(gold.surfaces[surface], 'gold', 'a mode applies to every surface');
+}
+theme.saveRadarTheme(gold, storage);
+assert.equal(theme.loadRadarTheme(storage).mode, 'gold', 'the chosen mode round-trips');
+
+const cyan = theme.setRadarMode('cyan', fakeDocument);
+assert.equal(cyan.mode, 'cyan');
+assert.equal(attributes['data-surface-map'], 'cyan');
+
+const fallback = theme.loadRadarTheme({
+    getItem(key) {
+        if (key === 'atasoft_radar_mode') return 'unknown';
+        if (key === 'atasoft_surface_map') return 'cyan';
+        return null;
+    },
+});
+assert.equal(fallback.mode, 'gold-transparent', 'an unknown saved mode falls back to Suggested');
+assert.equal(fallback.surfaces.map, 'cyan', 'a valid per-surface value survives the fallback');
+
+console.log('verify-radar-theme: PASS');

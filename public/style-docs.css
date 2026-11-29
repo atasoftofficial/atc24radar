@@ -1,0 +1,701 @@
+/* =====================================================================
+   ATASOFT ATC24 Radar - Guide & Docs
+   ---------------------------------------------------------------------
+   The two reading pages (guide.php, docs.php). They use the radar's own
+   palette and type from public/style.css, but a document layout instead of
+   the app layout: the page scrolls, the text is selectable, and a sticky
+   table of contents sits beside the article.
+
+   Nothing here is loaded by index.php, the planner or the ATIS board, so
+   none of it can reach the app's own layout.
+   ===================================================================== */
+
+/* public/style.css locks html/body to the viewport height with
+   overflow:hidden because the radar fills the window. A document must
+   scroll, so the two pages that use this file opt back out. */
+/* The pages that use this file mark their <html> element with .dc-html, so
+   the override does not depend on :has() support. */
+html.dc-html,
+html.dc-html body {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+}
+
+body.dc-body {
+    display: block;
+    width: 100%;
+    min-height: 100vh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    background-color: var(--bg);
+    background-image:
+    /* ATASOFT: flat, like the radar. The docs page carried the same two
+       top-of-page neon washes the scope did; with them gone the page reads as
+       one continuous sheet under the same panels as everything else. */
+    background-image: none;
+    background-repeat: no-repeat;
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 1.62;
+    user-select: text;
+    -webkit-user-select: text;
+    touch-action: auto;
+}
+
+/* ---------- Top bar (same controls as the app pages) ---------- */
+
+#top-bar.dc-topbar {
+    position: sticky;
+    top: 0;
+    left: auto;
+    right: auto;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    height: auto;
+    min-height: 46px;
+    padding: 7px 14px;
+    /* ATASOFT: solid, like the radar's own top bar. The frosted pane was the
+       last "glass" surface in the project. */
+    background: var(--bg);
+    border-bottom: 1px solid var(--border-strong);
+}
+
+#top-bar.dc-topbar .dc-brand {
+    color: var(--text);
+    text-decoration: none;
+    font-size: 0.95em;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+#top-bar.dc-topbar .dc-brand span {
+    opacity: 0.55;
+    font-weight: 500;
+}
+
+.dc-nav {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.dc-nav a {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--panel-deep);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 0.74em;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+}
+
+.dc-nav a:hover {
+    border-color: var(--accent);
+    background: var(--accent-hover-bg);
+}
+
+.dc-nav a[aria-current="page"] {
+    border-color: var(--accent);
+    background: var(--accent-hover-bg);
+    color: var(--accent);
+}
+
+.dc-topbar-spacer {
+    flex: 1 1 auto;
+}
+
+.dc-topbar-tag {
+    font-size: 0.7em;
+    letter-spacing: 0.12em;
+    opacity: 0.55;
+    white-space: nowrap;
+}
+
+/* ---------- Page shell ---------- */
+
+.dc-main {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 26px 20px 60px;
+}
+
+.dc-hero {
+    padding: 10px 2px 22px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+}
+
+.dc-kicker {
+    margin: 0 0 8px;
+    color: var(--accent-2);
+    font-size: 0.74em;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+}
+
+.dc-hero h1 {
+    margin: 0 0 10px;
+    font-size: clamp(1.75em, 3.4vw, 2.65em);
+    line-height: 1.14;
+    letter-spacing: -0.015em;
+}
+
+.dc-lede {
+    max-width: 74ch;
+    margin: 0;
+    color: var(--text);
+    opacity: 0.86;
+    font-size: 1.02em;
+}
+
+.dc-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 16px;
+}
+
+.dc-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--panel-deep);
+    color: var(--text-dim);
+    font-size: 0.74em;
+    white-space: nowrap;
+}
+
+.dc-chip strong {
+    color: var(--text);
+    font-weight: 600;
+}
+
+/* ---------- Two-column document layout ---------- */
+
+.dc-layout {
+    display: grid;
+    grid-template-columns: minmax(210px, 250px) minmax(0, 1fr);
+    gap: 30px;
+    align-items: start;
+}
+
+.dc-toc {
+    position: sticky;
+    top: 66px;
+    max-height: calc(100vh - 90px);
+    overflow-y: auto;
+    padding: 12px 12px 14px;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.82em;
+}
+
+.dc-toc-title {
+    margin-bottom: 8px;
+    color: var(--accent);
+    font-size: 0.84em;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+.dc-toc ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: toc;
+}
+
+.dc-toc li {
+    counter-increment: toc;
+    margin: 1px 0;
+}
+
+.dc-toc a {
+    display: flex;
+    gap: 8px;
+    padding: 3px 4px;
+    border-radius: var(--radius-xs);
+    color: var(--text);
+    opacity: 0.78;
+    text-decoration: none;
+    line-height: 1.35;
+}
+
+.dc-toc a::before {
+    content: counter(toc, decimal-leading-zero);
+    color: var(--accent-2);
+    opacity: 0.7;
+    font-size: 0.86em;
+    flex: 0 0 auto;
+}
+
+.dc-toc a:hover {
+    opacity: 1;
+    background: var(--accent-hover-bg);
+    color: var(--accent);
+}
+
+.dc-toc-note {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    color: var(--text-dim);
+    font-size: 0.92em;
+}
+
+.dc-doc {
+    min-width: 0;
+    max-width: 90ch;
+}
+
+/* ---------- Article typography ---------- */
+
+.dc-doc h2 {
+    scroll-margin-top: 70px;
+    margin: 38px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    font-size: 1.36em;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+}
+
+.dc-doc h2:first-child {
+    margin-top: 0;
+}
+
+.dc-doc h2 .dc-h2-num {
+    color: var(--accent-2);
+    opacity: 0.75;
+    margin-right: 8px;
+    font-size: 0.78em;
+    letter-spacing: 0.08em;
+}
+
+.dc-doc h3 {
+    scroll-margin-top: 70px;
+    margin: 24px 0 6px;
+    color: var(--accent-2);
+    font-size: 1.02em;
+    letter-spacing: 0.01em;
+}
+
+.dc-doc h4 {
+    margin: 18px 0 4px;
+    font-size: 0.92em;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+}
+
+.dc-doc p {
+    margin: 0 0 11px;
+}
+
+.dc-doc ul,
+.dc-doc ol {
+    margin: 0 0 13px;
+    padding-left: 22px;
+}
+
+.dc-doc li {
+    margin: 3px 0;
+}
+
+.dc-doc li::marker {
+    color: var(--accent-2);
+}
+
+.dc-doc a {
+    color: var(--accent-2);
+    text-decoration: none;
+    border-bottom: 1px dotted rgba(79, 214, 255, 0.45);
+}
+
+.dc-doc a:hover {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+}
+
+.dc-doc strong {
+    color: var(--text);
+    font-weight: 700;
+}
+
+.dc-doc code,
+.dc-doc kbd {
+    padding: 1px 5px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    background: #04050f;
+    color: var(--accent-2);
+    font-family: var(--font-data);
+    font-size: 0.88em;
+}
+
+.dc-doc kbd {
+    color: var(--text);
+    box-shadow: 0 1px 0 var(--border-strong);
+}
+
+.dc-doc pre {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    overflow-x: auto;
+    background: #04050f;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.82em;
+    line-height: 1.5;
+    color: var(--text);
+}
+
+.dc-doc pre code {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+}
+
+.dc-doc hr {
+    margin: 30px 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+}
+
+.dc-doc blockquote {
+    margin: 0 0 14px;
+    padding: 8px 12px;
+    border-left: 3px solid var(--accent);
+    background: var(--panel-deep);
+    color: var(--text);
+    opacity: 0.9;
+}
+
+.dc-doc blockquote p:last-child {
+    margin-bottom: 0;
+}
+
+/* ---------- Tables ---------- */
+
+.dc-table-wrap {
+    margin: 0 0 16px;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+
+.dc-doc table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85em;
+    min-width: 520px;
+}
+
+.dc-doc thead th {
+    position: sticky;
+    top: 0;
+    padding: 7px 9px;
+    background: var(--panel-alt);
+    border-bottom: 1px solid var(--border-strong);
+    color: var(--accent);
+    font-size: 0.86em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.dc-doc tbody td {
+    padding: 6px 9px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+}
+
+.dc-doc tbody tr:nth-child(even) td {
+    background: rgba(139, 125, 255, 0.035);
+}
+
+.dc-doc tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.dc-doc td:first-child {
+    white-space: nowrap;
+}
+
+.dc-doc .dc-table-wrap td code {
+    white-space: nowrap;
+}
+
+/* ---------- Callouts ---------- */
+
+.dc-callout {
+    display: flex;
+    gap: 10px;
+    margin: 0 0 16px;
+    padding: 9px 12px;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent-2);
+    border-radius: var(--radius-sm);
+    font-size: 0.92em;
+}
+
+.dc-callout-icon {
+    flex: 0 0 auto;
+    font-weight: 700;
+    color: var(--accent-2);
+    letter-spacing: 0.04em;
+}
+
+.dc-callout p {
+    margin: 0 0 6px;
+}
+
+.dc-callout p:last-child {
+    margin-bottom: 0;
+}
+
+.dc-callout--warn {
+    border-left-color: var(--warning);
+}
+
+.dc-callout--warn .dc-callout-icon {
+    color: var(--warning);
+}
+
+.dc-callout--good {
+    border-left-color: var(--success);
+}
+
+.dc-callout--good .dc-callout-icon {
+    color: var(--success);
+}
+
+.dc-callout--danger {
+    border-left-color: var(--danger);
+}
+
+.dc-callout--danger .dc-callout-icon {
+    color: var(--danger);
+}
+
+/* ---------- Step lists ---------- */
+
+.dc-steps {
+    margin: 0 0 16px;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+}
+
+.dc-steps > li {
+    counter-increment: step;
+    position: relative;
+    margin: 0 0 9px;
+    padding: 2px 0 0 34px;
+    min-height: 24px;
+}
+
+.dc-steps > li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 23px;
+    height: 23px;
+    border: 1px solid var(--accent);
+    border-radius: 50%;
+    background: var(--accent-hover-bg);
+    color: var(--accent);
+    font-size: 0.78em;
+    font-weight: 700;
+}
+
+.dc-steps > li::marker {
+    content: none;
+}
+
+.dc-steps strong {
+    color: var(--text);
+}
+
+/* ---------- Card grid (cross-links) ---------- */
+
+.dc-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+    margin: 0 0 18px;
+}
+
+.dc-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 11px 12px;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    text-decoration: none;
+}
+
+.dc-card:hover {
+    border-color: var(--accent);
+    background: var(--panel);
+}
+
+.dc-card-title {
+    color: var(--accent-2);
+    font-weight: 700;
+    font-size: 0.92em;
+    letter-spacing: 0.03em;
+}
+
+.dc-card-text {
+    color: var(--text-dim);
+    font-size: 0.84em;
+    line-height: 1.45;
+}
+
+/* ---------- Definition rows ---------- */
+
+.dc-keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+}
+
+.dc-doc dl {
+    margin: 0 0 16px;
+}
+
+.dc-doc dt {
+    margin-top: 10px;
+    color: var(--accent-2);
+    font-weight: 700;
+}
+
+.dc-doc dd {
+    margin: 2px 0 0 0;
+    padding-left: 0;
+    color: var(--text);
+    opacity: 0.9;
+}
+
+/* ---------- Page footer ---------- */
+
+.dc-footer {
+    margin-top: 48px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    align-items: center;
+    color: var(--text-dim);
+    font-size: 0.8em;
+}
+
+.dc-footer a {
+    color: var(--text-dim);
+    text-decoration: none;
+}
+
+.dc-footer a:hover {
+    color: var(--accent-2);
+}
+
+.dc-footer-spacer {
+    flex: 1 1 auto;
+}
+
+/* ---------- Narrow screens ---------- */
+
+@media (max-width: 900px) {
+    .dc-layout {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 18px;
+    }
+
+    .dc-toc {
+        position: static;
+        max-height: none;
+        order: -1;
+    }
+
+    .dc-toc ol {
+        columns: 2;
+        column-gap: 18px;
+    }
+
+    .dc-main {
+        padding: 18px 14px 48px;
+    }
+}
+
+@media (max-width: 560px) {
+    body.dc-body {
+        font-size: 14px;
+    }
+
+    .dc-toc ol {
+        columns: 1;
+    }
+
+    #top-bar.dc-topbar {
+        padding: 6px 10px;
+    }
+
+    .dc-topbar-tag {
+        display: none;
+    }
+
+    .dc-doc h2 {
+        font-size: 1.2em;
+    }
+}
+
+@media print {
+    #top-bar.dc-topbar,
+    .dc-toc {
+        display: none;
+    }
+
+    body.dc-body {
+        background: #fff;
+        color: #111;
+    }
+
+    .dc-layout {
+        display: block;
+    }
+
+    .dc-doc {
+        max-width: none;
+    }
+}

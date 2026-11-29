@@ -1,0 +1,350 @@
+/* =========================================================================
+   ATASOFT ATC24 Radar - release notes page (/update).
+   Loaded after style-auth.css; every selector is namespaced auth-update-.
+   ========================================================================= */
+
+.auth-body-update {
+    align-items: flex-start;
+    padding: 0;
+}
+
+.auth-update-shell {
+    width: min(980px, 100%);
+    margin: 0 auto;
+    padding: 28px 18px 56px;
+}
+
+.auth-update-nav {
+    margin-bottom: 28px;
+}
+
+.auth-update-logout {
+    margin: 0;
+    display: inline;
+}
+
+.auth-update-logout button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--auth-cyan);
+    font: inherit;
+    cursor: pointer;
+}
+
+.auth-update-logout button:hover {
+    text-decoration: underline;
+}
+
+.auth-update-main {
+    display: grid;
+    gap: 22px;
+}
+
+.auth-update-hero {
+    padding: 8px 2px 4px;
+}
+
+.auth-update-hero h1 {
+    margin: 0;
+    font-size: clamp(30px, 5vw, 48px);
+    line-height: 1.05;
+    letter-spacing: -0.035em;
+    color: #fff;
+}
+
+.auth-update-hero-line {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.auth-update-badge {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid rgba(91, 226, 161, 0.45);
+    border-radius: 999px;
+    padding: 6px 10px;
+    color: var(--auth-green);
+    background: rgba(91, 226, 161, 0.08);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 10px;
+    letter-spacing: 0.16em;
+}
+
+.auth-update-sub {
+    max-width: 760px;
+    margin: 14px 0 0;
+    color: #b9c7e8;
+    font-size: 15px;
+    line-height: 1.65;
+}
+
+.auth-update-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-top: 16px;
+    color: var(--auth-dim);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+}
+
+.auth-update-meta strong {
+    color: #dce7ff;
+    font-weight: 600;
+}
+
+.auth-update-card {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--auth-line);
+    border-radius: 18px;
+    background:
+        linear-gradient(180deg, rgba(17, 27, 52, 0.93), rgba(8, 12, 24, 0.98));
+    padding: clamp(20px, 3vw, 32px);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+}
+
+.auth-update-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 2px;
+    background: linear-gradient(90deg, var(--auth-cyan), var(--auth-purple), transparent 78%);
+    opacity: 0.8;
+}
+
+.auth-update-current {
+    margin-top: 2px;
+}
+
+.auth-update-release-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.auth-update-kicker {
+    margin: 0 0 5px;
+    color: var(--auth-cyan);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+}
+
+.auth-update-card h2,
+.auth-update-history h2 {
+    margin: 0;
+    color: #fff;
+    font-size: clamp(20px, 2.6vw, 28px);
+    line-height: 1.18;
+    letter-spacing: -0.02em;
+}
+
+.auth-update-pill {
+    flex: none;
+    border: 1px solid rgba(87, 199, 255, 0.35);
+    border-radius: 8px;
+    padding: 5px 9px;
+    color: var(--auth-cyan);
+    background: rgba(87, 199, 255, 0.08);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 11px;
+}
+
+.auth-update-sections {
+    display: grid;
+    gap: 18px;
+    margin-top: 24px;
+}
+
+.auth-update-section {
+    border-top: 1px solid rgba(30, 42, 69, 0.72);
+    padding-top: 15px;
+}
+
+.auth-update-section h3 {
+    margin: 0 0 8px;
+    color: #e8efff;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.auth-update-section ul {
+    margin: 0;
+    padding-left: 20px;
+    color: #c4d0eb;
+    font-size: 13.5px;
+    line-height: 1.65;
+}
+
+.auth-update-section li + li {
+    margin-top: 7px;
+}
+
+.auth-update-section li::marker {
+    color: var(--auth-cyan);
+}
+
+.auth-update-continue {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 28px;
+    border: 1px solid rgba(87, 199, 255, 0.5);
+    border-radius: 12px;
+    padding: 15px 18px;
+    color: #fff;
+    background:
+        linear-gradient(100deg, rgba(87, 199, 255, 0.18), rgba(142, 125, 255, 0.18));
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: border-color 140ms ease, transform 140ms ease, background 140ms ease;
+}
+
+.auth-update-continue:hover {
+    border-color: var(--auth-cyan);
+    background:
+        linear-gradient(100deg, rgba(87, 199, 255, 0.26), rgba(142, 125, 255, 0.26));
+    transform: translateY(-1px);
+}
+
+.auth-update-continue span:last-child {
+    font-size: 20px;
+    line-height: 1;
+}
+
+.auth-update-note {
+    margin: 11px 2px 0;
+    color: var(--auth-dim);
+    font-size: 11.5px;
+    line-height: 1.55;
+}
+
+.auth-update-history {
+    margin-top: 6px;
+}
+
+.auth-update-history-head {
+    margin: 0 2px 12px;
+}
+
+.auth-update-history-head h2 {
+    font-size: 20px;
+}
+
+.auth-update-release {
+    margin-top: 10px;
+    border: 1px solid var(--auth-line);
+    border-radius: 12px;
+    background: rgba(11, 16, 32, 0.68);
+}
+
+.auth-update-release summary {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    color: #dce7ff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+}
+
+.auth-update-release summary::-webkit-details-marker {
+    display: none;
+}
+
+.auth-update-release summary::before {
+    content: "+";
+    color: var(--auth-cyan);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    margin-right: 8px;
+}
+
+.auth-update-release[open] summary::before {
+    content: "−";
+}
+
+.auth-update-release summary > span:first-child {
+    flex: 1;
+}
+
+.auth-update-summary-date {
+    flex: none;
+    color: var(--auth-dim);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 9px;
+    font-weight: 400;
+    letter-spacing: 0.04em;
+}
+
+.auth-update-release-summary {
+    margin: 0;
+    padding: 0 16px 4px;
+    color: #b9c7e8;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.auth-update-release .auth-update-section {
+    margin: 0 16px;
+}
+
+.auth-update-release > .auth-update-section:last-child {
+    padding-bottom: 16px;
+}
+
+.auth-update-footer {
+    margin: 4px 2px 0;
+    color: var(--auth-dim);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 9.5px;
+    line-height: 1.7;
+}
+
+.auth-update-footer a {
+    color: var(--auth-cyan);
+    text-decoration: none;
+}
+
+.auth-update-footer a:hover {
+    text-decoration: underline;
+}
+
+@media (max-width: 620px) {
+    .auth-update-shell {
+        padding: 18px 12px 40px;
+    }
+
+    .auth-update-nav {
+        align-items: flex-start;
+        gap: 14px;
+    }
+
+    .auth-update-nav .auth-nav-meta {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+
+    .auth-update-release-head {
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .auth-update-release summary {
+        flex-direction: column;
+        gap: 4px;
+    }
+}

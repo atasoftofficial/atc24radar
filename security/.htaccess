@@ -1,0 +1,9 @@
+# ATASOFT WAF: operator documentation and edge rule templates are not site
+# content. The root .htaccess also refuses this directory; this file covers a
+# host that ignores the root rules or serves the folder directly.
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Deny from all
+</IfModule>

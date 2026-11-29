@@ -1,0 +1,456 @@
+/* ==========================================================================
+   ATASOFT v8.1 - Gold and Gold transparent
+   --------------------------------------------------------------------------
+   One accent family for the whole console: old gold (#d4af37), pale gold for
+   readouts and a warm ink panel. Gold transparent keeps most of the surface
+   clear over the scope, while Gold is the solid console. Cormorant Garamond
+   is the gold UI face (readable at dense sizes); Caveat is reserved for
+   the brand and the largest display headings, then falls back to the same
+   serif. Nothing here changes layout, ids or the radar's data path.
+   ========================================================================== */
+
+body[data-radar-mode="gold"],
+body[data-radar-mode="gold-transparent"] {
+    --bg: #0a0803;
+    --bg-elevated: #120e06;
+    --panel: #171107;
+    --panel-alt: #20180a;
+    --panel-hover: #2b210e;
+    --panel-deep: #0c0903;
+    --border: rgba(212, 175, 55, 0.23);
+    --border-strong: rgba(243, 219, 144, 0.40);
+    --text: #f6eddc;
+    --text-dim: rgba(246, 237, 220, 0.64);
+    --accent: #d4af37;
+    --accent-2: #f0d78c;
+    --accent-ring: #a98622;
+    --accent-hover-bg: rgba(212, 175, 55, 0.16);
+    --success: #93d9a0;
+    --warning: #f2c66b;
+    --danger: #ff8877;
+    --trough: #0b0803;
+    --hairline: rgba(212, 175, 55, 0.14);
+    --hairline-strong: rgba(243, 219, 144, 0.28);
+    --font-gold: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+    --font-script: "Caveat", "Segoe Print", "Brush Script MT", cursive;
+    --font-ui: var(--font-gold);
+    --font-data: var(--font-gold);
+    --font: var(--font-data);
+    --map-minimum: rgba(255, 244, 214, 0.92);
+    --map-minimum-label: rgba(255, 248, 226, 0.98);
+    color: var(--text);
+}
+
+body[data-radar-mode="gold-transparent"] {
+    --bg: #070603;
+    --panel: rgba(23, 17, 7, 0.72);
+    --panel-alt: rgba(32, 24, 10, 0.68);
+    --panel-hover: rgba(43, 33, 14, 0.72);
+    --border: rgba(226, 193, 98, 0.30);
+}
+
+/* Gold type: headings keep the editorial serif; the brand and the biggest
+   display lines use the script face. Dense readouts stay Cormorant so a
+   controller can still scan a strip. */
+body[data-radar-mode="gold"] #top-bar,
+body[data-radar-mode="gold"] #top-bar *,
+body[data-radar-mode="gold"] .overlay,
+body[data-radar-mode="gold"] .overlay *,
+body[data-radar-mode="gold"] #info-overlay,
+body[data-radar-mode="gold"] #info-overlay *,
+body[data-radar-mode="gold"] #top-logo,
+body[data-radar-mode="gold-transparent"] #top-bar,
+body[data-radar-mode="gold-transparent"] #top-bar *,
+body[data-radar-mode="gold-transparent"] .overlay,
+body[data-radar-mode="gold-transparent"] .overlay *,
+body[data-radar-mode="gold-transparent"] #info-overlay,
+body[data-radar-mode="gold-transparent"] #info-overlay *,
+body[data-radar-mode="gold-transparent"] #top-logo {
+    font-family: var(--font-gold);
+}
+
+body[data-radar-mode="gold"] .settings-title,
+body[data-radar-mode="gold-transparent"] .settings-title,
+body[data-radar-mode="gold"] .intro-title,
+body[data-radar-mode="gold-transparent"] .intro-title {
+    font-family: var(--font-script);
+    font-weight: 400;
+    letter-spacing: 0.01em;
+}
+
+/* The restored radar + wordmark. It is a transparent asset with its own navy
+   badge, so it stays legible on the warm gold surfaces without a filter. */
+#top-logo {
+    gap: 0;
+    color: var(--accent);
+}
+
+#top-logo img {
+    display: block;
+    height: 46px;
+    width: auto;
+    max-width: min(240px, 34vw);
+}
+
+#top-logo .brand-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 62%, transparent);
+    border-radius: 50%;
+    font-family: "Segoe UI Symbol", "Apple Symbols", "Cormorant Garamond", Georgia, serif;
+    font-variant-emoji: text;
+    font-size: 25px;
+    line-height: 1;
+}
+
+body[data-radar-mode="gold"] #top-logo .brand-word,
+body[data-radar-mode="gold-transparent"] #top-logo .brand-word {
+    color: var(--text);
+    font-family: var(--font-script, "Caveat", "Segoe Print", cursive) !important;
+    font-size: 30px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+@media (max-width: 1200px) {
+    #top-logo img { height: 40px; }
+    #top-logo .brand-mark { width: 32px; height: 32px; font-size: 22px; }
+    #top-logo .brand-word { font-size: 26px; }
+}
+
+@media (max-width: 720px) {
+    #top-logo { display: none; }
+}
+
+/* Gold map ------------------------------------------------------------- */
+body[data-surface-map="gold"] {
+    --map-sea: #090703;
+    --map-land: #2a2114;
+    --map-land-edge: #b89a53;
+    --map-boundary: #7a6538;
+    --map-boundary-label: rgba(237, 211, 140, 0.64);
+    --map-ring: rgba(226, 193, 98, 0.12);
+    --map-ring-major: rgba(243, 219, 144, 0.24);
+    --map-ring-label: rgba(243, 219, 144, 0.50);
+    --map-reticle: rgba(243, 219, 144, 0.22);
+    --label-halo: rgba(9, 7, 3, 0.92);
+}
+
+body[data-surface-map="gold"] #svg-container {
+    background-color: var(--map-sea);
+    background-image:
+        linear-gradient(rgba(226, 193, 98, 0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(226, 193, 98, 0.025) 1px, transparent 1px);
+    background-size: 64px 64px;
+}
+
+body[data-surface-map="gold-transparent"] {
+    --map-sea: #000000;
+    --map-land: #332917;
+    --map-land-edge: #d0b064;
+    --map-boundary: #806a39;
+    --map-boundary-label: rgba(243, 219, 144, 0.68);
+    --map-ring: rgba(243, 219, 144, 0.11);
+    --map-ring-major: rgba(243, 219, 144, 0.23);
+    --map-ring-label: rgba(243, 219, 144, 0.48);
+    --map-reticle: rgba(243, 219, 144, 0.22);
+    --label-halo: rgba(8, 6, 3, 0.86);
+}
+
+body[data-surface-map="gold-transparent"] #svg-container {
+    background-color: #000000;
+    background-image:
+        linear-gradient(rgba(212, 175, 55, 0.022) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(212, 175, 55, 0.022) 1px, transparent 1px);
+    background-size: 64px 64px;
+}
+
+/* Gold panels ---------------------------------------------------------- */
+body[data-surface-panel="gold"] #info-overlay {
+    background: #171107;
+    border-color: rgba(212, 175, 55, 0.40);
+    border-top-color: #d4af37;
+    box-shadow: inset 0 1px 0 rgba(255, 240, 190, 0.08);
+}
+
+body[data-surface-panel="gold"] #info-overlay .ac-data-cell,
+body[data-surface-panel="gold"] #info-overlay .route,
+body[data-surface-panel="gold"] #info-overlay .briefing-card,
+body[data-surface-panel="gold"] #info-overlay .centre-route-shell,
+body[data-surface-panel="gold"] #info-overlay .fp-card,
+body[data-surface-panel="gold"] #info-overlay .flight-ops-card {
+    background: #20180a;
+    border-color: rgba(212, 175, 55, 0.24);
+}
+
+body[data-surface-panel="gold-transparent"] #info-overlay {
+    background: rgba(20, 15, 6, 0.06);
+    border-color: rgba(243, 219, 144, 0.42);
+    border-top-color: #d4af37;
+    box-shadow: inset 0 0 0 1px rgba(255, 241, 196, 0.035);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
+}
+
+body[data-surface-panel="gold-transparent"] #info-overlay .ac-data-cell,
+body[data-surface-panel="gold-transparent"] #info-overlay .route,
+body[data-surface-panel="gold-transparent"] #info-overlay .briefing-card,
+body[data-surface-panel="gold-transparent"] #info-overlay .centre-route-shell,
+body[data-surface-panel="gold-transparent"] #info-overlay .fp-card,
+body[data-surface-panel="gold-transparent"] #info-overlay .flight-ops-card {
+    background: rgba(20, 15, 6, 0.05);
+    border-color: rgba(243, 219, 144, 0.25);
+}
+
+body[data-surface-panel="gold"] #info-overlay .callsign-code,
+body[data-surface-panel="gold-transparent"] #info-overlay .callsign-code,
+body[data-surface-panel="gold"] #info-overlay .briefing-check summary,
+body[data-surface-panel="gold-transparent"] #info-overlay .briefing-check summary {
+    color: var(--accent-2);
+}
+
+/* Gold boards ---------------------------------------------------------- */
+body[data-surface-boards="gold"] #departures-overlay,
+body[data-surface-boards="gold"] #arrivals-overlay,
+body[data-surface-boards="gold"] #centre-overlay {
+    background: #171107 !important;
+    border-color: rgba(212, 175, 55, 0.42) !important;
+}
+
+body[data-surface-boards="gold"] #departures-table,
+body[data-surface-boards="gold"] #arrivals-table,
+body[data-surface-boards="gold"] #departures-table th,
+body[data-surface-boards="gold"] #departures-table td,
+body[data-surface-boards="gold"] #arrivals-table th,
+body[data-surface-boards="gold"] #arrivals-table td {
+    background: transparent;
+    border-color: rgba(212, 175, 55, 0.20);
+}
+
+body[data-surface-boards="gold-transparent"] #departures-overlay,
+body[data-surface-boards="gold-transparent"] #arrivals-overlay,
+body[data-surface-boards="gold-transparent"] #centre-overlay {
+    background: rgba(20, 15, 6, 0.08) !important;
+    border-color: rgba(243, 219, 144, 0.38) !important;
+    box-shadow: inset 0 0 0 1px rgba(255, 241, 196, 0.03) !important;
+    backdrop-filter: blur(2px) !important;
+    -webkit-backdrop-filter: blur(2px) !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
+}
+
+body[data-surface-boards="gold-transparent"] #departures-table,
+body[data-surface-boards="gold-transparent"] #arrivals-table,
+body[data-surface-boards="gold-transparent"] #departures-table th,
+body[data-surface-boards="gold-transparent"] #departures-table td,
+body[data-surface-boards="gold-transparent"] #arrivals-table th,
+body[data-surface-boards="gold-transparent"] #arrivals-table td {
+    background: transparent;
+    border-color: rgba(243, 219, 144, 0.22);
+}
+
+body[data-surface-boards="gold"] .board-auto-squawk,
+body[data-surface-boards="gold-transparent"] .board-auto-squawk {
+    border-color: var(--accent);
+    color: var(--accent-2);
+}
+
+/* Gold notifications --------------------------------------------------- */
+body[data-surface-toasts="gold"] .scope-toast {
+    background: #171107;
+    border-color: rgba(212, 175, 55, 0.44);
+    color: var(--text);
+}
+
+body[data-surface-toasts="gold-transparent"] .scope-toast {
+    background: rgba(17, 13, 5, 0.08);
+    border-color: rgba(243, 219, 144, 0.40);
+    box-shadow: inset 0 0 0 1px rgba(255, 241, 196, 0.03);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    color: var(--text);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
+}
+
+body[data-surface-toasts="gold-transparent"] .scope-toast--siren,
+body[data-surface-toasts="gold-transparent"] .scope-toast--emergency {
+    background: rgba(54, 14, 10, 0.10);
+}
+
+body[data-surface-toasts="gold-transparent"] .scope-toast--lost {
+    background: rgba(40, 27, 8, 0.10);
+}
+
+body[data-surface-toasts="gold"] .scope-toast__close,
+body[data-surface-toasts="gold-transparent"] .scope-toast__close {
+    background: rgba(212, 175, 55, 0.14);
+}
+
+body[data-surface-map="gold-transparent"] #top-bar {
+    background: color-mix(in srgb, var(--panel) 84%, transparent);
+}
+
+/* Gold chat (kept in this sheet so the chat and the scope cannot drift). */
+body[data-surface-chat="gold"] .atasoft-chat-panel {
+    background: #171107;
+    border-color: rgba(212, 175, 55, 0.42);
+    box-shadow: none;
+}
+
+body[data-surface-chat="gold"] .atasoft-chat-head,
+body[data-surface-chat="gold"] .atasoft-chat-account,
+body[data-surface-chat="gold"] .atasoft-chat-scope,
+body[data-surface-chat="gold"] .atasoft-chat-compose,
+body[data-surface-chat="gold"] .atasoft-chat-foot {
+    background: transparent;
+    border-color: rgba(212, 175, 55, 0.22);
+}
+
+body[data-surface-chat="gold"] .atasoft-chat-head strong,
+body[data-surface-chat="gold"] .atasoft-chat-message .who {
+    color: var(--accent-2);
+}
+
+body[data-surface-chat="gold"] .atasoft-chat-compose input {
+    background: #0d0903;
+    border-color: rgba(212, 175, 55, 0.30);
+    color: var(--text);
+}
+
+body[data-surface-chat="gold-transparent"] .atasoft-chat-panel {
+    background: rgba(20, 15, 6, 0.08);
+    border-color: rgba(243, 219, 144, 0.40);
+    box-shadow: inset 0 0 0 1px rgba(255, 241, 196, 0.03);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
+}
+
+body[data-surface-chat="gold-transparent"] .atasoft-chat-head,
+body[data-surface-chat="gold-transparent"] .atasoft-chat-account,
+body[data-surface-chat="gold-transparent"] .atasoft-chat-queue,
+body[data-surface-chat="gold-transparent"] .atasoft-chat-tabs,
+body[data-surface-chat="gold-transparent"] .atasoft-chat-scope,
+body[data-surface-chat="gold-transparent"] .atasoft-chat-compose,
+body[data-surface-chat="gold-transparent"] .atasoft-chat-foot {
+    background: transparent;
+    border-color: rgba(243, 219, 144, 0.22);
+}
+
+body[data-surface-chat="gold-transparent"] .atasoft-chat-compose input {
+    background: rgba(10, 7, 3, 0.10);
+    border-color: rgba(243, 219, 144, 0.30);
+    color: var(--text);
+}
+
+body[data-surface-chat="gold"] .atasoft-chat-tab.is-active,
+body[data-surface-chat="gold-transparent"] .atasoft-chat-tab.is-active {
+    background: rgba(212, 175, 55, 0.14);
+    border-color: rgba(243, 219, 144, 0.32);
+}
+
+/* ==========================================================================
+   ATASOFT v8.3.0 - the same chrome on the companion pages
+   --------------------------------------------------------------------------
+   /update, /replay (index.php), /flight-planner, /follow-flight, /guide,
+   /docs, /atis and /sky-art-maker all carry data-radar-mode="gold-transparent"
+   and load this file after their own sheet, so the gold tokens above restyle
+   them without a second palette. These two rules only place the real wordmark
+   in their existing top bars.
+   ========================================================================== */
+.atasoft-page-brand {
+    display: flex;
+    align-items: center;
+    text-decoration: none;
+}
+
+.atasoft-page-brand img {
+    display: block;
+    height: 30px;
+    width: auto;
+    max-width: 190px;
+}
+
+@media (max-width: 720px) {
+    .atasoft-page-brand img { height: 24px; max-width: 150px; }
+}
+
+/* ==========================================================================
+   ATASOFT v8.3.0 - account, update and chat surfaces
+   --------------------------------------------------------------------------
+   style-auth.css predates the gold console and keeps its own --auth-* palette.
+   The companion pages now opt into the gold theme, so the same tokens are
+   remapped here. Layout, ids and behaviour are untouched.
+   ========================================================================== */
+body[data-radar-mode="gold-transparent"].auth-body {
+    --auth-bg: #070603;
+    --auth-panel: #171107;
+    --auth-panel-2: #20180a;
+    --auth-line: rgba(212, 175, 55, 0.26);
+    --auth-text: #f6eddc;
+    --auth-dim: rgba(246, 237, 220, 0.62);
+    --auth-cyan: #d4af37;
+    --auth-purple: #f0d78c;
+    --auth-red: #ff8877;
+    --auth-green: #93d9a0;
+    --auth-amber: #f2c66b;
+    background:
+        radial-gradient(900px 500px at 15% 0%, rgba(212, 175, 55, 0.10), transparent 65%),
+        radial-gradient(700px 500px at 100% 100%, rgba(240, 215, 140, 0.08), transparent 60%),
+        var(--auth-bg);
+    color: var(--auth-text);
+    font-family: var(--font-gold);
+}
+
+body[data-radar-mode="gold-transparent"].auth-body .auth-card {
+    background: linear-gradient(180deg, rgba(32, 24, 10, 0.96), rgba(10, 8, 3, 0.98));
+    border-color: var(--auth-line);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(212, 175, 55, 0.08) inset;
+}
+
+body[data-radar-mode="gold-transparent"].auth-body .auth-brand h1,
+body[data-radar-mode="gold-transparent"].auth-body .auth-card-doc h1 {
+    color: var(--auth-text);
+    font-family: var(--font-script);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
+body[data-radar-mode="gold-transparent"].auth-body .auth-brand h1,
+body[data-radar-mode="gold-transparent"].auth-body .auth-lede,
+body[data-radar-mode="gold-transparent"].auth-body .auth-card-doc p,
+body[data-radar-mode="gold-transparent"].auth-body .auth-card-doc li {
+    color: var(--auth-dim);
+}
+
+body[data-radar-mode="gold-transparent"].auth-body .auth-card-doc h2,
+body[data-radar-mode="gold-transparent"].auth-body .auth-kicker,
+body[data-radar-mode="gold-transparent"].auth-body .auth-card-doc a,
+body[data-radar-mode="gold-transparent"].auth-body .auth-small a,
+body[data-radar-mode="gold-transparent"].auth-body .auth-footer a {
+    color: var(--auth-cyan);
+}
+
+body[data-radar-mode="gold-transparent"].auth-body .auth-card-doc code {
+    background: rgba(212, 175, 55, 0.10);
+    border-color: var(--auth-line);
+    color: var(--auth-text);
+}
+
+body[data-radar-mode="gold-transparent"].auth-body .auth-discord {
+    background: linear-gradient(180deg, rgba(212, 175, 55, 0.22), rgba(169, 134, 34, 0.18));
+    border-color: rgba(212, 175, 55, 0.45);
+    color: var(--auth-text);
+}
+
+/* The wordmark replaces the CSS-drawn favicon on these pages, so the generic
+   #name::before badge must not draw a second logo beside it. */
+.atasoft-page-brand::before {
+    content: none !important;
+    display: none !important;
+    width: 0 !important;
+}

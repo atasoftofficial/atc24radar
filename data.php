@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/inc/auth/api-guard.php';
 // ATASOFT ATC24 Radar - aircraft data endpoint.
 //
 // Replaces the old Node/Express `GET /data` route. 24data's own API docs
@@ -12,7 +13,17 @@
 // GET /acft-data.
 
 header('Content-Type: application/json; charset=utf-8');
+// This endpoint is a live snapshot - never let a browser, proxy or CDN keep
+// a copy of it (see also the .php rule in .htaccess).
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 require_once __DIR__ . '/inc/upstream.php';
+require_once __DIR__ . '/inc/fpl-match.php';
+
+// ATASOFT: ?status=1 answers "is the host itself getting the plan feed, and
+// how many aircraft did it match?" from the same code path the radar uses -
+// without exposing a path, a response body or anything secret. This is what
+// tells a stale deployment apart from a host that cannot reach AWDEV.
+$atasoftDiag = isset($_GET['status']);
 
 const UPSTREAM_URL   = 'https://24data.ptfs.app/acft-data';
 const CACHE_FILE     = __DIR__ . '/cache/acft-data.json';
@@ -23,7 +34,79 @@ const GS_THRESHOLD   = 100;
 // AWDEV auxiliary endpoints (6 second cache)
 const FPLS_URL           = 'https://ws.awdevsoftware.org/fpls';
 const FPLS_CACHE_FILE    = __DIR__ . '/cache/fpls.json';
-const FPLS_CACHE_MAX_AGE = 6;
+// ATASOFT: 5 s (was 6 s). The radar polls this endpoint every ~1 s, so the
+// plan list is re-fetched at most once per 5 s no matter how many tabs are
+// open - the same budget as the dep/arr lists, and fast enough that a plan
+// filed a moment ago is on the aircraft's strip within a few seconds.
+const FPLS_CACHE_MAX_AGE = 5;
+// ATASOFT: the plan list a VISITOR'S browser managed to fetch (see
+// fpl-feed.php). Only read when this host's own /fpls copy is empty or stale -
+// measured live, ws.awdevsoftware.org answers a bare `[]` to every IPv4 edge
+// and this host has no IPv6 route, so the server alone can never get plans.
+const FPLS_CLIENT_FILE   = __DIR__ . '/cache/fpls-client.json';
+const FPLS_CLIENT_MAX_AGE = 120; // seconds a browser-fetched list stays usable
+
+// ATASOFT: ?probe=1 - a one-shot address-family self test of the plan feed.
+//
+// This exists to END the guessing: the feed answers `[]` over IPv4 and the
+// real list over IPv6 (upstream says "client side issue", which is only half
+// true). One request here answers, on THIS host, at THIS second: what each
+// family gets, from which edge address, how many bytes, and what the body
+// starts with - so the answer can be handed over as evidence instead of a
+// description. Nothing is cached, nothing is written, and it only runs when
+// asked for explicitly.
+if (isset($_GET['probe'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+
+    $variants = ['default' => null, 'ipv4' => 'v4', 'ipv6' => 'v6'];
+    $probe = [];
+    foreach ($variants as $label => $family) {
+        $startedAt = microtime(true);
+        $edgeIp = null;
+        $body = atasoft_fetch_curl(FPLS_URL, 6, $family, $edgeIp);
+        $decoded = is_string($body) ? json_decode($body, true) : null;
+        $probe[$label] = [
+            'plans'      => is_array($decoded) ? count($decoded) : null,
+            'valid_json' => is_array($decoded),
+            'bytes'      => is_string($body) ? strlen($body) : 0,
+            'edge_ip'    => $edgeIp ?: null,
+            'ms'         => (int) round((microtime(true) - $startedAt) * 1000),
+            'body_start' => is_string($body) ? substr($body, 0, 80) : null,
+        ];
+    }
+
+    // The addresses this host is given for the feed - the other half of the
+    // "which IP are you asking from" question: these are the DESTINATIONS.
+    $dnsA = @dns_get_record('ws.awdevsoftware.org', DNS_A) ?: [];
+    $dnsAaaa = @dns_get_record('ws.awdevsoftware.org', DNS_AAAA) ?: [];
+
+    echo json_encode([
+        'utc'  => gmdate('c'),
+        'url'  => FPLS_URL,
+        'php'  => PHP_VERSION,
+        'curl' => function_exists('curl_init') ? trim((string) curl_version()['version']) : null,
+        'ca_bundle' => ini_get('curl.cainfo') ?: ini_get('openssl.cafile') ?: 'not configured',
+        'dns'  => [
+            'a'    => array_values(array_column($dnsA, 'ip')),
+            'aaaa' => array_values(array_column($dnsAaaa, 'ipv6')),
+        ],
+        'probe' => $probe,
+    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+// ATASOFT: one rendered aircraft snapshot per second, shared by every poll.
+//
+// Building the response is the expensive part on a shared host: reading four
+// cache files, matching every aircraft against the plan index, rewriting the
+// plan store and the trail store, then json_encode()ing the whole scope. Every
+// open tab used to do all of it, twice a second. The snapshot only changes when
+// 24data refreshes (about once a second), so anything inside this window is
+// byte-identical anyway - the first request in each second renders it, every
+// other one streams that file straight out.
+const RESPONSE_FILE     = __DIR__ . '/cache/data-response.json';
+const RESPONSE_MAX_AGE  = 1; // seconds a rendered snapshot is reused
 
 const EMERGENCY_URL           = 'https://ws.awdevsoftware.org/sse/acft-data';
 const EMERGENCY_CACHE_FILE    = __DIR__ . '/cache/emergency.json';
@@ -46,19 +129,20 @@ const TRAIL_MAX_POINTS = 3000; // high density trail points
 // make the plan (and everything searchable through it) vanish mid-flight.
 // The first time an aircraft is matched to a plan, that plan is written here
 // and served from here whenever the live feed no longer has it, until the
-// aircraft has landed (was airborne, then stayed on the ground) or has been
-// gone from the feed for a while. A newer plan for the same callsign
-// (larger filedAt) always replaces the saved one. Plain JSON like the trail
-// store - no SQLite/PDO extension needed on shared hosting.
+// aircraft itself has been gone from the feed for a while - landing is NOT a
+// reason to stop serving the saved plan; a flight that's taxied in and
+// parked still has a flight plan, the controller still wants to see it. A
+// newer plan for the same callsign (larger filedAt) always replaces the
+// saved one. Plain JSON like the trail store - no SQLite/PDO extension
+// needed on shared hosting.
 const FPL_STORE_FILE   = __DIR__ . '/cache/fpl-store.json';
 const FPL_STORE_TTL    = 600; // seconds an aircraft may be missing from the feed before its saved plan is dropped
-const FPL_LANDED_AFTER = 20;  // seconds continuously on the ground, after having been airborne, = landed
 const FPL_STORE_TOUCH  = 60;  // refresh an entry's lastSeen at most this often (avoids a file write per request)
 
 // Returns the cached raw upstream body, refreshing it first if stale.
 // Uses a non-blocking lock file so concurrent requests hitting an expired cache
 // immediately receive the existing cache rather than piling up PHP worker threads.
-function atasoft_get_cached(string $cacheFile, string $upstreamUrl, int $maxAge): ?string {
+function atasoft_get_cached(string $cacheFile, string $upstreamUrl, int $maxAge, bool $allowFetch = true): ?string {
     $dir = dirname($cacheFile);
     if (!is_dir($dir)) {
         @mkdir($dir, 0755, true);
@@ -70,6 +154,13 @@ function atasoft_get_cached(string $cacheFile, string $upstreamUrl, int $maxAge)
         return @file_get_contents($cacheFile);
     }
 
+    // ATASOFT: "serve what we have, refresh after the response" - see the
+    // background refresh at the end of this file. Only a cold cache (no file
+    // at all, nothing to serve) is allowed to wait for 24data.
+    if (!$allowFetch) {
+        return $fileExists ? @file_get_contents($cacheFile) : null;
+    }
+
     $lockHandle = @fopen($cacheFile . '.lock', 'c');
     if ($lockHandle) {
         // NON-BLOCKING LOCK: If another request is currently fetching upstream,
@@ -77,10 +168,16 @@ function atasoft_get_cached(string $cacheFile, string $upstreamUrl, int $maxAge)
         if (flock($lockHandle, LOCK_EX | LOCK_NB)) {
             clearstatcache(true, $cacheFile);
             $isStale = !file_exists($cacheFile) || (time() - filemtime($cacheFile)) >= $maxAge;
-            if ($isStale) {
+            // ATASOFT: while the live feed is failing, do not let every poll
+            // start its own doomed 3 s fetch - serve the copy on disk and try
+            // again a few seconds later. (Successful refreshes are unaffected:
+            // this only skips a retry after a failure.)
+            if ($isStale && !atasoft_cache_failed_recently($cacheFile, 3)) {
                 $fresh = atasoft_fetch_upstream($upstreamUrl, 1, 3, 0);
                 if ($fresh !== false && strlen($fresh) > 10) {
                     @file_put_contents($cacheFile, $fresh, LOCK_EX);
+                } else {
+                    atasoft_cache_mark_attempt($cacheFile);
                 }
             }
             flock($lockHandle, LOCK_UN);
@@ -127,14 +224,11 @@ function atasoft_fpl_store_update(string $file, array $states): array {
                 if (!is_array($entry) || $filedAt > $savedFiledAt) {
                     // First sighting of this plan (or a newer one): save it.
                     $entry = [
-                        'fp'          => $fp,
-                        'filedAt'     => $filedAt,
-                        'airborne'    => false,
-                        'groundSince' => null,
-                        'landed'      => false,
-                        'lastSeen'    => $now,
+                        'fp'       => $fp,
+                        'filedAt'  => $filedAt,
+                        'lastSeen' => $now,
                     ];
-                } elseif (empty($entry['landed']) && $filedAt === $savedFiledAt) {
+                } elseif ($filedAt === $savedFiledAt) {
                     $entry['fp'] = $fp; // same plan - keep the saved copy current
                 }
             }
@@ -142,19 +236,9 @@ function atasoft_fpl_store_update(string $file, array $states): array {
                 continue;
             }
 
-            if (!empty($st['ground'])) {
-                if (!empty($entry['airborne']) && empty($entry['landed'])) {
-                    if (empty($entry['groundSince'])) {
-                        $entry['groundSince'] = $now;
-                    } elseif ($now - (int)$entry['groundSince'] >= FPL_LANDED_AFTER) {
-                        $entry['landed'] = true; // flight over - stop serving the saved plan
-                    }
-                }
-            } else {
-                $entry['airborne'] = true;
-                $entry['groundSince'] = null;
-            }
-
+            // Still in the feed this cycle (on the ground or not - landing is
+            // not a reason to let this entry go stale) - refresh lastSeen so
+            // the TTL sweep below never touches an aircraft that's still here.
             if ($now - (int)($entry['lastSeen'] ?? 0) >= FPL_STORE_TOUCH) {
                 $entry['lastSeen'] = $now;
             }
@@ -241,7 +325,37 @@ function atasoft_update_trails(string $trailFile, bool $isFreshFetch, array $air
     return $trails;
 }
 
-$raw = atasoft_get_cached(CACHE_FILE, UPSTREAM_URL, CACHE_MAX_AGE);
+// ATASOFT: on PHP-FPM / LiteSpeed (cPanel's normal setup) the response is sent
+// BEFORE any upstream refresh runs, so a poll never waits on 24data, AWDEV or
+// the SSE stream. That is the difference between the 3-10 s responses measured
+// on the live site (which made the browser fall back to STALE/RECONNECTING and
+// the CDN answer 502/524) and a response that is always served from the file
+// cache. Hosts without fastcgi_finish_request() keep the old, inline order -
+// they also have no way to hide the wait.
+$atasoftDeferRefresh = atasoft_can_defer_refresh();
+
+// ATASOFT: the cheapest possible answer - a snapshot rendered less than a
+// second ago is what this poll would produce anyway. Nothing is read, matched
+// or written; the bytes go straight out. Diagnostics (?status, ?probe) are
+// handled above and never take this path, so they always report live state.
+if (!$atasoftDiag) {
+    clearstatcache(true, RESPONSE_FILE);
+    if (is_file(RESPONSE_FILE) && (time() - (int) filemtime(RESPONSE_FILE)) <= RESPONSE_MAX_AGE) {
+        $rendered = @file_get_contents(RESPONSE_FILE);
+        if (is_string($rendered) && strlen($rendered) > 2) {
+            echo $rendered;
+            exit;
+        }
+    }
+}
+
+$acftCacheExists = is_file(CACHE_FILE);
+$raw = atasoft_get_cached(
+    CACHE_FILE,
+    UPSTREAM_URL,
+    CACHE_MAX_AGE,
+    !$atasoftDeferRefresh || !$acftCacheExists
+);
 
 if ($raw === null) {
     http_response_code(502);
@@ -271,86 +385,106 @@ if ($isFreshFetch) {
 }
 
 // Load auxiliary FPL data from AWDEV API (6s flat-file cache with locking)
-$fplsRaw = atasoft_get_cached_curl(FPLS_CACHE_FILE, FPLS_URL, FPLS_CACHE_MAX_AGE, 2);
-$fplsList = $fplsRaw ? json_decode($fplsRaw, true) : null;
-$fplMap = [];
-$fplNumberMap = [];
-
-if (is_array($fplsList)) {
-    foreach ($fplsList as $fp) {
-        $realCallsign = trim((string)($fp['realcallsign'] ?? ''));
-        if ($realCallsign === '') {
-            continue;
-        }
-
-        // Format flightlevel: ensure it starts with "FL" once and only once
-        $fl = trim((string)($fp['flightlevel'] ?? ''));
-        if ($fl !== '') {
-            if (!preg_match('/^FL/i', $fl)) {
-                $fl = 'FL' . $fl;
-            } else {
-                $fl = 'FL' . preg_replace('/^FL/i', '', $fl);
-            }
-        }
-        $fp['flightlevel'] = $fl;
-
-        $filedAt = (int)($fp['filedAt'] ?? 0);
-
-        // Normalize keys for resilient matching against 24data callsign keys
-        $exactKey = $realCallsign;
-        $normKey = strtolower(preg_replace('/[\s_-]+/', '-', $realCallsign));
-
-        // If duplicate realcallsign exists, keep the newest (largest filedAt)
-        if (!isset($fplMap[$exactKey]) || $filedAt > ((int)($fplMap[$exactKey]['filedAt'] ?? 0))) {
-            $fplMap[$exactKey] = $fp;
-        }
-        if (!isset($fplMap[$normKey]) || $filedAt > ((int)($fplMap[$normKey]['filedAt'] ?? 0))) {
-            $fplMap[$normKey] = $fp;
-        }
-
-        // The plan's own "callsign" (what the pilot filed, e.g. Delta-39W) is
-        // indexed too, but only where no realcallsign already claims the key.
-        $ownCallsign = trim((string)($fp['callsign'] ?? ''));
-        if ($ownCallsign !== '') {
-            $ownNormKey = strtolower(preg_replace('/[\s_-]+/', '-', $ownCallsign));
-            if (!isset($fplMap[$ownNormKey])) {
-                $fplMap[$ownNormKey] = $fp;
-            }
-        }
-
-        // Precompute flight number index (digits only, e.g. "1781") for O(1) matching
-        if (preg_match('/(\d+)/', $realCallsign, $numMatches)) {
-            $numKey = $numMatches[1];
-            if (!isset($fplNumberMap[$numKey]) || $filedAt > ((int)($fplNumberMap[$numKey]['filedAt'] ?? 0))) {
-                $fplNumberMap[$numKey] = $fp;
-            }
-        }
+// ATASOFT: 5 s, not 2 s. error.log showed the /fpls fetch dying with cURL
+// errno 28 (timeout) on a host where the feed itself answers 200 in ~0.25 s -
+// the 2 s budget covered DNS + TCP + TLS + body and was simply too tight for
+// this server. A timeout leaves the plan list frozen at the last good copy,
+// which is what makes aircraft show "No FLP" / a stale plan. The stale copy is
+// still served instantly to every concurrent poll (see
+// atasoft_get_cached_curl), so only the one refreshing request can ever wait.
+//
+// Last argument: the payload guard. /fpls sometimes answers 200 with a bare
+// [] (measured live), and storing that emptied the plan cache for every
+// aircraft at once - see atasoft_fpl_list_plausible() in inc/fpl-match.php.
+// ATASOFT: 3 s, not 5 (see above - the request no longer waits for it when the
+// response can be flushed first), and at most one fetch attempt every 10 s.
+// Without that attempt throttle a rejected payload meant "fetch on every
+// poll", because the rejected copy never refreshed the file's mtime - the
+// browser polls twice a second, so that was two full upstream timeouts per
+// second per open tab (measured: 3-10 s data.php responses, 502/524 at the
+// CDN). 10 s also keeps the served copy inside the 20 s window the browser
+// relay uses to decide whether the host feed is stale.
+$fplsHasAnyCopy = is_file(FPLS_CACHE_FILE) || is_file(FPLS_CLIENT_FILE);
+$fplsRaw = atasoft_get_cached_curl(
+    FPLS_CACHE_FILE,
+    FPLS_URL,
+    FPLS_CACHE_MAX_AGE,
+    3,
+    'atasoft_fpl_list_plausible',
+    10,
+    !$atasoftDeferRefresh || !$fplsHasAnyCopy
+);
+$fplsList = null;
+if (is_string($fplsRaw) && $fplsRaw !== '') {
+    $fplsList = json_decode($fplsRaw, true);
+    if (!is_array($fplsList)) {
+        // A 200 that is not the plan list (hosting error page, Cloudflare
+        // challenge, truncated body) is its own failure mode - log the start
+        // of what actually came back so it can be recognised.
+        atasoft_log_error('fpls', 'invalid_payload', [
+            'url'  => FPLS_URL,
+            'body' => substr($fplsRaw, 0, 400),
+        ], 30);
+    }
+} else {
+    // The FPL feed could not be fetched. Whether a stale copy is still being
+    // served decides if plans can match at all, so it is part of the entry.
+    atasoft_log_error('fpls', 'feed_unavailable', [
+        'url'         => FPLS_URL,
+        'cache_state' => file_exists(FPLS_CACHE_FILE) ? 'stale-copy-served' : 'no-cache',
+        'cache_age_s' => file_exists(FPLS_CACHE_FILE) ? (time() - (int) filemtime(FPLS_CACHE_FILE)) : null,
+    ], 30);
+}
+// ATASOFT: did the host's own fetch fail us? Then use the plan list a visitor's
+// browser fetched and posted in the last couple of minutes. A fresh, non-empty
+// host copy always wins - this only fills the hole that leaves the whole scope
+// on "No FLP" while the same code on a normal connection matches every plan.
+$fplsSource = 'upstream';
+$fplsHostAge = is_file(FPLS_CACHE_FILE) ? time() - (int) filemtime(FPLS_CACHE_FILE) : null;
+if (atasoft_client_plans_should_replace($fplsList, $fplsHostAge)) {
+    $clientPlans = atasoft_client_plans_read(FPLS_CLIENT_FILE, FPLS_CLIENT_MAX_AGE);
+    if ($clientPlans) {
+        $fplsList = $clientPlans;
+        $fplsSource = 'browser';
+        atasoft_log_error('fpls', 'browser_feed_used', [
+            'url'              => FPLS_URL,
+            'plans'            => count($clientPlans),
+            'host_cache_age_s' => $fplsHostAge,
+        ], 120);
     }
 }
 
+// ATASOFT: every plan is indexed by callsign (exact + normalised), by its
+// alphanumeric core, by the Roblox player who filed it, and by flight number.
+// The matching itself lives in inc/fpl-match.php so tools/verify-fpl-matching.php
+// can test it against the live feeds; see that file's header for the order and
+// why player identity is tried before text similarity.
+$fplIndex = ['byKey' => [], 'byCore' => [], 'byPlayer' => [], 'byNumber' => [], 'plans' => 0];
+if (is_array($fplsList)) {
+    $fplIndex = atasoft_fpl_build_index($fplsList);
+}
+
 // Load auxiliary emergency data (/sse/acft-data) with <=800ms abort to prevent blocking
-$emergencyCache = atasoft_fetch_sse_emergency(EMERGENCY_CACHE_FILE, EMERGENCY_URL, EMERGENCY_CACHE_MAX_AGE, EMERGENCY_TIMEOUT_MS);
+$emergencyCache = atasoft_fetch_sse_emergency(
+    EMERGENCY_CACHE_FILE,
+    EMERGENCY_URL,
+    EMERGENCY_CACHE_MAX_AGE,
+    EMERGENCY_TIMEOUT_MS,
+    !$atasoftDeferRefresh
+);
 
 // ATASOFT: pass 1 - match every aircraft to a live plan and note whether it is
-// on the ground, then let the plan store save new plans / retire landed ones.
+// on the ground, then let the plan store save new plans / retire ones whose
+// aircraft has actually left the feed (not just landed).
 $fplStates = [];
 foreach ($aircraftRaw as $callsign => $ac) {
     $altitude    = $ac['altitude'] ?? null;
     $groundSpeed = $ac['groundSpeed'] ?? null;
 
-    // Match flight plan: "realcallsign" matches 24data main key
-    // Strategy 1: exact key match
-    // Strategy 2: normalized key match (lowercase, dashes)
-    // Strategy 3: O(1) number match - flight number digits (PTFS unique flight number)
-    $liveFp = null;
-    $normCallsign = strtolower(preg_replace('/[\s_-]+/', '-', $callsign));
-    if (isset($fplMap[$callsign])) {
-        $liveFp = $fplMap[$callsign];
-    } elseif (isset($fplMap[$normCallsign])) {
-        $liveFp = $fplMap[$normCallsign];
-    } elseif (preg_match('/(\d+)/', $callsign, $keyDigits) && isset($fplNumberMap[$keyDigits[1]])) {
-        $liveFp = $fplNumberMap[$keyDigits[1]];
-    }
+    // Match flight plan - exact key, normalised key, player identity,
+    // alphanumeric core, then flight number (validated). See inc/fpl-match.php
+    // for why that order and what counts as proof the plan is this aircraft's.
+    $liveFp = atasoft_fpl_match($callsign, $ac, $fplIndex);
 
     $computedGround = ($altitude !== null && $groundSpeed !== null)
         ? ($altitude < ALT_THRESHOLD && $groundSpeed < GS_THRESHOLD)
@@ -371,13 +505,63 @@ foreach ($aircraftRaw as $callsign => $ac) {
     $normCallsign = strtolower(preg_replace('/[\s_-]+/', '-', $callsign));
 
     // Live plan if the feed still has one, otherwise the plan saved when this
-    // flight was first matched (kept until the aircraft has landed).
+    // flight was first matched - kept regardless of ground/airborne state,
+    // dropped only once the aircraft itself has been gone from the feed for
+    // FPL_STORE_TTL seconds (see atasoft_fpl_store_update above).
     $matchedFp = $fplStates[$callsign]['fp'] ?? null;
     if ($matchedFp === null
         && isset($fplStore[$callsign])
-        && empty($fplStore[$callsign]['landed'])
         && is_array($fplStore[$callsign]['fp'] ?? null)) {
-        $matchedFp = $fplStore[$callsign]['fp'];
+        $storedFp = $fplStore[$callsign]['fp'];
+        // ATASOFT: the saved plan is only reused when it still belongs to
+        // THIS aircraft. Callsigns get reused; without this check a new pilot
+        // could inherit the previous flight's plan from the store, which is
+        // exactly the "FPL belongs to someone else" report.
+        if (atasoft_fpl_belongs($storedFp, $callsign, $ac)) {
+            $matchedFp = $storedFp;
+        }
+    }
+
+    // ATASOFT: the same PILOT's plan under any callsign key. A pilot who
+    // reconnects (or whose live key is rebuilt by the game) keeps their plan
+    // in the store under the previous key, and a pilot who RE-FILES a plan
+    // without respawning leaves the superseded plan in the store under the
+    // key it was first matched with. So the store is searched by Roblox
+    // identity - the strongest identity the feed has - and the NEWEST plan
+    // wins, never "whichever entry the file happened to list first".
+    //
+    // Every candidate still has to pass atasoft_fpl_belongs(), so another
+    // player's plan can never be picked up here.
+    $bestStoredFp = null;
+    $storePlayerKey = atasoft_fpl_player_key($ac['playerName'] ?? '');
+    if ($storePlayerKey !== '' && is_array($fplStore)) {
+        foreach ($fplStore as $storeEntry) {
+            $storedFp = $storeEntry['fp'] ?? null;
+            if (!is_array($storedFp)) {
+                continue;
+            }
+            if (atasoft_fpl_player_key($storedFp['robloxName'] ?? '') !== $storePlayerKey) {
+                continue;
+            }
+            if (!atasoft_fpl_belongs($storedFp, $callsign, $ac)) {
+                continue;
+            }
+            if ($bestStoredFp === null
+                || (int) ($storedFp['filedAt'] ?? 0) > (int) ($bestStoredFp['filedAt'] ?? 0)) {
+                $bestStoredFp = $storedFp;
+            }
+        }
+    }
+
+    if ($matchedFp === null) {
+        $matchedFp = $bestStoredFp;
+    } elseif ($bestStoredFp !== null
+        && (int) ($bestStoredFp['filedAt'] ?? 0) > (int) ($matchedFp['filedAt'] ?? 0)) {
+        // The live feed still offers an OLDER plan for this aircraft (both the
+        // superseded and the re-filed plan can be in /fpls at once). The plan
+        // on file is the newer one, so it wins here too - this is the "filed a
+        // new route without deleting the aircraft" case.
+        $matchedFp = $bestStoredFp;
     }
 
     $flightStatus = 'No FLP';
@@ -423,4 +607,95 @@ foreach ($trails as $callsign => $points) {
     }
 }
 
-echo json_encode($enriched);
+if ($atasoftDiag) {
+    $withFp = 0;
+    foreach ($enriched as $info) {
+        if (!empty($info['flightPlan'])) {
+            $withFp++;
+        }
+    }
+
+    // Last few failures, reduced to the fields that identify them.
+    $recentErrors = [];
+    if (is_file(atasoft_error_log_file())) {
+        $tail = (string) @file_get_contents(atasoft_error_log_file(), false, null, max(0, (int) filesize(atasoft_error_log_file()) - 6000));
+        foreach (array_slice(preg_split('/\R/', trim($tail)), -6) as $line) {
+            $entry = json_decode($line, true);
+            if (!is_array($entry)) {
+                continue;
+            }
+            $recentErrors[] = [
+                'ts'         => $entry['ts'] ?? null,
+                'source'     => $entry['source'] ?? null,
+                'event'      => $entry['event'] ?? null,
+                'status'     => $entry['status'] ?? null,
+                'curl_errno' => $entry['curl_errno'] ?? null,
+                'url'        => $entry['url'] ?? null,
+                'new_count'  => $entry['new_count'] ?? null,
+                'cache_count' => $entry['cache_count'] ?? null,
+            ];
+        }
+    }
+
+    $fplsAge = is_file(FPLS_CACHE_FILE) ? time() - (int) filemtime(FPLS_CACHE_FILE) : null;
+    echo json_encode([
+        'utc'          => gmdate('c'),
+        'aircraft'     => count($enriched),
+        'withFlightPlan' => $withFp,
+        'withoutFlightPlan' => count($enriched) - $withFp,
+        'fpls' => [
+            'plansInCache'  => is_array($fplsList) ? count($fplsList) : null,
+            'source'        => $fplsSource,
+            'browserFeedAgeSeconds' => is_file(FPLS_CLIENT_FILE) ? time() - (int) filemtime(FPLS_CLIENT_FILE) : null,
+            'cacheAgeSeconds' => $fplsAge,
+            'cacheBytes'    => is_file(FPLS_CACHE_FILE) ? filesize(FPLS_CACHE_FILE) : null,
+            'refreshEverySeconds' => FPLS_CACHE_MAX_AGE,
+        ],
+        'planStoreEntries' => is_array($fplStore) ? count($fplStore) : null,
+        'php'          => PHP_VERSION,
+        'curl'         => function_exists('curl_init') ? trim((string) curl_version()['version']) : null,
+        'recentErrors' => $recentErrors,
+    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+// ATASOFT: json_encode once, serve it twice - to this poll, and (for the next
+// second) to every other poll. Written through a temporary file and renamed
+// into place, because a half-written body would be invalid JSON and the radar
+// would drop that frame.
+$atasoftPayload = json_encode($enriched);
+echo $atasoftPayload;
+
+if (is_string($atasoftPayload) && strlen($atasoftPayload) > 2) {
+    $tmpFile = RESPONSE_FILE . '.' . getmypid() . '.tmp';
+    if (@file_put_contents($tmpFile, $atasoftPayload, LOCK_EX) !== false) {
+        if (!@rename($tmpFile, RESPONSE_FILE)) {
+            // Windows-style filesystems refuse to rename over an open file.
+            @file_put_contents(RESPONSE_FILE, $atasoftPayload, LOCK_EX);
+            @unlink($tmpFile);
+        }
+    }
+}
+
+// ATASOFT: the response above is the whole answer. If the SAPI can hand it to
+// the client now, do that and only then pay for the refreshes that the NEXT
+// poll will read - nobody waits for them. Each of these is lock-guarded and
+// attempt-throttled, so concurrent polls do not stack up here; the one worker
+// that wins a lock does the fetch while the scope keeps updating at full rate.
+if ($atasoftDeferRefresh && atasoft_finish_response()) {
+    atasoft_get_cached(CACHE_FILE, UPSTREAM_URL, CACHE_MAX_AGE);
+    atasoft_get_cached_curl(
+        FPLS_CACHE_FILE,
+        FPLS_URL,
+        FPLS_CACHE_MAX_AGE,
+        3,
+        'atasoft_fpl_list_plausible',
+        10
+    );
+    atasoft_fetch_sse_emergency(
+        EMERGENCY_CACHE_FILE,
+        EMERGENCY_URL,
+        EMERGENCY_CACHE_MAX_AGE,
+        EMERGENCY_TIMEOUT_MS
+    );
+}

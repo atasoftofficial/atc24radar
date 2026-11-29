@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/inc/auth/page-guard.php';
+require_once __DIR__ . '/inc/update-guard.php';
 // ATASOFT ATC24 Radar - Sky Art Maker.
 //
 // The page for drawing a picture in the sky with a temporary route. There is no
@@ -29,13 +31,15 @@
     <meta charset="UTF-8" />
     <title>Sky Art Maker - ATC24 Radar - ATASOFT</title>
     <meta name="description" content="Draw a picture in the sky: click points on the radar to build a temporary waypoint route and fly it with a live direct-to-waypoint heading." />
-    <meta name="theme-color" content="#060814" />
+    <meta name="theme-color" content="#0a0803" />
 
-    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg" />
-    <link rel="alternate icon" type="image/png" href="public/assets/icon.png" />
-    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
+    <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.1.0" />
+    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.1.0" />
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <?php require_once __DIR__ . '/inc/asset-version.php'; ?>
+    <meta name="atasoft-asset-version" content="<?= htmlspecialchars(atasoft_asset_version()) ?>">
     <?php require __DIR__ . '/inc/fonts.php'; ?>
     <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>">
     <link rel="stylesheet" href="public/style-planner.css?v=<?= @filemtime(__DIR__ . '/public/style-planner.css') ?: time() ?>">
@@ -47,11 +51,12 @@
         window.ATASOFT_API_HOST = null;
     </script>
     <script type="module" src="src/skyArt.js?v=<?= @filemtime(__DIR__ . '/src/skyArt.js') ?: time() ?>"></script>
+    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
 </head>
 
-<body class="fp-body sa-body">
+<body class="fp-body sa-body" data-radar-mode="gold-transparent" data-surface-map="gold">
     <div id="top-bar" class="fp-topbar">
-        <a id="name" href="index.php">ATC24 Radar <span style="opacity:.55; font-weight:500;">by ATASOFT</span></a>
+        <a id="name" class="atasoft-page-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" /></a>
         <div class="fp-nav">
             <a class="menu-button fp-navlink" href="index.php">&larr; RADAR</a>
             <a class="menu-button fp-navlink" href="flight-planner.php">FLIGHT PLANNER</a>
@@ -145,6 +150,10 @@
                     <div class="fp-hint">
                         The order you clicked. A point turns <strong>flown</strong> only when your
                         aircraft is really past it; the next one is always the point ahead.
+                        How close you have to be counts in the drawing's own scale: half the
+                        distance to the next point, up to a mile. Two points the drawing cannot
+                        tell apart - the row says <span class="sa-route-same">&asymp; ART-1</span> -
+                        are passed together, in one step, and never before you are there.
                     </div>
                     <div id="sa-route" class="sa-route"></div>
                 </div>

@@ -1,0 +1,426 @@
+/* =====================================================================
+   ATASOFT ATC24 Radar - Follow Flight
+   ---------------------------------------------------------------------
+   The glance page. Everything here exists so the three numbers that matter
+   (heading, level, next waypoint) are readable at arm's length, and so a
+   traffic conflict is something the eye lands on rather than a row in a
+   table. The radar picture itself is the planner's own scope, so this file
+   only sizes it and leaves its colours to public/style.css.
+   ===================================================================== */
+
+/* The empty state and the live page are toggled with the hidden attribute. A
+   display rule on the element itself (this page uses flex) outranks the UA's
+   [hidden] rule, so both were on screen at once until this existed. */
+.ff-body [hidden] {
+    display: none !important;
+}
+
+.ff-main {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px 26px;
+    max-width: 1600px;
+    margin: 0 auto;
+}
+
+.ff-live {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* ---------- The glance block ---------- */
+
+.ff-hud {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.4fr 1fr;
+    gap: 8px;
+}
+
+.ff-tile {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    padding: 10px 12px;
+    background: var(--panel-deep, #0a1020);
+    border: 1px solid var(--border-strong, #223);
+    border-left: 4px solid var(--accent, #4da3ff);
+    border-radius: var(--radius-sm, 6px);
+}
+
+/* A tile with nothing to show is dimmed rather than hidden: the pilot can see
+   that the value is missing, not that the page forgot it. */
+.ff-tile.ff-tile-empty {
+    border-left-color: var(--warning, #ffb020);
+    opacity: 0.72;
+}
+
+.ff-tile-label {
+    font-size: 0.72em;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    opacity: 0.66;
+}
+
+/* The heading to fly and the turn that gets there on ONE line: "247° L 58" is
+   the whole clearance. The number alone left the pilot asking which of two
+   headings on screen was the required one. */
+.ff-tile-headline {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ff-turn {
+    font-family: var(--font-data);
+    /* Sits beside the heading and names what it is: "340°  TURN R 67°". It has
+       to fit next to the big number without becoming a second headline. */
+    font-size: clamp(0.95rem, 2vw, 1.35rem);
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    color: var(--accent-2, #7c9cff);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* Nothing to turn: "on course" is not a turn and must not look like one. */
+.ff-turn-oncourse {
+    color: var(--success, #4fe6b3);
+    font-size: clamp(1rem, 2.2vw, 1.5rem);
+}
+
+.ff-tile-value {
+    font-family: var(--font-data);
+    font-size: clamp(1.7rem, 4.2vw, 2.9rem);
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.ff-tile-value-small {
+    font-size: clamp(1.05rem, 2.2vw, 1.5rem);
+}
+
+.ff-tile-sub {
+    font-size: 0.82em;
+    opacity: 0.74;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+/* ---------- Traffic advisory ---------- */
+
+.ff-advisory {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.ff-advisory-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm, 6px);
+    border: 1px solid var(--border, #223);
+    border-left: 4px solid var(--accent, #4da3ff);
+    background: rgba(77, 163, 255, 0.07);
+    font-size: 0.95em;
+    line-height: 1.4;
+}
+
+.ff-advisory-row strong {
+    font-size: 1.02em;
+}
+
+.ff-advisory-alert {
+    border-left-color: var(--danger, #ff5a5a);
+    background: rgba(255, 90, 90, 0.12);
+}
+
+.ff-advisory-caution {
+    border-left-color: var(--warning, #ffb020);
+    background: rgba(255, 176, 32, 0.1);
+}
+
+/* The clearance line: not a warning and not a traffic call, but the one thing
+   the pilot has to ASK for before doing it. */
+.ff-advisory-request {
+    border-left-color: var(--accent-2, #7c9cff);
+    background: rgba(124, 156, 255, 0.14);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.ff-advisory-clear {
+    border-left-color: var(--success, #4fe6b3);
+    background: rgba(79, 230, 179, 0.06);
+    opacity: 0.85;
+}
+
+/* ---------- Map + side panels ---------- */
+
+.ff-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 8px;
+    align-items: start;
+}
+
+.ff-map-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.ff-map-bar {
+    margin: 0;
+}
+
+/* The scope fills the box the page gives it instead of taking a fixed aspect
+   ratio: this page is about one aircraft, and vertical space is what shows the
+   ground track around it. Overrides .fp-plan-view in style-planner.css. */
+.ff-body .fp-plan-view {
+    aspect-ratio: auto;
+    height: min(62vh, 640px);
+    min-height: 320px;
+}
+
+.ff-side {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ff-plan {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 3px;
+    font-size: 0.9em;
+}
+
+.ff-plan-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+    border-bottom: 1px dashed var(--border, #223);
+    padding-bottom: 2px;
+}
+
+.ff-plan-label {
+    opacity: 0.62;
+}
+
+.ff-plan-value {
+    font-weight: 600;
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-route {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.ff-traffic {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 0.88em;
+}
+
+.ff-traffic-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 3px 5px;
+    border-radius: var(--radius-xs);
+    background: var(--panel-alt, #101828);
+}
+
+.ff-traffic-row.ff-traffic-alert {
+    background: rgba(255, 90, 90, 0.18);
+    font-weight: 700;
+}
+
+.ff-traffic-row.ff-traffic-caution {
+    background: rgba(255, 176, 32, 0.14);
+}
+
+.ff-traffic-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-traffic-meta {
+    flex: none;
+    opacity: 0.85;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------- No session ---------- */
+
+.ff-empty {
+    max-width: 520px;
+    margin: 12vh auto;
+    padding: 22px;
+    text-align: center;
+    background: var(--panel-deep, #0a1020);
+    border: 1px solid var(--border-strong, #223);
+    border-radius: var(--radius-sm, 6px);
+}
+
+.ff-empty-title {
+    font-size: 1.2em;
+    font-weight: 700;
+    margin-bottom: 6px;
+}
+
+.ff-empty-text {
+    opacity: 0.75;
+    line-height: 1.5;
+    margin-bottom: 14px;
+}
+
+/* ---------- Narrow screens ---------- */
+
+@media (max-width: 900px) {
+    .ff-hud {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .ff-tile-wide {
+        grid-column: 1 / -1;
+        order: -1;
+    }
+
+    .ff-stage {
+        grid-template-columns: 1fr;
+    }
+
+    .ff-body .fp-plan-view {
+        height: min(52vh, 460px);
+    }
+}
+
+@media (max-width: 520px) {
+    .ff-hud {
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+    }
+
+    .ff-tile {
+        padding: 8px 9px;
+    }
+
+    .ff-tile-value {
+        font-size: clamp(1.35rem, 8vw, 2rem);
+    }
+
+    .ff-main {
+        padding: 8px 8px 22px;
+    }
+}
+
+/* ==========================================================================
+   ATASOFT — motion
+   --------------------------------------------------------------------------
+   The follow page is looked at, not clicked: the motion here is the live view
+   arriving and a tile/row changing state. Same 140/220 ms `ease` as the radar
+   and the planner, and nothing moves the text a pilot is reading.
+   ========================================================================== */
+
+.ff-live {
+    animation: ff-live-in 220ms ease both;
+}
+
+@keyframes ff-live-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+}
+
+.ff-tile {
+    transition: border-color 140ms ease, background-color 140ms ease, opacity 140ms ease;
+    animation: ff-tile-in 220ms ease both;
+}
+
+.ff-tile:nth-child(2) { animation-delay: 30ms; }
+.ff-tile:nth-child(3) { animation-delay: 60ms; }
+.ff-tile:nth-child(4) { animation-delay: 90ms; }
+
+@keyframes ff-tile-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+/* A tile that loses or gains a value (or starts flashing a warning) fades
+   between the two, instead of swapping colour in a single frame. */
+.ff-tile.ff-tile-empty {
+    transition: border-color 140ms ease, opacity 140ms ease;
+}
+
+.ff-advisory-row,
+.ff-traffic-row,
+.ff-plan-row {
+    transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.ff-advisory-row strong {
+    transition: color 140ms ease;
+}
+
+.ff-traffic-row.ff-traffic-alert {
+    animation: ff-row-alert 1.6s ease-in-out infinite;
+}
+
+@keyframes ff-row-alert {
+    0%, 100% { border-left: 3px solid var(--danger); }
+    50% { border-left: 3px solid transparent; }
+}
+
+.ff-turn,
+.ff-turn-oncourse {
+    transition: color 140ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ff-live,
+    .ff-tile,
+    .ff-traffic-row.ff-traffic-alert {
+        animation: none;
+    }
+
+    .ff-tile,
+    .ff-advisory-row,
+    .ff-traffic-row,
+    .ff-plan-row,
+    .ff-turn,
+    .ff-turn-oncourse {
+        transition: none;
+    }
+}
+
+/* ATASOFT: the FOLLOWED aircraft - the one this page is tracking - reads at a
+   glance on a crowded scope: a gold halo around the symbol plus a gold label,
+   on top of (and distinct from) the plain selection outline. */
+.fp-plan-view .planner-plane-followed .planner-plane-shape {
+    stroke: #ffd166;
+    stroke-width: 2.6;
+}
+.fp-plan-view .planner-plane-followed .planner-label {
+    fill: #ffd166;
+}

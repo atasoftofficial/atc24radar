@@ -1,0 +1,338 @@
+#pragma once
+
+#include "common.h"
+
+namespace atc {
+
+struct User {
+    long long id = 0;
+    std::string username;
+    std::string globalName;
+    std::string avatarUrl;
+    std::string robloxName;
+    std::string displayName() const {
+        if (!globalName.empty()) return globalName;
+        if (!username.empty()) return username;
+        return "Controller";
+    }
+};
+
+struct Position {
+    std::string airport;
+    std::string position;
+    // The human label the auth API puts on a claim (for example
+    // "Rockford Approach"). Chat's account row prints this; label() above is
+    // the internal AIRPORT_POSITION key used by the feed and RPC.
+    std::string labelText;
+    // A waiting queue entry is separate from a held seat. The RPC status uses
+    // the airport code (IBCC), not the internal chat label (IBCC_TWR).
+    bool queued = false;
+    std::string queueAirport;
+    std::string queueLabel;
+    int queueRank = 0;
+    std::string label() const {
+        if (airport.empty()) return {};
+        return position.empty() ? airport : (airport + "_" + position);
+    }
+};
+
+struct Aircraft {
+    std::string key;
+    std::string callsign;
+    std::string filedCallsign;
+    std::string type;
+    std::string player;
+    std::string dep;
+    std::string arr;
+    std::string route;
+    std::string level;
+    std::string rules;
+    std::string status;
+    std::string squawk;
+    double x = 0;
+    double y = 0;
+    int altitude = 0;
+    int speed = 0;
+    int groundspeed = 0;
+    int heading = 0;
+    // Drawn nose direction: eased through a turn over the same 900 ms glide
+    // as the position. `heading` stays the feed value the tag prints.
+    int displayHeading = 0;
+    std::string wind;
+    bool ground = false;
+    bool emergency = false;
+    // /data.php's own emergency flag. A /api-state.php 7700 mark is OR-ed on
+    // top; when a mark is cleared the feed flag must survive.
+    bool emergencyFeed = false;
+    // A filed-only strip selected from the board: no live telemetry, but the
+    // aircraft panel can still edit its FL/squawk/route fields like the web.
+    bool boardOnly = false;
+    std::vector<std::array<double, 4>> trail;
+};
+
+// One /api-state.php emergency mark. A controller-published 7700 is a
+// server-wide mark, so it has to reach the scope even when the feed itself
+// does not carry an emergency flag for the flight.
+struct EmergencyMark {
+    std::string callsign;
+    std::string squawk = "7700";
+    std::string by;
+    bool mine = false;
+};
+
+struct AtisReport {
+    std::string airport;
+    std::string letter;
+    std::string content;
+    std::string editor;
+    std::vector<std::string> lines;
+};
+
+struct Controller {
+    std::string holder;
+    std::string airport;
+    std::string position;
+    int queue = 0;
+    // First handle in the upstream queue. The website prints this as
+    // "next NAME" beside "N waiting".
+    std::string queueNext;
+    bool claimable = false;
+};
+
+// Same shape /api-chat.php returns. `mine` is the server's own comparison
+// against the signed-in user, never a name comparison on the client.
+struct ChatMessage {
+    long long id = 0;
+    std::string scope = "global";
+    std::string group;
+    std::string label;
+    std::string name;
+    std::string body;
+    long long createdAt = 0;
+    bool mine = false;
+};
+
+// The complete /api-chat.php GET frame. The browser keeps the same fields in
+// state.messages / state.cursors / state.canSend / state.groups / state.positions
+// / state.serverNow; the desktop keeps them per scope so both tabs stay live.
+struct ChatFeed {
+    std::vector<ChatMessage> messages;
+    bool canSend = false;
+    std::vector<std::string> groups;
+    std::vector<Position> positions;
+    long long serverTime = 0;
+};
+
+struct TrackedEntry {
+    std::string callsign;
+    int viewers = 0;
+};
+
+struct TrackedSnapshot {
+    int watching = 0;
+    std::vector<TrackedEntry> ranking;
+};
+
+struct BoardRow {
+    std::string callsign;
+    std::string aircraft;
+    std::string dep;
+    std::string arr;
+    std::string level;
+    std::string route;
+    std::string rules;
+    std::string player;
+    long long filedAt = 0;
+};
+
+// One record of /flightboard.php: the operator-entered values that the live
+// feed does not carry. The panel only edits FL and squawk, but every field is
+// kept so the shared status line can say who set what and when.
+struct FlightOpsRecord {
+    std::string fl;
+    std::string squawk;
+    std::string rwy;
+    std::string sid;
+    std::string stand;
+    std::string rmk;
+    std::string cleared;
+    std::string dep;
+    std::string arr;
+    std::string type;
+    std::string by;
+    long long updatedAt = 0;
+    bool empty() const {
+        return fl.empty() && squawk.empty() && rwy.empty() && sid.empty() &&
+               stand.empty() && rmk.empty() && cleared.empty() && by.empty();
+    }
+};
+
+struct Incident {
+    std::string id;
+    std::string title;
+    std::string type;
+    std::string typeLabel;
+    std::string severity;
+    std::string state;
+    std::string stateLabel;
+    std::string summary;
+    std::string url;
+    long long startedAt = 0;
+    bool resolved = false;
+};
+
+struct StatusSnapshot {
+    bool ok = false;
+    std::string key = "operational";
+    std::string label = "All systems operational";
+    std::string tone = "ok";
+    bool maintenance = false;
+    bool overloaded = false;
+    int openCount = 0;
+    int aircraft = 0;
+    int airborne = 0;
+    int controllers = 0;
+    long long generatedAt = 0;
+    std::vector<Incident> open;
+};
+
+struct ReplayFlight {
+    std::string callsign;
+    std::string player;
+    std::string dep;
+    std::string arr;
+    std::string aircraft;
+    long long lastTs = 0;
+    int samples = 0;
+};
+
+struct ReplayPoint {
+    double x = 0;
+    double y = 0;
+    int alt = 0;
+    int gs = 0;
+    int hdg = 0;
+    bool ground = false;
+    long long ts = 0;
+};
+
+struct ReplayTrack {
+    std::string callsign;
+    std::string player;
+    std::string dep;
+    std::string arr;
+    std::string aircraft;
+    std::string route;
+    std::string level;
+    std::vector<ReplayPoint> points;
+};
+
+struct UpdateFile {
+    std::string path;
+    std::string url;
+    std::string sha256;
+    uint64_t size = 0;
+};
+
+struct UpdateInfo {
+    bool ok = false;
+    bool available = false;
+    bool mandatory = false;
+    std::string version;
+    std::string notes;
+    std::string installerUrl;
+    std::vector<UpdateFile> files;
+};
+
+struct AuthStart {
+    std::string state;
+    std::string authUrl;
+    long long expiresAt = 0;
+};
+
+template <typename T>
+struct Res {
+    bool ok = false;
+    // Some 403s (flightboard.php amendment gate) still carry the record with
+    // the fields the server did accept; this lets the caller show that truth
+    // instead of discarding a partially accepted save.
+    bool hasValue = false;
+    T value{};
+    int status = 0;
+    std::string error;
+    bool unauthorized() const { return status == 401; }
+};
+
+class Client {
+public:
+    Client();
+
+    std::wstring origin = DEFAULT_ORIGIN;
+    std::string cookieName = "atasoft_session";
+    std::string token;
+    User user;
+    Position position;
+    // Active 7700 marks from the last /api-state.php poll. The worker merges
+    // them into the aircraft frame so the red EM tag, alerts and siren behave
+    // exactly like the website's __atasoftServerEmergencies map.
+    std::vector<EmergencyMark> emergencies;
+    bool signedIn = false;
+    long long expiresAt = 0;
+
+    std::wstring url(const std::wstring& path) const { return origin + path; }
+    std::wstring authUrl() const { return url(L"/desktop-auth"); }
+
+    bool loadSession();
+    void saveSession();
+    void clearSession();
+    void applySession(const J& payload, const std::string& fallbackCookie = "atasoft_session");
+
+    bool prepareLogin();
+    std::wstring loginUrl() const;
+    Res<AuthStart> beginLogin();
+    Res<std::string> pollLogin(const std::string& state, const std::string& verifier);
+    Res<User> exchangeCode(const std::string& code, const std::string& verifier);
+    Res<User> restore();
+    void logout();
+
+    Res<std::vector<Aircraft>> fetchAircraft();
+    Res<std::vector<AtisReport>> fetchAtis();
+    Res<std::vector<Controller>> fetchControllers();
+    Res<TrackedSnapshot> fetchTracked();
+    Res<TrackedSnapshot> trackAircraft(const std::string& callsign);
+    Res<ChatFeed> fetchChat(const std::string& scope, long long after);
+    Res<ChatMessage> sendChat(const std::string& scope, const std::string& body);
+    Res<std::string> fetchCsrf();
+    // Publishes or clears the server-wide 7700 mark for a callsign.
+    Res<bool> setEmergency(const std::string& callsign, bool active);
+
+    // Per-session CSRF token, fetched once from /api-session.php. The chat
+    // POST is the only state-changing endpoint the desktop calls.
+    std::string csrf;
+    Res<StatusSnapshot> fetchStatus();
+    Res<std::vector<BoardRow>> fetchBoard(const std::string& airport, const std::string& type);
+    Res<std::unordered_map<std::string, FlightOpsRecord>> fetchFlightBoard();
+    // Writes the whole operator record, not just FL/squawk: the website's
+    // board also carries runway, SID, stand, remarks and the cleared tick in
+    // the same shared per-flight record.
+    Res<FlightOpsRecord> updateFlightBoard(const std::string& key, const std::string& by,
+                                           const FlightOpsRecord& fields);
+    Res<std::vector<ReplayFlight>> fetchReplayRecent();
+    Res<ReplayTrack> fetchReplay(const std::string& callsign);
+    Res<UpdateInfo> fetchUpdate();
+    void fetchPosition();
+
+    std::string cookieHeader() const;
+    static User parseUser(const J& value);
+
+private:
+    std::string pendingVerifier;
+    std::string pendingState;
+    std::wstring sessionPath() const;
+    void readOriginOverride();
+    static std::string errorFrom(const HttpResponse& response);
+};
+
+std::string jsonEscape(const std::string& value);
+
+} // namespace atc

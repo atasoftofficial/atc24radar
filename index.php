@@ -1,15 +1,124 @@
+<?php
+// ATASOFT: /replay.php is a shareable page. A guest opening a shared replay
+// link must not be sent to the Discord login wall; the page still loads the
+// auth layer so a signed-in controller keeps every live feature. Recording,
+// archive browsing and the rest of the account APIs keep their own guards.
+$atasoftReplayPage = defined('ATASOFT_REPLAY_PAGE') && ATASOFT_REPLAY_PAGE;
+if ($atasoftReplayPage) {
+    require_once __DIR__ . '/inc/auth/bootstrap.php';
+    $atasoftAuth = atasoft_auth_current();
+    $atasoftUser = $atasoftAuth['user'] ?? [];
+} else {
+    require_once __DIR__ . '/inc/auth/page-guard.php';
+}
+$atasoftGuest = $atasoftAuth === null;
+require_once __DIR__ . '/inc/version.php';
+require_once __DIR__ . '/inc/update-guard.php';
+
+$seoOrigin = rtrim((string) (atasoft_auth_config()['app_origin'] ?? 'https://atc24radar.atasoft.xyz'), '/');
+$seoTitle = 'ATC24 Radar | Live ATC & Flight Tracking for Roblox';
+$seoDescription = 'ATC24 Radar by ATASOFT is a live radar client for Roblox PTFS and ATC24. Track flights, active ATC positions, sectors and queue status in one tactical display.';
+$seoCanonical = $seoOrigin . '/';
+$seoImage = $seoOrigin . '/public/assets/apple-touch-icon.png';
+$seoSchema = [
+    '@context' => 'https://schema.org',
+    '@graph' => [
+        [
+            '@type' => 'Organization',
+            '@id' => $seoOrigin . '/#organization',
+            'name' => 'ATASOFT',
+            'url' => $seoOrigin . '/',
+            'logo' => [
+                '@type' => 'ImageObject',
+                'url' => $seoImage,
+                'width' => 180,
+                'height' => 180,
+            ],
+        ],
+        [
+            '@type' => 'WebSite',
+            '@id' => $seoOrigin . '/#website',
+            'url' => $seoOrigin . '/',
+            'name' => 'ATASOFT ATC24 Radar',
+            'alternateName' => 'ATC24 Radar',
+            'description' => $seoDescription,
+            'inLanguage' => 'en',
+            'publisher' => ['@id' => $seoOrigin . '/#organization'],
+        ],
+        [
+            '@type' => 'WebPage',
+            '@id' => $seoCanonical . '#webpage',
+            'url' => $seoCanonical,
+            'name' => $seoTitle,
+            'description' => $seoDescription,
+            'isPartOf' => ['@id' => $seoOrigin . '/#website'],
+            'about' => ['@id' => $seoOrigin . '/#app'],
+            'inLanguage' => 'en',
+        ],
+        [
+            '@type' => 'WebApplication',
+            '@id' => $seoOrigin . '/#app',
+            'name' => 'ATASOFT ATC24 Radar',
+            'alternateName' => 'ATC24 Radar',
+            'url' => $seoCanonical,
+            'description' => $seoDescription,
+            'applicationCategory' => 'GameApplication',
+            'operatingSystem' => 'Web',
+            'browserRequirements' => 'Requires JavaScript, a Discord account and Bloxlink verification.',
+            'isAccessibleForFree' => true,
+            'offers' => [
+                '@type' => 'Offer',
+                'price' => '0',
+                'priceCurrency' => 'USD',
+            ],
+            'featureList' => [
+                'Live Roblox ATC24 traffic and flight tracking',
+                'Active ATC positions and sector boundaries',
+                'ATC queue status and turn notifications',
+                'Discord and Bloxlink verified community access',
+            ],
+            'publisher' => ['@id' => $seoOrigin . '/#organization'],
+            'inLanguage' => 'en',
+        ],
+    ],
+];
+?>
 <!doctype html>
-<html lang="en">
+<html lang="en"<?= ($atasoftReplayPage || $atasoftGuest) ? ' class="intro-skip"' : '' ?>>
 
 <head>
     <meta charset="UTF-8" />
-    <title>ATC24 Radar — ATASOFT</title>
-    <meta name="description" content="ATC24 Radar by ATASOFT - a free, non-commercial community radar client for Roblox PTFS / ATC24." />
-    <meta name="theme-color" content="#060814" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- This is the signed-in radar. It carries account state, so keep it out of search results. -->
+    <meta name="robots" content="noindex, nofollow" />
+    <title><?= htmlspecialchars($seoTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></title>
+    <meta name="description" content="<?= htmlspecialchars($seoDescription, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
+    <meta name="author" content="ATASOFT" />
+    <meta name="application-name" content="ATC24 Radar" />
+    <meta name="theme-color" content="#0a0803" />
+    <link rel="canonical" href="<?= htmlspecialchars($seoCanonical, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
 
-    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg" />
-    <link rel="alternate icon" type="image/png" href="public/assets/icon.png" />
-    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ATASOFT ATC24 Radar" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="<?= htmlspecialchars($seoTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
+    <meta property="og:description" content="<?= htmlspecialchars($seoDescription, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
+    <meta property="og:url" content="<?= htmlspecialchars($seoCanonical, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
+    <meta property="og:image" content="<?= htmlspecialchars($seoImage, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
+    <meta property="og:image:width" content="180" />
+    <meta property="og:image:height" content="180" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:alt" content="ATASOFT ATC24 Radar icon" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="<?= htmlspecialchars($seoTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
+    <meta name="twitter:description" content="<?= htmlspecialchars($seoDescription, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
+    <meta name="twitter:image" content="<?= htmlspecialchars($seoImage, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
+    <meta name="twitter:image:alt" content="ATASOFT ATC24 Radar icon" />
+    <script type="application/ld+json"><?= json_encode($seoSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+
+    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.2.0.1" />
+    <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.2.0.1" />
+    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.2.0.1" />
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- ATASOFT: the intro gate. Inline and before the stylesheets so it runs
@@ -26,12 +135,26 @@
             } catch (err) { /* storage unavailable: show the intro */ }
         })();
     </script>
+    <?php require_once __DIR__ . '/inc/asset-version.php'; ?>
+    <!-- ATASOFT: one build id for every runtime asset fetch (charts, coast,
+         boundaries, rings, logos). src/assetUrl.js appends it as ?v=... so a
+         re-uploaded file - the IPPH chart was the reported one - is fetched
+         immediately instead of being served from a week-long cache. -->
+    <meta name="atasoft-asset-version" content="<?= htmlspecialchars(atasoft_asset_version()) ?>">
     <?php require __DIR__ . '/inc/fonts.php'; ?>
     <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>">
     <!-- ATASOFT: additive sheet for the ATC Sentence Helper (and the Flight
          Planner page). Every rule in it is new or scoped, so nothing the radar
          already draws is affected by loading it. -->
     <link rel="stylesheet" href="public/style-planner.css?v=<?= @filemtime(__DIR__ . '/public/style-planner.css') ?: time() ?>">
+    <!-- ATASOFT: the signed-in layer - chat panel and the 7700 confirmation. -->
+    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>">
+    <!-- ATASOFT v6.1.8: live tiles, Most Tracked, replay player. Kept in their
+         own sheet so the console's main theme stays untouched. -->
+    <link rel="stylesheet" href="public/style-status.css?v=<?= @filemtime(__DIR__ . '/public/style-status.css') ?: time() ?>">
+    <!-- ATASOFT v8.1: gold / gold-transparent surfaces and the single-colour
+         brand mark. Additive only; the three base sheets keep every default. -->
+    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>">
 
     <script>
         // Backend API/WebSocket host for the ATC24 Radar data server.
@@ -41,19 +164,56 @@
         //   window.ATASOFT_API_HOST = "api.atc24radar.atasoft.xyz";
         window.ATASOFT_API_HOST = null;
     </script>
+    <!-- ATASOFT: the account this page is rendered for. The Discord/Bloxlink/
+         Roblox link is resolved on the server before any HTML is sent; the page
+         receives only the public profile and the session's CSRF token. -->
+    <?php
+    $atasoftClaims = $atasoftAuth ? atasoft_auth_claims_for_user($atasoftUser) : [];
+    $atasoftCsrf = $atasoftAuth ? atasoft_auth_csrf($atasoftAuth) : '';
+    $atasoftSessionPayload = [
+        'id' => $atasoftAuth ? (int) $atasoftUser['id'] : 0,
+        'csrf' => $atasoftCsrf,
+        'guest' => $atasoftGuest,
+        'replay_page' => $atasoftReplayPage,
+        'username' => $atasoftAuth ? (string) $atasoftUser['username'] : '',
+        'global_name' => (string) ($atasoftUser['global_name'] ?? ''),
+        'avatar_url' => (string) ($atasoftUser['avatar_url'] ?? ''),
+        'roblox_id' => (string) ($atasoftUser['roblox_id'] ?? ''),
+        'roblox_name' => (string) ($atasoftUser['roblox_name'] ?? ''),
+        'roblox_display_name' => (string) ($atasoftUser['roblox_display_name'] ?? ''),
+        'verification_state' => (string) ($atasoftUser['verification_state'] ?? 'pending'),
+        'positions' => $atasoftClaims,
+        'can_send' => count($atasoftClaims) > 0,
+        'groups' => $atasoftAuth ? atasoft_auth_chat_groups($atasoftUser) : [],
+        'session_expires_at' => (int) ($atasoftAuth['session']['expires_at'] ?? 0),
+        'discord_invite' => (string) atasoft_auth_config()['discord_invite'],
+    ];
+    ?>
+    <script>
+        window.ATASOFT_SESSION = <?= json_encode($atasoftSessionPayload, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        // ATASOFT v6.1.8: the per-session CSRF token for the presence/replay POSTs
+        // (radarExtras.js), and the base the radar's own JSON endpoints live on.
+        window.ATASOFT_CSRF = <?= json_encode($atasoftCsrf, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        window.ATASOFT_API_BASE = '';
+    </script>
     <script type="module" src="src/main.js?v=<?= @filemtime(__DIR__ . '/src/main.js') ?: time() ?>"></script>
+    <!-- ATASOFT v6.1.8: Most Tracked, live status tiles and the replay panel.
+         A separate module that reads the scope through window.ATC24RadarBridge
+         (see main.js), so it cannot hold up or break the radar's bootstrap. -->
+    <script>window.ATASOFT_REPLAY_PAGE = <?= defined('ATASOFT_REPLAY_PAGE') ? 'true' : 'false' ?>;</script>
+    <script type="module" src="src/radarExtras.js?v=<?= @filemtime(__DIR__ . '/src/radarExtras.js') ?: time() ?>"></script>
     <!-- Separate module on purpose: the intro owns its own state and must not
          be able to hold up (or be held up by) the radar's bootstrap. -->
     <script type="module" src="src/introSequence.js?v=<?= @filemtime(__DIR__ . '/src/introSequence.js') ?: time() ?>"></script>
-    <script src="src/changelog.js" defer></script>
+    <script src="src/changelog.js?v=<?= htmlspecialchars(atasoft_asset_version()) ?>" defer></script>
 </head>
 
-<body>
+<body<?= $atasoftGuest ? ' class="atasoft-guest"' : '' ?>>
     <!-- ATASOFT: first-visit intro sequence.
 
-         Three flat screens over one static radar scope - sweep, rings, blips -
+         Two flat screens over one static radar scope - sweep, rings, blips -
          shown BEFORE the map is looked at:
-           welcome  ->  Discord invite  ->  thank you  ->  the radar itself.
+           welcome  ->  thank you  ->  the radar itself.
 
          Rules this obeys:
            * it is not a modal trap: Skip (bottom right) or Escape leaves at
@@ -127,31 +287,11 @@
                 <p class="intro-by">By ATASOFT</p>
                 <p class="intro-lead">
                     A free browser radar for PTFS / ATC24 controllers.
-                    No account, no download, no paid tier.
+                    Sign in with Discord. Your Roblox name and position are linked automatically.
                 </p>
                 <button type="button" class="intro-action" data-intro-next>Continue</button>
             </section>
 
-            <section class="intro-step" data-intro-step="discord">
-                <h2 id="intro-discord-title" class="intro-title">Join our Discord server</h2>
-                <span class="intro-rule" aria-hidden="true"></span>
-                <!-- A flat "invite" card: the server address in the data face,
-                     a live dot on the same step-blink as the scope's blips, and
-                     the two actions. It slides in behind the heading. -->
-                <div class="intro-invite">
-                    <p class="intro-invite-head">
-                        <span class="intro-invite-dot" aria-hidden="true"></span>
-                        <span class="intro-invite-url">discord.gg/38MMyjpT9Q</span>
-                    </p>
-                    <p class="intro-lead">
-                        Chart updates, bug reports and the other controllers using this build.
-                        It is where the project actually happens.
-                    </p>
-                    <a class="intro-action" href="https://discord.gg/38MMyjpT9Q" target="_blank"
-                        rel="noopener noreferrer" data-intro-discord>Join the Discord</a>
-                    <button type="button" class="intro-action intro-action-quiet" data-intro-next>Maybe later</button>
-                </div>
-            </section>
 
             <section class="intro-step" data-intro-step="thanks">
                 <h2 id="intro-thanks-title" class="intro-title">Thank you</h2>
@@ -166,13 +306,21 @@
              it is just filled. -->
         <div class="intro-progress" aria-hidden="true">
             <span class="intro-progress-seg is-on"></span>
-            <span class="intro-progress-seg"></span>
-            <span class="intro-progress-seg"></span>
+                        <span class="intro-progress-seg"></span>
         </div>
 
         <button type="button" class="intro-skip-link" data-intro-skip>Skip intro</button>
     </div>
 
+    <!-- ATASOFT v6.1.8: the brand mark, centred just above the top bar (the bar
+         itself is fixed-height and full of controller buttons, so the logo gets
+         its own strip rather than stealing a breakpoint from them). -->
+    <a id="top-logo" href="/" aria-label="ATC24 Radar by ATASOFT">
+        <!-- ATASOFT: the original radar + ATC24 | Radar wordmark, not an
+             emoji or a recoloured glyph. The asset is transparent and keeps
+             its own navy badge so it reads on both gold and dark surfaces. -->
+        <img src="/logo.png?v=8.2.0.1" alt="ATC24 Radar by ATASOFT" width="2172" height="724" />
+    </a>
     <div id="top-bar">
         <div class="time-display">
             <button id="time-button" class="menu-button">LOCAL</button>
@@ -214,23 +362,26 @@
         <button id="all-airports-button" class="menu-button" title="View ground/approach charts for all airports">ALL APT</button>
         <button id="atc-button" class="menu-button" title="View online ATC positions">ONLINE ATCS</button>
         <button id="strips-button" class="menu-button" title="Flight strip board">STRIPS</button>
+        <button id="tracked-button" class="menu-button is-active" title="Most tracked aircraft - who is watching what right now">TRACKED</button>
+        <button id="replay-button" class="menu-button" title="Replay a recorded flight: search a callsign, then scrub or play it">REPLAY</button>
         <!-- ATASOFT: the Flight Planner lives on its own page (a real file, no
              router) and shares this app's airport records, Fixes table, live
              feed and ATIS endpoint. Linked rather than rewritten in. -->
-        <a id="flight-planner-button" class="menu-button" href="flight-planner.php"
+        <a id="flight-planner-button" class="menu-button" href="/flight-planner"
             title="Flight planner - build a route from the real Fixes table and generate the ATC24 Discord flight-plan command">FPL</a>
         <!-- ATASOFT: the Sky Art Maker. Same idea - a real file, no router - and
              it reads the same live feed; it draws a temporary route from your
              clicks and guides you direct, point to point, along it. -->
-        <a id="sky-art-button" class="menu-button" href="sky-art-maker.php"
+        <a id="sky-art-button" class="menu-button" href="/sky-art-maker"
             title="Sky art maker - draw a picture in the sky with a temporary waypoint route and get the live direct heading to each point">SKY ART</a>
         <button id="centre-button" class="menu-button" title="Centre Mode - airspace &amp; routes" style="display:none;">CENTRE</button>
         <button id="hdg-button" class="menu-button" title="Vector to point: select an aircraft, click HDG, then click the map to get the required heading">HDG</button>
         <div style="font-size: 2em; font-weight: 100;">|</div>
         <div id="callsign-search-box" style="display:flex; align-items:center; gap:4px;">
-            <input type="text" id="callsign-search" placeholder="Search callsign..." autocomplete="off"
+            <input type="text" id="callsign-search" placeholder="Callsign, aircraft, airport or pilot" autocomplete="off"
+                title="Search by callsign, aircraft type, departure/arrival airport or pilot name"
                 style="background: var(--panel-deep); border: 1px solid var(--border); border-radius: var(--radius-sm);
-                color: var(--text); padding: 5px 8px; font-family: var(--font); font-size: 0.85em; width: 130px;">
+                color: var(--text); padding: 5px 8px; font-family: var(--font); font-size: 0.85em; width: 190px;">
             <button id="callsign-search-btn" class="menu-button" type="button">FIND</button>
         </div>
         <div style="font-size: 2em; font-weight: 100;">|</div>
@@ -286,18 +437,42 @@
             <span class="atasoft-status__label">CONNECTING</span>
         </div>
         <div style="font-size: 2em; font-weight: 100;">|</div>
-        <a id="name" href="about.html">ATC24 Radar <span style="opacity:.55; font-weight:500;">by ATASOFT</span></a>
+        <a id="name" href="/about">ATC24 Radar <span style="opacity:.55; font-weight:500;">by ATASOFT</span></a>
+        <div class="top-auth">
+            <a class="menu-button" href="/download" title="Download the native Windows app">DOWNLOAD APP</a>
+            <button id="settings-top-button" class="menu-button" type="button"
+                title="Open radar settings" aria-controls="settings-overlay" aria-expanded="false">SETTINGS</button>
+            <?php if ($atasoftAuth): ?>
+            <form method="post" action="/logout" class="top-logout-form">
+                <input type="hidden" name="csrf" value="<?= htmlspecialchars($atasoftCsrf, ENT_QUOTES, 'UTF-8') ?>" />
+                <button class="menu-button top-logout-button" type="submit" title="Sign out of ATC24 Radar">LOG OUT</button>
+            </form>
+            <?php else: ?>
+            <?php
+                $atasoftLoginNext = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+                if ($atasoftLoginNext === '' || $atasoftLoginNext[0] !== '/' || str_starts_with($atasoftLoginNext, '//')) {
+                    $atasoftLoginNext = '/';
+                }
+            ?>
+            <a class="menu-button top-login-button" href="/login?next=<?= htmlspecialchars(rawurlencode($atasoftLoginNext), ENT_QUOTES, 'UTF-8') ?>">SIGN IN</a>
+            <?php endif; ?>
+        </div>
     </div>
     <div id="side-display" style="width: 0vw;">
         <div id="side-panel-content" style="display: none;">
             <div id="side-window-1" class="side-window">
                 <button id="groundview-button" class="sidebar-button">Ground view</button>
                 <button id="charts-button" class="sidebar-button">Charts</button>
+                <!-- ATASOFT: what each tone means, and the ones this session has
+                     played (src/soundLog.js) - a sound has to leave a sentence
+                     behind, not just a noise. -->
+                <button id="soundlog-button" class="sidebar-button">Sounds</button>
                 <button id="side-window-1-button" class="side-window-button menu-button">▲</button>
             </div>
             <div id="side-window-2" class="side-window" style="display: none">
                 <button id="groundview-button" class="sidebar-button">Ground view</button>
                 <button id="charts-button" class="sidebar-button">Charts</button>
+                <button id="soundlog-button" class="sidebar-button">Sounds</button>
                 <button id="side-window-2-button" class="side-window-button menu-button">▲</button>
             </div>
         </div>
@@ -307,6 +482,13 @@
     <button id="resizer" style="width: 0px;"></button>
     <div id="svg-container" style="width: 100vw;">
     </div>
+    <!-- ATASOFT: scope pop-up notifications (src/scopeToasts.js). One card per
+         event a controller must not miss - a new ATIS letter for the airport he
+         is working, and an aircraft entering or leaving his airspace. Each card
+         lives for five seconds and has its own X. aria-live="polite" so a
+         screen reader reads it without stealing focus, and the cards are text
+         only (see the module: textContent, never innerHTML). -->
+    <div id="scope-toasts" class="scope-toasts" role="status" aria-live="polite" aria-atomic="false"></div>
     <!--Overlays-->
     <div id="info-overlay" class="overlay">
         <svg id="close-icon" class="close-svg" viewBox="0 0 40 40">
@@ -319,11 +501,23 @@
             <div id="aircraft-tag"></div>
         </div>
         <div id="player-name"></div>
+        <!-- ATASOFT: reference photo of the aircraft TYPE (not this tail) -
+             see loadAircraftReferencePhoto() in main.js. Empty/hidden
+             whenever the type has no Wikipedia mapping or the fetch fails. -->
+        <div id="aircraft-photo-container"></div>
         <div id="route-container"></div>
+        <!-- ATASOFT: straight-line route-completion bar - see
+             buildRouteProgressHTML() in main.js. Hidden whenever either
+             airport is unknown to this station. -->
+        <div id="route-progress-container"></div>
         <div id="flight-plan">
             <div id="details-spacer"></div>
             <div id="fp-info"></div>
         </div>
+        <!-- ATASOFT: highlighted arrival briefing (estimated runway,
+             alternatives, live arrival/departure counts). Filled by
+             renderArrivalBriefing() in main.js. -->
+        <div id="arrival-briefing"></div>
         <div id="scratchpad-container">
             <label for="scratchpad-input">SCRATCHPAD</label>
             <input id="scratchpad-input" type="text" maxlength="14" placeholder="e.g. S250, ILS25L" autocomplete="off">
@@ -347,6 +541,8 @@
         </svg>
         <div class="settings-head">
             <span class="settings-title">SETTINGS</span>
+            <button id="settings-suggested" class="settings-suggested" type="button"
+                title="Apply the reference values from the supplied settings screenshots. Every value can still be changed afterwards.">SUGGESTED</button>
         </div>
 
         <!-- ATASOFT: one heading per group of related settings, with real space
@@ -361,9 +557,7 @@
                     <input id="centre-mode-toggle" type="checkbox">
                 </div>
                 <p class="settings-note">
-                    En-route mode: pick an airspace, see airborne traffic in/near it, and generate
-                    temporary routes with required heading. Airspace is an approximate radius around
-                    the airport (this project has no real sector boundary data) - opens the CENTRE button.
+                    En-route view: pick an airspace, see its traffic and build temporary routes.
                 </p>
                 <div class="settings-row-head settings-row-sub">
                     <label for="centre-debug-toggle">Debug (console)</label>
@@ -376,36 +570,54 @@
                     <input id="fpl-callsign-on-radar-toggle" type="checkbox" checked>
                 </div>
                 <p class="settings-note">
-                    On: the radar tag shows the pilot's filed callsign (e.g. Delta-39W).
-                    Off: shows the ICAO code instead (e.g. DAL3454). The ICAO code is
-                    always shown in the aircraft panel either way.
+                    On: filed callsign on the tag. Off: ICAO code. The panel always shows both.
                 </p>
             </div>
-            <!-- ATASOFT: flight-plan amendment rights. Amending a flight (FL, RWY,
-                 SID, STAND, RMK, cleared) is a controller action, so the radar asks
-                 the online ATC list whether this name holds a position for the
-                 flight's airport before it lets anyone type. The squawk is not an
-                 amendment - it is always editable. See src/flightBoard.js. -->
+            <!-- ATASOFT: flight-plan amendment rights. Every controller-entered
+                 field (FL, RWY, SID, STAND, RMK, squawk, cleared) is a controller
+                 action, so the radar asks the online ATC list whether this name
+                 holds a position for the flight's airport before it lets anyone
+                 type. Without a position the board is read-only. See
+                 src/flightBoard.js. -->
             <div class="settings-row settings-row-stack">
                 <div class="settings-row-head">
-                    <label for="atasoft-atc-name">My ATC24 Name</label>
+                    <label for="atasoft-atc-name">ATC24 Identity (linked)</label>
                     <span id="atasoft-claim-status" class="atasoft-claim-status">not set</span>
                 </div>
                 <input id="atasoft-atc-name" class="settings-text" type="text" maxlength="24" autocomplete="off"
-                    spellcheck="false" placeholder="e.g. SaabirAlam">
+                    spellcheck="false" readonly value="<?= htmlspecialchars((string) ($atasoftUser['roblox_name'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
+                    title="Linked automatically from Discord through Bloxlink">
                 <p class="settings-note">
-                    Used to check your controlling position against the online ATC list (it is also shown as
-                    "set by" on the shared board). Without a position for a flight's airport, its FL / RWY /
-                    SID / STAND / RMK / cleared cells are read-only - the squawk can always be changed.
+                    Set automatically from Discord through Bloxlink; it cannot be typed here. Without a
+                    position for a flight's airport, the shared board stays read-only for it.
+                </p>
+                <p class="settings-note">
+                    When this name is claiming a NEW position, the radar sets itself up once: a CTR claim
+                    opens its field and turns Centre Mode on (e.g. IOCC - ITKO).
                 </p>
             </div>
+            <div class="settings-row">
+                <label>Account</label>
+                <a href="/account" style="color:#7dd3fc;font-weight:700;text-decoration:none;"
+                    title="Manage your identity, notification preference and browser sessions">Manage account</a>
+            </div>
+            <div class="settings-row">
+                <label>Email Notifications</label>
+                <a href="/verify-email?settings=1" style="color:#7dd3fc;font-weight:700;text-decoration:none;"
+                    title="Manage queue and ATC email notifications">Manage</a>
+            </div>
+            <p class="settings-note">
+                <?= htmlspecialchars((string) ($atasoftUser['email_masked'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
+                · <?= !empty($atasoftUser['mail_notifications']) ? 'queue and ATC emails are on' : 'email notifications are off' ?>.
+                Verification and security messages are always sent.
+            </p>
         </section>
 
         <section class="settings-section">
             <h3 class="settings-section-title">Sizes</h3>
             <div class="settings-row">
                 <label for="font-size-input">Label Font Size (Radar)</label>
-                <input id="font-size-input" class="settings-input" type="number" value="100">
+                <input id="font-size-input" class="settings-input" type="number" value="120">
             </div>
             <div class="settings-row">
                 <label for="font-size-input-ground">Label Font Size (Ground)</label>
@@ -416,6 +628,33 @@
                 <label for="ground-nm-input">Ground Labels Within (NM)</label>
                 <input id="ground-nm-input" class="settings-input" type="number" min="0" value="5">
             </div>
+        </section>
+
+        <section class="settings-section">
+            <h3 class="settings-section-title">Waypoints / Fixes</h3>
+            <p class="settings-note">
+                Navigation fixes, their colours and optional type tags.
+            </p>
+            <div class="settings-row">
+                <label for="fix-button">Draw Fixes</label>
+                <input id="fix-button" type="checkbox" checked>
+            </div>
+            <div class="settings-row">
+                <label for="fix-color-mode">Fix Colours</label>
+                <select id="fix-color-mode" class="settings-input">
+                    <option value="type" selected>By type (cyan / amber / green)</option>
+                    <option value="classic">Classic white</option>
+                    <option value="contrast">High contrast</option>
+                </select>
+            </div>
+            <div class="settings-row">
+                <label for="fix-labels-toggle">Fix Names</label>
+                <input id="fix-labels-toggle" type="checkbox" checked>
+            </div>
+            <div class="settings-row">
+                <label for="fix-type-labels-toggle">Fix Type Tags (WPT / VOR)</label>
+                <input id="fix-type-labels-toggle" type="checkbox">
+            </div>
             <div class="settings-row">
                 <!-- ATASOFT: 80 -> 100. The fix names on the scope were the
                      smallest lettering on the map; this is their default size
@@ -423,12 +662,18 @@
                      drawFixes() also gives each name a dark halo for contrast
                      over land/coastline. -->
                 <label for="fix-font-size">Fixes Font Size</label>
-                <input id="fix-font-size" class="settings-input" type="number" value="100">
+                <input id="fix-font-size" class="settings-input" type="number" value="104">
             </div>
             <div class="settings-row">
                 <label for="fix-size">Fixes Size</label>
-                <input id="fix-size" class="settings-input" type="number" value="120">
+                <input id="fix-size" class="settings-input" type="number" value="90">
             </div>
+            <p class="settings-note fix-legend">
+                <span class="fix-legend-item fix-legend-waypoint">WPT</span>
+                <span class="fix-legend-item fix-legend-vordme">VOR/DME</span>
+                <span class="fix-legend-item fix-legend-vortac">VORTAC</span>
+                Names keep a dark halo so they stay legible over the chart.
+            </p>
         </section>
 
         <section class="settings-section">
@@ -439,11 +684,78 @@
             </div>
             <div class="settings-row">
                 <label for="min-tool">Minimalistic Toolbar</label>
-                <input id="min-tool" type="checkbox">
+                <input id="min-tool" type="checkbox" checked>
             </div>
             <div class="settings-row">
-                <label for="fix-button">Draw Fixes</label>
-                <input id="fix-button" type="checkbox">
+                <label for="radar-mode-select">Radar Mode</label>
+                <select id="radar-mode-select" class="settings-input settings-select"
+                    title="Gold transparent is the suggested look: the gold accent and its script face over clear panels. Gold is the solid gold console; Full dark, Transparent and Cyan black keep the older looks.">
+                    <option value="gold-transparent" selected>Gold transparent (Suggested)</option>
+                    <option value="gold">Gold</option>
+                    <option value="full">Full dark</option>
+                    <option value="transparent">Transparent</option>
+                    <option value="cyan">Cyan black</option>
+                </select>
+            </div>
+            <button id="advanced-theme-toggle" class="settings-advanced" type="button" aria-expanded="false"
+                aria-controls="advanced-theme-panel">Advanced...</button>
+            <div id="advanced-theme-panel" class="settings-advanced-panel" hidden>
+                <p class="settings-note">
+                    Set one surface at a time. Changing Radar Mode above sets all five together;
+                    these overrides let the map stay dark while the aircraft panel or chat is
+                    transparent, gold or cyan. Gold surfaces also use the gold script face.
+                </p>
+                <div class="settings-row">
+                    <label for="theme-map">Map / scope</label>
+                    <select id="theme-map" class="settings-input settings-select">
+                        <option value="gold-transparent">Gold transparent</option>
+                        <option value="gold">Gold</option>
+                        <option value="full">Full dark</option>
+                        <option value="transparent">Transparent</option>
+                        <option value="cyan">Cyan black</option>
+                    </select>
+                </div>
+                <div class="settings-row">
+                    <label for="theme-panel">Aircraft panel</label>
+                    <select id="theme-panel" class="settings-input settings-select">
+                        <option value="gold-transparent">Gold transparent</option>
+                        <option value="gold">Gold</option>
+                        <option value="full">Full dark</option>
+                        <option value="transparent">Transparent</option>
+                        <option value="cyan">Cyan black</option>
+                    </select>
+                </div>
+                <div class="settings-row">
+                    <label for="theme-chat">Chat</label>
+                    <select id="theme-chat" class="settings-input settings-select">
+                        <option value="gold-transparent">Gold transparent</option>
+                        <option value="gold">Gold</option>
+                        <option value="full">Full dark</option>
+                        <option value="transparent">Transparent</option>
+                        <option value="cyan">Cyan black</option>
+                    </select>
+                </div>
+                <div class="settings-row">
+                    <label for="theme-boards">ARR / DEP boards</label>
+                    <select id="theme-boards" class="settings-input settings-select">
+                        <option value="gold-transparent">Gold transparent</option>
+                        <option value="gold">Gold</option>
+                        <option value="full">Full dark</option>
+                        <option value="transparent">Transparent</option>
+                        <option value="cyan">Cyan black</option>
+                    </select>
+                </div>
+                <div class="settings-row">
+                    <label for="theme-toasts">Notifications</label>
+                    <select id="theme-toasts" class="settings-input settings-select">
+                        <option value="gold-transparent">Gold transparent</option>
+                        <option value="gold">Gold</option>
+                        <option value="full">Full dark</option>
+                        <option value="transparent">Transparent</option>
+                        <option value="cyan">Cyan black</option>
+                    </select>
+                </div>
+                <button id="theme-reset" class="settings-advanced" type="button">Use Radar Mode for all surfaces</button>
             </div>
         </section>
 
@@ -456,8 +768,8 @@
             <div class="settings-row">
                 <label for="speed-vector-minutes">Vector Length</label>
                 <select id="speed-vector-minutes">
-                    <option value="1">1 min</option>
-                    <option value="2" selected>2 min</option>
+                    <option value="1" selected>1 min</option>
+                    <option value="2">2 min</option>
                     <option value="3">3 min</option>
                 </select>
             </div>
@@ -465,14 +777,247 @@
                 <label for="wind-arrow-toggle">Wind Arrow (selected airport)</label>
                 <input id="wind-arrow-toggle" type="checkbox" checked>
             </div>
+            <div class="settings-row">
+                <label for="trail-mode">Flight Trails</label>
+                <select id="trail-mode" class="settings-input">
+                    <option value="off">Off</option>
+                    <option value="short">Last 60 s</option>
+                    <option value="full" selected>Full flight</option>
+                </select>
+            </div>
+            <div class="settings-row">
+                <label for="trail-selected-only">Only Selected Trail</label>
+                <input id="trail-selected-only" type="checkbox" checked>
+            </div>
+            <div class="settings-row">
+                <label for="approach-lines-toggle">Approach Centerlines</label>
+                <input id="approach-lines-toggle" type="checkbox" checked>
+            </div>
+            <div class="settings-row">
+                <label for="ils-cones-toggle">ILS Cones</label>
+                <input id="ils-cones-toggle" type="checkbox" checked>
+            </div>
+            <div class="settings-row">
+                <label for="atis-approach-auto-toggle">Follow ATIS (auto show/hide)</label>
+                <input id="atis-approach-auto-toggle" type="checkbox" checked>
+            </div>
+            <p class="settings-note">
+                Centerlines and ILS cones toggled separately. "Follow ATIS" also picks the arrival
+                runway from the report; a manual tick always wins.
+            </p>
+            <p class="settings-note">
+                Trails show the last 60 seconds, the full flight, or only the selected aircraft.
+            </p>
         </section>
 
         <section class="settings-section">
             <h3 class="settings-section-title">Alerts &amp; Audio</h3>
             <div class="settings-row">
+                <label for="alert-scope">Alert Scope</label>
+                <select id="alert-scope" class="settings-input">
+                    <option value="station" selected>This station</option>
+                    <option value="all">All stations</option>
+                    <option value="off">Off</option>
+                </select>
+            </div>
+            <p class="settings-note">
+                This station, the whole network, or no alerts at all.
+            </p>
+            <div class="settings-row">
                 <label for="voice-alerts-toggle">Voice Alerts (Emergency &amp; Traffic)</label>
                 <input id="voice-alerts-toggle" type="checkbox" checked>
             </div>
+            <div class="settings-row">
+                <label for="voice-auto-read-toggle">Robotic Voice (master switch)</label>
+                <input id="voice-auto-read-toggle" type="checkbox" checked>
+            </div>
+            <p class="settings-note">
+                Master switch for the robotic voice. Notifications below choose what it reads.
+            </p>
+            <!-- ATASOFT: scope alerts (src/scopeAlerts.js). Short synthesized
+                 tones - no audio file - so a controller working a position
+                 hears three things without watching the scope: the station's
+                 ATIS letter changed, an aircraft entered the airspace, or one
+                 left it. Both are tied to the position the online ATC list
+                 reports for "My ATC24 Name" above - including a big airspace
+                 published under its own "CC" code (IZCC, IPCC, ISCC ...), which
+                 is the station that controls the fields under it. Airspace
+                 in/out works for a TWR, APP or CTR position.
+                 The airspace is the sector the CHART draws around the selected
+                 airport (src/airspace.js reads those boundary lines), not a
+                 circle - the number below only caps how far the boundary may
+                 be searched, for a field whose sector runs off the sheet. -->
+            <!-- ATASOFT: which position the alerts are for. "Auto" keeps the
+                 online ATC list in charge; the rest is for a name the list does
+                 not carry at the open field (fresh claim, list outage, test
+                 name), which used to leave the scope silent. -->
+            <div class="settings-row" title="Auto follows the online ATC list. Pick a position to be alerted for the airport open in the radar even when the list does not know your name there.">
+                <label for="scope-position">My Position</label>
+                <select id="scope-position" class="settings-input">
+                    <option value="">Auto (online ATC list)</option>
+                    <option value="TWR">TWR (Tower)</option>
+                    <option value="APP">APP (Approach)</option>
+                    <option value="CTR">CTR (Centre)</option>
+                    <option value="GND">GND (Ground)</option>
+                    <option value="DEL">DEL (Delivery)</option>
+                </select>
+            </div>
+            <div class="settings-row">
+                <label for="scope-toasts-toggle">Pop-up Notifications</label>
+                <input id="scope-toasts-toggle" type="checkbox" checked>
+            </div>
+            <div class="settings-row">
+                <label for="scope-atis-chime">ATIS Change Chime</label>
+                <input id="scope-atis-chime" type="checkbox" checked>
+            </div>
+            <div class="settings-row">
+                <label for="scope-airspace-chime">Airspace In/Out Chime (TWR/APP/CTR)</label>
+                <input id="scope-airspace-chime" type="checkbox" checked>
+            </div>
+            <div class="settings-row">
+                <label for="scope-airspace-radius">Airspace Range Cap (NM)</label>
+                <input id="scope-airspace-radius" class="settings-input" type="number" min="5" max="200" step="5" value="40" title="Upper limit when looking for the drawn sector boundary. The sector itself comes from the chart.">
+            </div>
+            <div class="settings-row">
+                <label for="route-preview-toggle">Filed Route Preview</label>
+                <input id="route-preview-toggle" type="checkbox" checked title="Draw each filed flight's remaining waypoints ahead of it, with the next one named. Your aircraft panel names it too.">
+            </div>
+            <p class="settings-note">
+                Pop-up Notifications controls the cards; the two chime rows control the sounds -
+                and a card is the caption of a tone, so whenever a chime plays its card is shown
+                too, even with the cards switched off: no tone arrives without something on screen
+                saying what it was. Turning both off is how you mute the scope. Everything is
+                scoped to the airport open in the radar and to your position:
+                Auto takes it from the online ATC list, and a name the list does not carry at this
+                field yet is treated as <strong>CTR</strong> (or whatever My Position says) - one card
+                tells you when that happens. What comes
+                in, in the corner of the scope for ten seconds with an X to dismiss it early: the
+                ATIS letter of the airport you are working changing (only when you hold a position
+                there), and an aircraft entering or leaving the airspace you are working on a
+                <strong>TWR</strong>, <strong>APP</strong> or <strong>CTR</strong> position - centre codes
+                included - and that aircraft is also ringed for five seconds (green = in, amber = out).
+                A card stays while the mouse is over it; it disappears ten seconds after the pointer leaves.
+                An aircraft that is already in an <strong>emergency</strong> and enters the airspace is not an
+                ordinary arrival: it gets a red flashing EM card, a heavy red ring and an urgent klaxon instead of
+                the green entry card and chime - and that happens whatever these switches say. Traffic conflicts
+                also name the clock position and distance ("2 o'clock, 1.2 NM") and keep their card
+                for as long as the pair is still converging, with a short synthesized nudge every ten
+                seconds even while Voice Alerts is switched off - closing that card silences the pair's
+                nudge too.
+                If the name above holds no such position for the selected field, one card says so once
+                instead of leaving the scope unexplainedly silent.
+                <br><br>
+                Your airspace is the sector <strong>drawn on the chart</strong> around the field you
+                are working, shown on the scope as a dashed polygon on those boundary lines - not a
+                circle that swallows the whole map. The range cap above only limits how far from the
+                field the boundary is looked for; if a field has no drawn boundary at all, a dashed
+                circle is used and labelled as such. Nothing is sent anywhere.
+            </p>
+        </section>
+
+        <section class="settings-section" id="settings-notifications">
+            <h3 class="settings-section-title">Notifications</h3>
+            <p class="settings-note">
+                Every event can be read by the same robotic voice. Switch an event off here to
+                silence its voice only; the cards and chimes stay under Alerts &amp; Audio. The
+                volume slider is per event, so ATIS can be clear while airspace calls stay quiet.
+            </p>
+            <div class="notification-list">
+                <div class="notification-item" data-notification="atis">
+                    <div class="notification-item-head">
+                        <label for="notify-atis">ATIS change - full readback</label>
+                        <input id="notify-atis" type="checkbox" data-notify-toggle>
+                    </div>
+                    <div class="notification-volume">
+                        <input id="notify-atis-volume" type="range" min="0" max="100" step="5" value="95" data-notify-volume aria-label="ATIS voice volume">
+                        <output for="notify-atis-volume" data-notify-output>95%</output>
+                    </div>
+                </div>
+                <div class="notification-item" data-notification="claim">
+                    <div class="notification-item-head">
+                        <label for="notify-claim">Position claim - "You're now ..."</label>
+                        <input id="notify-claim" type="checkbox" data-notify-toggle>
+                    </div>
+                    <div class="notification-volume">
+                        <input id="notify-claim-volume" type="range" min="0" max="100" step="5" value="95" data-notify-volume aria-label="Claim voice volume">
+                        <output for="notify-claim-volume" data-notify-output>95%</output>
+                    </div>
+                </div>
+                <div class="notification-item" data-notification="queue">
+                    <div class="notification-item-head">
+                        <label for="notify-queue">Queue position</label>
+                        <input id="notify-queue" type="checkbox" data-notify-toggle>
+                    </div>
+                    <div class="notification-volume">
+                        <input id="notify-queue-volume" type="range" min="0" max="100" step="5" value="95" data-notify-volume aria-label="Queue voice volume">
+                        <output for="notify-queue-volume" data-notify-output>95%</output>
+                    </div>
+                </div>
+                <div class="notification-item" data-notification="online">
+                    <div class="notification-item-head">
+                        <label for="notify-online">ATC online</label>
+                        <input id="notify-online" type="checkbox" data-notify-toggle>
+                    </div>
+                    <div class="notification-volume">
+                        <input id="notify-online-volume" type="range" min="0" max="100" step="5" value="95" data-notify-volume aria-label="Online ATC voice volume">
+                        <output for="notify-online-volume" data-notify-output>95%</output>
+                    </div>
+                </div>
+                <div class="notification-item" data-notification="airspace">
+                    <div class="notification-item-head">
+                        <label for="notify-airspace">Airspace entry / exit</label>
+                        <input id="notify-airspace" type="checkbox" data-notify-toggle>
+                    </div>
+                    <div class="notification-volume">
+                        <input id="notify-airspace-volume" type="range" min="0" max="100" step="5" value="50" data-notify-volume aria-label="Airspace voice volume">
+                        <output for="notify-airspace-volume" data-notify-output>50%</output>
+                    </div>
+                </div>
+                <div class="notification-item" data-notification="traffic">
+                    <div class="notification-item-head">
+                        <label for="notify-traffic">Traffic advisory</label>
+                        <input id="notify-traffic" type="checkbox" data-notify-toggle>
+                    </div>
+                    <div class="notification-volume">
+                        <input id="notify-traffic-volume" type="range" min="0" max="100" step="5" value="100" data-notify-volume aria-label="Traffic voice volume">
+                        <output for="notify-traffic-volume" data-notify-output>100%</output>
+                    </div>
+                </div>
+                <div class="notification-item" data-notification="fpl">
+                    <div class="notification-item-head">
+                        <label for="notify-fpl">Flight plan filed</label>
+                        <input id="notify-fpl" type="checkbox" data-notify-toggle>
+                    </div>
+                    <div class="notification-volume">
+                        <input id="notify-fpl-volume" type="range" min="0" max="100" step="5" value="90" data-notify-volume aria-label="Flight plan voice volume">
+                        <output for="notify-fpl-volume" data-notify-output>90%</output>
+                    </div>
+                </div>
+                <div class="notification-item" data-notification="surface">
+                    <div class="notification-item-head">
+                        <label for="notify-surface">Runway / surface / handoff</label>
+                        <input id="notify-surface" type="checkbox" data-notify-toggle>
+                    </div>
+                    <div class="notification-volume">
+                        <input id="notify-surface-volume" type="range" min="0" max="100" step="5" value="90" data-notify-volume aria-label="Surface voice volume">
+                        <output for="notify-surface-volume" data-notify-output>90%</output>
+                    </div>
+                </div>
+                <div class="notification-item" data-notification="emergency">
+                    <div class="notification-item-head">
+                        <label for="notify-emergency">Emergency</label>
+                        <input id="notify-emergency" type="checkbox" data-notify-toggle>
+                    </div>
+                    <div class="notification-volume">
+                        <input id="notify-emergency-volume" type="range" min="0" max="100" step="5" value="100" data-notify-volume aria-label="Emergency voice volume">
+                        <output for="notify-emergency-volume" data-notify-output>100%</output>
+                    </div>
+                </div>
+            </div>
+            <p class="settings-note">
+                The voice master switch is in Alerts &amp; Audio. Even with it off, TEST VOICE on
+                /atis remains available so the installed voice can always be checked.
+            </p>
         </section>
 
         <!-- ATASOFT: ATC Sentence Helper. This is a NEW setting and it is OFF
@@ -490,13 +1035,11 @@
                 <input id="sentence-helper-toggle" type="checkbox">
             </div>
             <p class="settings-note">
-                Ready-made phrases for the selected aircraft, filtered by the position the online ATC
-                list reports for you (Ground / Tower / Center / Approach / Delivery) and pre-filled from
-                the live feed and the filed flight plan. Values this build does not have stay visibly
-                missing instead of being guessed. Copying a phrase only copies it - nothing is sent.
+                Ready-made radio phrases for the selected aircraft, filled from its flight plan.
+                Copying only copies - nothing is sent.
             </p>
             <div class="settings-row settings-row-link">
-                <a class="about-link" href="flight-planner.php">Open the Flight Planner &rarr;</a>
+                <a class="about-link" href="/flight-planner">Open the Flight Planner &rarr;</a>
             </div>
         </section>
     </div>
@@ -517,7 +1060,11 @@
             <line x1="13" y1="13" x2="27" y2="27" stroke="#80060d" stroke-width="3" stroke-linecap="round" />
             <line x1="27" y1="13" x2="13" y2="27" stroke="#80060d" stroke-width="3" stroke-linecap="round" />
         </svg>
-        Departures
+        <div class="board-toolbar">
+            <span>DEPARTURES</span>
+            <button type="button" class="board-auto-squawk" data-auto-squawk="#departures-table"
+                title="Assign a unique four-digit squawk to every empty row. Ground/Tower seat required; a CTR may use it only while Ground and Tower are offline. Never starts with 1 or 7; 7500/7600/7700 are refused.">AUTO SQK</button>
+        </div>
         <table id="departures-table" border="1" style="border-collapse: collapse; width: 100%; text-align: left;"
             autocomplete="off">
             <!-- Column widths live in public/style.css, not inline here: at
@@ -559,7 +1106,11 @@
             <line x1="13" y1="13" x2="27" y2="27" stroke="#80060d" stroke-width="3" stroke-linecap="round" />
             <line x1="27" y1="13" x2="13" y2="27" stroke="#80060d" stroke-width="3" stroke-linecap="round" />
         </svg>
-        Arrivals
+        <div class="board-toolbar">
+            <span>ARRIVALS</span>
+            <button type="button" class="board-auto-squawk" data-auto-squawk="#arrivals-table"
+                title="Assign a unique four-digit squawk to every empty row. Ground/Tower seat required; a CTR may use it only while Ground and Tower are offline. Never starts with 1 or 7; 7500/7600/7700 are refused.">AUTO SQK</button>
+        </div>
         <table id="arrivals-table" border="1" style="border-collapse: collapse; width: 100%; text-align: left;">
             <!-- Column widths: see the note on the departures colgroup above. -->
             <colgroup>
@@ -603,7 +1154,7 @@
             <div style="opacity:0.6; font-size:0.85em; padding:8px;">Loading...</div>
         </div>
     </div>
-    <div id="settings-button" class="settings-icon">
+    <div id="settings-button" class="settings-icon" role="button" tabindex="0" aria-label="Open radar settings" title="Open radar settings">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="white" class="bi bi-gear-fill"
             viewBox="0 0 16 16">
             <path
@@ -690,6 +1241,7 @@
         <hr>
         </hr>
         <div style="font-size: .8em; margin-block: 5px;">Extended Centerline &amp; ILS Cone</div>
+        <div id="atis-approach-status" class="atis-approach-status">ATIS AUTO — waiting for the published report</div>
         <div id="centerline-toggles" style="font-size: .7em;">
         </div>
         <div style="font-size: .6em; margin-top: 6px; display: flex; align-items: center; gap: 4px;">
@@ -733,6 +1285,26 @@
             Radius is an approximation (no real sector boundary data exists) - dashed ring on the map.
             The lighter outer ring is the surrounding "transit" buffer.
         </div>
+        <div style="font-weight:700; font-size:.8em; margin-top:8px; margin-bottom:4px;">ROUTE WORKSHOP (MY AIRWAYS)</div>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:.8em; margin-bottom:6px;">
+            <label for="centre-route-kind">Kind:</label>
+            <select id="centre-route-kind"></select>
+            <label for="centre-route-name">Name:</label>
+            <input id="centre-route-name" type="text" maxlength="40" placeholder="e.g. North arrival" style="width:130px;">
+            <label for="centre-route-color">Colour:</label>
+            <input id="centre-route-color" type="color" value="#4fd6ff" style="width:36px; padding:0; border:none; background:none;">
+            <button id="centre-route-draw" class="menu-button" style="font-size:.85em;" title="Click points on the map - straight or zigzag, each click is a point. Esc cancels.">Draw route on map</button>
+            <button id="centre-route-finish" class="menu-button" style="font-size:.85em;">Finish &amp; save</button>
+            <button id="centre-route-cancel" class="menu-button" style="font-size:.85em;">Cancel</button>
+        </div>
+        <div style="font-size:.65em; opacity:.7; margin-bottom:6px;">
+            Personal airways for this airspace only, kept in your browser - ARR for arrivals,
+            DEP for departures, OFT for overflights. Draw with map clicks, then Finish &amp; save.
+            Not airspace geometry: these lines never become sector boundaries.
+        </div>
+        <div id="centre-route-list" style="margin-bottom:6px;"></div>
+        <div style="font-weight:700; font-size:.8em; margin-bottom:4px;">SUGGESTED ROUTE (SELECTED AIRCRAFT)</div>
+        <div id="centre-route-suggest-output" style="font-size:.78em; margin-bottom:8px; min-height:1.2em; color:var(--accent, #7fd8ff);">Select an aircraft to get its route and join heading.</div>
         <div style="font-weight:700; font-size:.8em; margin-bottom:4px;">AIRCRAFTS IN AIRSPACE</div>
         <div id="centre-airspace-list" class="strips-body"></div>
     </div>
@@ -802,7 +1374,7 @@
             <p>• Free and open source: the complete code, with its GPL-3.0 license and every credit, is
                 published on GitHub.</p>
             <p style="color: var(--text-dim); font-size: .85em;"><a style="color: var(--text-dim);"
-                    href="about.html">Full credits, license &amp; attribution</a></p>
+                    href="/about">Full credits, license &amp; attribution</a></p>
             <p style="color: var(--text-dim); font-size: .85em;"><a style="color: var(--text-dim);"
                     href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">Source
                     code &middot; github.com/atasoftofficial/atc24radar</a></p>
@@ -823,7 +1395,13 @@
             <p>• Nothing scheduled right now.</p>
         </div>
     </div>
-    <a id="credits" href="about.html">Credits &amp; License · ATASOFT</a>
+    <a id="credits" href="/about">Credits &amp; License · ATASOFT</a>
+    <a id="status-link" href="/status" target="_blank" rel="noopener"
+        title="Public status page - maintenance, incidents and degraded periods">Status</a>
+    <!-- ATASOFT: one human-readable build label directly above the source
+         link. The value comes from inc/version.php, so a release changes one
+         constant instead of hunting through the page. -->
+    <span id="build-version" title="ATASOFT ATC24 Radar build">v<?= htmlspecialchars(atasoft_version()) ?></span>
     <!-- ATASOFT: the source link lives next to the credits link, not inside the
          About panel only - GPL-3.0 requires the source to be reachable from
          what users actually get, and this is the one link on every page. -->
@@ -848,6 +1426,16 @@
         <img id="all-airports-lightbox-img" src="" alt="">
     </div>
 
+    <!-- ATASOFT v6.1.8: the scope's live figures, the Most Tracked panel and the
+         replay overlay. Filled by src/radarExtras.js; empty (and invisible)
+         until that module runs, so the console looks the same without it. -->
+    <div id="scope-stats" class="scope-stats"></div>
+    <aside id="tracked-panel" class="tracked-panel" aria-label="Most Tracked Aircraft"></aside>
+    <div id="replay-overlay" class="overlay replay-overlay" aria-hidden="true"></div>
+
+    <!-- ATASOFT: chat, queue notices and the server-wide 7700 marks. It is inert
+         unless window.ATASOFT_SESSION is present, which the page guard guarantees. -->
+    <script type="module" src="src/chat.js?v=<?= @filemtime(__DIR__ . '/src/chat.js') ?: time() ?>"></script>
 </body>
 
 </html>

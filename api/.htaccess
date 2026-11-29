@@ -1,0 +1,65 @@
+# ATASOFT ATC24Radar Public API
+#
+# Clean URLs only: /api/acft-data, /api/register, /api/my-apps, /api/docs.
+# Configuration, controllers, storage, cache and logs are private directories
+# and are refused before any rewrite can reach them.
+
+DirectoryIndex index.php
+Options -Indexes
+AddDefaultCharset UTF-8
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "no-referrer"
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /api/
+
+    # Private code and data. The /api/controllers endpoint itself is a route,
+    # so only its directory is refused.
+    RewriteRule ^(config|storage|cache|logs)(/|$) - [F,L,NC]
+    RewriteRule ^controllers/.+ - [F,L,NC]
+    RewriteRule ^controllers/?$ index.php [L,QSA]
+
+    # The front controller has a clean URL. A direct /api/index.php request is
+    # not an error; send the browser to /api instead of returning 404.
+    RewriteCond %{THE_REQUEST} \s/+api/index\.php[?\s/] [NC]
+    RewriteRule ^index\.php/?$ /api [R=301,L,QSA]
+
+    # ATASOFT v8.0.0: the desktop distribution endpoints are addressed by
+    # their real .php names by the installer and updater, exactly as the
+    # release contract documents. logos.php is the small public JSON feed the
+    # radar uses for the site-hosted airline logo library. These five files are
+    # exempt from the no-.php rule; everything else in /api still uses clean
+    # URLs.
+    RewriteRule ^(?:v24/(installer|update|auth|status)|logos)\.php$ - [L,NC]
+
+    # The public URL never carries .php. Internal rewrites below are unaffected
+    # because THE_REQUEST still describes the original request.
+    RewriteCond %{THE_REQUEST} \s/+api/[^\s?]+\.php[\s?] [NC]
+    RewriteRule ^ - [R=404,L]
+
+    # Serve real static files (dashboard.css, docs assets) unchanged.
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^ - [L]
+
+    RewriteRule ^register/?$ register.php [L,QSA]
+    RewriteRule ^my-apps/?$ my-apps.php [L,QSA]
+    RewriteRule ^playground/?$ playground.php [L,QSA]
+    RewriteRule ^docs/?$ docs/index.php [L,QSA]
+    RewriteRule ^docs/([a-z0-9-]+)/?$ docs/index.php [L,QSA]
+
+    # Everything else is an API route, including the 404 JSON answer.
+    RewriteRule ^ index.php [L,QSA]
+</IfModule>
+
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Deny from all
+    </IfModule>
+</FilesMatch>

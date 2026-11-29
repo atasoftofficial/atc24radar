@@ -1,0 +1,728 @@
+[
+  {
+    "icao": "THY",
+    "iata": "TK",
+    "callsign": "TURKISH",
+    "name": "Turkish Airlines"
+  },
+  {
+    "icao": "PGT",
+    "iata": "PC",
+    "callsign": "SUNTURK",
+    "name": "Pegasus Airlines"
+  },
+  {
+    "icao": "TKJ",
+    "iata": "TK",
+    "callsign": "ANATOLIA",
+    "name": "AnadoluJet"
+  },
+  {
+    "icao": "AFL",
+    "iata": "SU",
+    "callsign": "AEROFLOT",
+    "name": "Aeroflot"
+  },
+  {
+    "icao": "BAW",
+    "iata": "BA",
+    "callsign": "SPEEDBIRD",
+    "name": "British Airways"
+  },
+  {
+    "icao": "EZY",
+    "iata": "U2",
+    "callsign": "EASY",
+    "name": "easyJet"
+  },
+  {
+    "icao": "EZS",
+    "iata": "DS",
+    "callsign": "EASY",
+    "name": "easyJet Switzerland"
+  },
+  {
+    "icao": "EXS",
+    "iata": "LS",
+    "callsign": "CHANNEX",
+    "name": "Jet2"
+  },
+  {
+    "icao": "TOM",
+    "iata": "BY",
+    "callsign": "TOMJET",
+    "name": "TUI Airways"
+  },
+  {
+    "icao": "TUI",
+    "iata": "X3",
+    "callsign": "TUIJET",
+    "name": "TUI fly"
+  },
+  {
+    "icao": "RYR",
+    "iata": "FR",
+    "callsign": "RYANAIR",
+    "name": "Ryanair"
+  },
+  {
+    "icao": "RYS",
+    "iata": "RR",
+    "callsign": "MAGIC SUN",
+    "name": "Ryanair Sun"
+  },
+  {
+    "icao": "VIR",
+    "iata": "VS",
+    "callsign": "VIRGIN",
+    "name": "Virgin Atlantic"
+  },
+  {
+    "icao": "VLG",
+    "iata": "VY",
+    "callsign": "VUELING",
+    "name": "Vueling"
+  },
+  {
+    "icao": "IBE",
+    "iata": "IB",
+    "callsign": "IBERIA",
+    "name": "Iberia"
+  },
+  {
+    "icao": "ANE",
+    "iata": "YW",
+    "callsign": "AIR NOSTRUM",
+    "name": "Air Nostrum"
+  },
+  {
+    "icao": "AFR",
+    "iata": "AF",
+    "callsign": "AIRFRANS",
+    "name": "Air France"
+  },
+  {
+    "icao": "KLM",
+    "iata": "KL",
+    "callsign": "KLM",
+    "name": "KLM Royal Dutch Airlines"
+  },
+  {
+    "icao": "DLH",
+    "iata": "LH",
+    "callsign": "LUFTHANSA",
+    "name": "Lufthansa"
+  },
+  {
+    "icao": "EWG",
+    "iata": "EW",
+    "callsign": "EUROWINGS",
+    "name": "Eurowings"
+  },
+  {
+    "icao": "CFG",
+    "iata": "DE",
+    "callsign": "CONDOR",
+    "name": "Condor"
+  },
+  {
+    "icao": "SWR",
+    "iata": "LX",
+    "callsign": "SWISS",
+    "name": "Swiss International Air Lines"
+  },
+  {
+    "icao": "AUA",
+    "iata": "OS",
+    "callsign": "AUSTRIAN",
+    "name": "Austrian Airlines"
+  },
+  {
+    "icao": "SAS",
+    "iata": "SK",
+    "callsign": "SCANDINAVIAN",
+    "name": "Scandinavian Airlines"
+  },
+  {
+    "icao": "NAX",
+    "iata": "DY",
+    "callsign": "NOR SHUTTLE",
+    "name": "Norwegian Air Shuttle"
+  },
+  {
+    "icao": "FIN",
+    "iata": "AY",
+    "callsign": "FINNAIR",
+    "name": "Finnair"
+  },
+  {
+    "icao": "LOT",
+    "iata": "LO",
+    "callsign": "LOT",
+    "name": "LOT Polish Airlines"
+  },
+  {
+    "icao": "WZZ",
+    "iata": "W6",
+    "callsign": "WIZZ AIR",
+    "name": "Wizz Air"
+  },
+  {
+    "icao": "BTI",
+    "iata": "BT",
+    "callsign": "AIR BALTIC",
+    "name": "airBaltic"
+  },
+  {
+    "icao": "AEE",
+    "iata": "A3",
+    "callsign": "AEGEAN",
+    "name": "Aegean Airlines"
+  },
+  {
+    "icao": "THA",
+    "iata": "TG",
+    "callsign": "THAI",
+    "name": "Thai Airways"
+  },
+  {
+    "icao": "SIA",
+    "iata": "SQ",
+    "callsign": "SINGAPORE",
+    "name": "Singapore Airlines"
+  },
+  {
+    "icao": "CPA",
+    "iata": "CX",
+    "callsign": "CATHAY",
+    "name": "Cathay Pacific"
+  },
+  {
+    "icao": "KAL",
+    "iata": "KE",
+    "callsign": "KOREANAIR",
+    "name": "Korean Air"
+  },
+  {
+    "icao": "AAR",
+    "iata": "OZ",
+    "callsign": "ASIANA",
+    "name": "Asiana Airlines"
+  },
+  {
+    "icao": "JAL",
+    "iata": "JL",
+    "callsign": "JAPANAIR",
+    "name": "Japan Airlines"
+  },
+  {
+    "icao": "ANA",
+    "iata": "NH",
+    "callsign": "ALL NIPPON",
+    "name": "All Nippon Airways"
+  },
+  {
+    "icao": "QFA",
+    "iata": "QF",
+    "callsign": "QANTAS",
+    "name": "Qantas"
+  },
+  {
+    "icao": "ANZ",
+    "iata": "NZ",
+    "callsign": "NEW ZEALAND",
+    "name": "Air New Zealand"
+  },
+  {
+    "icao": "QTR",
+    "iata": "QR",
+    "callsign": "QATARI",
+    "name": "Qatar Airways"
+  },
+  {
+    "icao": "UAE",
+    "iata": "EK",
+    "callsign": "EMIRATES",
+    "name": "Emirates"
+  },
+  {
+    "icao": "ETD",
+    "iata": "EY",
+    "callsign": "ETIHAD",
+    "name": "Etihad Airways"
+  },
+  {
+    "icao": "SVA",
+    "iata": "SV",
+    "callsign": "SAUDIA",
+    "name": "Saudia"
+  },
+  {
+    "icao": "ELY",
+    "iata": "LY",
+    "callsign": "EL AL",
+    "name": "El Al"
+  },
+  {
+    "icao": "MSR",
+    "iata": "MS",
+    "callsign": "EGYPTAIR",
+    "name": "EgyptAir"
+  },
+  {
+    "icao": "ETH",
+    "iata": "ET",
+    "callsign": "ETHIOPIAN",
+    "name": "Ethiopian Airlines"
+  },
+  {
+    "icao": "SAA",
+    "iata": "SA",
+    "callsign": "SPRINGBOK",
+    "name": "South African Airways"
+  },
+  {
+    "icao": "KQA",
+    "iata": "KQ",
+    "callsign": "KENYA",
+    "name": "Kenya Airways"
+  },
+  {
+    "icao": "RAM",
+    "iata": "AT",
+    "callsign": "ROYALAIR MAROC",
+    "name": "Royal Air Maroc"
+  },
+  {
+    "icao": "AAL",
+    "iata": "AA",
+    "callsign": "AMERICAN",
+    "name": "American Airlines"
+  },
+  {
+    "icao": "DAL",
+    "iata": "DL",
+    "callsign": "DELTA",
+    "name": "Delta Air Lines"
+  },
+  {
+    "icao": "UAL",
+    "iata": "UA",
+    "callsign": "UNITED",
+    "name": "United Airlines"
+  },
+  {
+    "icao": "SWA",
+    "iata": "WN",
+    "callsign": "SOUTHWEST",
+    "name": "Southwest Airlines"
+  },
+  {
+    "icao": "JBU",
+    "iata": "B6",
+    "callsign": "JETBLUE",
+    "name": "JetBlue Airways"
+  },
+  {
+    "icao": "NKS",
+    "iata": "NK",
+    "callsign": "SPIRIT WINGS",
+    "name": "Spirit Airlines"
+  },
+  {
+    "icao": "ASA",
+    "iata": "AS",
+    "callsign": "ALASKA",
+    "name": "Alaska Airlines"
+  },
+  {
+    "icao": "ACA",
+    "iata": "AC",
+    "callsign": "AIR CANADA",
+    "name": "Air Canada"
+  },
+  {
+    "icao": "WJA",
+    "iata": "WS",
+    "callsign": "WESTJET",
+    "name": "WestJet"
+  },
+  {
+    "icao": "JZA",
+    "iata": "QK",
+    "callsign": "JAZZ",
+    "name": "Jazz Aviation"
+  },
+  {
+    "icao": "AMX",
+    "iata": "AM",
+    "callsign": "AEROMEXICO",
+    "name": "Aeroméxico"
+  },
+  {
+    "icao": "VOI",
+    "iata": "Y4",
+    "callsign": "VOLARIS",
+    "name": "Volaris"
+  },
+  {
+    "icao": "TAM",
+    "iata": "JJ",
+    "callsign": "TAM",
+    "name": "LATAM Brasil"
+  },
+  {
+    "icao": "LAN",
+    "iata": "LA",
+    "callsign": "LAN",
+    "name": "LATAM Airlines"
+  },
+  {
+    "icao": "AZU",
+    "iata": "AD",
+    "callsign": "AZUL",
+    "name": "Azul Brazilian Airlines"
+  },
+  {
+    "icao": "GLO",
+    "iata": "G3",
+    "callsign": "GOL",
+    "name": "Gol Linhas Aéreas"
+  },
+  {
+    "icao": "ARG",
+    "iata": "AR",
+    "callsign": "ARGENTINA",
+    "name": "Aerolíneas Argentinas"
+  },
+  {
+    "icao": "CCA",
+    "iata": "CA",
+    "callsign": "AIR CHINA",
+    "name": "Air China"
+  },
+  {
+    "icao": "CES",
+    "iata": "MU",
+    "callsign": "CHINA EASTERN",
+    "name": "China Eastern Airlines"
+  },
+  {
+    "icao": "CSN",
+    "iata": "CZ",
+    "callsign": "CHINA SOUTHERN",
+    "name": "China Southern Airlines"
+  },
+  {
+    "icao": "CHH",
+    "iata": "HU",
+    "callsign": "HAINAN",
+    "name": "Hainan Airlines"
+  },
+  {
+    "icao": "CXA",
+    "iata": "MF",
+    "callsign": "XIAMEN AIR",
+    "name": "XiamenAir"
+  },
+  {
+    "icao": "EVA",
+    "iata": "BR",
+    "callsign": "EVA",
+    "name": "EVA Air"
+  },
+  {
+    "icao": "CAL",
+    "iata": "CI",
+    "callsign": "DYNASTY",
+    "name": "China Airlines"
+  },
+  {
+    "icao": "PAL",
+    "iata": "PR",
+    "callsign": "PHILIPPINE",
+    "name": "Philippine Airlines"
+  },
+  {
+    "icao": "CEB",
+    "iata": "5J",
+    "callsign": "CEBU AIR",
+    "name": "Cebu Pacific"
+  },
+  {
+    "icao": "MAS",
+    "iata": "MH",
+    "callsign": "MALAYSIAN",
+    "name": "Malaysia Airlines"
+  },
+  {
+    "icao": "AXM",
+    "iata": "AK",
+    "callsign": "RED CAP",
+    "name": "AirAsia"
+  },
+  {
+    "icao": "GIA",
+    "iata": "GA",
+    "callsign": "INDONESIA",
+    "name": "Garuda Indonesia"
+  },
+  {
+    "icao": "AIC",
+    "iata": "AI",
+    "callsign": "AIR INDIA",
+    "name": "Air India"
+  },
+  {
+    "icao": "IGO",
+    "iata": "6E",
+    "callsign": "IFLY",
+    "name": "IndiGo"
+  },
+  {
+    "icao": "SXR",
+    "iata": "SG",
+    "callsign": "SCREWDRIVER",
+    "name": "SpiceJet"
+  },
+  {
+    "icao": "PKX",
+    "iata": "PK",
+    "callsign": "PAKISTAN",
+    "name": "Pakistan International Airlines"
+  },
+  {
+    "icao": "IRA",
+    "iata": "IR",
+    "callsign": "IRANAIR",
+    "name": "Iran Air"
+  },
+  {
+    "icao": "ISR",
+    "iata": "IZ",
+    "callsign": "ISRAIR",
+    "name": "Israir"
+  },
+  {
+    "icao": "RJA",
+    "iata": "RJ",
+    "callsign": "JORDANIAN",
+    "name": "Royal Jordanian"
+  },
+  {
+    "icao": "MEA",
+    "iata": "ME",
+    "callsign": "CEDAR JET",
+    "name": "Middle East Airlines"
+  },
+  {
+    "icao": "PIA",
+    "iata": "PK",
+    "callsign": "PAKISTAN",
+    "name": "PIA"
+  },
+  {
+    "icao": "AFL",
+    "iata": "SU",
+    "callsign": "AEROFLOT",
+    "name": "Aeroflot Russian Airlines"
+  },
+  {
+    "icao": "SBI",
+    "iata": "S7",
+    "callsign": "SIBERIAN",
+    "name": "S7 Airlines"
+  },
+  {
+    "icao": "UTA",
+    "iata": "UT",
+    "callsign": "UTAIR",
+    "name": "UTair"
+  },
+  {
+    "icao": "UZB",
+    "iata": "HY",
+    "callsign": "UZBEK",
+    "name": "Uzbekistan Airways"
+  },
+  {
+    "icao": "FDX",
+    "iata": "FX",
+    "callsign": "FEDEX",
+    "name": "FedEx Express"
+  },
+  {
+    "icao": "UPS",
+    "iata": "5X",
+    "callsign": "UPS",
+    "name": "UPS Airlines"
+  },
+  {
+    "icao": "DHV",
+    "iata": "D0",
+    "callsign": "WORLDSTAR",
+    "name": "DHL Aviation"
+  },
+  {
+    "icao": "GTI",
+    "iata": "5Y",
+    "callsign": "GIANT",
+    "name": "Atlas Air"
+  },
+  {
+    "icao": "CLX",
+    "iata": "CV",
+    "callsign": "CARGOLUX",
+    "name": "Cargolux"
+  },
+  {
+    "icao": "ADB",
+    "iata": "AD",
+    "callsign": "ANTONOV",
+    "name": "Antonov Design Bureau"
+  },
+  {
+    "icao": "PAA",
+    "iata": "PA",
+    "callsign": "CLIPPER",
+    "name": "Pan Am"
+  },
+  {
+    "icao": "EIN",
+    "iata": "EI",
+    "callsign": "SHAMROCK",
+    "name": "Aer Lingus"
+  },
+  {
+    "icao": "RYR",
+    "iata": "FR",
+    "callsign": "RYANAIR",
+    "name": "Ryanair DAC"
+  },
+  {
+    "icao": "BEE",
+    "iata": "BE",
+    "callsign": "JERSEY",
+    "name": "flybe"
+  },
+  {
+    "icao": "LOG",
+    "iata": "LM",
+    "callsign": "LOGAN",
+    "name": "Loganair"
+  },
+  {
+    "icao": "EAI",
+    "iata": "EI",
+    "callsign": "SHAMROCK",
+    "name": "Emerald Airlines"
+  },
+  {
+    "icao": "CFE",
+    "iata": "BE",
+    "callsign": "FLYBE",
+    "name": "BA CityFlyer"
+  },
+  {
+    "icao": "SHT",
+    "iata": "BA",
+    "callsign": "SPEEDBIRD",
+    "name": "British Airways Shuttle"
+  },
+  {
+    "icao": "NWA",
+    "iata": "NW",
+    "callsign": "NORTHWEST",
+    "name": "Northwest Airlines"
+  },
+  {
+    "icao": "COA",
+    "iata": "CO",
+    "callsign": "CONTINENTAL",
+    "name": "Continental Airlines"
+  },
+  {
+    "icao": "USA",
+    "iata": "US",
+    "callsign": "US AIR",
+    "name": "US Airways"
+  },
+  {
+    "icao": "AWE",
+    "iata": "HP",
+    "callsign": "CACTUS",
+    "name": "America West Airlines"
+  },
+  {
+    "icao": "NYT",
+    "iata": "NY",
+    "callsign": "BETI",
+    "name": "New York Air"
+  },
+  {
+    "icao": "PTC",
+    "iata": "8P",
+    "callsign": "PACIFIC COASTAL",
+    "name": "Pacific Coastal Airlines"
+  },
+  {
+    "icao": "BRO",
+    "iata": "B9",
+    "callsign": "BROADSWORD",
+    "name": "Broadsword Airways"
+  },
+  {
+    "icao": "GPG",
+    "iata": "GP",
+    "callsign": "GOLF PAPA GOLF",
+    "name": "Golf Papa Golf"
+  },
+  {
+    "icao": "WAD",
+    "iata": "WD",
+    "callsign": "VULCAN",
+    "name": "Waddington Air Depot"
+  },
+  {
+    "icao": "BGA",
+    "iata": "BG",
+    "callsign": "SUPER TRANSPORT",
+    "name": "British Global Aviation"
+  },
+  {
+    "icao": "ABY",
+    "iata": "G9",
+    "callsign": "ARABIA",
+    "name": "Air Arabia"
+  },
+  {
+    "icao": "FDB",
+    "iata": "FZ",
+    "callsign": "SKYDUBAI",
+    "name": "flydubai"
+  },
+  {
+    "icao": "JZR",
+    "iata": "J9",
+    "callsign": "JAZEERA",
+    "name": "Jazeera Airways"
+  },
+  {
+    "icao": "KAC",
+    "iata": "KU",
+    "callsign": "KUWAITI",
+    "name": "Kuwait Airways"
+  },
+  {
+    "icao": "GFA",
+    "iata": "GF",
+    "callsign": "GULF AIR",
+    "name": "Gulf Air"
+  },
+  {
+    "icao": "OMA",
+    "iata": "WY",
+    "callsign": "OMAN AIR",
+    "name": "Oman Air"
+  }
+]

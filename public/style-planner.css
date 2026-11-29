@@ -1,0 +1,1710 @@
+/* =====================================================================
+   ATASOFT ATC24 Radar - Sentence Helper + Flight Planner styles
+   ---------------------------------------------------------------------
+   A SEPARATE sheet from public/style.css on purpose: style.css is the radar,
+   it is long and it is load-bearing, and this file only ever adds. Both
+   sheets read the same :root palette, so the new panels cannot drift away
+   from the radar's colours, and no rule here changes an element the radar
+   already draws (every selector is either a new class or scoped inside
+   #sentence-helper-container / .fp-body).
+
+   Loaded by index.php (for the helper inside the aircraft panel) and by
+   flight-planner.php (for the whole planner page).
+   ===================================================================== */
+
+/* ---------------------------------------------------------------------
+   ATC SENTENCE HELPER - lives inside the existing #info-overlay panel
+   ---------------------------------------------------------------------
+   Appended last in the panel and present only while its setting is on. It
+   never re-orders or resizes anything above it. The CONTAINER is what
+   scrolls, so a long phrase list can never push the aircraft's own data off
+   the top of the screen.
+   --------------------------------------------------------------------- */
+#sentence-helper-container {
+    width: 100%;
+    max-height: 46vh;
+    overflow-y: auto;
+    margin-top: 8px;
+    padding: 7px 8px;
+    box-sizing: border-box;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.62em;
+    line-height: 1.45;
+    text-align: left;
+}
+
+#sentence-helper-container .sh-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+#sentence-helper-container .sh-title {
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--accent-2);
+}
+
+#sentence-helper-container .sh-role {
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--accent);
+    background: var(--accent-hover-bg);
+    color: var(--text);
+    font-weight: 600;
+}
+
+#sentence-helper-container .sh-role-unknown {
+    border-color: var(--warning);
+    background: rgba(255, 180, 84, 0.14);
+    color: var(--warning);
+}
+
+#sentence-helper-container .sh-sub {
+    opacity: 0.65;
+    margin-bottom: 5px;
+}
+
+#sentence-helper-container .sh-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 5px 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+}
+
+#sentence-helper-container .sh-controls label {
+    opacity: 0.7;
+}
+
+#sentence-helper-container .sh-select {
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 0.95em;
+    padding: 2px 3px;
+}
+
+#sentence-helper-container .sh-atis {
+    flex: 1 1 100%;
+    opacity: 0.75;
+    font-size: 0.92em;
+}
+
+#sentence-helper-container .sh-notice {
+    margin-top: 6px;
+    padding: 5px 6px;
+    border-radius: var(--radius-xs);
+    background: rgba(79, 214, 255, 0.08);
+    border: 1px solid rgba(79, 214, 255, 0.3);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+#sentence-helper-container .sh-notice-locked {
+    background: rgba(255, 180, 84, 0.08);
+    border-color: rgba(255, 180, 84, 0.32);
+}
+
+#sentence-helper-container .sh-section-title {
+    margin-top: 8px;
+    margin-bottom: 3px;
+    font-weight: 600;
+    opacity: 0.8;
+    letter-spacing: 0.04em;
+}
+
+#sentence-helper-container .sh-vars {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+#sentence-helper-container .sh-var {
+    display: grid;
+    grid-template-columns: 34% 1fr;
+    gap: 2px 6px;
+    padding: 1px 4px;
+    border-left: 2px solid var(--border);
+}
+
+#sentence-helper-container .sh-var-name {
+    opacity: 0.8;
+}
+
+#sentence-helper-container .sh-var-val {
+    font-weight: 600;
+}
+
+#sentence-helper-container .sh-var-src {
+    grid-column: 2;
+    opacity: 0.5;
+    font-size: 0.9em;
+}
+
+/* Which bucket a value came from - the distinction the helper must never blur:
+   live feed / filed plan / published ATIS / this build's records / the
+   controller's own choice / nothing at all (red). */
+#sentence-helper-container .sh-src-feed { border-left-color: var(--success); }
+#sentence-helper-container .sh-src-plan { border-left-color: var(--accent); }
+#sentence-helper-container .sh-src-atis { border-left-color: var(--accent-2); }
+#sentence-helper-container .sh-src-record { border-left-color: var(--warning); }
+#sentence-helper-container .sh-src-ctrl { border-left-color: #7a7fa8; }
+#sentence-helper-container .sh-src-none { border-left-color: var(--danger); }
+#sentence-helper-container .sh-src-none .sh-var-val { color: var(--danger); opacity: 0.85; font-weight: 500; }
+
+#sentence-helper-container .sh-cat {
+    margin-top: 6px;
+    font-weight: 600;
+    color: var(--accent);
+    letter-spacing: 0.04em;
+}
+
+#sentence-helper-container .sh-phrase {
+    margin-top: 3px;
+    padding: 4px 5px;
+    border-radius: var(--radius-xs);
+    background: var(--panel);
+    border: 1px solid var(--border);
+}
+
+#sentence-helper-container .sh-phrase-incomplete {
+    border-color: rgba(255, 95, 109, 0.4);
+}
+
+#sentence-helper-container .sh-phrase-cat {
+    opacity: 0.45;
+    font-size: 0.88em;
+}
+
+#sentence-helper-container .sh-phrase-text {
+    width: 100%;
+    box-sizing: border-box;
+    margin: 2px 0;
+    padding: 3px 4px;
+    resize: none;
+    overflow: hidden;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    color: var(--text);
+    /* A phrase is a sentence read aloud, not a column of digits: it gets the
+       same UI face as the rest of the panel so it reads at a glance. */
+    font-family: var(--font-ui);
+    font-size: 1em;
+    line-height: 1.35;
+}
+
+#sentence-helper-container .sh-phrase-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+#sentence-helper-container .sh-copy {
+    background: var(--accent-hover-bg);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-xs);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 0.92em;
+    padding: 2px 8px;
+    cursor: pointer;
+}
+
+#sentence-helper-container .sh-copy.sh-copied {
+    border-color: var(--success);
+    background: rgba(79, 230, 179, 0.18);
+    color: var(--success);
+}
+
+#sentence-helper-container .sh-copy.sh-copy-failed {
+    border-color: var(--danger);
+    background: rgba(255, 95, 109, 0.18);
+    color: var(--danger);
+}
+
+#sentence-helper-container .sh-missing {
+    opacity: 0.6;
+    font-size: 0.9em;
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#sentence-helper-container .sh-phrase-incomplete .sh-missing {
+    color: var(--danger);
+    opacity: 0.9;
+}
+
+#sentence-helper-container .sh-foot {
+    margin-top: 7px;
+    padding-top: 5px;
+    border-top: 1px solid var(--border);
+    opacity: 0.7;
+}
+
+#sentence-helper-container .sh-empty {
+    opacity: 0.6;
+    padding: 4px 0;
+}
+
+/* ---------------------------------------------------------------------
+   FLIGHT PLANNER (/flight-planner)
+   ---------------------------------------------------------------------
+   Same palette, same type, same controls as the radar: one more panel of the
+   same application, not a separate site. Every selector is scoped by .fp- or
+   by .fp-body, so nothing here can reach the radar's own page.
+   --------------------------------------------------------------------- */
+.fp-body {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 16px;
+    font-family: var(--font-ui);
+    /* Without this the browser paints the native <select> popups, the form
+       controls and the scrollbars in its light theme, which on this palette
+       reads as a different (broken) site. Scoped to the planner page. */
+    color-scheme: dark;
+}
+
+/* Specificity note: the radar's own `#top-bar` rule is an ID selector, so this
+   override has to carry the ID as well (`.fp-body #top-bar`) or the planner's
+   bar stays absolutely positioned on top of the page content. */
+.fp-body #top-bar.fp-topbar {
+    position: static;
+    left: auto;
+    right: auto;
+    top: auto;
+    bottom: auto;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    gap: 12px;
+    padding: 8px 14px;
+    align-items: center;
+    border-radius: 0;
+    flex-wrap: wrap;
+    transform: none;
+    z-index: 5;
+}
+
+.fp-body #top-bar #name {
+    position: static;
+    transform: none;
+    font-size: 0.95em;
+}
+
+.fp-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+a.fp-navlink,
+span.fp-navlink {
+    text-decoration: none;
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+}
+
+.fp-navlink-active {
+    border-color: var(--accent) !important;
+    background: var(--accent-hover-bg) !important;
+    color: var(--accent) !important;
+}
+
+.fp-topbar-spacer {
+    flex: 1 1 auto;
+}
+
+.fp-main {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.25fr) minmax(280px, 1fr);
+    gap: 10px;
+    padding: 10px 14px 26px;
+    overflow-y: auto;
+    align-items: start;
+}
+
+.fp-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.fp-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 9px 10px;
+    /* 0.78em ("just like the radar") left the plan form's labels noticeably
+       smaller than the radar's own settings text at desktop widths. */
+    font-size: 0.82em;
+}
+
+.fp-card-title {
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--accent-2);
+    margin-bottom: 6px;
+}
+
+.fp-hint {
+    font-size: 0.85em;
+    opacity: 0.65;
+    margin-bottom: 7px;
+    line-height: 1.4;
+}
+
+.fp-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px 9px;
+}
+
+.fp-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.fp-field-wide {
+    grid-column: 1 / -1;
+}
+
+.fp-field > span {
+    opacity: 0.75;
+    font-size: 0.92em;
+}
+
+.fp-field > span em {
+    font-style: normal;
+    opacity: 0.55;
+}
+
+.fp-field input,
+.fp-field select,
+.fp-field textarea {
+    width: 100%;
+    box-sizing: border-box;
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    /* Callsigns, routes, FLs and squawks - the values filed into a strip. */
+    font-family: var(--font-data);
+    font-size: 1em;
+    padding: 5px 6px;
+}
+
+.fp-field input:focus,
+.fp-field select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-ring);
+}
+
+/* One drawn caret instead of the platform's own: the native arrow is themed
+   light and sat at a different inset from every other control on the page. */
+.fp-field select {
+    -webkit-appearance: none;
+    appearance: none;
+    padding-right: 24px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%238a93b8'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 7px center;
+    background-size: 9px 5px;
+    cursor: pointer;
+}
+
+.fp-field select:hover:not(:disabled) {
+    border-color: var(--border-strong);
+}
+
+.fp-field select:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* Keyboard users get the same focus ring as the radar's controls; the mouse
+   keeps the quiet border-only state above. */
+.fp-body :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.fp-body .fp-plan-view:focus-visible {
+    outline-offset: 2px;
+}
+
+.fp-atis {
+    margin-top: 7px;
+    padding: 6px 7px;
+    border-radius: var(--radius-sm);
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    font-size: 0.9em;
+}
+
+.fp-atis-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.fp-atis-letter {
+    font-weight: 700;
+    color: var(--accent-2);
+    letter-spacing: 0.05em;
+}
+
+.fp-atis-editor {
+    opacity: 0.55;
+}
+
+.fp-atis-body {
+    margin-top: 3px;
+    opacity: 0.9;
+}
+
+.fp-atis-note {
+    margin-top: 3px;
+    opacity: 0.6;
+    line-height: 1.35;
+}
+
+.fp-section-label {
+    margin-top: 9px;
+    font-weight: 600;
+    opacity: 0.8;
+}
+
+.fp-count {
+    opacity: 0.55;
+    font-weight: 400;
+}
+
+.fp-fix-results {
+    margin-top: 6px;
+    max-height: 190px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    scrollbar-color: var(--border-strong) transparent;
+}
+
+.fp-fix-result {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 6px;
+    align-items: center;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    color: var(--text);
+    font-family: var(--font-data);
+    /* Slightly larger than the radar's own fix lettering: these are the names
+       the pilot picks a route from, and they were the hardest to read. */
+    font-size: 1.04em;
+    padding: 5px 7px;
+    cursor: pointer;
+    text-align: left;
+}
+
+.fp-fix-result:hover {
+    background: var(--panel-hover);
+    border-color: var(--accent);
+}
+
+.fp-fix-result:disabled,
+.fp-fix-result.fp-fix-used {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+.fp-fix-id {
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fp-fix-type,
+.fp-fix-pos {
+    opacity: 0.6;
+    font-size: 0.88em;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+
+.fp-fix-selected {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    /* A long route (up to the planner's cap) used to stretch this whole column
+       until the page underneath it was unreachable. It scrolls instead, so the
+       command card below stays where it was. */
+    max-height: 46vh;
+    overflow-y: auto;
+    scrollbar-color: var(--border-strong) transparent;
+}
+
+.fp-fix-selected:empty {
+    display: none;
+}
+
+.fp-fix-item {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 7px;
+    align-items: center;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    padding: 4px 6px;
+    cursor: grab;
+}
+
+.fp-fix-item.fp-dragging {
+    opacity: 0.5;
+}
+
+.fp-fix-item.fp-drop-target {
+    border-color: var(--accent);
+}
+
+.fp-fix-order {
+    opacity: 0.5;
+    min-width: 1.4em;
+    text-align: right;
+}
+
+.fp-fix-actions {
+    display: flex;
+    gap: 3px;
+}
+
+.fp-mini {
+    background: var(--panel-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 0.9em;
+    line-height: 1;
+    padding: 3px 5px;
+    cursor: pointer;
+}
+
+.fp-mini:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: var(--accent-hover-bg);
+}
+
+.fp-mini:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.fp-mini-remove:hover:not(:disabled) {
+    border-color: var(--danger);
+    background: rgba(255, 95, 109, 0.18);
+    color: var(--danger);
+}
+
+.fp-route-tokens {
+    margin-top: 7px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-height: 1.6em;
+}
+
+.fp-token {
+    background: var(--accent-hover-bg);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-xs);
+    padding: 1px 6px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+.fp-token-arrow {
+    opacity: 0.4;
+}
+
+/* ---------- PLAN VIEW: the radar's own map, in its own scope ---------- */
+
+.fp-scope-section {
+    grid-column: 1 / -1;
+    /* The scope's viewBox is fitted to the element's own aspect ratio, so the
+       element must keep ONE aspect at every width. A height cap (or a
+       breakpoint that swaps the ratio) cropped the picture and measured every
+       screen-pixel label against the wrong scale. Capping the WIDTH by the
+       viewport height keeps the ratio exact, keeps the map from swallowing the
+       first screen, and centres the bar, map and hint as one block. */
+    width: 100%;
+    /* 5:3 width cap, so the map is never taller than ~66vh. */
+    max-width: min(100%, 110vh);
+    margin-inline: auto;
+    min-width: 0;
+}
+
+.fp-scope-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+
+.fp-scope-title {
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+}
+
+.fp-scope-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-left: auto;
+}
+
+/* A toggle button (FIXES / CHARTS / FOLLOW A/C) reads as "owned and on" only
+   while it is lit, so the state of the map is never a guess. */
+.fp-toggle.is-on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bg);
+}
+
+.fp-scope-status {
+    font-size: 0.82em;
+    opacity: 0.6;
+    min-width: 0;
+}
+
+/* The scope itself. It is a viewport onto the shared world coordinate space
+   (the same one the radar pans and zooms), so the picture is never re-fitted
+   or distorted - zooming in shows more detail in the same geometry. */
+.fp-plan-view {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 5 / 3;
+    background: var(--map-sea);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    /* Everything the scope draws - symbols, data blocks, connectors - is
+       clipped to the box. Without this an aircraft near the edge painted its
+       label over the scope bar, the HUD and the panels beside the map. */
+    overflow: hidden;
+}
+
+.fp-plan-view:active {
+    cursor: grabbing;
+}
+
+/* A phone gets a taller box for the same world, because a 5:3 strip of map on a
+   390 px screen shows almost nothing. The cap is still on the WIDTH (46vh x
+   3/4 = 61vh of height), so the 3:4 aspect stays exact and nothing is cropped.
+   Above 520 px the page is wide enough for the landscape shape again. */
+@media (max-width: 520px) {
+    .fp-scope-section {
+        max-width: min(100%, 46vh);
+    }
+
+    .fp-plan-view {
+        aspect-ratio: 3 / 4;
+    }
+}
+
+/* Land and coastline: the radar's own rules are written against #map-svg, so
+   the group carries that id and needs nothing here. The airspace bounds are
+   drawn for a white page, so their paint is redirected the same way the radar
+   redirects it. */
+.fp-plan-view #boundaries-svg path,
+.fp-plan-view #boundaries-svg line,
+.fp-plan-view #boundaries-svg polyline,
+.fp-plan-view #boundaries-svg polygon,
+.fp-plan-view #boundaries-svg rect,
+.fp-plan-view #boundaries-svg ellipse {
+    stroke: var(--map-boundary);
+    vector-effect: non-scaling-stroke;
+}
+
+/* Deliberately no font-size here: every label on this scope is sized per zoom
+   through its own attribute (screen-constant data blocks, zoom-scaled fix
+   lettering), and a stylesheet font-size would override all of them at once.
+   The halo is proportional to that size, so it stays right at every zoom. */
+.fp-plan-view text {
+    font-family: var(--font-data);
+    paint-order: stroke;
+    stroke: var(--label-halo);
+    stroke-width: 0.16em;
+    stroke-linejoin: round;
+}
+
+/* Fixes are targets on this map: the whole symbol plus its name is clickable,
+   and the cursor says so before the click. */
+.fp-plan-view .planner-fix {
+    cursor: pointer;
+}
+
+/* ATASOFT: fix types are colour-coded, so a route can be read at a glance
+   without hovering every name: waypoint = scope cyan, VOR/DME = amber, VORTAC
+   = a pale tint of the accent. These are DEFAULTS, not states - the two state
+   rules below come after them and win by order, so a selected fix is still
+   green and a hovered fix still lights up in the full accent, whatever its
+   type. All three values are palette-derived; no new colour enters the UI. */
+.fp-plan-view .planner-fix[data-fix-type="waypoint"] .fix-label,
+.fp-plan-view .planner-fix[data-fix-type="waypoint"] .planner-fix-glyph {
+    fill: var(--accent-2);
+}
+
+.fp-plan-view .planner-fix[data-fix-type="vordme"] .fix-label,
+.fp-plan-view .planner-fix[data-fix-type="vordme"] .planner-fix-glyph {
+    fill: var(--warning);
+}
+
+.fp-plan-view .planner-fix[data-fix-type="vortac"] .fix-label,
+.fp-plan-view .planner-fix[data-fix-type="vortac"] .planner-fix-glyph {
+    fill: color-mix(in srgb, var(--accent) 62%, var(--text));
+}
+
+/* The hole in a VOR/DME diamond and in the VORTAC's circle is the chart's own
+   background, not a second colour: it is punched in the label halo so the
+   symbol reads as an outline at 11 px. */
+.fp-plan-view .planner-fix-glyph circle {
+    fill: var(--label-halo);
+    stroke: none;
+}
+
+/* A fix on the route: green, plus the order badge drawn in plannerScope.js. */
+.fp-plan-view .planner-fix.planner-fix-selected .fix-label,
+.fp-plan-view .planner-fix.planner-fix-selected .planner-fix-glyph {
+    fill: var(--success);
+}
+
+/* Hover: the accent, as it always was - and it also thickens the hatch so a
+   VORTAC (whose default is already a tint of this hue) still changes visibly. */
+.fp-plan-view .planner-fix:hover .fix-label,
+.fp-plan-view .planner-fix:hover .planner-fix-glyph {
+    fill: var(--accent);
+}
+
+.fp-plan-view .planner-fix:hover .fix-label {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+}
+
+.fp-plan-view .planner-plane {
+    cursor: pointer;
+}
+
+.fp-plan-view .planner-plane-selected .planner-plane-shape {
+    stroke: var(--accent);
+    stroke-width: 1.8;
+}
+
+/* Aircraft data blocks: the radar's own look - haloed text in screen pixels,
+   three stacked lines, tabular figures - so an aircraft reads the same on the
+   planner, the follow view and the radar itself. The fill (white / station
+   blue / station amber / VFR green) is set per aircraft in plannerScope.js. */
+.fp-plan-view .planner-label {
+    paint-order: stroke fill;
+    stroke: var(--label-halo, #04070f);
+    stroke-linejoin: round;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+
+/* The required-heading bug: the arrow beside the followed aircraft. It is the
+   same heading the panel above the map shows, drawn where the pilot is looking. */
+.fp-plan-view .planner-req-arrow {
+    fill: var(--warning, #ffd84d);
+    stroke: #05070f;
+    stroke-width: 1.1px;
+    stroke-linejoin: round;
+    paint-order: stroke fill;
+    pointer-events: none;
+}
+
+/* The route: one continuous line through the real fix positions, so the pilot
+   can see where the flight is going at a glance however many fixes are on. */
+.fp-plan-view #planner-route line {
+    stroke: var(--accent);
+}
+
+.fp-plan-view #planner-planes .planner-plane-connector {
+    stroke: var(--label-halo);
+    stroke-width: 1;
+    opacity: 0.5;
+}
+
+.fp-scope-hint {
+    margin-top: 5px;
+    font-size: 0.82em;
+    line-height: 1.45;
+    opacity: 0.62;
+}
+
+/* ---------- Live instruction (heading + level, once a second) ---------- */
+
+/* Only this card's title carries two children, so the flex rule is scoped to it
+   instead of changing every card title on the page. */
+.fp-instruction-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.fp-live-tick {
+    font-family: var(--font-data);
+    font-size: 0.85em;
+    letter-spacing: 0.04em;
+    opacity: 0.7;
+    font-variant-numeric: tabular-nums;
+}
+
+.fp-instruction-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+}
+
+.fp-instruction-block {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--panel-deep);
+    padding: 5px 7px;
+    min-width: 0;
+}
+
+.fp-instruction-label {
+    font-size: 0.76em;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    opacity: 0.62;
+}
+
+/* The value is the one thing to read at a glance, so it is the largest text in
+   the card and it wraps rather than being clipped on a narrow phone. */
+.fp-instruction-value {
+    font-weight: 700;
+    font-size: 1.02em;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+
+.fp-instruction-command {
+    margin-top: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.fp-instruction-command code {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 7px;
+    overflow-wrap: anywhere;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-data);
+    font-size: 0.92em;
+}
+
+.fp-instruction-copy {
+    flex: none;
+}
+
+/* The clearance line: the level change the pilot has to ask for. Full opacity
+   and an accent border, because it is an action rather than a readout. */
+.fp-instruction-request {
+    margin-top: 5px;
+    padding: 5px 7px;
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent-2);
+    border-radius: var(--radius-sm);
+    background: rgba(124, 156, 255, 0.12);
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.fp-instruction-note {
+    margin-top: 5px;
+    font-size: 0.82em;
+    line-height: 1.45;
+    opacity: 0.66;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Pilot phrases (the pilot side of the radio) ---------- */
+
+.fp-phrases {
+    display: grid;
+    gap: 6px;
+}
+
+.fp-phrase {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--panel-deep);
+    padding: 6px 7px;
+}
+
+/* A phrase with a missing value is shown - never hidden - so the pilot sees
+   what the plan still needs instead of getting a silently wrong sentence. */
+.fp-phrase-incomplete {
+    border-color: var(--warning);
+    border-style: dashed;
+}
+
+.fp-phrase-cat {
+    font-size: 0.76em;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    opacity: 0.62;
+    margin-bottom: 3px;
+}
+
+.fp-phrase-text {
+    width: 100%;
+    /* Without border-box the padding and border were added to the 100% width,
+       so every phrase box overhung its card by ~7 px and clipped the last
+       character against the panel edge. */
+    box-sizing: border-box;
+    resize: vertical;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 5px 6px;
+    font-family: var(--font-ui);
+    font-size: 0.95em;
+    line-height: 1.4;
+    overflow: hidden;
+}
+
+.fp-phrase-text:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-ring);
+}
+
+.fp-phrase-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    flex-wrap: wrap;
+}
+
+.fp-phrase-missing {
+    font-size: 0.76em;
+    opacity: 0.62;
+}
+
+.fp-phrase-incomplete .fp-phrase-missing {
+    color: var(--warning);
+    opacity: 0.95;
+}
+
+.fp-plan-view-note {
+    margin-top: 5px;
+    font-size: 0.88em;
+    opacity: 0.6;
+}
+
+.fp-command {
+    margin: 6px 0 0;
+    padding: 7px 8px;
+    background: var(--panel-deep);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-family: var(--font-data);
+    font-size: 0.92em;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 190px;
+    overflow-y: auto;
+}
+
+.fp-command-bad {
+    border-color: var(--danger);
+    opacity: 0.75;
+}
+
+.fp-command-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 7px;
+}
+
+.fp-button {
+    background: var(--panel-alt);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 0.95em;
+    letter-spacing: 0.05em;
+    padding: 6px 12px;
+    cursor: pointer;
+}
+
+.fp-button:hover:not(:disabled) {
+    background: var(--panel-hover);
+    border-color: var(--accent);
+}
+
+.fp-button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.fp-button-primary {
+    background: var(--accent-hover-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.fp-button-active {
+    border-color: var(--success);
+    color: var(--success);
+}
+
+.fp-button-danger:hover:not(:disabled) {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.fp-copy-feedback {
+    font-size: 0.9em;
+    opacity: 0.85;
+}
+
+.fp-copy-feedback.fp-good {
+    color: var(--success);
+}
+
+.fp-copy-feedback.fp-bad {
+    color: var(--danger);
+}
+
+.fp-errors {
+    margin-top: 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.fp-error,
+.fp-warning,
+.fp-ok {
+    padding: 4px 6px;
+    border-radius: var(--radius-xs);
+    line-height: 1.35;
+    font-size: 0.92em;
+}
+
+.fp-error {
+    background: rgba(255, 95, 109, 0.12);
+    border-left: 3px solid var(--danger);
+}
+
+.fp-warning {
+    background: rgba(255, 180, 84, 0.12);
+    border-left: 3px solid var(--warning);
+}
+
+.fp-ok {
+    background: rgba(79, 230, 179, 0.1);
+    border-left: 3px solid var(--success);
+}
+
+.fp-session-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+/* FOLLOW VIEW is a link, so it needs the same disabled treatment the buttons
+   get from the disabled attribute. */
+.fp-button-disabled {
+    opacity: 0.45;
+    pointer-events: none;
+}
+
+.fp-session-state {
+    margin-top: 8px;
+}
+
+.fp-state-chip {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--panel-alt);
+    border: 1px solid var(--border-strong);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+}
+
+.fp-state-waiting-for-aircraft {
+    border-color: var(--warning);
+    color: var(--warning);
+}
+
+.fp-state-departure {
+    border-color: var(--accent-2);
+    color: var(--accent-2);
+}
+
+.fp-state-en-route {
+    border-color: var(--success);
+    color: var(--success);
+}
+
+.fp-state-arrival {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.fp-state-completed {
+    border-color: var(--success);
+    color: var(--success);
+}
+
+.fp-state-paused,
+.fp-state-interrupted {
+    border-color: var(--warning);
+    color: var(--warning);
+}
+
+.fp-state-status-unavailable {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.fp-session-detail {
+    margin-top: 5px;
+    font-size: 0.9em;
+    opacity: 0.7;
+    line-height: 1.4;
+}
+
+/* The one place the session card contradicts the form: full opacity, because
+   it is a warning rather than a footnote. */
+.fp-session-drift {
+    margin-top: 6px;
+    opacity: 1;
+    font-size: 0.95em;
+}
+
+.fp-nav-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 10px;
+}
+
+.fp-nav-row {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.fp-nav-label {
+    opacity: 0.6;
+    font-size: 0.9em;
+}
+
+.fp-nav-value {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fp-nav-route {
+    margin-top: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.fp-nav-route-title {
+    flex: 1 1 100%;
+    opacity: 0.6;
+    font-size: 0.9em;
+    margin-bottom: 3px;
+}
+
+.fp-leg {
+    padding: 2px 6px;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border);
+    background: var(--panel-alt);
+    font-size: 0.95em;
+}
+
+.fp-leg-done {
+    opacity: 0.45;
+    border-color: var(--success);
+}
+
+.fp-leg-current {
+    border-color: var(--accent-2);
+    background: rgba(79, 214, 255, 0.14);
+    font-weight: 700;
+}
+
+.fp-leg-upcoming {
+    opacity: 0.85;
+}
+
+.fp-traffic-meta {
+    font-size: 0.9em;
+    opacity: 0.65;
+    margin-bottom: 5px;
+}
+
+.fp-traffic {
+    max-height: 240px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+/* Two lines per aircraft, not one wide row: at the panel's real width a single
+   row squeezed the callsign into an ellipsis and stretched the USE button. */
+.fp-traffic-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    padding: 4px 6px;
+}
+
+.fp-traffic-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.fp-traffic-bottom {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+}
+
+.fp-traffic-callsign {
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fp-traffic-type,
+.fp-traffic-status,
+.fp-traffic-route {
+    opacity: 0.65;
+    font-size: 0.9em;
+    white-space: nowrap;
+}
+
+.fp-traffic .fp-mini {
+    flex: 0 0 auto;
+}
+
+.fp-empty {
+    opacity: 0.6;
+    padding: 3px 0;
+    line-height: 1.4;
+}
+
+.fp-body #credits {
+    position: static;
+    flex: 0 0 auto;
+    text-align: center;
+    padding: 6px 0 12px;
+    font-size: 0.7em;
+    opacity: 0.6;
+    color: var(--text-dim);
+}
+
+@media (max-width: 1300px) {
+    .fp-main {
+        grid-template-columns: minmax(260px, 1fr) minmax(300px, 1fr);
+    }
+
+    .fp-col:last-child {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        align-items: start;
+    }
+}
+
+@media (max-width: 820px) {
+    .fp-main {
+        grid-template-columns: 1fr;
+        gap: 8px;
+        padding: 10px 10px 26px;
+    }
+
+    .fp-grid,
+    .fp-nav-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .fp-body .fp-topbar {
+        font-size: 0.85em;
+    }
+
+    /* A control under 16 px makes mobile Safari/Chrome zoom the whole page on
+       focus - and this form exists to be typed into. */
+    .fp-field input,
+    .fp-field select,
+    .fp-field textarea,
+    .fp-phrase-text {
+        font-size: 16px;
+    }
+
+    .fp-nav {
+        flex-wrap: wrap;
+        gap: 4px;
+    }
+
+    .fp-card {
+        padding: 8px 9px;
+    }
+}
+
+/* ==========================================================================
+   ATASOFT — motion
+   --------------------------------------------------------------------------
+   Same language as the radar (public/style.css): 140 ms for a control's own
+   state, 220 ms for a panel arriving, and `ease` throughout - nothing bounces,
+   nothing scales, nothing glows. The planner used to have no transitions at
+   all, so every hover, focus and toggle in a form that is used by half a
+   hundred clicks in a row was an instant colour snap.
+   ========================================================================== */
+
+.fp-card {
+    animation: fp-panel-in 220ms ease both;
+}
+
+/* A card further down the column arrives a touch later, so the page reads as
+   one panel being filled in rather than twelve unrelated boxes appearing. */
+.fp-card:nth-of-type(2) { animation-delay: 30ms; }
+.fp-card:nth-of-type(3) { animation-delay: 60ms; }
+.fp-card:nth-of-type(4) { animation-delay: 90ms; }
+.fp-card:nth-of-type(5) { animation-delay: 120ms; }
+
+@keyframes fp-panel-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* One transition list for everything interactive on this page. `fill` is in it
+   on purpose: the scope's fix symbols and route tokens change colour by state,
+   and those changes were the most jarring snaps of all. */
+.fp-field input,
+.fp-field select,
+.fp-field textarea,
+.fp-mini,
+.fp-fix-result,
+.fp-fix-item,
+.fp-token,
+.fp-toggle,
+.fp-navlink,
+.fp-button,
+.fp-route-tokens,
+.fp-scope-status,
+.fp-plan-view .fix-label,
+.fp-plan-view .planner-fix-glyph {
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease,
+                fill 140ms ease, opacity 140ms ease;
+}
+
+/* Validation states (fp-good / fp-bad are toggled on the field by the JS). */
+.fp-field input,
+.fp-field select,
+.fp-field textarea {
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.fp-field input.fp-bad,
+.fp-field select.fp-bad,
+.fp-field textarea.fp-bad {
+    border-color: var(--danger);
+}
+
+.fp-field input.fp-good,
+.fp-field select.fp-good,
+.fp-field textarea.fp-good {
+    border-color: var(--success);
+}
+
+/* Route tokens and the fix list: a row that becomes part of the route should
+   change state visibly but without moving. */
+.fp-fix-item:hover,
+.fp-token:hover {
+    background: var(--panel-alt);
+}
+
+.fp-toggle {
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+/* The two scope toggles (FOLLOW A/C, FIXES, CHARTS) are pressed-looking while
+   on, so their on/off is a state change, not a hover. */
+.fp-toggle.is-on {
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+/* Sentence helper: the copy button is pressed repeatedly, so its confirmation
+   should fade out rather than pop off. */
+#sentence-helper-container .sh-copy {
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fp-card {
+        animation: none;
+    }
+
+    .fp-field input,
+    .fp-field select,
+    .fp-field textarea,
+    .fp-mini,
+    .fp-fix-result,
+    .fp-fix-item,
+    .fp-token,
+    .fp-toggle,
+    .fp-navlink,
+    .fp-button,
+    .fp-plan-view .fix-label,
+    .fp-plan-view .planner-fix-glyph {
+        transition: none;
+    }
+}
+
+/* ==========================================================================
+   ATASOFT — START FLIGHT hand-over (flight-planner.php + src/flightPlanner.js)
+   --------------------------------------------------------------------------
+   The full-screen layer between "session filed" and follow-flight.php: four
+   fixed lines, a small static scope and a step counter. Same palette, same two
+   type roles as the rest of the planner - the message is UI face, the counter
+   is the data face. No glow, no gradient: the sweep line is the progress.
+
+   [hidden] has to be re-stated: the class sets display:grid, and a display
+   declaration of any kind beats the UA's [hidden] rule.
+   ========================================================================== */
+
+.fp-handover {
+    position: fixed;
+    inset: 0;
+    z-index: 9500;
+    display: grid;
+    place-items: center;
+    padding: var(--space-6);
+    background: var(--bg);
+    color: var(--text);
+    animation: fp-handover-in 200ms ease-out both;
+}
+
+.fp-handover[hidden] {
+    display: none;
+}
+
+@keyframes fp-handover-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.fp-handover-body {
+    display: flex;
+    align-items: center;
+    gap: clamp(20px, 4vw, 44px);
+    width: 100%;
+    max-width: 40rem;
+}
+
+.fp-handover-scope {
+    flex: 0 0 auto;
+    width: clamp(88px, 16vw, 128px);
+    aspect-ratio: 1;
+}
+
+.fp-handover-scope svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.fp-handover-ring {
+    fill: none;
+    stroke: var(--map-ring);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+
+.fp-handover-ring-major {
+    stroke: var(--map-ring-major);
+}
+
+.fp-handover-axis {
+    stroke: var(--map-ring);
+    stroke-width: 1;
+    stroke-dasharray: 2 5;
+    vector-effect: non-scaling-stroke;
+}
+
+.fp-handover-sweep {
+    transform-box: view-box;
+    transform-origin: 60px 60px;
+    animation: fp-handover-sweep 2.4s linear infinite;
+}
+
+.fp-handover-sweep-line {
+    stroke: var(--success);
+    stroke-width: 1.6;
+    vector-effect: non-scaling-stroke;
+}
+
+@keyframes fp-handover-sweep {
+    to { transform: rotate(360deg); }
+}
+
+.fp-handover-reticle {
+    fill: var(--accent-2);
+    opacity: 0.55;
+}
+
+.fp-handover-copy {
+    min-width: 0;
+}
+
+.fp-handover-kicker {
+    margin: 0 0 8px;
+    font-family: var(--font-data);
+    font-size: 0.7rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+}
+
+.fp-handover-message {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: clamp(1.2rem, 2.6vw, 1.7rem);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.005em;
+}
+
+/* Restarted from JS on every line change (class off -> reflow -> class on), so
+   the four messages slide in instead of being swapped in place. */
+.fp-handover-message.is-in {
+    animation: fp-handover-line 240ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+@keyframes fp-handover-line {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+}
+
+.fp-handover-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin: 10px 0 0;
+    min-height: 1.2em;
+}
+
+.fp-handover-step {
+    font-family: var(--font-data);
+    font-size: 0.78rem;
+    letter-spacing: 0.08em;
+    color: var(--accent-2);
+    font-variant-numeric: tabular-nums;
+}
+
+.fp-handover-step[data-state="done"] {
+    color: var(--success);
+}
+
+.fp-handover-callsign {
+    font-family: var(--font-data);
+    font-size: 0.78rem;
+    letter-spacing: 0.08em;
+    color: var(--text-dim);
+}
+
+.fp-handover.is-done .fp-handover-sweep {
+    animation-duration: 1.1s;
+}
+
+@media (max-width: 560px) {
+    .fp-handover-body {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 18px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fp-handover,
+    .fp-handover-sweep,
+    .fp-handover-message.is-in {
+        animation: none !important;
+    }
+}

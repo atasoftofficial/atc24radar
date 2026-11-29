@@ -1,0 +1,614 @@
+/* =====================================================================
+   ATASOFT ATC24 Radar - Sky Art Maker
+   ---------------------------------------------------------------------
+   The drawing page. It has to do two things at once: stay out of the way
+   while the pilot places points, and put the ONE number that matters (the
+   heading direct to the next point) where the eye lands without hunting.
+
+   The radar picture is the planner's own scope (public/style-planner.css
+   sizes it), so this file only sizes the page around it and paints the
+   drawing itself: the route line, the numbered points and the dashed
+   direct-to-point line the scope's SVG holds (#sa-art-layer). Colours come
+   from the same custom properties as every other page.
+   ===================================================================== */
+
+/* The empty states are toggled with the hidden attribute; a display rule on
+   the element itself outranks the UA's [hidden] rule, so without this both
+   would be on screen at once. */
+.sa-body [hidden] {
+    display: none !important;
+}
+
+.sa-main {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px 26px;
+    max-width: 1600px;
+    margin: 0 auto;
+}
+
+/* ---------- The control bar ---------- */
+
+.sa-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--panel-deep, #08091a);
+    border: 1px solid var(--border-strong, #223);
+    border-radius: var(--radius-sm, 6px);
+}
+
+.sa-bar-spacer {
+    flex: 1 1 auto;
+}
+
+.sa-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.sa-field-label {
+    font-size: 0.68em;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    opacity: 0.62;
+}
+
+.sa-input {
+    width: clamp(140px, 22vw, 240px);
+    padding: 6px 9px;
+    font-family: var(--font-data);
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: inherit;
+    background: var(--panel-alt, #171b36);
+    border: 1px solid var(--border-strong, #223);
+    border-radius: var(--radius-xs);
+}
+
+.sa-input::placeholder {
+    text-transform: none;
+    letter-spacing: 0;
+    opacity: 0.45;
+}
+
+/* Whether the aircraft the page is following has actually been found. A
+   callsign that is not in the feed is the most common reason for an empty
+   heading box, so it is stated rather than implied. */
+.sa-chip {
+    align-self: center;
+    padding: 4px 8px;
+    font-family: var(--font-data);
+    font-size: 0.78em;
+    letter-spacing: 0.06em;
+    border: 1px solid var(--border, #223);
+    border-radius: var(--radius-pill);
+    background: rgba(255, 180, 84, 0.12);
+    color: var(--warning, #ffb454);
+    white-space: nowrap;
+}
+
+.sa-chip-live {
+    background: rgba(79, 230, 179, 0.14);
+    border-color: rgba(79, 230, 179, 0.4);
+    color: var(--success, #4fe6b3);
+}
+
+.sa-btn {
+    padding: 7px 11px;
+    font-family: var(--font-data);
+    font-size: 0.8em;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: inherit;
+    background: var(--panel-alt, #171b36);
+    border: 1px solid var(--border-strong, #223);
+    border-radius: var(--radius-xs);
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.sa-btn:hover {
+    border-color: var(--accent, #4da3ff);
+}
+
+.sa-btn-primary {
+    background: rgba(77, 163, 255, 0.16);
+    border-color: rgba(77, 163, 255, 0.5);
+    color: var(--accent, #4da3ff);
+}
+
+.sa-btn-danger:hover {
+    border-color: var(--danger, #ff5f6d);
+    color: var(--danger, #ff5f6d);
+}
+
+/* A toggle that is OFF has to look off: ROUTE ONLY changes what the map
+   shows, and a button that looks the same in both states hides the feature. */
+.sa-btn-toggle.is-off {
+    opacity: 0.6;
+}
+
+.sa-btn-toggle.is-on {
+    background: rgba(79, 230, 179, 0.14);
+    border-color: rgba(79, 230, 179, 0.45);
+    color: var(--success, #4fe6b3);
+    opacity: 1;
+}
+
+/* ---------- The glance block ---------- */
+
+.sa-hud {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr 1fr 1fr;
+    gap: 8px;
+}
+
+.sa-tile {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    padding: 10px 12px;
+    background: var(--panel-deep, #08091a);
+    border: 1px solid var(--border-strong, #223);
+    border-left: 4px solid var(--accent, #4da3ff);
+    border-radius: var(--radius-sm, 6px);
+    transition: border-color 140ms ease, opacity 140ms ease, background-color 140ms ease;
+}
+
+/* A tile with nothing to show is dimmed rather than hidden: the pilot can see
+   that the value is missing instead of wondering whether the page forgot it. */
+.sa-tile.sa-tile-empty {
+    border-left-color: var(--warning, #ffb454);
+    opacity: 0.72;
+}
+
+.sa-tile-label {
+    font-size: 0.72em;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    opacity: 0.66;
+}
+
+.sa-tile-headline {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.sa-tile-value {
+    font-family: var(--font-data);
+    font-size: clamp(1.7rem, 4.2vw, 2.9rem);
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.sa-tile-value-small {
+    font-size: clamp(1.05rem, 2.2vw, 1.5rem);
+}
+
+/* The next point is the one box a pilot looks at while editing the drawing, so
+   on a narrow screen it takes the full width and comes first. */
+.sa-tile-wide {
+    min-width: 0;
+}
+
+.sa-tile-sub {
+    font-size: 0.82em;
+    opacity: 0.74;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+/* Sits beside the heading and names the turn that reaches it, so "247°" is
+   never ambiguous about which way the aircraft has to go. */
+.sa-turn {
+    font-family: var(--font-data);
+    font-size: clamp(0.95rem, 2vw, 1.35rem);
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    color: var(--accent-2, #4fd6ff);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transition: color 140ms ease;
+}
+
+/* Nothing to turn is not a turn: "ON COURSE" must not look like one. */
+.sa-turn-oncourse {
+    color: var(--success, #4fe6b3);
+    font-size: clamp(1rem, 2.2vw, 1.5rem);
+}
+
+/* ---------- The one line that is read out loud ---------- */
+
+.sa-advisory {
+    padding: 8px 11px;
+    border-radius: var(--radius-sm, 6px);
+    border: 1px solid var(--border, #223);
+    border-left: 4px solid var(--accent, #4da3ff);
+    background: rgba(77, 163, 255, 0.07);
+    font-size: 0.95em;
+    line-height: 1.4;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.sa-advisory-live {
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.sa-advisory-clear {
+    border-left-color: var(--success, #4fe6b3);
+    background: rgba(79, 230, 179, 0.06);
+    opacity: 0.9;
+}
+
+.sa-advisory-done {
+    border-left-color: var(--success, #4fe6b3);
+    background: rgba(79, 230, 179, 0.14);
+    font-weight: 700;
+}
+
+/* ---------- Map + side panels ---------- */
+
+.sa-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 8px;
+    align-items: start;
+}
+
+.sa-map-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.sa-map-bar {
+    margin: 0;
+}
+
+/* The scope fills the box the page gives it: this page is about a line drawn
+   across the map, and vertical space is what shows the shape of it. */
+.sa-body .fp-plan-view {
+    aspect-ratio: auto;
+    height: min(64vh, 660px);
+    min-height: 340px;
+    /* The drawing is placed by clicking the map, so the cursor has to say so. */
+    cursor: crosshair;
+}
+
+.sa-scope-hint {
+    font-size: 0.8em;
+    opacity: 0.66;
+    line-height: 1.4;
+}
+
+.sa-side {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+/* ---------- The route list ---------- */
+
+.sa-route {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-height: 320px;
+    overflow-y: auto;
+    font-size: 0.9em;
+}
+
+.sa-route-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 4px 7px;
+    border-radius: var(--radius-xs);
+    border-left: 3px solid transparent;
+    background: var(--panel-alt, #171b36);
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+/* Flown, next, and still ahead are three different things and read as three
+   different states. A point must never look flown while it is still ahead. */
+.sa-route-done {
+    opacity: 0.62;
+    border-left-color: var(--success, #4fe6b3);
+}
+
+.sa-route-current {
+    border-left-color: var(--accent, #4da3ff);
+    background: rgba(77, 163, 255, 0.16);
+    font-weight: 700;
+}
+
+.sa-route-upcoming {
+    border-left-color: var(--border, #223);
+}
+
+.sa-route-start {
+    opacity: 0.7;
+    font-style: italic;
+}
+
+.sa-route-num {
+    flex: none;
+    min-width: 46px;
+    font-family: var(--font-data);
+    font-size: 0.82em;
+    letter-spacing: 0.06em;
+    opacity: 0.8;
+}
+
+.sa-route-name {
+    font-family: var(--font-data);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Two drawn points inside the hand-over radius are one place on the map: the
+   row names the point it is that close to, so a flown counter that steps over
+   both at once reads as one corner rather than as skipped waypoints. */
+.sa-route-same {
+    flex: none;
+    font-family: var(--font-data);
+    font-size: 0.78em;
+    letter-spacing: 0.04em;
+    opacity: 0.7;
+    color: var(--sa-blue, #7fb2ff);
+    white-space: nowrap;
+}
+
+.sa-route-state {
+    margin-left: auto;
+    flex: none;
+    font-size: 0.84em;
+    opacity: 0.8;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Sharing ---------- */
+
+.sa-share-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0 6px;
+}
+
+.sa-share-note {
+    font-size: 0.84em;
+    line-height: 1.45;
+    min-height: 1.2em;
+    overflow-wrap: anywhere;
+    opacity: 0.82;
+}
+
+.sa-note-ok {
+    color: var(--success, #4fe6b3);
+    opacity: 1;
+}
+
+.sa-note-warn {
+    color: var(--warning, #ffb454);
+    opacity: 1;
+}
+
+.sa-help {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 0.86em;
+    line-height: 1.5;
+    opacity: 0.85;
+}
+
+.sa-help li + li {
+    margin-top: 5px;
+}
+
+/* =====================================================================
+   The drawing on the map (#sa-art-layer, inside the scope's SVG)
+   ---------------------------------------------------------------------
+   Drawn in world units like everything else, with the stroke width and the
+   marker sizes divided by the current scale so they stay the same number of
+   screen pixels at any zoom.
+   ===================================================================== */
+
+.sa-line {
+    fill: none;
+    stroke: var(--accent, #4da3ff);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* The part already flown is a quiet trace of where the aircraft has been; the
+   part still to fly is the picture being drawn. */
+.sa-line-done {
+    stroke: rgba(79, 230, 179, 0.75);
+    stroke-dasharray: 5 4;
+}
+
+.sa-line-ahead {
+    stroke: var(--accent, #4da3ff);
+    stroke-dasharray: none;
+}
+
+.sa-point {
+    fill: var(--panel-deep, #08091a);
+    stroke: var(--accent, #4da3ff);
+}
+
+.sa-point-ahead {
+    stroke: var(--accent, #4da3ff);
+}
+
+.sa-point-current {
+    /* The point being flown to: the one the heading box is talking about. */
+    fill: var(--accent, #4da3ff);
+    stroke: #ffffff;
+}
+
+.sa-point-done {
+    fill: var(--success, #4fe6b3);
+    stroke: var(--success, #4fe6b3);
+}
+
+.sa-point-start {
+    fill: var(--panel-alt, #171b36);
+    stroke: var(--warning, #ffb454);
+    stroke-dasharray: 3 2;
+}
+
+.sa-point-label {
+    font-family: var(--font-data);
+    font-weight: 700;
+    fill: #ffffff;
+    stroke: rgba(3, 4, 12, 0.85);
+    stroke-linejoin: round;
+    paint-order: stroke;
+    pointer-events: none;
+}
+
+.sa-point-label.sa-point-done {
+    fill: rgba(79, 230, 179, 0.95);
+}
+
+.sa-point-label.sa-point-current {
+    fill: #ffffff;
+}
+
+.sa-point-label.sa-point-start {
+    fill: var(--warning, #ffb454);
+}
+
+/* Direct: the line the heading box is describing, drawn where it is measured
+   - from the aircraft's live position to the point being flown to. */
+.sa-direct {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.7);
+    stroke-dasharray: 6 5;
+    pointer-events: none;
+}
+
+/* Where the turn onto the next leg has to START. A C172 needs about half a
+   mile to turn 90 degrees, so the place to begin is marked on the leg, ahead of
+   the point - not left to the moment the point goes overhead. Amber, because it
+   is an instruction to act rather than part of the drawing. */
+.sa-turn-lead {
+    fill: none;
+    stroke: var(--warning, #ffb454);
+    pointer-events: none;
+}
+
+.sa-turn-lead-tick {
+    stroke: var(--warning, #ffb454);
+    stroke-linecap: round;
+    pointer-events: none;
+}
+
+/* ---------- Narrow screens ---------- */
+
+@media (max-width: 1000px) {
+    .sa-stage {
+        grid-template-columns: 1fr;
+    }
+
+    .sa-hud {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .sa-tile-wide {
+        grid-column: 1 / -1;
+        order: -1;
+    }
+
+    .sa-body .fp-plan-view {
+        height: min(52vh, 460px);
+    }
+}
+
+@media (max-width: 520px) {
+    .sa-main {
+        padding: 8px 8px 22px;
+    }
+
+    .sa-hud {
+        gap: 6px;
+    }
+
+    .sa-tile {
+        padding: 8px 9px;
+    }
+
+    .sa-tile-value {
+        font-size: clamp(1.35rem, 8vw, 2rem);
+    }
+
+    .sa-bar {
+        padding: 7px 8px;
+    }
+
+    .sa-btn {
+        flex: 1 1 auto;
+    }
+}
+
+/* ==========================================================================
+   ATASOFT - motion
+   --------------------------------------------------------------------------
+   The same 140/220 ms ease as the radar, the planner and the follow page, and
+   nothing here moves the text a pilot is reading. Placement is instant: a
+   point has to appear exactly where it was clicked, not slide into place.
+   ========================================================================== */
+
+.sa-advisory-live {
+    animation: sa-advisory-in 220ms ease both;
+}
+
+@keyframes sa-advisory-in {
+    from { opacity: 0.4; }
+    to { opacity: 1; }
+}
+
+.sa-route-row.sa-route-current {
+    animation: sa-row-current-in 220ms ease both;
+}
+
+@keyframes sa-row-current-in {
+    from { background: rgba(77, 163, 255, 0.3); }
+    to { background: rgba(77, 163, 255, 0.16); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sa-advisory-live,
+    .sa-route-row.sa-route-current {
+        animation: none;
+    }
+
+    .sa-btn,
+    .sa-tile,
+    .sa-advisory,
+    .sa-route-row,
+    .sa-turn {
+        transition: none;
+    }
+}

@@ -1,0 +1,9 @@
+# ATASOFT: this folder only holds our own cached copies of 24data's public
+# responses (refreshed every few seconds by data.php/atis.php) - nothing
+# secret, but no reason to let it be browsed/fetched directly either.
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Deny from all
+</IfModule>

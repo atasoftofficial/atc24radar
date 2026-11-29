@@ -1,0 +1,196 @@
+param(
+    [ValidateSet('app', 'installer', 'updater', 'uninstaller', 'all')]
+    [string]$Target = 'all',
+    [switch]$Clean,
+    # Optional Authenticode signing. Import a trusted code-signing certificate
+    # into Cert:\CurrentUser\My, then pass its thumbprint or set
+    # ATC24_SIGN_THUMBPRINT. Without a certificate the build is unsigned; Google
+    # cannot verify the publisher and may keep warning about the download.
+    [string]$SignThumbprint = $env:ATC24_SIGN_THUMBPRINT
+)
+
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$project = Split-Path -Parent $root
+$src = Join-Path $root 'src'
+$vendor = Join-Path $root 'vendor\discord-rpc-3.4.0'
+$out = Join-Path $root 'build'
+$obj = Join-Path $out 'obj'
+
+$versionLine = Select-String -Path (Join-Path $src 'common.h') -Pattern 'APP_VERSION_A = "([^"]+)"' | Select-Object -First 1
+if (-not $versionLine) { throw 'APP_VERSION_A was not found in src/common.h' }
+$appVersion = $versionLine.Matches[0].Groups[1].Value
+$fileVersion = $appVersion.Replace('.', ',')
+$linkFlags = @('-municode', '-mwindows', '-s')
+
+$devkit = $env:W64DEVKIT
+if (-not $devkit) { $devkit = 'C:\tools-temp\w64devkit' }
+$cxx = Join-Path $devkit 'bin\g++.exe'
+$windres = Join-Path $devkit 'bin\windres.exe'
+if (-not (Test-Path $cxx)) {
+    throw "g++ was not found at $cxx. Set W64DEVKIT to a w64devkit folder."
+}
+
+New-Item -ItemType Directory -Force -Path $out, $obj | Out-Null
+if ($Clean) {
+    Remove-Item -Recurse -Force (Join-Path $obj '*') -ErrorAction SilentlyContinue
+}
+
+$commonFlags = @(
+    '-std=c++20', '-O2', '-DNDEBUG', '-DUNICODE', '-D_UNICODE', '-DWIN32_LEAN_AND_MEAN',
+    '-DDISCORD_WINDOWS', '-fno-strict-aliasing', '-Wno-unknown-pragmas',
+    "-I$src", "-I$vendor\include", "-I$vendor\thirdparty\rapidjson"
+)
+$libs = @(
+    '-ld2d1', '-ldwrite', '-lwindowscodecs', '-ldwmapi', '-lwinhttp', '-lcrypt32', '-lbcrypt',
+    '-lole32', '-loleaut32', '-luuid', '-lshell32', '-lshlwapi', '-luser32', '-lgdi32',
+    '-ladvapi32', '-lpsapi', '-lcomdlg32', '-lws2_32', '-lsapi', '-static-libgcc', '-static-libstdc++'
+)
+
+function Compile([string]$source, [string]$name) {
+    $object = Join-Path $obj "$name.o"
+    $full = $source
+    if (-not (Test-Path $full)) { $full = Join-Path $src $source }
+    Write-Host "  CXX $name"
+    & $cxx @commonFlags -c $full -o $object
+    if ($LASTEXITCODE -ne 0) { throw "Compilation failed: $source" }
+    return $object
+}
+
+function Resource([string]$name, [string]$manifestName, [string]$iconPath, [string]$logoPath) {
+    $rc = Join-Path $obj "$name.rc"
+    $iconRc = $iconPath.Replace('\', '/')
+    $logoRc = $logoPath.Replace('\', '/')
+    $mapRc = (Join-Path $root 'assets\charts\world.png').Replace('\', '/')
+    $mapLine = ''
+    if ($name -eq 'atc24app') { $mapLine = "`r`n3 RCDATA `"$mapRc`"" }
+    $meta = @{
+        'atc24app' = @('ATC24 Radar Desktop', 'ATC24Radar.exe', 'ATC24Radar')
+        'atc24installer' = @('ATC24 Radar Installer', 'ATC24RadarInstaller.exe', 'ATC24RadarInstaller')
+        'atc24updater' = @('ATC24 Radar Updater', 'ATC24RadarUpdater.exe', 'ATC24RadarUpdater')
+        'atc24uninstaller' = @('ATC24 Radar Uninstaller', 'ATC24Uninstaller.exe', 'ATC24Uninstaller')
+    }
+    $entry = $meta[$name]
+    if (-not $entry) { $entry = @('ATC24 Radar', "$name.exe", $name) }
+    $description = $entry[0]
+    $original = $entry[1]
+    $internal = $entry[2]
+    $versionBlock = @"
+#include <windows.h>
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION $fileVersion
+PRODUCTVERSION $fileVersion
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "ATASOFT"
+            VALUE "FileDescription", "$description"
+            VALUE "FileVersion", "$appVersion"
+            VALUE "InternalName", "$internal"
+            VALUE "LegalCopyright", "ATASOFT - GPL-3.0"
+            VALUE "OriginalFilename", "$original"
+            VALUE "ProductName", "ATC24 Radar"
+            VALUE "ProductVersion", "$appVersion"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+"@
+    $content = $versionBlock + "`r`n1 ICON `"$iconRc`"`r`n1 24 `"$manifestName`"`r`n2 RCDATA `"$logoRc`"$mapLine`r`n"
+    [System.IO.File]::WriteAllText($rc, $content)
+    $res = Join-Path $obj "$name.res.o"
+    Push-Location $src
+    & $windres --input $rc --output $res
+    Pop-Location
+    if ($LASTEXITCODE -ne 0) { throw "windres failed: $name" }
+    return $res
+}
+
+$icon = Join-Path $root 'app.ico'
+$logo = Join-Path $project 'logo.png'
+if (-not (Test-Path $logo)) { throw "The brand logo was not found at $logo" }
+if (-not (Test-Path $icon)) {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'make-icon.ps1') | Out-Null
+}
+$baseObjects = @()
+$baseObjects += Compile (Join-Path $src 'common.cpp') 'common'
+$baseObjects += Compile (Join-Path $src 'ui.cpp') 'ui'
+
+if ($Target -eq 'app' -or $Target -eq 'all') {
+    $objects = @($baseObjects)
+    $objects += Compile (Join-Path $src 'client.cpp') 'client'
+    $objects += Compile (Join-Path $src 'media.cpp') 'media'
+    $objects += Compile (Join-Path $src 'presence.cpp') 'presence'
+    $objects += Compile (Join-Path $src 'planner_data.cpp') 'planner_data'
+    $objects += Compile (Join-Path $src 'flightplan.cpp') 'flightplan'
+    $objects += Compile (Join-Path $src 'radar.cpp') 'radar'
+    $objects += Compile (Join-Path $src 'pages.cpp') 'pages'
+    $objects += Compile (Join-Path $src 'shell.cpp') 'shell'
+    $objects += Compile (Join-Path $src 'app.cpp') 'app'
+    $objects += Compile (Join-Path $src 'main.cpp') 'main'
+    foreach ($name in @('discord_rpc', 'rpc_connection', 'serialization', 'connection_win', 'discord_register_win')) {
+        $objects += Compile (Join-Path $vendor "src\$name.cpp") "discord_$name"
+    }
+    $res = Resource 'atc24app' 'app.manifest' $icon $logo
+    $exe = Join-Path $out 'ATC24Radar.exe'
+    Write-Host '  LINK ATC24Radar.exe'
+    & $cxx @objects $res @linkFlags '-o' $exe @libs
+    if ($LASTEXITCODE -ne 0) { throw 'Link failed: ATC24Radar.exe' }
+}
+
+if ($Target -eq 'installer' -or $Target -eq 'all') {
+    $objects = @($baseObjects)
+    $objects += Compile (Join-Path $src 'installer.cpp') 'installer'
+    $res = Resource 'atc24installer' 'installer.manifest' $icon $logo
+    $exe = Join-Path $out 'ATC24RadarInstaller.exe'
+    Write-Host '  LINK ATC24RadarInstaller.exe'
+    & $cxx @objects $res @linkFlags '-o' $exe @libs
+    if ($LASTEXITCODE -ne 0) { throw 'Link failed: ATC24RadarInstaller.exe' }
+}
+
+if ($Target -eq 'updater' -or $Target -eq 'all') {
+    $objects = @($baseObjects)
+    $objects += Compile (Join-Path $src 'updater.cpp') 'updater'
+    $res = Resource 'atc24updater' 'updater.manifest' $icon $logo
+    $exe = Join-Path $out 'ATC24RadarUpdater.exe'
+    Write-Host '  LINK ATC24RadarUpdater.exe'
+    & $cxx @objects $res @linkFlags '-o' $exe @libs
+    if ($LASTEXITCODE -ne 0) { throw 'Link failed: ATC24RadarUpdater.exe' }
+}
+
+if ($Target -eq 'uninstaller' -or $Target -eq 'all') {
+    $objects = @($baseObjects)
+    $objects += Compile (Join-Path $src 'uninstaller.cpp') 'uninstaller'
+    $res = Resource 'atc24uninstaller' 'uninstaller.manifest' $icon $logo
+    $exe = Join-Path $out 'ATC24Uninstaller.exe'
+    Write-Host '  LINK ATC24Uninstaller.exe'
+    & $cxx @objects $res @linkFlags '-o' $exe @libs
+    if ($LASTEXITCODE -ne 0) { throw 'Link failed: ATC24Uninstaller.exe' }
+}
+
+if ($SignThumbprint) {
+    $signtool = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+    if (-not $signtool) { throw 'signtool.exe was not found in the Windows 10/11 SDK' }
+    foreach ($name in @('ATC24Radar.exe', 'ATC24RadarInstaller.exe', 'ATC24RadarUpdater.exe', 'ATC24Uninstaller.exe')) {
+        $file = Join-Path $out $name
+        if (-not (Test-Path $file)) { continue }
+        Write-Host "  SIGN $name"
+        & $signtool.FullName sign /sha1 $SignThumbprint /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
+        if ($LASTEXITCODE -ne 0) { throw "Signing failed: $name" }
+        & $signtool.FullName verify /pa /v $file | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Signature verification failed: $name" }
+    }
+}
+
+Write-Host "Built into $out"

@@ -1,0 +1,1030 @@
+#include "common.h"
+
+#include <cstdlib>
+#include <ctime>
+#include <fstream>
+#include <sstream>
+
+namespace atc {
+
+std::wstring utf8ToWide(const std::string& value) {
+    if (value.empty()) return {};
+    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), (int)value.size(), nullptr, 0);
+    if (length <= 0) {
+        length = MultiByteToWideChar(CP_UTF8, 0, value.data(), (int)value.size(), nullptr, 0);
+    }
+    std::wstring out(length > 0 ? length : 0, L'\0');
+    if (length > 0) {
+        MultiByteToWideChar(CP_UTF8, 0, value.data(), (int)value.size(), out.data(), length);
+    }
+    return out;
+}
+
+std::string wideToUtf8(const std::wstring& value) {
+    if (value.empty()) return {};
+    int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), (int)value.size(), nullptr, 0, nullptr, nullptr);
+    if (length <= 0) {
+        length = WideCharToMultiByte(CP_UTF8, 0, value.data(), (int)value.size(), nullptr, 0, nullptr, nullptr);
+    }
+    std::string out(length > 0 ? length : 0, '\0');
+    if (length > 0) {
+        WideCharToMultiByte(CP_UTF8, 0, value.data(), (int)value.size(), out.data(), length, nullptr, nullptr);
+    }
+    return out;
+}
+
+std::string trim(std::string value) {
+    while (!value.empty() && (unsigned char)value.front() <= ' ') value.erase(value.begin());
+    while (!value.empty() && (unsigned char)value.back() <= ' ') value.pop_back();
+    return value;
+}
+
+std::string lower(std::string value) {
+    std::transform(value.begin(), value.end(), value.begin(),
+                   [](unsigned char c) { return (char)std::tolower(c); });
+    return value;
+}
+
+std::string boardKey(std::string value) {
+    value = upper(trim(value));
+    std::string out;
+    bool dash = false;
+    for (unsigned char ch : value) {
+        if (std::isspace(ch) || ch == (unsigned char)0x5F || ch == (unsigned char)0x2D) { dash = !out.empty(); continue; }
+        if (dash) { out.push_back((char)0x2D); dash = false; }
+        out.push_back((char)ch);
+    }
+    // flightboard.php board_key(): the server only accepts 2-24 characters
+    // matching ^[A-Z0-9][A-Z0-9-]{1,23}$. Returning an invalid native key made
+    // a lookup/update possible where the web silently has no record.
+    if (out.size() < 2 || out.size() > 24) return {};
+    for (unsigned char ch : out) {
+        if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-')) return {};
+    }
+    return out;
+}
+
+std::string upper(std::string value) {
+    std::transform(value.begin(), value.end(), value.begin(),
+                   [](unsigned char c) { return (char)std::toupper(c); });
+    return value;
+}
+
+std::vector<std::string> split(const std::string& value, char sep) {
+    std::vector<std::string> out;
+    std::string current;
+    for (char c : value) {
+        if (c == sep) {
+            out.push_back(current);
+            current.clear();
+        } else {
+            current.push_back(c);
+        }
+    }
+    out.push_back(current);
+    return out;
+}
+
+std::string urlEncode(const std::string& value) {
+    static const char* hex = "0123456789ABCDEF";
+    std::string out;
+    for (unsigned char c : value) {
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+            out.push_back((char)c);
+        } else {
+            out.push_back('%');
+            out.push_back(hex[c >> 4]);
+            out.push_back(hex[c & 15]);
+        }
+    }
+    return out;
+}
+
+std::wstring formatBytes(uint64_t bytes) {
+    wchar_t buffer[64];
+    if (bytes >= 1024ull * 1024ull * 1024ull) {
+        swprintf(buffer, 64, L"%.2f GB", bytes / 1073741824.0);
+    } else if (bytes >= 1024ull * 1024ull) {
+        swprintf(buffer, 64, L"%.1f MB", bytes / 1048576.0);
+    } else if (bytes >= 1024ull) {
+        swprintf(buffer, 64, L"%.0f KB", bytes / 1024.0);
+    } else {
+        swprintf(buffer, 64, L"%llu B", (unsigned long long)bytes);
+    }
+    return buffer;
+}
+
+std::string isoUtcNow() {
+    SYSTEMTIME st{};
+    GetSystemTime(&st);
+    char out[32];
+    snprintf(out, sizeof(out), "%04u-%02u-%02uT%02u:%02u:%02uZ",
+             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// JSON
+// ---------------------------------------------------------------------------
+const J& J::operator[](const std::string& key) const {
+    static const J nullValue{};
+    if (type != Type::Object) return nullValue;
+    for (const auto& [name, value] : fields) {
+        if (name == key) return value;
+    }
+    return nullValue;
+}
+
+const J& J::operator[](size_t index) const {
+    static const J nullValue{};
+    if (type != Type::Array || index >= items.size()) return nullValue;
+    return items[index];
+}
+
+bool J::has(const std::string& key) const {
+    if (type != Type::Object) return false;
+    for (const auto& [name, value] : fields) {
+        (void)value;
+        if (name == key) return true;
+    }
+    return false;
+}
+
+namespace {
+struct JsonParser {
+    const char* p;
+    const char* end;
+    bool ok = true;
+    int depth = 0;
+
+    void skip() {
+        while (p < end && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) ++p;
+    }
+    bool consume(char c) {
+        skip();
+        if (p < end && *p == c) { ++p; return true; }
+        return false;
+    }
+    void fail() { ok = false; }
+
+    void appendUtf8(std::string& out, uint32_t cp) {
+        if (cp <= 0x7F) {
+            out.push_back((char)cp);
+        } else if (cp <= 0x7FF) {
+            out.push_back((char)(0xC0 | (cp >> 6)));
+            out.push_back((char)(0x80 | (cp & 0x3F)));
+        } else if (cp <= 0xFFFF) {
+            out.push_back((char)(0xE0 | (cp >> 12)));
+            out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back((char)(0x80 | (cp & 0x3F)));
+        } else {
+            out.push_back((char)(0xF0 | (cp >> 18)));
+            out.push_back((char)(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back((char)(0x80 | (cp & 0x3F)));
+        }
+    }
+
+    uint32_t hex4() {
+        uint32_t value = 0;
+        for (int i = 0; i < 4; ++i) {
+            if (p >= end) { fail(); return 0; }
+            char c = *p++;
+            value <<= 4;
+            if (c >= '0' && c <= '9') value |= (uint32_t)(c - '0');
+            else if (c >= 'a' && c <= 'f') value |= (uint32_t)(c - 'a' + 10);
+            else if (c >= 'A' && c <= 'F') value |= (uint32_t)(c - 'A' + 10);
+            else { fail(); return 0; }
+        }
+        return value;
+    }
+
+    std::string parseString() {
+        std::string out;
+        if (!consume('"')) { fail(); return {}; }
+        while (p < end && ok) {
+            unsigned char c = (unsigned char)*p++;
+            if (c == '"') return out;
+            if (c == '\\') {
+                if (p >= end) { fail(); break; }
+                char esc = *p++;
+                switch (esc) {
+                    case '"': out.push_back('"'); break;
+                    case '\\': out.push_back('\\'); break;
+                    case '/': out.push_back('/'); break;
+                    case 'b': out.push_back('\b'); break;
+                    case 'f': out.push_back('\f'); break;
+                    case 'n': out.push_back('\n'); break;
+                    case 'r': out.push_back('\r'); break;
+                    case 't': out.push_back('\t'); break;
+                    case 'u': {
+                        uint32_t cp = hex4();
+                        if (cp >= 0xD800 && cp <= 0xDBFF && p + 1 < end && p[0] == '\\' && p[1] == 'u') {
+                            p += 2;
+                            uint32_t low = hex4();
+                            if (low >= 0xDC00 && low <= 0xDFFF) {
+                                cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                            }
+                        }
+                        appendUtf8(out, cp);
+                        break;
+                    }
+                    default: fail(); break;
+                }
+            } else if (c < 0x20) {
+                fail();
+            } else {
+                out.push_back((char)c);
+            }
+        }
+        fail();
+        return out;
+    }
+
+    J parseValue() {
+        if (++depth > 64) { fail(); return {}; }
+        skip();
+        if (p >= end) { fail(); return {}; }
+        J value;
+        if (*p == '{') {
+            ++p;
+            value.type = J::Type::Object;
+            skip();
+            if (consume('}')) { --depth; return value; }
+            while (ok) {
+                std::string key = parseString();
+                if (!consume(':')) { fail(); break; }
+                J child = parseValue();
+                value.fields.emplace_back(std::move(key), std::move(child));
+                if (consume(',')) continue;
+                if (consume('}')) break;
+                fail();
+            }
+        } else if (*p == '[') {
+            ++p;
+            value.type = J::Type::Array;
+            skip();
+            if (consume(']')) { --depth; return value; }
+            while (ok) {
+                value.items.push_back(parseValue());
+                if (consume(',')) continue;
+                if (consume(']')) break;
+                fail();
+            }
+        } else if (*p == '"') {
+            value.type = J::Type::String;
+            value.text = parseString();
+        } else if (*p == 't' && end - p >= 4 && std::strncmp(p, "true", 4) == 0) {
+            p += 4;
+            value.type = J::Type::Bool;
+            value.boolean = true;
+        } else if (*p == 'f' && end - p >= 5 && std::strncmp(p, "false", 5) == 0) {
+            p += 5;
+            value.type = J::Type::Bool;
+            value.boolean = false;
+        } else if (*p == 'n' && end - p >= 4 && std::strncmp(p, "null", 4) == 0) {
+            p += 4;
+            value.type = J::Type::Null;
+        } else {
+            char* stop = nullptr;
+            double d = std::strtod(p, &stop);
+            if (stop == p) {
+                fail();
+            } else {
+                p = stop;
+                value.type = J::Type::Number;
+                value.number = d;
+            }
+        }
+        --depth;
+        return value;
+    }
+};
+} // namespace
+
+J J::parse(const std::string& body, bool* okOut) {
+    JsonParser parser{body.data(), body.data() + body.size()};
+    J value = parser.parseValue();
+    parser.skip();
+    bool ok = parser.ok && parser.p == parser.end;
+    if (okOut) *okOut = ok;
+    if (!ok) return {};
+    return value;
+}
+
+// ---------------------------------------------------------------------------
+// HTTP
+// ---------------------------------------------------------------------------
+namespace {
+struct InternetHandle {
+    HINTERNET value = nullptr;
+    ~InternetHandle() { if (value) WinHttpCloseHandle(value); }
+    InternetHandle(const InternetHandle&) = delete;
+    InternetHandle& operator=(const InternetHandle&) = delete;
+    InternetHandle() = default;
+};
+
+std::wstring lastErrorText(const wchar_t* prefix) {
+    DWORD code = GetLastError();
+    wchar_t* message = nullptr;
+    FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                   nullptr, code, 0, (LPWSTR)&message, 0, nullptr);
+    std::wstring out = prefix;
+    if (message) {
+        out += L": ";
+        out += message;
+        LocalFree(message);
+    } else {
+        out += L" (error " + std::to_wstring(code) + L")";
+    }
+    return out;
+}
+
+struct ParsedUrl {
+    std::wstring host;
+    std::wstring path;
+    INTERNET_PORT port = 443;
+    bool secure = true;
+    bool valid = false;
+};
+
+ParsedUrl parseUrl(const std::wstring& url) {
+    ParsedUrl out;
+    size_t scheme = url.find(L"://");
+    if (scheme == std::wstring::npos) return out;
+    std::wstring proto = url.substr(0, scheme);
+    for (auto& c : proto) c = (wchar_t)towlower(c);
+    out.secure = proto == L"https";
+    if (!out.secure && proto != L"http") return out;
+    size_t hostStart = scheme + 3;
+    size_t slash = url.find(L'/', hostStart);
+    std::wstring authority = url.substr(hostStart, slash == std::wstring::npos ? std::wstring::npos : slash - hostStart);
+    out.path = slash == std::wstring::npos ? L"/" : url.substr(slash);
+    if (out.path.empty()) out.path = L"/";
+    size_t colon = authority.find(L':');
+    if (colon != std::wstring::npos) {
+        out.host = authority.substr(0, colon);
+        int port = _wtoi(authority.substr(colon + 1).c_str());
+        if (port > 0 && port < 65536) out.port = (INTERNET_PORT)port;
+    } else {
+        out.host = authority;
+        out.port = out.secure ? 443 : 80;
+    }
+    out.valid = !out.host.empty();
+    return out;
+}
+
+std::wstring hostOnly(const std::wstring& url) {
+    ParsedUrl parsed = parseUrl(url);
+    return parsed.host;
+}
+
+bool isLoopbackHost(const std::wstring& host) {
+    return _wcsicmp(host.c_str(), L"127.0.0.1") == 0 ||
+           _wcsicmp(host.c_str(), L"localhost") == 0 ||
+           host == L"::1";
+}
+} // namespace
+
+HttpResponse httpRequest(const std::wstring& method, const std::wstring& url,
+                         const std::string& body, const std::string& cookie,
+                         const std::string& bearer, int timeoutMs,
+                         const std::string& extraHeaders) {
+    HttpResponse result;
+    ParsedUrl parsed = parseUrl(url);
+    if (!parsed.valid) {
+        result.error = L"Invalid request URL";
+        return result;
+    }
+    // Loopback HTTP exists only for local development. Every remote endpoint
+    // must be TLS; a redirect cannot be used to downgrade this either because
+    // redirects are disabled below.
+    if (!parsed.secure && !isLoopbackHost(parsed.host)) {
+        result.error = L"Refusing a non-HTTPS request";
+        return result;
+    }
+
+    InternetHandle session;
+    const std::wstring userAgent = std::wstring(L"ATC24Radar/") + APP_VERSION +
+                                   L" (Windows NT 10.0; Win64; x64)";
+    session.value = WinHttpOpen(userAgent.c_str(),
+                                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session.value) {
+        result.error = lastErrorText(L"WinHttpOpen");
+        return result;
+    }
+    WinHttpSetTimeouts(session.value, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
+    DWORD decompression = WINHTTP_DECOMPRESSION_FLAG_ALL;
+    WinHttpSetOption(session.value, WINHTTP_OPTION_DECOMPRESSION, &decompression, sizeof(decompression));
+
+    InternetHandle connection;
+    connection.value = WinHttpConnect(session.value, parsed.host.c_str(), parsed.port, 0);
+    if (!connection.value) {
+        result.error = lastErrorText(L"WinHttpConnect");
+        return result;
+    }
+
+    InternetHandle request;
+    request.value = WinHttpOpenRequest(connection.value, method.c_str(), parsed.path.c_str(),
+                                       nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                       parsed.secure ? WINHTTP_FLAG_SECURE : 0);
+    if (!request.value) {
+        result.error = lastErrorText(L"WinHttpOpenRequest");
+        return result;
+    }
+
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    WinHttpSetOption(request.value, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+
+    std::wstring headers = L"Accept: application/json, text/plain, */*\r\n";
+    headers += L"X-ATC24-Client: desktop/" + std::wstring(APP_VERSION) + L"\r\n";
+    headers += L"Cache-Control: no-cache\r\n";
+    if (!cookie.empty()) headers += L"Cookie: " + utf8ToWide(cookie) + L"\r\n";
+    if (!bearer.empty()) headers += L"Authorization: Bearer " + utf8ToWide(bearer) + L"\r\n";
+    if (!body.empty()) headers += L"Content-Type: application/json\r\n";
+    // Callers that need a state-changing request (chat) supply the website's
+    // CSRF and same-origin headers. They are kept out of the ordinary reads.
+    if (!extraHeaders.empty()) headers += utf8ToWide(extraHeaders);
+
+    BOOL sent = WinHttpSendRequest(request.value,
+                                   headers.c_str(), (DWORD)-1L,
+                                   body.empty() ? WINHTTP_NO_REQUEST_DATA : (LPVOID)body.data(),
+                                   (DWORD)body.size(), (DWORD)body.size(), 0);
+    if (!sent) {
+        result.error = lastErrorText(L"WinHttpSendRequest");
+        return result;
+    }
+    if (!WinHttpReceiveResponse(request.value, nullptr)) {
+        result.error = lastErrorText(L"WinHttpReceiveResponse");
+        return result;
+    }
+
+    DWORD status = 0;
+    DWORD statusSize = sizeof(status);
+    WinHttpQueryHeaders(request.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
+    result.status = (int)status;
+
+    std::string response;
+    DWORD available = 0;
+    do {
+        available = 0;
+        if (!WinHttpQueryDataAvailable(request.value, &available)) break;
+        if (available == 0) break;
+        if (response.size() + available > 16 * 1024 * 1024) {
+            result.error = L"Response larger than 16 MB";
+            break;
+        }
+        size_t offset = response.size();
+        response.resize(offset + available);
+        DWORD read = 0;
+        if (!WinHttpReadData(request.value, response.data() + offset, available, &read)) {
+            response.resize(offset);
+            break;
+        }
+        response.resize(offset + read);
+    } while (available > 0);
+    result.body = std::move(response);
+
+    (void)hostOnly;
+    return result;
+}
+
+bool httpDownload(const std::wstring& url, const std::wstring& filePath,
+                  DownloadProgress progress, std::wstring& error, int timeoutMs) {
+    ParsedUrl parsed = parseUrl(url);
+    if (!parsed.valid || (!parsed.secure && !isLoopbackHost(parsed.host))) {
+        error = L"Refusing a non-HTTPS download";
+        return false;
+    }
+    InternetHandle session;
+    const std::wstring userAgent = std::wstring(L"ATC24RadarInstaller/") + APP_VERSION;
+    session.value = WinHttpOpen(userAgent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session.value) { error = lastErrorText(L"WinHttpOpen"); return false; }
+    WinHttpSetTimeouts(session.value, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
+    InternetHandle connection;
+    connection.value = WinHttpConnect(session.value, parsed.host.c_str(), parsed.port, 0);
+    if (!connection.value) { error = lastErrorText(L"WinHttpConnect"); return false; }
+    InternetHandle request;
+    request.value = WinHttpOpenRequest(connection.value, L"GET", parsed.path.c_str(), nullptr,
+                                       WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                       parsed.secure ? WINHTTP_FLAG_SECURE : 0);
+    if (!request.value) { error = lastErrorText(L"WinHttpOpenRequest"); return false; }
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    WinHttpSetOption(request.value, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+    std::wstring headers = L"Accept: application/octet-stream\r\nX-ATC24-Client: installer/" + std::wstring(APP_VERSION) + L"\r\n";
+    if (!WinHttpSendRequest(request.value, headers.c_str(), (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
+        || !WinHttpReceiveResponse(request.value, nullptr)) {
+        error = lastErrorText(L"download request");
+        return false;
+    }
+    DWORD status = 0, size = sizeof(status);
+    WinHttpQueryHeaders(request.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX);
+    if (status < 200 || status >= 300) {
+        error = L"The server answered HTTP " + std::to_wstring(status);
+        return false;
+    }
+    uint64_t total = 0;
+    DWORD length = 0, lengthSize = sizeof(length);
+    if (WinHttpQueryHeaders(request.value, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &length, &lengthSize, WINHTTP_NO_HEADER_INDEX)) {
+        total = length;
+    }
+
+    HANDLE file = CreateFileW(filePath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        error = L"Could not create " + filePath;
+        return false;
+    }
+    bool ok = true;
+    uint64_t received = 0;
+    std::vector<unsigned char> buffer(256 * 1024);
+    for (;;) {
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request.value, &available)) { ok = false; break; }
+        if (available == 0) break;
+        DWORD toRead = std::min<DWORD>(available, (DWORD)buffer.size());
+        DWORD read = 0;
+        if (!WinHttpReadData(request.value, buffer.data(), toRead, &read)) { ok = false; break; }
+        if (read == 0) break;
+        DWORD written = 0;
+        if (!WriteFile(file, buffer.data(), read, &written, nullptr) || written != read) { ok = false; break; }
+        received += read;
+        if (progress) progress(received, total);
+    }
+    CloseHandle(file);
+    if (!ok) {
+        error = lastErrorText(L"Download interrupted");
+        DeleteFileW(filePath.c_str());
+        return false;
+    }
+    if (total > 0 && received != total) {
+        error = L"Download ended early (" + std::to_wstring(received) + L" of " + std::to_wstring(total) + L" bytes)";
+        DeleteFileW(filePath.c_str());
+        return false;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// SHA-256
+// ---------------------------------------------------------------------------
+namespace {
+constexpr uint32_t SHA_K[64] = {
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+
+inline uint32_t rotr(uint32_t x, uint32_t n) { return (x >> n) | (x << (32 - n)); }
+
+std::array<uint8_t, 32> sha256(const std::string& data) {
+    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    std::vector<uint8_t> msg(data.begin(), data.end());
+    uint64_t bitLength = (uint64_t)data.size() * 8;
+    msg.push_back(0x80);
+    while (msg.size() % 64 != 56) msg.push_back(0);
+    for (int i = 7; i >= 0; --i) msg.push_back((uint8_t)(bitLength >> (i * 8)));
+
+    for (size_t chunk = 0; chunk < msg.size(); chunk += 64) {
+        uint32_t w[64]{};
+        for (int i = 0; i < 16; ++i) {
+            w[i] = ((uint32_t)msg[chunk + i * 4] << 24) | ((uint32_t)msg[chunk + i * 4 + 1] << 16) |
+                   ((uint32_t)msg[chunk + i * 4 + 2] << 8) | (uint32_t)msg[chunk + i * 4 + 3];
+        }
+        for (int i = 16; i < 64; ++i) {
+            uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+        for (int i = 0; i < 64; ++i) {
+            uint32_t s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            uint32_t ch = (e & f) ^ (~e & g);
+            uint32_t temp1 = hh + s1 + ch + SHA_K[i] + w[i];
+            uint32_t s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            uint32_t temp2 = s0 + maj;
+            hh = g; g = f; f = e; e = d + temp1; d = c; c = b; b = a; a = temp1 + temp2;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+    std::array<uint8_t, 32> out{};
+    for (int i = 0; i < 8; ++i) {
+        out[i * 4] = (uint8_t)(h[i] >> 24);
+        out[i * 4 + 1] = (uint8_t)(h[i] >> 16);
+        out[i * 4 + 2] = (uint8_t)(h[i] >> 8);
+        out[i * 4 + 3] = (uint8_t)h[i];
+    }
+    return out;
+}
+} // namespace
+
+std::string sha256Hex(const std::string& data) {
+    auto digest = sha256(data);
+    static const char* hex = "0123456789abcdef";
+    std::string out;
+    out.reserve(64);
+    for (uint8_t byte : digest) {
+        out.push_back(hex[byte >> 4]);
+        out.push_back(hex[byte & 15]);
+    }
+    return out;
+}
+
+std::string sha256FileHex(const std::wstring& path) {
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return {};
+    std::string data;
+    std::vector<char> buffer(256 * 1024);
+    DWORD read = 0;
+    while (ReadFile(file, buffer.data(), (DWORD)buffer.size(), &read, nullptr) && read > 0) {
+        data.append(buffer.data(), read);
+    }
+    CloseHandle(file);
+    return sha256Hex(data);
+}
+
+std::string randomHex(size_t bytes) {
+    std::vector<unsigned char> buffer(bytes);
+    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, buffer.data(), (ULONG)buffer.size(),
+                                       BCRYPT_USE_SYSTEM_PREFERRED_RNG))) {
+        return {};
+    }
+    static const char* hex = "0123456789abcdef";
+    std::string out;
+    out.reserve(bytes * 2);
+    for (unsigned char byte : buffer) {
+        out.push_back(hex[byte >> 4]);
+        out.push_back(hex[byte & 15]);
+    }
+    return out;
+}
+
+bool constantTimeEqual(const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    unsigned char diff = 0;
+    for (size_t i = 0; i < a.size(); ++i) diff |= (unsigned char)(a[i] ^ b[i]);
+    return diff == 0;
+}
+
+std::string dpapiProtect(const std::string& plain, const std::string& entropy) {
+    DATA_BLOB in{(DWORD)plain.size(), (BYTE*)plain.data()};
+    DATA_BLOB extra{(DWORD)entropy.size(), (BYTE*)entropy.data()};
+    DATA_BLOB out{};
+    if (!CryptProtectData(&in, L"ATC24 Radar session", &extra, nullptr, nullptr,
+                          CRYPTPROTECT_UI_FORBIDDEN, &out)) {
+        return {};
+    }
+    std::string result((char*)out.pbData, out.cbData);
+    LocalFree(out.pbData);
+    return result;
+}
+
+std::optional<std::string> dpapiUnprotect(const std::string& cipher, const std::string& entropy) {
+    if (cipher.empty()) return std::nullopt;
+    DATA_BLOB in{(DWORD)cipher.size(), (BYTE*)cipher.data()};
+    DATA_BLOB extra{(DWORD)entropy.size(), (BYTE*)entropy.data()};
+    DATA_BLOB out{};
+    if (!CryptUnprotectData(&in, nullptr, &extra, nullptr, nullptr,
+                            CRYPTPROTECT_UI_FORBIDDEN, &out)) {
+        return std::nullopt;
+    }
+    std::string result((char*)out.pbData, out.cbData);
+    LocalFree(out.pbData);
+    return result;
+}
+
+// ---------------------------------------------------------------------------
+// Files and paths
+// ---------------------------------------------------------------------------
+bool readFile(const std::wstring& path, std::string& out) {
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file, &size) || size.QuadPart > 64 * 1024 * 1024) {
+        CloseHandle(file);
+        return false;
+    }
+    out.resize((size_t)size.QuadPart);
+    DWORD read = 0;
+    size_t offset = 0;
+    while (offset < out.size()) {
+        DWORD chunk = (DWORD)std::min<size_t>(out.size() - offset, 1 << 20);
+        if (!ReadFile(file, out.data() + offset, chunk, &read, nullptr) || read == 0) break;
+        offset += read;
+    }
+    CloseHandle(file);
+    out.resize(offset);
+    return offset == (size_t)size.QuadPart;
+}
+
+bool writeFileAtomic(const std::wstring& path, const std::string& data) {
+    std::wstring tmp = path + L".tmp";
+    HANDLE file = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    BOOL ok = WriteFile(file, data.data(), (DWORD)data.size(), &written, nullptr);
+    CloseHandle(file);
+    if (!ok || written != data.size()) {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+    return true;
+}
+
+bool fileExists(const std::wstring& path) {
+    DWORD attrs = GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+uint64_t fileSize(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) return 0;
+    return ((uint64_t)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+}
+
+std::wstring exePath() {
+    wchar_t buffer[MAX_PATH * 4];
+    DWORD length = GetModuleFileNameW(nullptr, buffer, (DWORD)std::size(buffer));
+    return std::wstring(buffer, length);
+}
+
+std::wstring appDir() {
+    std::wstring path = exePath();
+    size_t slash = path.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? L"." : path.substr(0, slash);
+}
+
+std::wstring dataDir() {
+    std::wstring base = knownFolder(FOLDERID_LocalAppData);
+    std::wstring dir = joinPath(joinPath(base, L"ATC24 Radar"), L"");
+    CreateDirectoryW(joinPath(base, L"ATC24 Radar").c_str(), nullptr);
+    return dir;
+}
+
+std::wstring joinPath(const std::wstring& a, const std::wstring& b) {
+    if (a.empty()) return b;
+    if (b.empty()) return a;
+    wchar_t last = a.back();
+    if (last == L'\\' || last == L'/') return a + b;
+    return a + L"\\" + b;
+}
+
+std::wstring knownFolder(REFKNOWNFOLDERID id) {
+    wchar_t* path = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &path)) && path) {
+        std::wstring out(path);
+        CoTaskMemFree(path);
+        return out;
+    }
+    return {};
+}
+
+std::wstring defaultInstallDir() {
+    std::wstring base = knownFolder(FOLDERID_ProgramFilesX86);
+    if (base.empty()) base = L"C:\\Program Files (x86)";
+    return joinPath(base, L"ATC24 Radar");
+}
+
+std::wstring appDataFile(const std::wstring& name) {
+    return joinPath(dataDir(), name);
+}
+
+// ---------------------------------------------------------------------------
+// Registry, shell and process helpers
+// ---------------------------------------------------------------------------
+std::wstring regGetString(HKEY root, const std::wstring& key, const std::wstring& name) {
+    HKEY handle = nullptr;
+    if (RegOpenKeyExW(root, key.c_str(), 0, KEY_READ, &handle) != ERROR_SUCCESS) return {};
+    wchar_t buffer[2048];
+    DWORD size = sizeof(buffer);
+    DWORD type = 0;
+    std::wstring out;
+    if (RegQueryValueExW(handle, name.c_str(), nullptr, &type, (LPBYTE)buffer, &size) == ERROR_SUCCESS
+        && (type == REG_SZ || type == REG_EXPAND_SZ)) {
+        out.assign(buffer, size / sizeof(wchar_t));
+        while (!out.empty() && out.back() == L'\0') out.pop_back();
+    }
+    RegCloseKey(handle);
+    return out;
+}
+
+bool regSetString(HKEY root, const std::wstring& key, const std::wstring& name, const std::wstring& value) {
+    HKEY handle = nullptr;
+    if (RegCreateKeyExW(root, key.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &handle, nullptr) != ERROR_SUCCESS) {
+        return false;
+    }
+    LSTATUS status = RegSetValueExW(handle, name.c_str(), 0, REG_SZ, (const BYTE*)value.c_str(),
+                                    (DWORD)((value.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(handle);
+    return status == ERROR_SUCCESS;
+}
+
+bool regDeleteTree(HKEY root, const std::wstring& key) {
+    LSTATUS status = RegDeleteTreeW(root, key.c_str());
+    return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND;
+}
+
+bool registerProtocol(const std::wstring& exe) {
+    std::wstring base = std::wstring(L"Software\\Classes\\") + PROTOCOL;
+    bool ok = regSetString(HKEY_CURRENT_USER, base, L"", L"URL:ATC24 Radar Protocol");
+    ok = regSetString(HKEY_CURRENT_USER, base, L"URL Protocol", L"") && ok;
+    ok = regSetString(HKEY_CURRENT_USER, base + L"\\DefaultIcon", L"", L"\"" + exe + L"\",0") && ok;
+    ok = regSetString(HKEY_CURRENT_USER, base + L"\\shell\\open\\command", L"",
+                      L"\"" + exe + L"\" \"%1\"") && ok;
+    return ok;
+}
+
+namespace {
+std::wstring environmentValue(const wchar_t* name) {
+    DWORD length = GetEnvironmentVariableW(name, nullptr, 0);
+    if (length == 0) return {};
+    std::wstring value(length, L'\0');
+    DWORD written = GetEnvironmentVariableW(name, value.data(), length);
+    if (written == 0 || written >= length) return {};
+    value.resize(written);
+    return value;
+}
+
+bool launchBrowser(const std::wstring& exe, const std::wstring& url) {
+    if (exe.empty() || !fileExists(exe)) return false;
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
+    info.lpVerb = L"open";
+    info.lpFile = exe.c_str();
+    info.lpParameters = url.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&info)) return false;
+    if (info.hProcess) CloseHandle(info.hProcess);
+    return true;
+}
+
+bool launchDetached(const std::wstring& command) {
+    // Used only for the final `cmd /c start` browser fallback. CreateProcessW
+    // avoids ShellExecuteEx, so a broken shell association in one branch does
+    // not block the fallback that Windows itself uses from Explorer.
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    std::wstring mutableCommand = command;
+    if (!CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, FALSE,
+                        CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process)) {
+        return false;
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return true;
+}
+} // namespace
+
+bool openUrl(const std::wstring& url) {
+    if (url.empty()) return false;
+    const bool http = url.rfind(L"https://", 0) == 0 || url.rfind(L"http://", 0) == 0;
+    if (!http || url.find(L'"') != std::wstring::npos) return false;
+    // Default browser first: the controller's own choice is the least
+    // surprising target and is usually Chrome or Edge. If Windows has no
+    // usable http(s) association (or it fails), fall back to the two browsers
+    // this desktop release explicitly supports instead of leaving the user on
+    // the "waiting for your browser" panel.
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOCLOSEPROCESS;
+    info.lpVerb = L"open";
+    info.lpFile = url.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    if (ShellExecuteExW(&info)) {
+        if (info.hProcess) CloseHandle(info.hProcess);
+        return true;
+    }
+
+    // The Unicode ShellExecute path is a second chance for hosts where the
+    // extended call returns without an association (some locked-down shells).
+    HINSTANCE plain = ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(plain) > 32) return true;
+
+    const std::wstring programFiles = environmentValue(L"ProgramFiles");
+    const std::wstring programFilesX86 = environmentValue(L"ProgramFiles(x86)");
+    const std::wstring localAppData = environmentValue(L"LOCALAPPDATA");
+    const std::wstring candidates[] = {
+        programFiles + L"\\Google\\Chrome\\Application\\chrome.exe",
+        programFilesX86 + L"\\Google\\Chrome\\Application\\chrome.exe",
+        localAppData + L"\\Google\\Chrome\\Application\\chrome.exe",
+        programFilesX86 + L"\\Microsoft\\Edge\\Application\\msedge.exe",
+        programFiles + L"\\Microsoft\\Edge\\Application\\msedge.exe",
+        localAppData + L"\\Microsoft\\Edge\\Application\\msedge.exe",
+    };
+    for (const auto& candidate : candidates) {
+        if (launchBrowser(candidate, url)) return true;
+    }
+    // Last resort: the URL protocol handler itself. This still opens the
+    // user's default browser in environments where the shell association is
+    // registered but ShellExecuteEx could not resolve it directly.
+    std::wstring rundll = environmentValue(L"SystemRoot") + L"\\System32\\rundll32.exe";
+    if (fileExists(rundll)) {
+        std::wstring args = L"url.dll,FileProtocolHandler \"" + url + L"\"";
+        if (launchProcess(rundll, args, false)) return true;
+    }
+    // Final fallback: the same command Explorer's address bar uses. It is
+    // deliberately last and the URL is http(s)-checked above; the empty title
+    // keeps cmd from treating the URL as the window title.
+    const std::wstring comspec = environmentValue(L"ComSpec");
+    if (!comspec.empty() && fileExists(comspec)) {
+        std::wstring command = L"\"" + comspec + L"\" /d /s /c start \"\" \"" + url + L"\"";
+        if (launchDetached(command)) return true;
+    }
+    return false;
+}
+
+void openPath(const std::wstring& path) {
+    ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+bool launchProcess(const std::wstring& exe, const std::wstring& args, bool elevated) {
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOCLOSEPROCESS;
+    info.lpVerb = elevated ? L"runas" : L"open";
+    info.lpFile = exe.c_str();
+    info.lpParameters = args.empty() ? nullptr : args.c_str();
+    info.lpDirectory = appDir().c_str();
+    info.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&info)) return false;
+    if (info.hProcess) CloseHandle(info.hProcess);
+    return true;
+}
+
+void createShortcut(const std::wstring& linkPath, const std::wstring& target,
+                    const std::wstring& args, const std::wstring& iconPath,
+                    const std::wstring& description, const std::wstring& workingDir) {
+    IShellLinkW* link = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_IShellLinkW, (void**)&link))) {
+        return;
+    }
+    link->SetPath(target.c_str());
+    if (!args.empty()) link->SetArguments(args.c_str());
+    if (!workingDir.empty()) link->SetWorkingDirectory(workingDir.c_str());
+    if (!iconPath.empty()) link->SetIconLocation(iconPath.c_str(), 0);
+    if (!description.empty()) link->SetDescription(description.c_str());
+    IPersistFile* file = nullptr;
+    if (SUCCEEDED(link->QueryInterface(IID_IPersistFile, (void**)&file))) {
+        file->Save(linkPath.c_str(), TRUE);
+        file->Release();
+    }
+    link->Release();
+}
+
+std::string deviceName() {
+    wchar_t buffer[256];
+    DWORD size = (DWORD)std::size(buffer);
+    if (GetComputerNameW(buffer, &size)) {
+        return wideToUtf8(std::wstring(buffer, size)) + " (Windows)";
+    }
+    return "Windows PC";
+}
+
+std::string machineId() {
+    std::wstring guid = regGetString(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Cryptography", L"MachineGuid");
+    if (guid.empty()) guid = utf8ToWide(deviceName());
+    return sha256Hex(wideToUtf8(guid)).substr(0, 32);
+}
+
+void debugLog(const std::string& line) {
+    std::string path = wideToUtf8(appDataFile(L"desktop.log"));
+    FILE* file = nullptr;
+    if (fopen_s(&file, path.c_str(), "ab") == 0 && file) {
+        SYSTEMTIME st{};
+        GetLocalTime(&st);
+        char prefix[64];
+        snprintf(prefix, sizeof(prefix), "%04u-%02u-%02u %02u:%02u:%02u ",
+                 st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        fputs(prefix, file);
+        fputs(line.c_str(), file);
+        fputs("\r\n", file);
+        fclose(file);
+    }
+}
+
+HWND findOtherInstance(const wchar_t* windowClass) {
+    return FindWindowW(windowClass, nullptr);
+}
+
+} // namespace atc
