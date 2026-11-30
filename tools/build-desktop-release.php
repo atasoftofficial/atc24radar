@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.4.7';
+$version = $argv[1] ?? '8.4.8';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -73,13 +73,14 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
+        'Chat polls both scopes every second instead of every two, so a delivered message appears within one beat and the unread badge is never a beat behind.',
         'The mouse wheel scrolls the Settings overlay wherever it is open, like the website\'s own overlay body, instead of only inside the exact panel box.',
         'The aircraft panel keeps its rounded corners while the photo block scrolls: a square backdrop used to paint over the bottom radius.',
         'Mouse-wheel range behaves like the website: one notch is a 10% step anchored at the cursor, the closest view is a one-NM window and the widest is the fitted whole map.',
         'The scope search box now accepts an airport code or name as well as a callsign: typing IBTH, Barthelemy, Perth or Rockford selects that field instead of answering "No aircraft match".',
         'A focused text field shows a visible blinking caret, so a click into the search box, chat, planner or notepad is obvious. The caret used to be a hairline that never blinked and disappeared into the text.',
         'The retired minimum-altitude sector data is gone from the client, not only from the drawing code: no sector polygons, no labels and no unused table ship in the executable.',
-        'The version is 8.4.7. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
+        'The version is 8.4.8. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
     ],
     'files' => $entries,
 ];

@@ -1498,9 +1498,11 @@ void App::tick() {
         DWORD nowTicks = GetTickCount();
         while (!toasts.empty() && nowTicks > toasts.front().until) toasts.pop_front();
     }
-    // chat.js polls both scopes every 2 s. Keep both cursors live even while
-    // the other tab is selected so its unread badge is truthful.
-    if (snap->signedIn && GetTickCount() - chatPollAt > 2000) {
+    // chat.js polls both scopes every 2 s; the native client now polls every
+    // second so a delivered message appears within one beat instead of two.
+    // Both cursors stay live even while the other tab is selected so its
+    // unread badge is truthful.
+    if (snap->signedIn && GetTickCount() - chatPollAt > 1000) {
         chatPollAt = GetTickCount();
         postCommand("chat:poll:global");
         postCommand("chat:poll:local");
