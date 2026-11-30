@@ -3764,9 +3764,13 @@ void App::wheel(float delta, float x, float y) {
         invalidate();
         return;
     }
-    if (settingsOpen && settingsPanelRect.contains(x, y)) {
+    // The settings overlay owns the wheel while it is open. The website's
+    // #settings-overlay scrolls its own body, so a pointer a few pixels outside
+    // the panel (or over the header it is anchored to) still scrolls instead of
+    // falling through and changing the scope range.
+    if (settingsOpen) {
         const float maxScroll = std::max(0.0f, settingsContentH - settingsPanelRect.h + 28.0f);
-        scrollSettingsTarget = std::clamp(scrollSettingsTarget - delta / 120.0f * 48.0f, 0.0f, maxScroll);
+        scrollSettingsTarget = std::clamp(scrollSettingsTarget - delta / 120.0f * 64.0f, 0.0f, maxScroll);
         animationUntil = GetTickCount() + 500;
         invalidate();
         return;

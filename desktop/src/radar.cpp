@@ -1419,7 +1419,9 @@ void App::drawAircraftPanel(Rect rect, const Aircraft& ac) {
         y += photoRect.h + 8.0f;
         // The photo is clipped to its box; repaint the body plate below it so a
         // leaked cover bitmap can never tint the whole information panel.
-        if (y < rect.bottom() - 2.0f) ui.fill({rect.x + 1, y, rect.w - 2, rect.bottom() - y - 2}, plate.bg, 0.0f);
+        // The photo's backdrop ran square into the plate and squared off the
+        // bottom corners; keep the 10 px radius the overlay is drawn with.
+        if (y < rect.bottom() - 2.0f) ui.fill({rect.x + 1, y, rect.w - 2, rect.bottom() - y - 2}, plate.bg, 10.0f);
     }
 
     // Dep → arr boxes, exactly 60 px high with the circular plane badge.
