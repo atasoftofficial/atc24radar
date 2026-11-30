@@ -127,9 +127,15 @@ void App::field(Rect rect, const std::string& value, const std::string& placehol
     ui.text(rect.inset(8, 0, 8, 0), shown, value.empty() ? palette::FAINT : palette::TEXT_COLOR,
             11.0f, false, Align::Leading, mono, false, Align::Center);
     if (focused) {
+        // A caret the controller can actually see. The old line never blinked
+        // and sat on top of the text, so after a click the field looked idle.
         float textW = value.empty() ? 0 : ui.textWidth(utf8ToWide(value), 11.0f, false, mono);
         float caretX = std::min(rect.right() - 4.0f, rect.x + 8 + textW + 1);
-        ui.line(caretX, rect.y + 7, caretX, rect.bottom() - 7, palette::CYAN, 1.2f);
+        if ((GetTickCount() / 530u) % 2u == 0u) {
+            ui.line(caretX, rect.y + 5, caretX, rect.bottom() - 5, palette::CYAN, 1.8f);
+        }
+        // Keep repainting while a field owns the keyboard so the blink runs.
+        animationUntil = std::max(animationUntil, GetTickCount() + 60);
     }
     hit(rect, id);
 }

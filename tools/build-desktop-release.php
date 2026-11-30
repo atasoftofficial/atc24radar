@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.4.4';
+$version = $argv[1] ?? '8.4.5';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -73,11 +73,10 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
-        'The Windows voice now speaks exactly like the website: every sentence goes through the same expansion, so a known airport code is read as its short name (IBTH is Barthelemy, not I B T H), an unknown code is spelled in the NATO alphabet, and IRFD_TWR becomes Rockford Tower.',
-        'Callsigns of any length are expanded: DAL1234 is Delta one two three four, a four-to-six letter operator code such as EXEC1F is spelled letter by letter in NATO, and an unregistered three-letter designator is never guessed.',
-        'Airline radio names come from the same telephony table as the browser (BAW is Speedbird, EIN is Shamrock, THY is Turkish), and frequencies and flight levels are read digit by digit (118.100 as one one eight decimal one zero zero).',
-        'The ATIS readback is the website\'s FAA-style broadcast: departure and arrival runways, ILS or visual expectation, wind, visibility, sky condition, temperature, dew point and altimeter, then the information letter. The raw report lines are no longer read on top of it.',
-        'The version is 8.4.4. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
+        'The scope search box now accepts an airport code or name as well as a callsign: typing IBTH, Barthelemy, Perth or Rockford selects that field instead of answering "No aircraft match".',
+        'A focused text field shows a visible blinking caret, so a click into the search box, chat, planner or notepad is obvious. The caret used to be a hairline that never blinked and disappeared into the text.',
+        'The retired minimum-altitude sector data is gone from the client, not only from the drawing code: no sector polygons, no labels and no unused table ship in the executable.',
+        'The version is 8.4.5. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
     ],
     'files' => $entries,
 ];

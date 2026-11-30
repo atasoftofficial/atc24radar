@@ -2551,6 +2551,29 @@ void App::handleAction(const std::string& id) {
         return;
     }
     if (id == "find:callsign") {
+        // The website search box takes an airport code or name as well as a
+        // callsign, so "IBTH", "Barthelemy" or "Perth" selects that field
+        // instead of reporting "No aircraft match".
+        const std::string query = lower(trim(search));
+        if (!query.empty()) {
+            size_t count = 0;
+            const AirportPoint* airports = airportTable(count);
+            const AirportPoint* match = nullptr;
+            for (size_t i = 0; i < count && !match; ++i) {
+                if (lower(airports[i].code) == query) match = &airports[i];
+            }
+            for (size_t i = 0; i < count && !match; ++i) {
+                const std::string name = lower(airports[i].name ? airports[i].name : "");
+                if (!name.empty() && name.find(query) != std::string::npos) match = &airports[i];
+            }
+            if (match) {
+                const std::string name = match->name ? match->name : match->code;
+                handleAction("airport:" + std::string(match->code));
+                toastMessage(name + " selected.");
+                invalidate();
+                return;
+            }
+        }
         auto snap = snapshot();
         int matches = 0;
         std::string first;
