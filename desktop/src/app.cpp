@@ -11,6 +11,8 @@
 #include <windowsx.h>
 #include <sapi.h>
 
+#include "spoken_text.h"
+
 #include <cmath>
 #include <condition_variable>
 #include <ctime>
@@ -150,26 +152,13 @@ std::string spokenDigits(const std::string& value) {
 }
 
 std::string spokenCallsign(const Aircraft& ac) {
-    // The feed key is "Carrier-1234"; the carrier maps to the ICAO designator
-    // and the radio name through the same generated airline table the tag uses.
-    const std::string carrier = ac.key.substr(0, ac.key.find('-'));
-    const size_t dash = ac.key.find('-');
-    const std::string number = dash == std::string::npos ? std::string() : ac.key.substr(dash + 1);
-    std::string icao = airlinedata::icaoFor(carrier.c_str());
-    if (icao.empty()) icao = ac.callsign.substr(0, std::min<size_t>(3, ac.callsign.size()));
-    std::string name = airlinedata::nameFor(carrier.c_str());
-    std::string spoken;
-    if (!name.empty()) {
-        spoken = name;
-    } else {
-        for (char c : icao) {
-            if (!spoken.empty()) spoken += ' ';
-            spoken += natoLetter(c);
-        }
-    }
-    const std::string digits = spokenDigits(number);
-    if (!digits.empty()) spoken += " " + digits;
-    return spoken.empty() ? ac.callsign : spoken;
+    // src/airlineSpeech.js expands a callsign as a whole token, so the length
+    // and the suffix no longer matter: DAL1234 is "Delta one two three four",
+    // EXEC1F is "Echo X-ray Echo Charlie one Foxtrot", and an unregistered
+    // three-letter designator is always spelled in the NATO alphabet.
+    const std::string source = ac.callsign.empty() ? ac.key : ac.callsign;
+    const std::string spoken = atc::spoken::expandAirlineCallsigns(source);
+    return spoken.empty() ? source : spoken;
 }
 
 // The browser's spokenLabel() reads the published airport name (Rockford),
@@ -1603,7 +1592,10 @@ void App::speak(const std::string& text, int volume, bool force) {
     if (volume < 0) volume = force ? 95 : masterVolume;
     volume = std::clamp(volume * (force ? 100 : masterVolume) / 100, 0, 100);
     if (volume <= 0) return;
-    std::wstring sentence = utf8ToWide(text);
+    // src/voice.js speak(): every sentence goes through expandForSpeech(), so
+    // bare ICAO codes, position labels, frequencies, flight levels and any
+    // callsign are read exactly as the website reads them.
+    std::wstring sentence = utf8ToWide(atc::spoken::expandForSpeech(text));
     if (sentence.empty()) return;
     {
         std::lock_guard<std::mutex> lock(g_voiceMutex);
@@ -2259,12 +2251,10 @@ void App::checkLiveNotifications(const Snapshot& snap) {
         }
         if (atisChime) alertTone(3);
         if (voiceAtis && notifyAtis) {
-            std::string spoken = spokenField(report.airport) + " information " + report.letter;
-            std::string detail = report.content;
-            std::replace(detail.begin(), detail.end(), '\n', ' ');
-            if (detail.size() > 220) detail = detail.substr(0, 220);
-            if (!detail.empty()) spoken += ". " + detail;
-            speak(spoken, volumeAtis);
+            // src/voice.js announceAtisChange(): the whole FAA-style readback.
+            // The old sentence appended the raw report lines, so the leading
+            // "IBTH ATIS INFO K" was spelled out on top of the readback.
+            speak(atc::spoken::atisBroadcast(report), volumeAtis);
         }
     }
 

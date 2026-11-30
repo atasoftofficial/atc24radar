@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.4.3';
+$version = $argv[1] ?? '8.4.4';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -73,15 +73,11 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
-        'Follow ATIS now draws the ILS cone and centreline for every runway in the ARR section, not only the first one; a manual Approach Selector still overrides it.',
-        'Aircraft model matching is case-insensitive, so each Boeing, Airbus, Embraer, helicopter and GA type uses its own shape instead of the 737 fallback.',
-        'Positions glide over 900 ms and the nose eases through turns, while the tag and panel keep the instantaneous feed heading.',
-        'IN, OUT and EM rings mark airspace crossings for five seconds; one empty scope click no longer closes the aircraft panel, two clicks do.',
-        'A persistent SAPI queue speaks every alert with Microsoft David at rate -1, instead of launching PowerShell for each sentence.',
-        'Chat reads and writes send the desktop bearer token as well as the cookie, and the drawer shows 401/403/offline states.',
-        'Discord RPC clears its connection on shutdown, so Reconnect works after Discord restarts or another RPC application was open.',
-        'Online ATCs uses the website field cards with position pill, holder, waiting count and next queue handle; notifications sit top-right under the strip.',
-        'The version is 8.4.3. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
+        'The Windows voice now speaks exactly like the website: every sentence goes through the same expansion, so a known airport code is read as its short name (IBTH is Barthelemy, not I B T H), an unknown code is spelled in the NATO alphabet, and IRFD_TWR becomes Rockford Tower.',
+        'Callsigns of any length are expanded: DAL1234 is Delta one two three four, a four-to-six letter operator code such as EXEC1F is spelled letter by letter in NATO, and an unregistered three-letter designator is never guessed.',
+        'Airline radio names come from the same telephony table as the browser (BAW is Speedbird, EIN is Shamrock, THY is Turkish), and frequencies and flight levels are read digit by digit (118.100 as one one eight decimal one zero zero).',
+        'The ATIS readback is the website\'s FAA-style broadcast: departure and arrival runways, ILS or visual expectation, wind, visibility, sky condition, temperature, dew point and altimeter, then the information letter. The raw report lines are no longer read on top of it.',
+        'The version is 8.4.4. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
     ],
     'files' => $entries,
 ];

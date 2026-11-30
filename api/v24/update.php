@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * ATASOFT ATC24 Radar v8.4.3 - desktop update feed.
+ * ATASOFT ATC24 Radar v8.4.4 - desktop update feed.
  *
  * Polled by ATC24RadarUpdater.exe every 30 seconds while the app is running. It
  * returns the whole current file manifest (a few hundred bytes); the updater
