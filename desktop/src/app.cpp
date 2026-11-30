@@ -3727,7 +3727,15 @@ void App::handleKey(WPARAM key) {
 }
 
 void App::zoomTo(float value, float anchorX, float anchorY) {
-    const float next = std::clamp(value, 3.0f, 60.0f);
+    // src/main.js clamps the viewBox between a one-NM window and the fitted
+    // whole-map width; the native scope stopped at a fixed 3-60 NM, so zooming
+    // out never reached the full map and zooming in stopped far too early.
+    float maxRange = 60.0f;
+    if (radarRect.valid()) {
+        const float radius = std::min(radarRect.w, radarRect.h) * 0.44f;
+        maxRange = std::max(3.0f, radius / 33.0714286f);
+    }
+    const float next = std::clamp(value, 1.0f, maxRange);
     if (anchorX < 0.0f || anchorY < 0.0f) {
         anchorX = radarRect.cx();
         anchorY = radarRect.cy();
@@ -3795,11 +3803,14 @@ void App::wheel(float delta, float x, float y) {
         else if (page == 7) scrollUpdates = std::max(0.0f, scrollUpdates + amount);
         invalidate();
     } else if (radarRect.contains(x, y)) {
-        // Accumulate high-resolution trackpad deltas so a small gesture is not
-        // rounded away, then ease the range to the accumulated target.
+        // The website applies a fixed 10% step per notch (main.js wheel:
+        // 1 - zoomIntensity for wheel-up, 1 + zoomIntensity for wheel-down).
+        // The native scope used a flat 2 NM step, so one notch moved the view
+        // by a different amount at every range and never felt like the browser.
         wheelAccum += delta / 120.0f;
         if (std::fabs(wheelAccum) >= 0.10f) {
-            zoomTo(targetRange - wheelAccum * 2.0f, x, y);
+            const float factor = wheelAccum > 0.0f ? 0.9f : 1.1f;
+            zoomTo(targetRange * factor, x, y);
             wheelAccum = 0.0f;
         }
     }

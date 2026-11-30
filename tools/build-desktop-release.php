@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.4.5';
+$version = $argv[1] ?? '8.4.6';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -73,10 +73,11 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
+        'Mouse-wheel range now behaves like the website: one notch is a 10% step anchored at the cursor, the closest view is a one-NM window and the widest is the fitted whole map, instead of a flat 2 NM step between 3 and 60 NM.',
         'The scope search box now accepts an airport code or name as well as a callsign: typing IBTH, Barthelemy, Perth or Rockford selects that field instead of answering "No aircraft match".',
         'A focused text field shows a visible blinking caret, so a click into the search box, chat, planner or notepad is obvious. The caret used to be a hairline that never blinked and disappeared into the text.',
         'The retired minimum-altitude sector data is gone from the client, not only from the drawing code: no sector polygons, no labels and no unused table ship in the executable.',
-        'The version is 8.4.5. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
+        'The version is 8.4.6. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
     ],
     'files' => $entries,
 ];
