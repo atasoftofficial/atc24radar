@@ -37,7 +37,7 @@ require_once __DIR__ . '/client-ip.php';
 // the version is also the key for ban state. A deploy that changes the engine
 // starts with clean counters and cannot inherit a stale ban written by an
 // older engine - which is what kept a rate-limited radar showing STALE.
-const ATASOFT_WAF_VERSION = '1.0.5';
+const ATASOFT_WAF_VERSION = '1.0.6';
 
 function atasoft_waf_env(string $name, ?string $default = null): ?string
 {
@@ -601,6 +601,17 @@ function atasoft_waf_inspect(array $r): array
     }
 
     foreach (['get', 'post'] as $bag) {
+        // /admin.php is the staff console. Its forms carry prose the operator
+        // writes by hand (status notices, announcements), and that prose
+        // legitimately contains angle brackets, quotes and SQL-looking words.
+        // The page is already behind the admin session and a CSRF token, so
+        // the generic injection signatures only produced false blocks here:
+        // a saved notice was refused with the firewall page even though the
+        // operator was signed in. The query string is still scanned, and every
+        // other POST keeps the full signature pass.
+        if ($bag === 'post' && preg_match('#^/admin(?:\.php)?$#i', $path) === 1) {
+            continue;
+        }
         $reasons = atasoft_waf_scan_tree($r[$bag] ?? []);
         if ($reasons !== []) {
             return $block($reasons[0]);
