@@ -355,7 +355,15 @@ void drawApproachAids(App& app, Ui& ui, const Projection& p) {
         }
     }
     if (selection.empty() && !app.approachRunway.empty()) selection.push_back(app.approachRunway);
-    if (selection.empty() && runways->count > 0) selection.push_back(runways->runways[0]);
+    // No APP SEL tick and no ATIS arrival runway: the website still shows an
+    // approach line for the field, so draw every published runway instead of
+    // the primary one alone. That is why the native ARR/DEP aids looked
+    // missing next to the browser, which always had a line on screen.
+    if (selection.empty()) {
+        for (int i = 0; i < runways->count; ++i) {
+            if (runways->runways[i] && *runways->runways[i]) selection.push_back(runways->runways[i]);
+        }
+    }
     if (selection.empty()) return;
 
     const Color aid = Color(0.2f, 1.0f, 0.6f);
