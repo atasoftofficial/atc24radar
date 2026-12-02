@@ -1353,10 +1353,16 @@ export function acknowledgeGoAround(id) {
     if (!dest) return null;
 
     const atis = atisByAirport.get(dest);
-    const candidates = (route.runwayInfo && Array.isArray(route.runwayInfo.candidates) && route.runwayInfo.candidates.length)
-        ? route.runwayInfo.candidates.slice()
-        : ((atis && atis.arr && atis.arr.length)
-            ? atis.arr.slice()
+    // The alternate the controller is given must be a runway the field
+    // publishes for arrivals. The route's candidates can still be the old
+    // all-runway list when the plan was made before the report arrived, so a
+    // published ATIS always wins here: no go-around may send the flight to a
+    // runway the ATIS never offered.
+    const atisArrival = atis && Array.isArray(atis.arr) ? atis.arr.slice() : [];
+    const candidates = atisArrival.length
+        ? atisArrival
+        : ((route.runwayInfo && Array.isArray(route.runwayInfo.candidates) && route.runwayInfo.candidates.length)
+            ? route.runwayInfo.candidates.slice()
             : ((airportInfo[dest] && airportInfo[dest].runways) || []).slice());
     const current = (route.runwayInfo && route.runwayInfo.name) || null;
     const alternate = candidates.find(rwy => rwy !== current) || null;
