@@ -383,9 +383,13 @@ struct App {
     // native board used to fetch only when the airport or type changed.
     DWORD boardRequestedAt = 0;
     std::string approachRunway;
-    std::vector<std::string> approachRunways; // every runway ticked in APP SEL
-    // The website lets a manual runway tick outrank Follow ATIS; with one
-    // selected runway in the native selector the equivalent is this latch.
+    std::vector<std::string> approachRunways; // every runway drawn: auto (ATIS) + manual
+    // Follow ATIS owns the automatic half and a manual APP SEL tick owns the
+    // rest, exactly like the website's runwayAidsAuto / runwayAidsManual sets.
+    // The old single latch froze the whole selection after one click, so a new
+    // ATIS stopped moving the ILS cones.
+    std::vector<std::string> approachRunwaysAuto;
+    std::vector<std::string> approachRunwaysManual;
     bool approachRunwayManual = false;
     std::unordered_map<std::string, AircraftGlide> aircraftGlides;
     std::shared_ptr<Snapshot> renderSnapshot;
@@ -422,6 +426,9 @@ struct App {
     std::unordered_map<std::string, RouteCursor> routeCursors;
     std::unordered_map<std::string, std::vector<int>> routeFixCache;
     std::unordered_map<std::string, std::string> atisSeen;
+    // letter + full report text, so an edited ATIS is applied even when the
+    // information letter did not move (the website does the same on every poll).
+    std::unordered_map<std::string, std::string> atisAppliedSignature;
     std::unordered_map<std::string, bool> airspaceInside;
     std::vector<std::pair<float, float>> airspaceOutline;
     std::string airspaceOutlineKey;
@@ -562,6 +569,9 @@ struct App {
     void pushToast(const std::string& title, const std::string& text, int tone = 0);
     void alertTone(int kind);
     void refreshAirspaceZone();
+    // ATIS-published arrival runways for one field (empty when no report).
+    std::vector<std::string> atisArrivalRunways(const Snapshot& snap, const std::string& field) const;
+    void refreshApproachRunways();
     void checkLiveNotifications(const Snapshot& snap);
     void checkSurfaceAlerts(const Snapshot& snap);
     void checkApproachAlerts(const Snapshot& snap);

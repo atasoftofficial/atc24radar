@@ -2071,6 +2071,41 @@ void App::checkSurfaceAlerts(const Snapshot& snap) {
     if (!snap.aircraft.empty()) surfaceSeeded = true;
 }
 
+// The arrival runways the field actually publishes for arrivals. The briefing
+// card uses this as its only source for alternatives: a runway the report does
+// not name is never offered as one.
+std::vector<std::string> App::atisArrivalRunways(const Snapshot& snap, const std::string& field) const {
+    for (const auto& report : snap.atis) {
+        if (report.airport != field || report.letter.empty()) continue;
+        const std::string raw = atisReportText(report);
+        std::vector<std::string> arrival = atisRunwaysIn(atisRunwaySection(raw, true));
+        if (arrival.empty()) arrival = atisRunwaysIn(atisRunwaySection(raw, false));
+        return arrival;
+    }
+    return {};
+}
+
+// Rebuilds the drawn APP SEL set from its two owners: Follow ATIS and the
+// controller's manual ticks. The website draws the union of runwayAidsAuto and
+// runwayAidsManual; the native selector used to keep one list plus a latch, so
+// one click froze the ILS cones and a later ATIS could not move them.
+void App::refreshApproachRunways() {
+    approachRunways.clear();
+    auto add = [&](const std::vector<std::string>& list) {
+        for (const auto& name : list) {
+            if (name.empty()) continue;
+            if (std::find(approachRunways.begin(), approachRunways.end(), name) == approachRunways.end()) {
+                approachRunways.push_back(name);
+            }
+        }
+    };
+    add(approachRunwaysAuto);
+    add(approachRunwaysManual);
+    if (!approachRunwaysAuto.empty()) approachRunway = approachRunwaysAuto.front();
+    else if (!approachRunwaysManual.empty()) approachRunway = approachRunwaysManual.front();
+    approachRunwayManual = !approachRunwaysManual.empty();
+}
+
 void App::checkLiveNotifications(const Snapshot& snap) {
     if (!snap.signedIn) return;
     // Emergencies are never scoped away: the website shows the red EM card and
@@ -2215,36 +2250,41 @@ void App::checkLiveNotifications(const Snapshot& snap) {
         if (trafficAlertAt.size() > 400) trafficAlertAt.clear();
     }
 
-    // ATIS letter changes, station or network wide. The same pass ports the
-    // browser's Follow ATIS bridge (src/approachAtis.js): the ARR section picks
-    // the runway, and an instrument/visual cue shows or hides the aids. That
-    // runs even with Alert Scope Off - it is a display aid, not an alert.
+    // ATIS changes, station or network wide. The same pass ports the browser's
+    // Follow ATIS bridge (src/approachAtis.js): the ARR section picks the
+    // runway, and an instrument/visual cue shows or hides the aids. That runs
+    // even with Alert Scope Off - it is a display aid, not an alert. The web
+    // applies the bridge on every accepted report, not only on a new letter,
+    // so an edited runway is followed even when the letter did not move.
     for (const auto& report : snap.atis) {
         if (report.airport.empty() || report.letter.empty()) continue;
+        const std::string raw = atisReportText(report);
+        const std::string signature = report.letter + "|" + raw;
         auto seen = atisSeen.find(report.airport);
         const bool firstSighting = seen == atisSeen.end();
         const std::string previousLetter = firstSighting ? std::string() : seen->second;
-        if (!firstSighting && seen->second == report.letter) continue;
-        atisSeen[report.airport] = report.letter;
+        const bool letterChanged = firstSighting || previousLetter != report.letter;
+        const bool contentChanged = atisAppliedSignature[report.airport] != signature;
+        if (!letterChanged && !contentChanged) continue;
+        if (letterChanged) atisSeen[report.airport] = report.letter;
+        atisAppliedSignature[report.airport] = signature;
 
         if (followAtis && report.airport == airport) {
-            const std::string raw = atisReportText(report);
             std::vector<std::string> arrival = atisRunwaysIn(atisRunwaySection(raw, true));
             if (arrival.empty()) arrival = atisRunwaysIn(atisRunwaySection(raw, false));
-            if (!approachRunwayManual && !arrival.empty()) {
-                // Follow ATIS for the whole ARR section, like the website:
-                // every arrival runway gets its own centreline and ILS cone,
-                // not just the first one. A manual APP SEL tick still wins.
-                approachRunway = arrival.front();
-                approachRunways = arrival;
-            }
+            // Follow ATIS owns the automatic runways only. Rebuilding the union
+            // here is why a manual APP SEL tick no longer stops the ILS cones
+            // from following a new report: the native app used to skip this
+            // whole block once approachRunwayManual was latched.
+            approachRunwaysAuto = arrival;
+            refreshApproachRunways();
             const int cue = atisApproachCue(raw);
             if (cue == 1) atisApproachAllowed = true;
             else if (cue == 2) atisApproachAllowed = false;
             else if (!arrival.empty()) atisApproachAllowed = true;
         }
 
-        if (firstSighting) continue;
+        if (firstSighting || !letterChanged) continue;
         if (alertScope == 2) continue;
         if (alertScope == 0 && report.airport != airport) continue;
         if (scopeToasts || atisChime) {
@@ -2684,8 +2724,11 @@ void App::handleAction(const std::string& id) {
         selected.clear();
         approachRunway.clear();
         approachRunways.clear();
+        approachRunwaysAuto.clear();
+        approachRunwaysManual.clear();
         approachRunwayManual = false;
         atisSeen.clear();
+        atisAppliedSignature.clear();
         atisDepRunways.clear();
         atisArrRunways.clear();
         atisGeneratedAirport.clear();
@@ -2702,8 +2745,11 @@ void App::handleAction(const std::string& id) {
             selected.clear();
             approachRunway.clear();
             approachRunways.clear();
+            approachRunwaysAuto.clear();
+            approachRunwaysManual.clear();
             approachRunwayManual = false;
             atisSeen.clear();
+            atisAppliedSignature.clear();
             atisDepRunways.clear();
             atisArrRunways.clear();
             atisGeneratedAirport.clear();
@@ -3138,7 +3184,8 @@ void App::handleAction(const std::string& id) {
             fixFontTenths = 96; fixSizePercent = 72; airspaceBounds = true; showGroundChart = true; speedVectors = true;
             vectorMinutes = 1; windArrow = true; trailMode = 2; trailSelectedOnly = true;
             approachLines = true; ilsCones = true; followAtis = true;
-            approachRunwayManual = false; atisApproachAllowed = true; approachRunways.clear();
+            approachRunwayManual = false; atisApproachAllowed = true;
+            approachRunways.clear(); approachRunwaysAuto.clear(); approachRunwaysManual.clear();
             // The website's Suggested values (src/main.js applySuggestedSettings):
             // Voice Alerts off, robotic master on, My Position CTR, ATIS/claim
             // 70%, queue 76%, the rest 20% (emergency 50%), traffic voice off.
@@ -3375,16 +3422,14 @@ void App::handleAction(const std::string& id) {
         const std::string runway = id.substr(9);
         // APP SEL is a set, not a radio button: tick as many runways as the
         // field has and every one of them draws its own centreline and cone.
-        auto ticked = std::find(approachRunways.begin(), approachRunways.end(), runway);
-        if (ticked != approachRunways.end()) {
-            if (approachRunways.size() > 1) approachRunways.erase(ticked);
-        } else {
-            approachRunways.push_back(runway);
-        }
-        approachRunway = approachRunways.empty() ? runway : approachRunways.front();
-        // A manual selection outranks Follow ATIS until the field changes,
-        // exactly like the website's manual runway-aid set.
-        approachRunwayManual = true;
+        // Manual ticks live in their own set, so a later ATIS replaces only
+        // the automatic half instead of being ignored (the website keeps
+        // runwayAidsManual and runwayAidsAuto separately for the same reason).
+        auto ticked = std::find(approachRunwaysManual.begin(), approachRunwaysManual.end(), runway);
+        if (ticked != approachRunwaysManual.end()) approachRunwaysManual.erase(ticked);
+        else approachRunwaysManual.push_back(runway);
+        refreshApproachRunways();
+        if (approachRunway.empty()) approachRunway = runway;
         invalidate();
         return;
     }

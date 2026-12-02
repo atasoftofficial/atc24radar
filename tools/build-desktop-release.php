@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.4.9';
+$version = $argv[1] ?? '8.5.0';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -73,6 +73,9 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
+        'The Tokyo and Barthelemy sector lines are back on the chart. The earlier Skopelos merge deleted more of the drawing than the divider it was meant to remove, and the native map had also dropped the north-south Barthelemy edge and the eastern Tokyo border; both clients now draw the same restored boundaries.',
+        'The arrival briefing lists only the arrival runways the field\'s ATIS actually publishes. A field with no published report now reads NONE instead of naming every runway of the airfield as an "alternative".',
+        'Follow ATIS now moves the ILS cones on every ATIS change, including an edited report with the same information letter, and a manual APP SEL tick no longer freezes the automatic selection: the native client keeps the website\'s separate manual and automatic runway sets.',
         'Approach lines no longer disappear when no APP SEL runway is ticked and the ATIS has not published an arrival runway: every published runway of the field gets its 15 NM centreline, localizer cone and NM ticks, as on the website.',
         'Chat polls both scopes every second instead of every two, so a delivered message appears within one beat and the unread badge is never a beat behind.',
         'The mouse wheel scrolls the Settings overlay wherever it is open, like the website\'s own overlay body, instead of only inside the exact panel box.',
@@ -81,7 +84,7 @@ $manifest = [
         'The scope search box now accepts an airport code or name as well as a callsign: typing IBTH, Barthelemy, Perth or Rockford selects that field instead of answering "No aircraft match".',
         'A focused text field shows a visible blinking caret, so a click into the search box, chat, planner or notepad is obvious. The caret used to be a hairline that never blinked and disappeared into the text.',
         'The retired minimum-altitude sector data is gone from the client, not only from the drawing code: no sector polygons, no labels and no unused table ship in the executable.',
-        'The version is 8.4.9. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
+        'The version is 8.5.0. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
     ],
     'files' => $entries,
 ];

@@ -1405,6 +1405,7 @@ export function getArrivalBriefing(id) {
 
     const atis = atisByAirport.get(dest);
     const atisCandidates = atis && atis.arr.length ? atis.arr.slice() : [];
+    const atisArrival = atisCandidates.map(rwy => String(rwy || '').trim()).filter(Boolean);
     const routeCandidates = route && route.runwayInfo && Array.isArray(route.runwayInfo.candidates)
         ? route.runwayInfo.candidates.slice()
         : [];
@@ -1425,10 +1426,18 @@ export function getArrivalBriefing(id) {
             : 'estimated from the airport runway list');
     }
 
-    let alternates = candidates.filter(rwy => rwy !== runway);
-    if (!alternates.length && route && route.runwayInfo && Array.isArray(route.runwayInfo.alternates)) {
-        alternates = route.runwayInfo.alternates.map(alt => alt.rwy).filter(Boolean);
+    // ATIS is the authority for this card. A route planned before the report
+    // arrived can still name a runway the field no longer publishes for
+    // arrivals, and the old ALTERNATIVE row listed every other runway of the
+    // field ("09 / 27") even when no ATIS existed at all. The card now names
+    // only published ATIS arrival runways; with no report the row is "None",
+    // never an invented alternative.
+    if (atisArrival.length && (!runway || !atisArrival.includes(runway))) {
+        runway = atisArrival[0];
+        source = 'ATIS' + (atis && atis.letter ? ' ' + atis.letter : '') + ' published';
     }
+
+    let alternates = atisArrival.filter(rwy => rwy !== runway);
 
     let arrivals = 0;
     let departures = 0;

@@ -1633,8 +1633,18 @@ void App::drawAircraftPanel(Rect rect, const Aircraft& ac) {
     if (arrivalRunways && arrivalRunways->count > 0) {
         const AirportPoint* arrivalField = findAirport(arrival);
         const AirportWind fieldWind = airportWind(*snap, arrivalField);
+        // The only runways the briefing may name as alternatives are the ones
+        // the arrival field's ATIS publishes for arrivals. The old card listed
+        // every runway of the field, so an aircraft at a field with no report
+        // still read "ALTERNATIVE RUNWAYS 09/27" - an alternative nobody had
+        // published. With no report the row is NONE.
+        const std::vector<std::string> atisArrival = atisArrivalRunways(*snap, arrival);
         std::string runway;
         if (!approachRunway.empty() && (arrival == airport || ac.arr == airport)) runway = approachRunway;
+        if (!atisArrival.empty() &&
+            (runway.empty() || std::find(atisArrival.begin(), atisArrival.end(), runway) == atisArrival.end())) {
+            runway = atisArrival.front();
+        }
         if (runway.empty()) {
             float best = -1e9f;
             for (int i = 0; i < arrivalRunways->count; ++i) {
@@ -1650,9 +1660,8 @@ void App::drawAircraftPanel(Rect rect, const Aircraft& ac) {
             }
         }
         std::string alternates;
-        for (int i = 0; i < arrivalRunways->count; ++i) {
-            const char* candidate = arrivalRunways->runways[i];
-            if (!candidate || runway == candidate) continue;
+        for (const auto& candidate : atisArrival) {
+            if (candidate.empty() || runway == candidate) continue;
             if (!alternates.empty()) alternates += "  ";
             alternates += candidate;
         }
