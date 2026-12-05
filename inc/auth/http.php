@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../error-log.php';
 require_once __DIR__ . '/../client-ip.php';
+require_once __DIR__ . '/../crypto.php';
 
 /** ATASOFT ATC24 Radar - HTTP, JSON, rate limiting and origin helpers. */
 
@@ -89,12 +90,12 @@ function atasoft_auth_ip_hash(): string
     if ($ip === '') {
         $ip = trim((string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
     }
-    return hash('sha256', $config['ip_pepper'] . '|' . $ip);
+    return atasoft_crypto_hash_hex($config['ip_pepper'] . '|' . $ip);
 }
 
 function atasoft_auth_ua_hash(): string
 {
-    return hash('sha256', substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 400));
+    return atasoft_crypto_hash_hex(substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 400));
 }
 
 /**

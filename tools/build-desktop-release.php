@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.5.0';
+$version = $argv[1] ?? '8.6.0';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -73,6 +73,9 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
+        'The Windows update manifest is now signed with Ed25519. The installer and the background updater verify that signature with a public key compiled into the executable before they read a single file entry, so a compromised download host can no longer pair a malicious EXE with a matching SHA-256. The per-file SHA-256 check stays as a second, independent gate.',
+        'The admin password is stored as an Argon2id digest instead of an unsalted SHA-256 hash. An existing SHA-256 credential is still accepted once, then the panel asks the operator to run the new hash tool; no deployment is locked out by the upgrade.',
+        'Hashing, keyed hashing, token generation and password storage now go through one crypto-agility profile, and the desktop verifier keeps a pinned key table so a release key can be rotated without stranding installed clients.',
         'The Tokyo and Barthelemy sector lines are back on the chart. The earlier Skopelos merge deleted more of the drawing than the divider it was meant to remove, and the native map had also dropped the north-south Barthelemy edge and the eastern Tokyo border; both clients now draw the same restored boundaries.',
         'The arrival briefing lists only the arrival runways the field\'s ATIS actually publishes. A field with no published report now reads NONE instead of naming every runway of the airfield as an "alternative".',
         'Follow ATIS now moves the ILS cones on every ATIS change, including an edited report with the same information letter, and a manual APP SEL tick no longer freezes the automatic selection: the native client keeps the website\'s separate manual and automatic runway sets.',
@@ -84,7 +87,7 @@ $manifest = [
         'The scope search box now accepts an airport code or name as well as a callsign: typing IBTH, Barthelemy, Perth or Rockford selects that field instead of answering "No aircraft match".',
         'A focused text field shows a visible blinking caret, so a click into the search box, chat, planner or notepad is obvious. The caret used to be a hairline that never blinked and disappeared into the text.',
         'The retired minimum-altitude sector data is gone from the client, not only from the drawing code: no sector polygons, no labels and no unused table ship in the executable.',
-        'The version is 8.5.0. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
+        'The version is 8.6.0. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
     ],
     'files' => $entries,
 ];
@@ -95,5 +98,31 @@ if (file_put_contents($dest . '/manifest.json', $json) === false) {
     exit(1);
 }
 
-printf("Packaged %s (%d files, %.1f MB)\n", $version, count($entries),
-    array_sum(array_column($entries, 'size')) / 1048576);
+// Sign the manifest before it can be served. A release without a signature is
+// rejected by the installer and updater, so a missing key aborts packaging
+// instead of producing a build that every current client would refuse.
+$keyPath = getenv('ATC24_RELEASE_KEY') ?: $root . '/.keys/release-ed25519.pem';
+$keyId = getenv('ATC24_RELEASE_KEY_ID') ?: 'atc24-2026-01';
+if (!is_file($keyPath)) {
+    fwrite(STDERR, "Release signing key not found: $keyPath\n"
+        . "Generate one with: node tools/ed25519-keygen.mjs\n");
+    exit(1);
+}
+putenv('ATC24_RELEASE_KEY_ID=' . $keyId);
+$signer = 'node ' . escapeshellarg($root . '/tools/sign-desktop-release.mjs') . ' '
+    . escapeshellarg($dest . '/manifest.json') . ' ' . escapeshellarg($keyPath);
+$signOutput = [];
+$signCode = 0;
+exec($signer, $signOutput, $signCode);
+if ($signCode !== 0) {
+    fwrite(STDERR, "Manifest signing failed\n");
+    exit(1);
+}
+$signed = json_decode((string) file_get_contents($dest . '/manifest.json'), true);
+if (!is_array($signed['signature'] ?? null) || ($signed['signature']['alg'] ?? '') !== 'ed25519') {
+    fwrite(STDERR, "Signed manifest has no Ed25519 signature\n");
+    exit(1);
+}
+
+printf("Packaged %s (%d files, %.1f MB), signed with %s\n", $version, count($entries),
+    array_sum(array_column($entries, 'size')) / 1048576, $keyId);

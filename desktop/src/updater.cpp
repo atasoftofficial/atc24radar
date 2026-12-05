@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "manifest_verify.h"
 
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -97,6 +98,12 @@ std::string jsonString(const std::string& value) {
         }
     }
     return out + "\"";
+}
+
+std::string signatureJson(const J& signature) {
+    return "{\"alg\": " + jsonString(signature["alg"].str())
+        + ", \"key_id\": " + jsonString(signature["key_id"].str())
+        + ", \"value\": " + jsonString(signature["value"].str()) + "}";
 }
 
 std::string readLocalJson(const std::wstring& path, std::string& raw) {
@@ -338,6 +345,11 @@ struct Updater {
             fail("The update server returned an invalid manifest.");
             return;
         }
+        std::string signatureError;
+        if (!verifyManifestSignature(root, &signatureError)) {
+            fail(signatureError.empty() ? "The update manifest signature is invalid." : signatureError);
+            return;
+        }
         Update next;
         next.version = root["version"].str();
         for (const auto& note : root["notes"].items) {
@@ -477,14 +489,20 @@ struct Updater {
         }
         J data = J::parse(raw);
         if (data["version"].str() != version) return false;
+        std::string signatureError;
+        if (!verifyManifestSignature(data, &signatureError)) {
+            debugLog("updater: " + signatureError);
+            return false;
+        }
         struct Staged { std::wstring from; std::wstring to; };
         std::vector<Staged> files;
         for (const auto& file : data["files"].items) {
             std::string path = file["path"].str();
             std::string sha = lower(file["sha256"].str());
-            if (!safeFilename(path) || sha.size() != 64) return false;
+            uint64_t size = (uint64_t)file["size"].num(0);
+            if (!safeFilename(path) || sha.size() != 64 || size == 0) return false;
             std::wstring from = joinPath(staging, utf8ToWide(path));
-            if (!fileExists(from) || lower(sha256FileHex(from)) != sha) return false;
+            if (!fileExists(from) || fileSize(from) != size || lower(sha256FileHex(from)) != sha) return false;
             files.push_back({from, joinPath(appDir(), utf8ToWide(path))});
         }
         if (files.empty()) return false;
@@ -868,6 +886,11 @@ int downloadOnlyImpl() {
     bool parsed = false;
     J root = J::parse(response.body, &parsed);
     if (!parsed || !root["ok"].flag()) return 1;
+    std::string signatureError;
+    if (!verifyManifestSignature(root, &signatureError)) {
+        debugLog("updater: " + signatureError);
+        return 1;
+    }
     if (!root["update_available"].flag()) return 0;
     const std::string version = root["version"].str();
     if (version.empty() || version == wideToUtf8(currentVersionFromManifest(meta))) return 0;
@@ -900,10 +923,16 @@ int downloadOnlyImpl() {
     }
     std::string json = "{\n";
     json += "  \"version\": " + jsonString(version) + ",\n";
+    json += "  \"channel\": " + jsonString(root["channel"].str("stable")) + ",\n";
+    json += "  \"released_at\": " + jsonString(root["released_at"].str()) + ",\n";
+    json += "  \"minimum_version\": " + jsonString(root["minimum_version"].str("8.0.0")) + ",\n";
+    json += "  \"mandatory\": " + std::string(root["mandatory"].flag() ? "true" : "false") + ",\n";
+    json += "  \"signature\": " + signatureJson(root["signature"]) + ",\n";
     json += "  \"downloaded_at\": " + std::to_string((long long)time(nullptr)) + ",\n";
     json += "  \"files\": [\n";
     for (size_t i = 0; i < changed.size(); ++i) {
-        json += "    {\"path\": " + jsonString(changed[i].path) + ", \"sha256\": " +
+        json += "    {\"path\": " + jsonString(changed[i].path) + ", \"size\": " +
+                std::to_string(changed[i].size) + ", \"sha256\": " +
                 jsonString(changed[i].sha256) + "}";
         if (i + 1 < changed.size()) json += ",";
         json += "\n";
@@ -941,6 +970,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     bool show = false;
     bool downloadOnly = false;
     std::string installVersion;
+    std::string verifyManifestPath;
+    std::string verifyResultPath;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argv) {
@@ -949,6 +980,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             if (arg == L"--background") background = true;
             else if (arg == L"--show") show = true;
             else if (arg == L"--download") downloadOnly = true;
+            else if (arg == L"--verify-manifest") {
+                if (i + 1 < argc) verifyManifestPath = wideToUtf8(argv[++i]);
+            }
+            else if (arg == L"--verify-result") {
+                if (i + 1 < argc) verifyResultPath = wideToUtf8(argv[++i]);
+            }
             else if (arg == L"--install") {
                 if (i + 1 < argc) installVersion = wideToUtf8(argv[++i]);
             }
@@ -971,6 +1008,24 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             }
         }
         LocalFree(argv);
+    }
+
+    if (!verifyManifestPath.empty()) {
+        std::string raw;
+        std::string result;
+        bool ok = readFile(utf8ToWide(verifyManifestPath), raw);
+        if (!ok) {
+            result = "READ_FAILED";
+        } else {
+            J root = J::parse(raw);
+            std::string error;
+            ok = verifyManifestSignature(root, &error);
+            result = ok ? "OK" : (error.empty() ? "INVALID" : error);
+        }
+        if (verifyResultPath.empty()) verifyResultPath = "manifest-verify.txt";
+        writeFileAtomic(utf8ToWide(verifyResultPath), result + "\n");
+        CoUninitialize();
+        return ok ? 0 : 1;
     }
 
     if (downloadOnly) {

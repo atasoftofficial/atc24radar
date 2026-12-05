@@ -19,6 +19,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/version.php';
+require_once __DIR__ . '/crypto.php';
 require_once __DIR__ . '/auth/config.php';
 require_once __DIR__ . '/auth/db.php';
 require_once __DIR__ . '/auth/session.php';
@@ -81,8 +82,15 @@ function atasoft_desktop_versions(): array
 
 function atasoft_desktop_latest_version(): string
 {
-    $versions = atasoft_desktop_versions();
-    return $versions[0] ?? atasoft_version();
+    // A version directory is not a release until its manifest passes the same
+    // checks the update feed serves. A half-uploaded 8.6.0 must not hide the
+    // last complete 8.5.0 release from every installed client.
+    foreach (atasoft_desktop_versions() as $version) {
+        if (atasoft_desktop_manifest($version) !== null) {
+            return $version;
+        }
+    }
+    return atasoft_version();
 }
 
 /**
@@ -105,9 +113,35 @@ function atasoft_desktop_manifest(string $version): ?array
         return null;
     }
 
+    // A signed manifest is the release contract: the signature covers the
+    // version fields and every path/size/SHA-256 entry. A malformed signature,
+    // a missing file or a size that no longer matches the signed value makes
+    // the whole release unservable, so a half-uploaded directory can never be
+    // advertised to a client that will verify it.
+    $signature = null;
+    $signed = false;
+    if (array_key_exists('signature', $data)) {
+        $candidate = $data['signature'];
+        if (!is_array($candidate)
+            || (string) ($candidate['alg'] ?? '') !== 'ed25519'
+            || preg_match('/^[a-f0-9]{128}$/i', (string) ($candidate['value'] ?? '')) !== 1
+            || trim((string) ($candidate['key_id'] ?? '')) === '') {
+            return null;
+        }
+        $signature = [
+            'alg' => 'ed25519',
+            'key_id' => trim((string) $candidate['key_id']),
+            'value' => strtolower((string) $candidate['value']),
+        ];
+        $signed = true;
+    }
+
     $files = [];
     foreach ($data['files'] as $entry) {
         if (!is_array($entry)) {
+            if ($signed) {
+                return null;
+            }
             continue;
         }
         $name = (string) ($entry['path'] ?? '');
@@ -115,22 +149,37 @@ function atasoft_desktop_manifest(string $version): ?array
         // files. The installer writes exactly these names below its app dir.
         if ($name === '' || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._ -]{0,120}$/', $name)
             || str_contains($name, '..')) {
+            if ($signed) {
+                return null;
+            }
             continue;
         }
         $path = $dir . '/' . $name;
         if (!is_file($path)) {
+            if ($signed) {
+                return null;
+            }
             continue;
         }
         $sha = strtolower((string) ($entry['sha256'] ?? ''));
         $size = (int) ($entry['size'] ?? 0);
-        if (!preg_match('/^[a-f0-9]{64}$/', $sha)) {
-            $sha = hash_file('sha256', $path) ?: '';
-        }
-        if ($size <= 0) {
-            $size = (int) filesize($path);
-        }
-        if ($sha === '' || $size <= 0) {
-            continue;
+        if ($signed) {
+            if (preg_match('/^[a-f0-9]{64}$/', $sha) !== 1 || $size <= 0) {
+                return null;
+            }
+            if ((int) filesize($path) !== $size) {
+                return null;
+            }
+        } else {
+            if (!preg_match('/^[a-f0-9]{64}$/', $sha)) {
+                $sha = hash_file('sha256', $path) ?: '';
+            }
+            if ($size <= 0) {
+                $size = (int) filesize($path);
+            }
+            if ($sha === '' || $size <= 0) {
+                continue;
+            }
         }
         $files[] = [
             'path' => $name,
@@ -158,6 +207,7 @@ function atasoft_desktop_manifest(string $version): ?array
         'mandatory' => (bool) ($data['mandatory'] ?? false),
         'notes' => $notes,
         'files' => $files,
+        'signature' => $signature,
         'total_bytes' => array_sum(array_column($files, 'size')),
     ];
 }
@@ -200,6 +250,13 @@ function atasoft_desktop_installer_bootstrap(): array
     return [
         'ok' => $manifest !== null,
         'version' => $version,
+        // These four fields are part of the signed payload. The installer
+        // verifies the same canonical text as the updater, so the bootstrap
+        // response must carry them even though it does not display them.
+        'channel' => (string) ($manifest['channel'] ?? ATASOFT_DESKTOP_CHANNEL),
+        'released_at' => (string) ($manifest['released_at'] ?? ''),
+        'minimum_version' => (string) ($manifest['minimum_version'] ?? '8.0.0'),
+        'mandatory' => (bool) ($manifest['mandatory'] ?? false),
         'generated_at' => gmdate('c'),
         'installer' => [
             'product' => 'ATC24 Radar',
@@ -217,6 +274,7 @@ function atasoft_desktop_installer_bootstrap(): array
             'theme' => atasoft_desktop_installer_theme(),
         ],
         'files' => $files,
+        'signature' => $manifest['signature'] ?? null,
         'total_bytes' => array_sum(array_column($files, 'size')),
         'notes' => $manifest['notes'] ?? [],
     ];
@@ -397,7 +455,7 @@ function atasoft_desktop_start(string $challenge, string $state, string $device)
         (state_hash, challenge, device, created_at, expires_at, ip_hash)
         VALUES (?, ?, ?, ?, ?, ?)');
     $stmt->execute([
-        hash('sha256', $state),
+        atasoft_crypto_hash_hex($state),
         $challenge,
         atasoft_desktop_device_name($device),
         $now,
@@ -418,7 +476,7 @@ function atasoft_desktop_pair_for_page(string $state): ?array
     }
     atasoft_desktop_migrate();
     $stmt = atasoft_auth_db()->prepare('SELECT * FROM desktop_auth WHERE state_hash = ? LIMIT 1');
-    $stmt->execute([hash('sha256', $state)]);
+    $stmt->execute([atasoft_crypto_hash_hex($state)]);
     $row = $stmt->fetch();
     if (!is_array($row) || (int) $row['expires_at'] < time() || (int) $row['consumed_at'] > 0) {
         return null;
@@ -435,12 +493,12 @@ function atasoft_desktop_authorize(int $userId, string $state): ?string
     if ($row === null || (int) $row['authorized_at'] > 0) {
         return null;
     }
-    $code = bin2hex(random_bytes(32));
+    $code = atasoft_crypto_token(32);
     $now = time();
     $stmt = atasoft_auth_db()->prepare('UPDATE desktop_auth
         SET user_id = ?, code_hash = ?, authorized_at = ?, expires_at = ?
         WHERE id = ? AND consumed_at = 0');
-    $stmt->execute([$userId, hash('sha256', $code), $now, $now + ATASOFT_DESKTOP_CODE_TTL, (int) $row['id']]);
+    $stmt->execute([$userId, atasoft_crypto_hash_hex($code), $now, $now + ATASOFT_DESKTOP_CODE_TTL, (int) $row['id']]);
     if ($stmt->rowCount() !== 1) {
         return null;
     }
@@ -454,9 +512,9 @@ function atasoft_desktop_poll(string $state, string $verifier): ?array
     }
     atasoft_desktop_migrate();
     $stmt = atasoft_auth_db()->prepare('SELECT * FROM desktop_auth WHERE state_hash = ? LIMIT 1');
-    $stmt->execute([hash('sha256', $state)]);
+    $stmt->execute([atasoft_crypto_hash_hex($state)]);
     $row = $stmt->fetch();
-    if (!is_array($row) || !hash_equals((string) $row['challenge'], hash('sha256', $verifier))) {
+    if (!is_array($row) || !hash_equals((string) $row['challenge'], atasoft_crypto_hash_hex($verifier))) {
         return null;
     }
     if ((int) $row['consumed_at'] > 0) {
@@ -473,10 +531,10 @@ function atasoft_desktop_poll(string $state, string $verifier): ?array
     // code so a blocked custom protocol can never strand the controller. Rotate
     // it on every poll: if the previous response was lost in transit, or the
     // exchange request failed, the app's next poll still receives a usable one.
-    $pollCode = bin2hex(random_bytes(32));
+    $pollCode = atasoft_crypto_token(32);
     $stmt = atasoft_auth_db()->prepare('UPDATE desktop_auth
         SET poll_code_hash = ?, delivered_at = ? WHERE id = ? AND consumed_at = 0');
-    $stmt->execute([hash('sha256', $pollCode), time(), (int) $row['id']]);
+    $stmt->execute([atasoft_crypto_hash_hex($pollCode), time(), (int) $row['id']]);
     return ['status' => 'ready', 'code' => $pollCode];
 }
 
@@ -492,7 +550,7 @@ function atasoft_desktop_exchange(string $code, string $verifier, string $appVer
     }
     atasoft_desktop_migrate();
     $pdo = atasoft_auth_db();
-    $codeHash = hash('sha256', $code);
+    $codeHash = atasoft_crypto_hash_hex($code);
     $stmt = $pdo->prepare('SELECT * FROM desktop_auth WHERE code_hash = ? OR poll_code_hash = ? LIMIT 1');
     $stmt->execute([$codeHash, $codeHash]);
     $row = $stmt->fetch();
@@ -503,7 +561,7 @@ function atasoft_desktop_exchange(string $code, string $verifier, string $appVer
         || (int) $row['authorized_at'] <= 0) {
         return null;
     }
-    if (!hash_equals((string) $row['challenge'], hash('sha256', $verifier))) {
+    if (!hash_equals((string) $row['challenge'], atasoft_crypto_hash_hex($verifier))) {
         return null;
     }
     $consumed = $pdo->prepare('UPDATE desktop_auth SET consumed_at = ? WHERE id = ? AND consumed_at = 0');

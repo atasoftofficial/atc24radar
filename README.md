@@ -594,8 +594,8 @@ To exercise the admin panel locally, create the credentials file first (a fresh
 clone refuses every sign-in on purpose):
 
 ```bash
-cp inc/admin-credentials.example.php inc/admin-credentials.php
-php -r "echo hash('sha256', 'local-password'), PHP_EOL;"   # paste into password_hash
+php tools/hash-admin-password.php --write
+# reads the password from standard input; stores Argon2id (or bcrypt)
 ```
 
 See [`DEPLOYMENT.md`](./DEPLOYMENT.md) for the shared-hosting production setup

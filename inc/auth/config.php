@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../crypto.php';
+
 /**
  * ATASOFT ATC24 Radar - runtime configuration for the sign-in layer.
  *
@@ -265,6 +267,14 @@ function atasoft_auth_config(bool $reload = false): array
         if (is_array($loaded)) {
             $fromFile = $loaded;
         }
+        // A shared host can leave the credential file readable by every local
+        // account. Log it once per request; the value is never printed.
+        if (DIRECTORY_SEPARATOR === '/') {
+            $permissions = @fileperms($secretsFile);
+            if (is_int($permissions) && ($permissions & 0004) !== 0) {
+                error_log('ATASOFT security: secrets file is world-readable; chmod 600 ' . $secretsFile);
+            }
+        }
     }
 
     $config = array_merge($defaults, $fromFile);
@@ -362,10 +372,14 @@ function atasoft_auth_config(bool $reload = false): array
         0,
         min(5000, (int) ($config['roblox_allorigins_retry_delay_ms'] ?? 5000))
     );
+    $pepperOverride = trim((string) getenv('ATASOFT_IP_PEPPER'));
+    if ($pepperOverride !== '') {
+        $config['ip_pepper'] = $pepperOverride;
+    }
     if (!$config['ip_pepper']) {
         // Stable per deployment without a separate secret: changing the client
         // secret rotates the pseudonym, which is the desired outcome anyway.
-        $config['ip_pepper'] = hash('sha256', 'atasoft|' . $config['app_origin'] . '|' . $config['discord_client_secret']);
+        $config['ip_pepper'] = atasoft_crypto_hash_hex('atasoft|' . $config['app_origin'] . '|' . $config['discord_client_secret']);
     }
 
     $config['session_days'] = max(1, min(30, (int) $config['session_days']));

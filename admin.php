@@ -10,6 +10,7 @@ require_once __DIR__ . '/inc/admin-sessions.php';
 require_once __DIR__ . '/inc/maintenance.php';
 require_once __DIR__ . '/inc/status.php';
 require_once __DIR__ . '/inc/updates.php';
+require_once __DIR__ . '/inc/admin-auth.php';
 // The public API's application lifecycle lives here, so the operator approves,
 // bans and rate-limits domains from this panel instead of a second admin app.
 require_once __DIR__ . '/api/config/bootstrap.php';
@@ -21,14 +22,14 @@ require_once __DIR__ . '/api/config/bootstrap.php';
 // touches cache/, and the radar frontend only ever reads that JSON file, so
 // there is nothing here that can affect the live feed, ATIS, or rate limits.
 //
-// The password is a SHA-256 hash, and it is NOT in this file. It is read from
-// inc/admin-credentials.php, which is created on the server and is listed in
-// .gitignore: this repository is public, a running deployment is not, and a
-// published tree must contain no credential that unlocks either.
-// To set or change it:
-//   php -r "echo hash('sha256', 'new-password-here'), PHP_EOL;"
-// then put the 64-character hash in inc/admin-credentials.php
-// (inc/admin-credentials.example.php is the committed template).
+// The password is an Argon2id digest (bcrypt on a PHP build without Argon2),
+// and it is NOT in this file. It is read from inc/admin-credentials.php, which
+// is created on the server and is listed in .gitignore: this repository is
+// public, a running deployment is not, and a published tree must contain no
+// credential that unlocks either. To set or change it:
+//   php tools/hash-admin-password.php --write
+// The retired unsalted SHA-256 format is still verified so an existing server
+// is never locked out, but a successful legacy sign-in asks for the rehash.
 // A missing or malformed file is not a default password: the panel then refuses
 // every login, so forgetting the file locks the page instead of opening it.
 
@@ -50,20 +51,7 @@ session_set_cookie_params([
 ]);
 session_start();
 
-$ADMIN_PASSWORD_HASH = '';
-$credentialsFile = __DIR__ . '/inc/admin-credentials.php';
-if (is_readable($credentialsFile)) {
-    $credentials = require $credentialsFile;
-    if (is_array($credentials) && is_string($credentials['password_hash'] ?? null)) {
-        $ADMIN_PASSWORD_HASH = trim($credentials['password_hash']);
-    }
-}
-
-// True only when a real 64-hex SHA-256 digest is configured.
-function atasoft_admin_configured(): bool {
-    global $ADMIN_PASSWORD_HASH;
-    return preg_match('/^[0-9a-f]{64}$/i', (string) $ADMIN_PASSWORD_HASH) === 1;
-}
+$ADMIN_PASSWORD_HASH = atasoft_admin_password_hash();
 
 const LOGOS_FILE = __DIR__ . '/public/assets/airline-logos.json';
 const AIRCRAFT_IMAGES_FILE = __DIR__ . '/public/assets/aircraft-images.json';
@@ -176,24 +164,34 @@ $latestRelease = atasoft_latest_update();
 $latestReleaseVersion = (string) ($latestRelease['version'] ?? '');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['password']) && !isset($_POST['action'])) {
-    if (!atasoft_admin_configured()) {
+    if (!atasoft_admin_configured((string) $ADMIN_PASSWORD_HASH)) {
         $error = 'This server has no admin password configured yet - see inc/admin-credentials.php.';
     } elseif (!atasoft_auth_rate_limit('admin_login:' . atasoft_auth_ip_hash(), 8, 300)) {
         // ATASOFT security: eight password attempts per address in five
         // minutes. The store is the site's own SQLite limiter.
         usleep(350000);
         $error = 'Too many sign-in attempts. Wait five minutes and try again.';
-    } elseif (hash_equals((string) $ADMIN_PASSWORD_HASH, hash('sha256', (string) $_POST['password']))) {
-        // A successful sign-in always gets a new session id, so an id planted
-        // before sign-in can never become an authenticated session.
-        session_regenerate_id(true);
-        $_SESSION['atasoft_admin'] = true;
-        $_SESSION['atasoft_csrf'] = bin2hex(random_bytes(16));
     } else {
-        // ATASOFT security: a fixed cost per failed attempt, so guessing is
-        // slow even before the counter above is exhausted.
-        usleep(350000);
-        $error = 'Wrong password.';
+        $check = atasoft_admin_verify((string) ($_POST['password'] ?? ''), (string) $ADMIN_PASSWORD_HASH);
+        if ($check['ok']) {
+            // A successful sign-in always gets a new session id, so an id planted
+            // before sign-in can never become an authenticated session.
+            session_regenerate_id(true);
+            $_SESSION['atasoft_admin'] = true;
+            $_SESSION['atasoft_csrf'] = bin2hex(random_bytes(16));
+            if ($check['legacy']) {
+                $adminMessage = 'This password still uses the retired unsalted SHA-256 digest. '
+                    . 'Run "php tools/hash-admin-password.php --write" on the server to store an Argon2id digest.';
+            } elseif ($check['needs_rehash']) {
+                $adminMessage = 'This password digest uses older parameters. '
+                    . 'Run "php tools/hash-admin-password.php --write" to refresh it.';
+            }
+        } else {
+            // ATASOFT security: a fixed cost per failed attempt, so guessing is
+            // slow even before the counter above is exhausted.
+            usleep(350000);
+            $error = 'Wrong password.';
+        }
     }
 }
 
@@ -641,7 +639,7 @@ $sessionOverview = atasoft_is_logged_in()
     <div class="admin-card">
         <h1>ATASOFT ATC24 Radar - Admin sign-in</h1>
         <p class="sub">This panel manages the airline logo links and shows the active Discord session overview. It does not change the live feed, ATIS or rate limits.</p>
-        <?php if (!atasoft_admin_configured()): ?>
+        <?php if (!atasoft_admin_configured((string) $ADMIN_PASSWORD_HASH)): ?>
             <div class="msg err">
                 No admin password is configured on this server. Create
                 <code>inc/admin-credentials.php</code> with

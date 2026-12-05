@@ -4,6 +4,9 @@
   "type": "module",
   "scripts": {
     "verify:traffic-ai": "node tools/verify-traffic-ai.mjs",
-    "verify:radar-theme": "node tools/verify-radar-theme.mjs"
+    "verify:radar-theme": "node tools/verify-radar-theme.mjs",
+    "verify:admin-auth": "node tools/verify-admin-auth.mjs",
+    "verify:release": "node tools/verify-release-signature.mjs",
+    "verify:tls": "node tools/check-tls.mjs"
   }
 }

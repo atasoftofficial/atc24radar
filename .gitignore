@@ -152,3 +152,6 @@ storage/waf/
 
 # SMTP credentials copied from the operator mail.php; never commit.
 inc/secrets/mail.php
+
+# Local Ed25519 release signing key - never published.
+.keys/

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../crypto.php';
+
 /** ATASOFT ATC24 Radar - Discord OAuth 2.0 (identify, email, guilds.join). */
 
 function atasoft_auth_discord_avatar_url(array $discordUser): string
@@ -44,7 +46,7 @@ function atasoft_auth_oauth_state_cookie_name(): string
 function atasoft_auth_oauth_state_cookie_set(string $state): void
 {
     $config = atasoft_auth_config();
-    $value = hash('sha256', $state);
+    $value = atasoft_crypto_hash_hex($state);
     if (!headers_sent()) {
         setcookie(atasoft_auth_oauth_state_cookie_name(), $value, [
             'expires' => time() + 600,
@@ -76,13 +78,13 @@ function atasoft_auth_oauth_state_cookie_matches(string $state): bool
 {
     $cookie = (string) ($_COOKIE[atasoft_auth_oauth_state_cookie_name()] ?? '');
     return preg_match('/^[a-f0-9]{64}$/', $cookie) === 1
-        && hash_equals(hash('sha256', $state), $cookie);
+        && hash_equals(atasoft_crypto_hash_hex($state), $cookie);
 }
 
 function atasoft_auth_discord_state_create(string $nextPath): string
 {
     $config = atasoft_auth_config();
-    $state = bin2hex(random_bytes(32));
+    $state = atasoft_crypto_token(32);
     $now = time();
     $pdo = atasoft_auth_db();
     $pdo->prepare('DELETE FROM oauth_states WHERE expires_at < ?')->execute([$now - 600]);

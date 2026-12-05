@@ -21,4 +21,9 @@ return [
     'bloxlink_api_key' => '',
     'bloxlink_guild_id' => '',
     'session_days' => 15,
+    // Optional private pepper for IP pseudonyms and API rate-limit buckets.
+    // Generate one with: php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+    // Changing it invalidates existing rate-limit buckets and session IP hashes
+    // (sessions survive; only the pseudonym changes).
+    'ip_pepper' => '',
 ];

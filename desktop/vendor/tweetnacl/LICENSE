@@ -1,0 +1,13 @@
+TweetNaCl - a tiny cryptographic library
+
+Copyright: public domain. The TweetNaCl authors (Daniel J. Bernstein,
+Bernard van Gastel, Wesley Janssen, Tanja Lange, Peter Schwabe and Sjaak Smetsers)
+dedicated the reference implementation to the public domain.
+
+Source: https://tweetnacl.cr.yp.to/
+Downloaded: 2026-12-05 (20140427 release)
+
+Only crypto_sign_open(), its SHA-512 helper and the curve arithmetic it needs
+are linked. randombytes() is provided by desktop/src/manifest_verify.cpp with
+the Windows system RNG so the whole module links; it is never called by the
+verifier path.

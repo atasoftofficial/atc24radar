@@ -53,6 +53,7 @@ echo json_encode([
     'minimum_version' => (string) ($manifest['minimum_version'] ?? '8.0.0'),
     'released_at' => (string) ($manifest['released_at'] ?? ''),
     'notes' => $manifest['notes'] ?? [],
+    'signature' => $manifest['signature'] ?? null,
     'files' => $files,
     'total_bytes' => array_sum(array_column($files, 'size')),
     'installer_url' => $origin . '/download/latest-version',

@@ -2,13 +2,15 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../version.php';
+require_once __DIR__ . '/../crypto.php';
 
 /**
  * ATASOFT ATC24 Radar - the 15-day signed-in session.
  *
  * The browser holds one opaque random token in an HttpOnly cookie. The database
- * holds only hash('sha256', token), so a stolen database file cannot be turned
- * into a working cookie. Expiry is fixed at sign-in time (15 days by default):
+ * holds only the configured digest of the token, so a stolen database file
+ * cannot be turned into a working cookie. Expiry is fixed at sign-in time
+ * (15 days by default):
  * extending it silently would defeat the operator's "sign in with Discord every
  * 15 days" rule.
  */
@@ -20,7 +22,7 @@ function atasoft_auth_cookie_name(): string
 
 function atasoft_auth_token_hash(string $raw): string
 {
-    return hash('sha256', $raw);
+    return atasoft_crypto_hash_hex($raw);
 }
 
 function atasoft_auth_is_verified(array $user): bool

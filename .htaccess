@@ -33,6 +33,9 @@ Options -Indexes
     # worker ever starts to run inc/waf.php). Cloudflare repeats the list at
     # the edge; this copy covers a direct origin request.
     RewriteRule ^(wp-admin|wp-login\.php|xmlrpc\.php|phpmyadmin|pma|adminer(?:\.php)?|vendor|composer\.(?:json|lock)|backups?|server-status|server-info|cgi-bin)(/|$) - [F,L,NC]
+    # CLI tools (including the admin credential writer and the release signing
+    # helpers) are for the shell, never for a browser.
+    RewriteRule ^tools(/|$) - [F,L,NC]
 </IfModule>
 
 # Serve everything as UTF-8.
@@ -143,6 +146,9 @@ AddType application/json .json
 # (upload.wikimedia.org) need no entry here: no img-src/default-src is set in
 # this policy, so plain <img> loads are already unrestricted.
 <IfModule mod_headers.c>
+    # The edge already sends this; the origin repeats it so a direct request or
+    # a removed proxy rule cannot downgrade a browser that has seen HTTPS.
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
     Header set Content-Security-Policy "script-src 'self' https://cdn.tailwindcss.com https://static.cloudflareinsights.com 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https://cloudflareinsights.com https://en.wikipedia.org https://ws.awdevsoftware.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;"
 </IfModule>
 

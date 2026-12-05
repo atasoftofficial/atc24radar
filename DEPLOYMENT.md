@@ -303,14 +303,16 @@ in the repository.
 ## 4. Admin panel credentials
 
 Every page already requires Discord. The airline-logo editor at `admin.php` adds
-a second, local password. It has **no built-in password**: it reads a SHA-256
-digest from `inc/admin-credentials.php` and refuses every sign-in if that file is
-missing or unreadable. So a fresh clone is locked, not open.
+a second, local password. It has **no built-in password**: it reads an Argon2id
+digest (bcrypt on a PHP build without Argon2) from
+`inc/admin-credentials.php` and refuses every sign-in if that file is missing or
+unreadable. So a fresh clone is locked, not open. A 64-hex unsalted SHA-256
+digest from an older release is still accepted once; the panel then asks for the
+rehash.
 
 ```bash
-cp inc/admin-credentials.example.php inc/admin-credentials.php
-php -r "echo hash('sha256', 'THE-PASSWORD-YOU-WANT'), PHP_EOL;"
-# paste the 64 hex characters into 'password_hash' in inc/admin-credentials.php
+php tools/hash-admin-password.php --write
+# reads the password from standard input and writes a 0600 credential file
 ```
 
 `inc/admin-credentials.php` is in `.gitignore` and must stay out of the
@@ -410,9 +412,10 @@ error page:
 
 If `data.php`/`atis.php` answer 502 and `cache/` stays empty, the folder is not
 writable by PHP - `chmod 755 cache` and retry. If `admin.php` refuses the
-password you set, the digest in `inc/admin-credentials.php` is not 64 lowercase
-hex characters (check `php -r "echo hash('sha256','x'), PHP_EOL;"` output
-again).
+password you set, regenerate the credential file with
+`php tools/hash-admin-password.php --write`; the reader accepts Argon2id,
+bcrypt and the retired 64-hex SHA-256 format, but not an empty or malformed
+`password_hash`.
 
 The repository's checks run against local fake Discord/Bloxlink/Roblox services
 and a temporary SQLite database; no live API or secret is used:

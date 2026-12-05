@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "manifest_verify.h"
 
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -303,6 +304,12 @@ struct Installer {
             }
             if (!root["ok"].flag()) {
                 fail("network_error", "The Windows build is not published yet.");
+                return;
+            }
+            std::string signatureError;
+            if (!verifyManifestSignature(root, &signatureError)) {
+                fail("network_error", signatureError.empty()
+                    ? "The release manifest signature is invalid." : signatureError);
                 return;
             }
             const J& meta = root["installer"];

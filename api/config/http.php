@@ -5,6 +5,7 @@ declare(strict_types=1);
 // API and the site can never disagree about who the client is behind
 // Cloudflare.
 require_once dirname(__DIR__, 2) . '/inc/client-ip.php';
+require_once dirname(__DIR__, 2) . '/inc/crypto.php';
 
 /**
  * Request identity helpers.
@@ -192,7 +193,19 @@ function atasoft_api_client_ip(): string
 function atasoft_api_ip_hash(): string
 {
     $config = atasoft_api_config();
-    return substr(hash_hmac('sha256', atasoft_api_client_ip(), 'atasoft-api|' . $config['public_origin']), 0, 40);
+    // A keyed hash is only private when the key is private. The public origin
+    // is not a secret, so a deployment that has not set ATASOFT_IP_PEPPER keeps
+    // the old behaviour (the bucket is still useful for rate limiting) while a
+    // configured pepper makes the pseudonym non-enumerable over the IPv4 space.
+    $pepper = trim((string) getenv('ATASOFT_IP_PEPPER'));
+    if ($pepper === '' && function_exists('atasoft_auth_config')) {
+        $authConfig = atasoft_auth_config();
+        $pepper = trim((string) ($authConfig['ip_pepper'] ?? ''));
+    }
+    if ($pepper === '') {
+        $pepper = 'atasoft-api|' . $config['public_origin'];
+    }
+    return substr(atasoft_crypto_hmac_hex(atasoft_api_client_ip(), $pepper), 0, 40);
 }
 
 /** The host that claims to be using the API, lower-case and without a port. */

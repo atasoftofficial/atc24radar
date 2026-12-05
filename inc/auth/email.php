@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../crypto.php';
+
 /**
  * ATASOFT ATC24 Radar - email verification and operational notifications.
  *
@@ -157,7 +159,7 @@ function atasoft_auth_email_issue_otp(array $user, bool $force = false): array
     }
 
     $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-    $hash = password_hash($code, PASSWORD_DEFAULT);
+    $hash = atasoft_crypto_password_hash($code);
     if (!is_string($hash) || $hash === '') {
         return ['ok' => false, 'error' => 'store_failed', 'retry_after' => 0];
     }
@@ -230,7 +232,7 @@ function atasoft_auth_email_verify_otp(array $user, string $code, ?bool $notific
     if ($attempts >= ATASOFT_EMAIL_OTP_MAX_ATTEMPTS) {
         return ['ok' => false, 'error' => 'locked', 'attempts_left' => 0];
     }
-    if (!password_verify($code, $hash)) {
+    if (!atasoft_crypto_password_verify($code, $hash)) {
         $attempts += 1;
         try {
             atasoft_auth_db()->prepare('UPDATE users SET email_otp_attempts = ?, updated_at = ? WHERE id = ?')

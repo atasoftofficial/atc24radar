@@ -39,7 +39,7 @@ if ($Clean) {
 $commonFlags = @(
     '-std=c++20', '-O2', '-DNDEBUG', '-DUNICODE', '-D_UNICODE', '-DWIN32_LEAN_AND_MEAN',
     '-DDISCORD_WINDOWS', '-fno-strict-aliasing', '-Wno-unknown-pragmas',
-    "-I$src", "-I$vendor\include", "-I$vendor\thirdparty\rapidjson"
+    "-I$src", "-I$vendor\include", "-I$vendor\thirdparty\rapidjson", "-I$vendor\tweetnacl"
 )
 $libs = @(
     '-ld2d1', '-ldwrite', '-lwindowscodecs', '-ldwmapi', '-lwinhttp', '-lcrypt32', '-lbcrypt',
@@ -122,9 +122,17 @@ if (-not (Test-Path $logo)) { throw "The brand logo was not found at $logo" }
 if (-not (Test-Path $icon)) {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'make-icon.ps1') | Out-Null
 }
-$baseObjects = @()
+$tweetVendor = Join-Path $root 'vendor\tweetnacl'
+$tweetSrc = Join-Path $tweetVendor 'tweetnacl.c'
+$tweetObj = Join-Path $obj 'tweetnacl.o'
+Write-Host '  CC  tweetnacl'
+& $cxx '-std=c99' '-O2' '-DNDEBUG' "-I$tweetVendor" '-x' 'c' '-c' $tweetSrc '-o' $tweetObj
+if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: tweetnacl.c' }
+
+$baseObjects = @($tweetObj)
 $baseObjects += Compile (Join-Path $src 'common.cpp') 'common'
 $baseObjects += Compile (Join-Path $src 'ui.cpp') 'ui'
+$baseObjects += Compile (Join-Path $src 'manifest_verify.cpp') 'manifest_verify'
 
 if ($Target -eq 'app' -or $Target -eq 'all') {
     $objects = @($baseObjects)
