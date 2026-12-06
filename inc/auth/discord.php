@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../crypto.php';
 
-/** ATASOFT ATC24 Radar - Discord OAuth 2.0 (identify, email, guilds.join). */
+/** ATASOFT ATC24 Radar - Discord OAuth 2.0 (identify, email). */
 
 function atasoft_auth_discord_avatar_url(array $discordUser): string
 {
@@ -148,11 +148,11 @@ function atasoft_auth_discord_authorize_url(string $state): string
         'client_id' => $config['discord_client_id'],
         'response_type' => 'code',
         'redirect_uri' => $config['oauth_redirect_uri'],
-        // guilds.join is the scope that lets the bot add the account to the
-        // ATASOFT server in the same round trip as the sign-in.
-        'scope' => 'guilds.join openid identify email',
+        // No guilds.join: the radar must never add a member to the server or
+        // request a scope that lets a bot do it. Joining is a manual step on
+        // the login page, and Bloxlink remains the access gate.
+        'scope' => 'openid identify email',
         'state' => $state,
-        'prompt' => 'consent',
     ];
     return rtrim((string) $config['discord_oauth_base'], '?')
         . (str_contains((string) $config['discord_oauth_base'], '?') ? '&' : '?')
@@ -262,40 +262,6 @@ function atasoft_auth_discord_me(string $accessToken): array
         'curl_error' => (string) ($response['curl_error'] ?? ''),
         'transport' => (string) ($response['transport'] ?? ''),
     ];
-}
-
-/**
- * PUT /guilds/{guild}/members/{user} - the half of guilds.join Discord will not
- * do from the OAuth token alone: it needs the ATASOFT bot's token, with the bot
- * already in the server. When the operator has not configured that token the
- * sign-in still succeeds; the Bloxlink check remains the authoritative gate and
- * the verify screen asks the user to join manually.
- *
- * @return array{ok:bool, skipped:bool, error:string}
- */
-function atasoft_auth_discord_join(string $discordUserId, string $accessToken): array
-{
-    $config = atasoft_auth_config();
-    if (($config['discord_bot_token'] ?? '') === '') {
-        return ['ok' => false, 'skipped' => true, 'error' => 'bot_token_missing'];
-    }
-    if (!ctype_digit($discordUserId)) {
-        return ['ok' => false, 'skipped' => false, 'error' => 'bad_user'];
-    }
-    if (($config['discord_api_problem'] ?? '') !== '') {
-        return ['ok' => false, 'skipped' => false, 'error' => 'endpoint_invalid'];
-    }
-    $url = rtrim((string) $config['discord_api_base'], '/')
-        . '/guilds/' . rawurlencode((string) $config['discord_guild_id'])
-        . '/members/' . rawurlencode($discordUserId);
-    $response = atasoft_auth_http('PUT', $url, [
-        'Authorization: Bot ' . $config['discord_bot_token'],
-        'Content-Type: application/json',
-    ], json_encode(['access_token' => $accessToken]), 10);
-    if ($response['status'] === 201 || $response['status'] === 204 || $response['status'] === 200) {
-        return ['ok' => true, 'skipped' => false, 'error' => ''];
-    }
-    return ['ok' => false, 'skipped' => false, 'error' => 'join_' . (int) $response['status']];
 }
 
 function atasoft_auth_discord_upsert(array $discordUser): array

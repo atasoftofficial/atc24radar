@@ -282,9 +282,33 @@ if ($method !== 'POST') {
     exit;
 }
 
+// A write has to come from this site's own page or the desktop app. Both send
+// the canonical Origin/Referer, so a cross-site form that reaches here with a
+// borrowed session is refused even before SameSite is considered. Requests
+// without either header (the documented curl/debug path) keep working.
+$originHeader = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
+$refererHeader = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+if (($originHeader !== '' || $refererHeader !== '') && !atasoft_auth_same_origin()) {
+    http_response_code(403);
+    echo json_encode(['error' => 'Cross-origin write refused']);
+    exit;
+}
+
+// One client can amend an aircraft at most once a second on average. The
+// board is a shared file under a write lock, so this also keeps a scripted
+// session from turning operator annotations into a write-flood.
+if (!atasoft_auth_rate_limit('flightboard:' . atasoft_auth_ip_hash(), 60, 60)) {
+    http_response_code(429);
+    echo json_encode(['error' => 'Too many updates. Try again in a minute.']);
+    exit;
+}
+
 // Accept both a JSON body (what the client sends) and a form field, so the
 // endpoint is also usable from curl / a plain <form> while debugging.
-$raw = file_get_contents('php://input');
+$raw = file_get_contents('php://input', false, null, 0, 65537);
+if (!is_string($raw)) {
+    $raw = '';
+}
 if (strlen($raw) > 65536) {
     http_response_code(413);
     echo json_encode(['error' => 'Payload too large']);
@@ -309,6 +333,25 @@ if ($key === null) {
 $by = board_key($payload['by'] ?? '') ?? '';
 
 if ($action === 'delete') {
+    // Deleting a shared record is an amendment like any other: a signed-in
+    // spectator must not be able to erase another controller's work. A missing
+    // record is a no-op and needs no position.
+    $before = board_read();
+    if (!isset($before['flights'][$key])) {
+        echo json_encode(['ok' => true, 'key' => $key, 'deleted' => false]);
+        exit;
+    }
+    $existing = is_array($before['flights'][$key]) ? $before['flights'][$key] : [];
+    $claim = board_claim(
+        $by,
+        strtoupper((string) ($existing['dep'] ?? '')),
+        strtoupper((string) ($existing['arr'] ?? ''))
+    );
+    if (!$claim['held']) {
+        http_response_code(403);
+        echo json_encode(['error' => $claim['why'], 'by' => $by]);
+        exit;
+    }
     $removed = board_update(function (array &$board) use ($key) {
         $existed = isset($board['flights'][$key]);
         unset($board['flights'][$key]);

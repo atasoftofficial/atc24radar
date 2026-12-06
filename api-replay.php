@@ -314,7 +314,10 @@ function atasoft_replay_traffic_row(array $row): array
 if ($method === 'POST') {
     atasoft_auth_require_csrf($auth);
 
-    $raw = (string) file_get_contents('php://input');
+    $raw = (string) file_get_contents('php://input', false, null, 0, 1048577);
+    if (strlen($raw) > 1048576) {
+        atasoft_auth_json_error('payload_too_large', 'Request body is too large.', 413);
+    }
     $payload = $raw !== '' ? json_decode($raw, true) : null;
     if (!is_array($payload) || !isset($payload['samples']) || !is_array($payload['samples'])) {
         atasoft_auth_json_error('invalid_batch', 'Send a samples array.', 422);

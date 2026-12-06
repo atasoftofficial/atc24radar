@@ -15,7 +15,7 @@ declare(strict_types=1);
  * browser. After the controller signs in and explicitly approves the device,
  * the browser is sent back to atc24radar:// with a single-use code. The code is
  * useless without the verifier, which never leaves the app. The app then
- * exchanges code + verifier for an ordinary, revocable 30-day session.
+ * exchanges code + verifier for an ordinary, revocable 15-day session.
  */
 
 require_once __DIR__ . '/version.php';
@@ -29,7 +29,7 @@ const ATASOFT_DESKTOP_PROTOCOL = 'atc24radar';
 const ATASOFT_DESKTOP_CHANNEL = 'stable';
 const ATASOFT_DESKTOP_PAIR_TTL = 600;      // seconds a sign-in link stays valid
 const ATASOFT_DESKTOP_CODE_TTL = 180;      // seconds the one-time code lives
-const ATASOFT_DESKTOP_SESSION_TTL = 2592000; // 30 days
+const ATASOFT_DESKTOP_SESSION_TTL = 1296000; // 15 days
 
 function atasoft_desktop_origin(): string
 {
@@ -307,10 +307,10 @@ function atasoft_desktop_installer_theme(): array
             'window_title' => 'ATC24 Radar Setup',
             'welcome_eyebrow' => 'ATASOFT DESKTOP',
             'welcome_title' => 'ATC24 Radar for Windows',
-            'welcome_body' => 'A native, hardware-accelerated radar scope for PTFS. Live traffic, ATIS, flight board, replay and status in one window - with a split radar and ATIS workspace.',
+            'welcome_body' => 'A native, hardware-accelerated radar scope for PTFS. Live traffic, ATIS, flight board, replay and status in one window - with a split radar and ATIS workspace and an embedded ATC24Browser for YouTube and the open web.',
             'features' => [
-                'Native Direct2D scope - no embedded browser',
-                'Split RADAR + ATIS workspace you can resize',
+                'Native Direct2D scope plus ATC24Browser for YouTube',
+                'Split RADAR + ATIS + BROWSER workspace you can resize',
                 'Signed-in session shared with atc24radar.atasoft.xyz',
                 'Background updater that only fetches changed files',
                 'Discord Rich Presence with your live ATC position',
@@ -422,8 +422,13 @@ function atasoft_desktop_json(array $payload, int $status = 200): void
 
 function atasoft_desktop_body(): array
 {
-    $raw = file_get_contents('php://input');
-    $data = is_string($raw) ? json_decode($raw, true) : null;
+    // Pairing bodies are a handful of hex fields. A hard cap keeps an
+    // unauthenticated client from making PHP allocate a huge string first.
+    $raw = file_get_contents('php://input', false, null, 0, 16385);
+    if (!is_string($raw) || strlen($raw) > 16384) {
+        return [];
+    }
+    $data = json_decode($raw, true);
     return is_array($data) ? $data : [];
 }
 

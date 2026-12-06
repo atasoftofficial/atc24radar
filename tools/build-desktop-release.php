@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.6.0';
+$version = $argv[1] ?? '8.7.1';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -25,7 +25,7 @@ if (!is_dir($dest) && !mkdir($dest, 0775, true) && !is_dir($dest)) {
     exit(1);
 }
 
-$required = ['ATC24Radar.exe', 'ATC24RadarUpdater.exe', 'ATC24RadarInstaller.exe', 'ATC24Uninstaller.exe'];
+$required = ['ATC24Radar.exe', 'ATC24RadarUpdater.exe', 'ATC24RadarInstaller.exe', 'ATC24Uninstaller.exe', 'WebView2Loader.dll'];
 foreach ($required as $name) {
     if (!is_file($build . '/' . $name)) {
         fwrite(STDERR, "Missing build/$name; run desktop/build.ps1 -Target all first\n");
@@ -73,6 +73,11 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
+        'ATC24Browser adds a Chromium/WebView2 pane to the split workspace for YouTube and the open web. The radar origin and every subdomain are blocked in the address bar, redirects, popups and the embedded NavigationStarting event, and the BROWSER page explains how to install the WebView2 runtime when it is missing.',
+        'Queue moves and ATC position claims now raise a Windows tray balloon and flash the taskbar in addition to the in-app toast and voice, so they stay visible while the split pane is showing YouTube.',
+        'The status register no longer creates a second auto maintenance record when the switch is on: an open window can be marked Monitoring, and its Resolved action is replaced by "Closes with the maintenance switch" until the switch is turned off.',
+        'The desktop client keeps its shell open during maintenance but locks the scope: aircraft, ATIS, controllers, boards, chat, replay and flight-planning data are cleared, a RADAR LOCKED card points to the status page, and retry stays available. The status and auth endpoints remain reachable while every radar data endpoint answers 503.',
+        'Settings, the aircraft panel and the app-settings page now scroll with the mouse wheel; the settings and aircraft wheel targets, which were written but never applied, are now eased on the frame timer. Layout and type follow the monitor DPI so the website font sizes stay 1:1 at 100%, 125% and 150% scaling.',
         'The Windows update manifest is now signed with Ed25519. The installer and the background updater verify that signature with a public key compiled into the executable before they read a single file entry, so a compromised download host can no longer pair a malicious EXE with a matching SHA-256. The per-file SHA-256 check stays as a second, independent gate.',
         'The admin password is stored as an Argon2id digest instead of an unsalted SHA-256 hash. An existing SHA-256 credential is still accepted once, then the panel asks the operator to run the new hash tool; no deployment is locked out by the upgrade.',
         'Hashing, keyed hashing, token generation and password storage now go through one crypto-agility profile, and the desktop verifier keeps a pinned key table so a release key can be rotated without stranding installed clients.',
@@ -87,7 +92,8 @@ $manifest = [
         'The scope search box now accepts an airport code or name as well as a callsign: typing IBTH, Barthelemy, Perth or Rockford selects that field instead of answering "No aircraft match".',
         'A focused text field shows a visible blinking caret, so a click into the search box, chat, planner or notepad is obvious. The caret used to be a hairline that never blinked and disappeared into the text.',
         'The retired minimum-altitude sector data is gone from the client, not only from the drawing code: no sector polygons, no labels and no unused table ship in the executable.',
-        'The version is 8.6.0. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
+        'ATC24Browser now rebuilds the WebView2 environment and retries the address once when a page fails with a refused connection, instead of leaving YouTube on ERR_CONNECTION_REFUSED after a proxy or DNS change.',
+        'The version is 8.7.1. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
     ],
     'files' => $entries,
 ];

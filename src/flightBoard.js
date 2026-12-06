@@ -302,14 +302,16 @@ function setFlightField(key, field, value, options) {
     return true;
 }
 
-/** Removes a flight's whole record from the shared board. */
-function clearFlightRecord(key) {
+/** Removes a flight's whole record from the shared board. The caller supplies
+ *  the controller name whose position covers the flight; the server gates the
+ *  delete exactly like an amendment, so a spectator cannot erase the record. */
+function clearFlightRecord(key, by) {
     if (!key) return;
     flights.delete(key);
     pending.delete(key);
     persistLocal();
     notify();
-    postBoard({ action: 'delete', key }).catch(() => {});
+    postBoard({ action: 'delete', key, by: by || '' }).catch(() => {});
 }
 
 /** True while edits are actually being shared with other controllers. */

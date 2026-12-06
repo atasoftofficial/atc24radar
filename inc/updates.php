@@ -24,6 +24,41 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.1',
+            'date' => '6 December 2026',
+            'title' => 'BROWSER NETWORK RECOVERY',
+            'summary' => 'v8.7.1 hardens ATC24Browser: a refused connection now rebuilds the embedded WebView2 environment and retries the address, so a stale proxy or DNS answer no longer leaves YouTube on ERR_CONNECTION_REFUSED.',
+            'sections' => [
+                ['heading' => 'ATC24Browser recovery', 'items' => [
+                    'A page that fails with a connection error is retried once after the Chromium environment is rebuilt; the radar, settings and sign-in are untouched.',
+                    'The toolbar R button runs the same full reset after a failed load instead of reloading the broken network state.',
+                    'Navigation failures are recorded in the local browser.log for diagnosis, and YouTube opens without a Google account as before.',
+                ]],
+                ['heading' => 'Queue and ATC alerts', 'items' => [
+                    'Queue moves and ATC claims keep raising Windows notifications while ATC24 is in the background or minimised.',
+                ]],
+            ],
+        ],
+        [
+            'version' => '8.7.0',
+            'date' => '6 December 2026',
+            'title' => 'ATC24BROWSER AND QUEUE ALERTS',
+            'summary' => 'v8.7.0 adds ATC24Browser, a Chromium pane in the split workspace for YouTube and the open web with the radar origin blocked, and raises queue moves and ATC position claims as Windows tray notifications and taskbar flashes as well as the existing toast and voice.',
+            'sections' => [
+                ['heading' => 'ATC24Browser', 'items' => [
+                    'Open BROWSER in the split workspace to watch YouTube, YouTube Music or the open web without linking a Google account.',
+                    'atc24radar.atasoft.xyz and every subdomain are blocked in the address bar, redirects, popups and the embedded navigation event, so the radar cannot be opened in the browser pane.',
+                    'The start page carries YouTube search and quick links; the address bar accepts a URL, a bare domain or a search phrase.',
+                    'The Microsoft Edge WebView2 Runtime is optional: if it is missing, the BROWSER page explains how to install it and the radar keeps working.',
+                ]],
+                ['heading' => 'Queue and ATC alerts', 'items' => [
+                    'A queue rank that moves up, including 5th to 4th or 4th to 3rd, raises a QUEUE MOVED UP toast, a tray balloon and a taskbar flash.',
+                    'Claiming an ATC position raises the same desktop notification alongside the existing voice and in-app alert.',
+                    'The tray balloon remains visible while the split pane is showing YouTube, where a Direct2D card would sit under the Chromium child window.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.4.3',
             'date' => '29 November 2026',
             'title' => 'WEB PARITY: ILS, SHAPES, VOICE, CHAT',

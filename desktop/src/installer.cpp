@@ -315,6 +315,10 @@ struct Installer {
             const J& meta = root["installer"];
             Bootstrap next;
             next.version = root["version"].str();
+            if (!validReleaseVersion(next.version)) {
+                fail("network_error", "The release manifest has an invalid version.");
+                return;
+            }
             next.origin = meta["website"].str("https://atc24radar.atasoft.xyz");
             next.downloadUrl = meta["download_url"].str();
             next.logoUrl = meta["logo_url"].str();
@@ -901,8 +905,22 @@ bool parseBootstrapOverride(const std::wstring& argument, std::wstring& url) {
     const std::wstring prefix = L"--bootstrap=";
     if (argument.rfind(prefix, 0) != 0) return false;
     url = argument.substr(prefix.size());
-    return url.rfind(L"http://127.0.0.1", 0) == 0 || url.rfind(L"http://localhost", 0) == 0 ||
-           url.rfind(L"https://", 0) == 0;
+    if (url.empty()) return false;
+    // Only the production site or a real loopback development server may
+    // supply the bootstrap manifest. "https://evil.example" and the old
+    // "127.0.0.1.evil.example" prefix trick are both refused; the signed
+    // manifest remains the second line of defence.
+    const std::wstring canonical = DEFAULT_ORIGIN;
+    if (url.rfind(canonical, 0) == 0) {
+        return url.size() == canonical.size() || url[canonical.size()] == L'/' ||
+               url[canonical.size()] == L'?';
+    }
+    const auto loopback = [&url](const std::wstring& host) {
+        if (url.rfind(host, 0) != 0) return false;
+        const wchar_t next = url.size() == host.size() ? L'\0' : url[host.size()];
+        return next == L'\0' || next == L':' || next == L'/' || next == L'?';
+    };
+    return loopback(L"http://127.0.0.1") || loopback(L"http://localhost");
 }
 } // namespace
 

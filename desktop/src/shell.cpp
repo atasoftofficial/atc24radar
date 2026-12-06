@@ -24,6 +24,7 @@ std::string navLabel(int page) {
         case 12: return "TRACKED";
         case 13: return "ONLINE ATCS";
         case 14: return "APP SETTINGS";
+        case 15: return "BROWSER";
         default: return "";
     }
 }
@@ -347,6 +348,31 @@ std::shared_ptr<Snapshot> App::snapshot() {
 void App::publish(const Snapshot& next) {
     auto copy = std::make_shared<Snapshot>(next);
     copy->backgroundUpdates = backgroundUpdates.load();
+    // Maintenance is a data boundary, not just a banner. When the status
+    // register says the radar is closed (or a radar endpoint answered 503),
+    // publish no aircraft, ATIS, controller, board, chat, replay or tracked
+    // data so a stale frame cannot be used under the lock.
+    const bool maintenanceLock = copy->status.maintenance || copy->dataStatus == 503;
+    if (maintenanceLock) {
+        copy->aircraft.clear();
+        copy->atis.clear();
+        copy->controllers.clear();
+        copy->board.clear();
+        copy->chatGlobal.clear();
+        copy->chatLocalMessages.clear();
+        copy->chatGroups.clear();
+        copy->chatPositions.clear();
+        copy->replays.clear();
+        copy->tracked = TrackedSnapshot{};
+        copy->replay = ReplayTrack{};
+        copy->flightBoard.clear();
+        copy->flightBoardShared = false;
+        copy->dataAt = 0;
+        copy->atisAt = 0;
+        copy->trackedAt = 0;
+        copy->controllersAt = 0;
+        copy->flightBoardAt = 0;
+    }
     {
         std::lock_guard<std::mutex> lock(shared.mutex);
         shared.snap = copy;
@@ -360,6 +386,10 @@ void App::invalidate() {
 
 void App::draw() {
     auto snap = snapshot();
+    // The BROWSER page requests a WebView2 rect. Clearing it first means every
+    // early return (login, maintenance, another page) hides the child instead
+    // of leaving a stale browser floating over the new layout.
+    browserViewRect = {};
     // The chrome (top bar, scope bar, Settings, status) follows the global
     // radar theme. Each panel then receives its own data-surface-* plate: the
     // map, aircraft panel, chat, boards and notification cards are independent.
@@ -370,14 +400,16 @@ void App::draw() {
     ui.fill({0, 0, (float)ui.width(), (float)ui.height()}, palette::BG);
     drawTopBar();
     drawNav();
-    if (snap->signedIn) drawScopeBar();
+    const bool maintenanceLock = snap->status.maintenance || snap->dataStatus == 503;
+    if (snap->signedIn && !maintenanceLock) drawScopeBar();
 
-    float top = snap->signedIn ? 130.0f : 92.0f;
+    float top = (snap->signedIn && !maintenanceLock) ? 130.0f : 92.0f;
     float bottom = (float)ui.height() - 28.0f;
     contentRect = {0, top, (float)ui.width(), bottom - top};
     if (!snap->signedIn) {
         drawLogin(contentRect);
         drawStatusBar();
+        syncBrowser();
         return;
     }
 
@@ -394,6 +426,14 @@ void App::draw() {
         contentRect.h -= bannerHeight;
     }
     (void)bannerArea;
+
+    if (maintenanceLock) {
+        drawMaintenanceLock(contentRect);
+        drawStatusBar();
+        drawSettingsOverlay();
+        syncBrowser();
+        return;
+    }
 
     const bool boardSurface = page == 1 || page == 11;
     if (pageOnly) {
@@ -438,6 +478,19 @@ void App::draw() {
     palette::apply(theme);
     drawAirportMenu(contentRect);
     drawTooltip();
+    syncBrowser();
+}
+
+void App::syncBrowser() {
+    // WebView2 paints above every Direct2D surface. A settings overlay, the
+    // chat drawer, the notepad, ATIS full text or the airport menu would be
+    // hidden behind it, so the child is made invisible while any of them is
+    // open. The page keeps its scroll position and history while hidden.
+    const bool overlay = settingsOpen || notepadOpen || chatOpen || airportMenu ||
+                         !atisReportAirport.empty();
+    const bool show = browser.ready() && browserViewRect.valid() && !overlay;
+    browser.setBounds(browserViewRect, ui.scale());
+    browser.setVisible(show);
 }
 
 void App::drawTopBar() {
@@ -613,6 +666,9 @@ void App::drawNav() {
         if (i == 9) continue;
         tab(navLabel(i), !pageOnly && split && page == i, "nav:page:" + std::to_string(i));
     }
+    // ATC24Browser is a workspace page, not a website section: it gets its own
+    // tab after CHAT so SPLIT -> BROWSER is a single click.
+    tab("BROWSER", !pageOnly && split && page == 15, "nav:page:15");
 
     // The website's display control has three states: the scope alone, the
     // scope with a page beside it, and the page alone (radar closed).
@@ -956,6 +1012,19 @@ const wchar_t* tooltipFor(const std::string& id) {
     if (id == "nav:page:12") return L"Most tracked traffic";
     if (id == "nav:page:13") return L"Online ATCs";
     if (id == "nav:page:14" || id == "settings:open") return L"Radar settings";
+    if (id == "nav:page:15") return L"ATC24Browser - YouTube and the web in the split pane";
+    if (id == "browser:back") return L"Back";
+    if (id == "browser:forward") return L"Forward";
+    if (id == "browser:reload") return L"Reload the page";
+    if (id == "browser:home") return L"ATC24Browser start page";
+    if (id == "browser:go") return L"Open the address in ATC24Browser";
+    if (id == "browser:youtube") return L"Open YouTube";
+    if (id == "browser:music") return L"Open YouTube Music";
+    if (id == "browser:google") return L"Open Google";
+    if (id == "browser:wikipedia") return L"Open Wikipedia";
+    if (id == "browser:retry") return L"Retry WebView2";
+    if (id == "browser:runtime") return L"Install the Microsoft Edge WebView2 Runtime";
+    if (id == "field:browser") return L"Type a URL or a YouTube search";
     if (id == "nav:account") return L"This PC's account and session";
     if (id == "nav:radar") return L"Back to the scope";
     if (id == "nav:split") return L"Show the scope and workspace side by side";
@@ -1016,10 +1085,11 @@ void App::drawStatusBar() {
     long long now = (long long)std::chrono::duration_cast<std::chrono::seconds>(
                         std::chrono::system_clock::now().time_since_epoch()).count();
     bool stale = snap->dataAt == 0 || now - snap->dataAt > 4;
-    Color dot = snap->status.maintenance ? palette::ACCENT : stale ? palette::WARNING : palette::SUCCESS;
+    const bool locked = snap->status.maintenance || snap->dataStatus == 503;
+    Color dot = locked ? palette::ACCENT : stale ? palette::WARNING : palette::SUCCESS;
     ui.circle(16, y + 14, 3.0f, dot);
     std::wstring left = snap->signedIn
-        ? (stale ? L"Reconnecting to the live feed" : L"Live feed connected")
+        ? (locked ? L"Radar locked · maintenance" : stale ? L"Reconnecting to the live feed" : L"Live feed connected")
         : L"Signed out";
     ui.text(Rect(26, y, 240, 28), left, palette::FAINT, 8.2f, false, Align::Leading, true, false, Align::Center);
 
@@ -1112,6 +1182,77 @@ void App::drawBanner(Rect rect) {
     button(actionRect, action, actionId, false, true);
 }
 
+void App::drawMaintenanceLock(Rect rect) {
+    auto snap = snapshot();
+    if (!rect.valid()) return;
+    ui.gradient(rect, palette::ELEVATED, palette::BG, 0.0f);
+
+    // A quiet, non-interactive scope behind the card. It makes the lock read
+    // as the radar being closed rather than as a broken or empty screen.
+    for (int i = 1; i <= 4; ++i) {
+        ui.circle(rect.cx(), rect.cy(), 76.0f * i, palette::ACCENT.withAlpha(0.045f), false, 1.0f);
+    }
+    ui.line(rect.cx() - 300, rect.cy(), rect.cx() + 300, rect.cy(), palette::ACCENT.withAlpha(0.035f), 1.0f);
+    ui.line(rect.cx(), rect.cy() - 300, rect.cx(), rect.cy() + 300, palette::ACCENT.withAlpha(0.035f), 1.0f);
+
+    const Incident* issue = nullptr;
+    for (const auto& open : snap->status.open) {
+        if (open.type == "maintenance") { issue = &open; break; }
+    }
+    if (!issue && !snap->status.open.empty()) issue = &snap->status.open.front();
+
+    const float cardW = std::min(680.0f, std::max(300.0f, rect.w - 32.0f));
+    const float cardH = std::min(360.0f, std::max(260.0f, rect.h - 32.0f));
+    Rect card(rect.cx() - cardW * 0.5f, rect.cy() - cardH * 0.5f, cardW, cardH);
+    ui.fill({card.x - 10, card.y - 10, card.w + 20, card.h + 20}, palette::ACCENT.withAlpha(0.05f), 22.0f);
+    ui.fill(card, palette::CARD.withAlpha(0.97f), 16.0f);
+    ui.stroke(card, palette::ACCENT.withAlpha(0.55f), 1.0f, 16.0f);
+    ui.fill({card.x + 16, card.y + 1, card.w - 32, 2}, palette::ACCENT, 1.0f);
+    hit(card, "status:block");
+
+    const float x = card.x + 24.0f;
+    const float w = card.w - 48.0f;
+    float y = card.y + 24.0f;
+    ui.text(Rect(x, y, w, 16), L"RADAR LOCKED", palette::ACCENT, 10.5f, true,
+            Align::Leading, true, false, Align::Center);
+    y += 22.0f;
+    ui.text(Rect(x, y, w, 32), L"Maintenance in progress", palette::TEXT_COLOR, 25.0f, true,
+            Align::Leading, true, false, Align::Center);
+    y += 38.0f;
+    ui.text(Rect(x, y, w, 20),
+            utf8ToWide(issue ? issue->title : std::string("The live radar is temporarily closed.")),
+            palette::TEXT_COLOR, 12.5f, true, Align::Leading, false, false, Align::Center);
+    y += 22.0f;
+    const std::wstring reason = utf8ToWide(issue && !issue->summary.empty()
+        ? issue->summary
+        : std::string("Aircraft tracking, ATIS, the board and flight planning are unavailable while the operator works on the service. The app stays open so you can read the status register and check for updates."));
+    ui.text(Rect(x, y, w, 64), reason, palette::DIM, 10.5f, false,
+            Align::Leading, false, true, Align::Leading);
+    y += 68.0f;
+    if (issue && !issue->id.empty()) {
+        ui.text(Rect(x, y, w, 14), utf8ToWide("Reference " + issue->id), palette::FAINT, 8.8f, false,
+                Align::Leading, true);
+        y += 16.0f;
+    }
+    if (issue && issue->expectedAt > 0) {
+        std::time_t expected = (std::time_t)issue->expectedAt;
+        std::tm tm{};
+        gmtime_s(&tm, &expected);
+        wchar_t date[64]{};
+        wcsftime(date, 64, L"%d %b %Y, %H:%M UTC", &tm);
+        ui.text(Rect(x, y, w, 14), std::wstring(L"Expected back ") + date, palette::DIM, 9.2f, false,
+                Align::Leading, true);
+    }
+
+    Rect statusButton(x, card.bottom() - 54.0f, 178, 30);
+    button(statusButton, "OPEN STATUS PAGE", "open:status", true, true);
+    Rect retryButton(statusButton.right() + 10, statusButton.y, 130, 30);
+    button(retryButton, "RETRY NOW", "status:retry", false, true);
+    ui.text(Rect(x, card.bottom() - 20.0f, w, 14),
+            L"The scope will unlock automatically when the window closes.", palette::FAINT, 8.2f, false,
+            Align::Leading, true);
+}
+
 void App::drawLogin(Rect rect) {
     auto snap = snapshot();
     ui.gradient(rect, palette::ELEVATED, palette::BG, 0.0f);
@@ -1164,7 +1305,7 @@ void App::drawLogin(Rect rect) {
 
     ui.line(card.x + 40, card.y + 358, card.right() - 40, card.y + 358, palette::BORDER, 1.0f);
     ui.text(Rect(card.x + 30, card.y + 368, card.w - 60, 16),
-            L"Terms and Privacy apply. Signing in creates a revocable 30-day device session.",
+            L"Terms and Privacy apply. Signing in creates a revocable 15-day device session.",
             Color(0.95f, 0.95f, 0.98f, 0.34f), 8.5f, false, Align::Center, true);
     Rect privacy(card.x + 40, card.y + 392, card.w - 80, 18);
     ui.text(privacy, L"atc24radar.atasoft.xyz  ·  Open the web radar instead  →", palette::CYAN.withAlpha(0.75f),

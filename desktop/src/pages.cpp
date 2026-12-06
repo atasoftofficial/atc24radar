@@ -101,6 +101,73 @@ FlightPlanDraft planDraftFor(const App& app) {
 }
 } // namespace
 
+void App::drawBrowser(Rect rect) {
+    if (!rect.valid()) return;
+
+    // Keep the address bar in step with redirects and clicked links, but never
+    // overwrite what the user is currently typing in focusField 40.
+    if (focusField != 40 && browser.ready()) {
+        const std::wstring live = browser.url();
+        if (!live.empty() && live != browserAddress) browserAddress = live;
+    }
+
+    Rect toolbar(rect.x, rect.y, rect.w, 34);
+    ui.fill(toolbar, palette::PANEL, 8.0f);
+    ui.stroke(toolbar, palette::BORDER, 1.0f, 8.0f);
+
+    float x = toolbar.x + 6.0f;
+    auto nav = [&](const char* label, const char* id, bool enabled) {
+        Rect box(x, toolbar.y + 4, 28, 26);
+        button(box, label, id, false, true, !enabled);
+        x += 30.0f;
+    };
+    nav("<", "browser:back", browser.canGoBack());
+    nav(">", "browser:forward", browser.canGoForward());
+    nav("R", "browser:reload", true);
+    nav("H", "browser:home", true);
+
+    const float goWidth = 46.0f;
+    Rect go(toolbar.right() - goWidth - 6.0f, toolbar.y + 4, goWidth, 26);
+    Rect address(x + 3.0f, toolbar.y + 4, std::max(60.0f, go.x - x - 11.0f), 26);
+    field(address, wideToUtf8(browserAddress), "Search YouTube or enter an address", "browser", 40, true);
+    button(go, "GO", "browser:go", false, true);
+
+    Rect info(rect.x, toolbar.bottom() + 5.0f, rect.w, 18);
+    ui.text(info, L"ATC24BROWSER  |  YOUTUBE + WEB  |  RADAR DOMAIN BLOCKED",
+            palette::FAINT, 7.6f, true, Align::Leading, true, false, Align::Center);
+
+    Rect content(rect.x, info.bottom() + 5.0f, rect.w, rect.bottom() - info.bottom() - 5.0f);
+    if (!content.valid()) return;
+    ui.fill(content, palette::DEEP, 7.0f);
+    ui.stroke(content, palette::BORDER, 1.0f, 7.0f);
+    browserViewRect = content.inset(1.0f);
+
+    if (browser.ready()) return;
+
+    Rect card = content.inset(22.0f);
+    if (!card.valid()) return;
+    ui.fill(card, palette::PANEL, 10.0f);
+    ui.stroke(card, browser.failed() ? palette::DANGER.withAlpha(0.55f) : palette::BORDER, 1.0f, 10.0f);
+    const bool failed = browser.failed();
+    ui.text(Rect(card.x + 20, card.y + 18, card.w - 40, 14),
+            failed ? L"ATC24BROWSER COULD NOT START" : L"STARTING ATC24BROWSER",
+            failed ? palette::DANGER : palette::CYAN, 8.5f, true, Align::Leading, true);
+    ui.text(Rect(card.x + 20, card.y + 38, card.w - 40, 32),
+            failed ? L"The Chromium surface is unavailable on this PC." : L"Chromium is preparing the split browser.",
+            palette::TEXT_COLOR, 17.0f, false, Align::Leading, false);
+    const std::wstring detail = failed
+        ? browser.error()
+        : L"YouTube and the open web open here. atc24radar.atasoft.xyz stays blocked in this pane.";
+    ui.text(Rect(card.x + 20, card.y + 78, card.w - 40, std::max(28.0f, card.h - 138)),
+            detail, palette::DIM, 10.0f, false, Align::Leading, false, true);
+
+    const float buttonY = card.bottom() - 42.0f;
+    button(Rect(card.x + 20, buttonY, 92, 26), "RETRY", "browser:retry", false, true);
+    if (failed) {
+        button(Rect(card.x + 120, buttonY, 138, 26), "GET WEBVIEW2", "browser:runtime", false, true);
+    }
+}
+
 void App::drawPane(Rect rect) {
     if (!rect.valid()) return;
     auto snap = snapshot();
@@ -126,6 +193,7 @@ void App::drawPane(Rect rect) {
         case 12: title = "TRACKED TRAFFIC"; break;
         case 13: title = "ONLINE ATCS"; break;
         case 14: title = "APP SETTINGS"; break;
+        case 15: title = "ATC24BROWSER"; break;
         default: title = "WORKSPACE"; break;
     }
     ui.text(Rect(rect.x + 20, rect.y + 14, rect.w - 40, 13), utf8ToWide(kicker), palette::CYAN, 8.5f, true, Align::Leading, true);
@@ -134,6 +202,12 @@ void App::drawPane(Rect rect) {
 
     Rect body(rect.x + 20, rect.y + 70, rect.w - 40, rect.h - 86);
     if (body.w < 40 || body.h < 40) { ui.clipPop(); return; }
+
+    if (page == 15) {
+        drawBrowser(body);
+        ui.clipPop();
+        return;
+    }
 
     auto panel = [&](Rect r, float radius = 10.0f) {
         ui.fill(r, palette::PANEL, radius);
@@ -784,7 +858,7 @@ void App::drawPane(Rect rect) {
             y += 56;
         };
         heading("Signing in");
-        paragraph("The app opens atc24radar.atasoft.xyz in your default browser. Sign in with Discord there, approve the device once, and return to the app. The browser handles your account; the app only receives a one-time code exchanged for a revocable 30-day session encrypted with Windows DPAPI.");
+        paragraph("The app opens atc24radar.atasoft.xyz in your default browser. Sign in with Discord there, approve the device once, and return to the app. The browser handles your account; the app only receives a one-time code exchanged for a revocable 15-day session encrypted with Windows DPAPI.");
         heading("The split workspace");
         paragraph("RADAR is the live scope. The second pane can show ATIS, the flight board, approaches, the planner, replay, status, this guide, updates or your account. Drag the divider to resize both halves. The pane keeps updating while you work the scope.");
         heading("Live data");
@@ -1032,6 +1106,10 @@ void App::drawPane(Rect rect) {
         ui.text(Rect(body.x, y, body.w, 30), utf8ToWide("Discord Rich Presence: " + rpcStatusLabel() +
                 "  ·  Feed: " + (snap->dataStatus ? std::to_string(snap->dataStatus) : std::string("waiting"))),
                 palette::FAINT, 8.5f, false, Align::Leading, true);
+        settingsContentH = (y + scrollSettings) - body.y;
+        const float maxScroll = std::max(0.0f, settingsContentH - body.h + 16.0f);
+        scrollSettings = std::clamp(scrollSettings, 0.0f, maxScroll);
+        scrollSettingsTarget = std::clamp(scrollSettingsTarget, 0.0f, maxScroll);
     }
 
     ui.clipPop();

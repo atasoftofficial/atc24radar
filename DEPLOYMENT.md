@@ -120,14 +120,14 @@ git-ignored and `inc/.htaccess` denies it over HTTP; never move it into
 | `discord_client_secret` | the application's client secret (server only) |
 | `discord_guild_id` / `discord_invite` | the community server and its public invite |
 | `bloxlink_api_key` | the Bloxlink public API key for that guild |
-| `discord_bot_token` | optional here; only needed for automatic guild join |
 | `app_origin` | the exact public origin, e.g. `https://atc24radar.atasoft.xyz` |
 
 In the Discord Developer Portal, add this exact redirect URI:
 
 `https://atc24radar.atasoft.xyz/login`
 
-The app requests `guilds.join openid identify email` on the authorization URL.
+The app requests `openid identify email` on the authorization URL. It never asks for
+`guilds.join`, so the application cannot add anyone to a server.
 The token exchange follows Discord's documented form exactly: `application/x-www-form-urlencoded`
 with `grant_type`, `code`, `redirect_uri` and the client credentials - `scope`
 is not sent to the token endpoint. The redirect URI must match character for
@@ -292,13 +292,10 @@ After uploading, reset OPcache if the host provides it, then open `/verify`, pre
 the uploaded `inc/secrets/credentials.php` has the same `bloxlink_guild_id` as
 the server shown in the Bloxlink dashboard.
 
-`discord_bot_token` is empty by default on this deployment. OAuth still works and
-Bloxlink still requires membership, but the automatic
-`PUT /guilds/{guild}/members/{user}` cannot run: Discord requires a bot token for
-that half of `guilds.join`. To enable the forced join, create/install the ATASOFT
-bot in the guild, enable the `guilds.join` scope for that application, put its
-token in `discord_bot_token`, and redeploy. Never put the token in JavaScript or
-in the repository.
+`discord_bot_token` is not used. Sign-in never asks for the `guilds.join`
+scope, so the OAuth application cannot add anyone to a server, and no bot token
+belongs in the project. Users join the community server themselves if they want
+to link Roblox; the radar itself only requires Discord sign-in.
 
 ## 4. Admin panel credentials
 

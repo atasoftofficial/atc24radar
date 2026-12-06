@@ -145,9 +145,30 @@ function atasoft_is_logged_in(): bool {
     return !empty($_SESSION['atasoft_admin']);
 }
 
+// ATASOFT v8.6.2: Post/Redirect/Get. The panel used to answer a successful
+// POST by rendering the page itself, so a reload (F5) re-sent the same form
+// and opened another status record every time. A success now answers with a
+// 303 to a fresh GET; the message travels once in the session.
+function atasoft_admin_flash(string $message, bool $saved = false, string $anchor = ''): void {
+    $_SESSION['atasoft_admin_flash'] = ['message' => $message, 'saved' => $saved, 'at' => time()];
+    if (!headers_sent()) {
+        header('Location: /admin' . $anchor, true, 303);
+    }
+    exit;
+}
+
 $error = null;
 $saved = false;
 $adminMessage = '';
+$redirectAnchor = '';
+// The message from the request that just finished. It is consumed once, so a
+// reload shows a clean page and cannot repeat the action behind that message.
+$adminFlash = $_SESSION['atasoft_admin_flash'] ?? null;
+unset($_SESSION['atasoft_admin_flash']);
+if (is_array($adminFlash) && (time() - (int) ($adminFlash['at'] ?? 0)) < 300) {
+    $adminMessage = (string) ($adminFlash['message'] ?? '');
+    $saved = !empty($adminFlash['saved']);
+}
 // ATASOFT security: a session created before the CSRF token existed gets one
 // on its next page load, so the sign-out form can never be un-protected.
 if (atasoft_is_logged_in() && empty($_SESSION['atasoft_csrf'])) {
@@ -156,6 +177,13 @@ if (atasoft_is_logged_in() && empty($_SESSION['atasoft_csrf'])) {
 $maintenance = atasoft_maintenance_read();
 // ATASOFT v6.1.8: the public status register, open records first.
 atasoft_status_sync_maintenance();
+// Anti-copy: a copy an older build already stored is dropped the moment the
+// panel loads, keeping the original of each event, so a reload never shows it.
+$statusAutoCleaned = atasoft_status_autoclean();
+if ($statusAutoCleaned > 0) {
+    $adminMessage = trim($adminMessage . ' Removed ' . $statusAutoCleaned . ' duplicate status record'
+        . ($statusAutoCleaned === 1 ? '' : 's') . '; the original of each event was kept.');
+}
 $statusEvents = atasoft_status_all();
 $statusOpen = atasoft_status_open();
 $announcement = atasoft_announcement_read();
@@ -213,6 +241,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'logou
 
 if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST'
     && in_array((string) ($_POST['action'] ?? ''), ['maintenance_save', 'maintenance_announce', 'announce_update', 'admin_announce', 'status_create', 'status_update', 'status_resolve',
+        'status_delete', 'status_delete_all', 'status_dedupe',
         'api_approve', 'api_reject', 'api_revoke', 'api_ban', 'api_unban', 'api_rate', 'api_rate_reset'], true)) {
     $adminAction = (string) ($_POST['action'] ?? '');
     if (!hash_equals((string) ($_SESSION['atasoft_csrf'] ?? ''), (string) ($_POST['csrf'] ?? ''))) {
@@ -280,12 +309,16 @@ if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST'
             'started_at' => (string) ($_POST['status_started'] ?? ''),
             'expected_end' => (string) ($_POST['status_expected'] ?? ''),
         ]);
-        if ($result['ok']) {
+        $redirectAnchor = '#status-register';
+        if ($result['ok'] && !empty($result['duplicate'])) {
+            $adminMessage = 'A live record already covers this event (' . (string) $result['event']['id'] . '). No copy was created.';
+        } elseif ($result['ok']) {
             $adminMessage = 'Status record ' . (string) $result['event']['id'] . ' is live at /status/' . (string) $result['event']['id'] . '.';
         } else {
             $error = $result['error'];
         }
     } elseif ($adminAction === 'status_update' || $adminAction === 'status_resolve') {
+        $redirectAnchor = '#status-register';
         $statusId = strtoupper(trim((string) ($_POST['status_id'] ?? '')));
         $existing = atasoft_status_find($statusId);
         if ($existing === null) {
@@ -313,6 +346,37 @@ if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST'
                 $adminMessage = 'Status record ' . $statusId . ' was updated and its timeline has a new line.';
             } else {
                 $error = $updated['error'];
+            }
+        }
+    } elseif ($adminAction === 'status_delete') {
+        $redirectAnchor = '#status-register';
+        $deleted = atasoft_status_delete((string) ($_POST['status_id'] ?? ''));
+        if ($deleted['ok']) {
+            $adminMessage = 'Status record ' . (string) $deleted['event']['id'] . ' was deleted from the register.';
+        } else {
+            $error = $deleted['error'];
+        }
+    } elseif ($adminAction === 'status_dedupe') {
+        $redirectAnchor = '#status-register';
+        $cleanup = atasoft_status_dedupe();
+        if (!$cleanup['ok']) {
+            $error = $cleanup['error'];
+        } elseif ($cleanup['removed'] > 0) {
+            $adminMessage = 'Removed ' . $cleanup['removed'] . ' duplicate record' . ($cleanup['removed'] === 1 ? '' : 's')
+                . '. The original of each event was kept (' . $cleanup['after'] . ' records left).';
+        } else {
+            $adminMessage = 'No duplicate records were found. ' . $cleanup['before'] . ' record' . ($cleanup['before'] === 1 ? '' : 's') . ' stored.';
+        }
+    } elseif ($adminAction === 'status_delete_all') {
+        $redirectAnchor = '#status-register';
+        if ((string) ($_POST['confirm_delete_all'] ?? '') !== 'yes') {
+            $error = 'Tick the confirmation box before deleting every status record.';
+        } else {
+            $wiped = atasoft_status_delete_all();
+            if (!$wiped['ok']) {
+                $error = $wiped['error'];
+            } else {
+                $adminMessage = 'Deleted all ' . $wiped['removed'] . ' status record' . ($wiped['removed'] === 1 ? '' : 's') . '. The register is empty.';
             }
         }
     } elseif (in_array($adminAction, ['api_approve', 'api_reject', 'api_revoke', 'api_ban', 'api_unban', 'api_rate', 'api_rate_reset'], true)) {
@@ -399,6 +463,12 @@ if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST'
             }
         }
     }
+}
+
+// Answer a successful action with a redirect instead of a rendered page: the
+// browser cannot re-send it on reload, so one click stays one record.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === null && $adminMessage !== '') {
+    atasoft_admin_flash($adminMessage, false, $redirectAnchor);
 }
 
 if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save') {
@@ -506,6 +576,10 @@ if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['
             $adminMessage = 'Aircraft image library saved. The radar picks it up within 60 seconds.';
         }
     }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === null && $saved) {
+    atasoft_admin_flash($adminMessage, true, '');
 }
 
 $currentLogos = atasoft_load_logos();
@@ -761,15 +835,37 @@ $sessionOverview = atasoft_is_logged_in()
                                 <td style="padding:8px; color:var(--text-dim);"><?= atasoft_status_hides_timing($statusEvent) ? 'Not published' : htmlspecialchars(gmdate('Y-m-d H:i', (int) $statusEvent['started_at'])) . ' UTC' ?></td>
                                 <td style="padding:8px;">
                                     <?php if (($statusEvent['state'] ?? '') !== 'resolved'): ?>
-                                        <form method="post" style="display:flex; gap:6px; align-items:center;">
-                                            <input type="hidden" name="action" value="status_resolve">
-                                            <input type="hidden" name="status_id" value="<?= htmlspecialchars((string) $statusEvent['id']) ?>">
-                                            <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
-                                            <input type="text" name="status_note" placeholder="Closing note (optional)" maxlength="500" style="min-width:170px;">
-                                            <button type="submit" class="secondary">Mark resolved</button>
-                                        </form>
+                                        <?php $statusManaged = ($statusEvent['source'] ?? '') === 'maintenance' && !empty($maintenance['enabled']); ?>
+                                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                                            <form method="post">
+                                                <input type="hidden" name="action" value="status_update">
+                                                <input type="hidden" name="status_id" value="<?= htmlspecialchars((string) $statusEvent['id']) ?>">
+                                                <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
+                                                <input type="hidden" name="status_state" value="monitoring">
+                                                <button type="submit" class="secondary">Mark monitoring</button>
+                                            </form>
+                                            <?php if ($statusManaged): ?>
+                                                <span style="color:var(--text-dim); font-size:.86em;">Closes with the maintenance switch</span>
+                                            <?php else: ?>
+                                                <form method="post" style="display:flex; gap:6px; align-items:center;">
+                                                    <input type="hidden" name="action" value="status_resolve">
+                                                    <input type="hidden" name="status_id" value="<?= htmlspecialchars((string) $statusEvent['id']) ?>">
+                                                    <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
+                                                    <input type="text" name="status_note" placeholder="Closing note (optional)" maxlength="500" style="min-width:170px;">
+                                                    <button type="submit" class="secondary">Mark resolved</button>
+                                                </form>
+                                            <?php endif; ?>
+                                        </div>
                                     <?php else: ?>
                                         <span style="color:var(--text-dim);">Closed <?= htmlspecialchars(gmdate('Y-m-d H:i', (int) $statusEvent['resolved_at'])) ?> UTC</span>
+                                    <?php endif; ?>
+                                    <?php if (($statusEvent['source'] ?? '') !== 'maintenance' || empty($maintenance['enabled'])): ?>
+                                        <form method="post" style="margin-top:6px;">
+                                            <input type="hidden" name="action" value="status_delete">
+                                            <input type="hidden" name="status_id" value="<?= htmlspecialchars((string) $statusEvent['id']) ?>">
+                                            <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
+                                            <button type="submit" class="secondary" style="padding:4px 9px; font-size:.76em;">Delete</button>
+                                        </form>
                                     <?php endif; ?>
                                 </td>
                             </tr>
@@ -792,7 +888,7 @@ $sessionOverview = atasoft_is_logged_in()
                         <label for="status-update-id">Reference</label>
                         <select id="status-update-id" name="status_id" required>
                             <?php foreach ($statusOpen as $openEvent): ?>
-                                <option value="<?= htmlspecialchars((string) $openEvent['id']) ?>"><?= htmlspecialchars((string) $openEvent['id']) ?> — <?= htmlspecialchars((string) $openEvent['title']) ?></option>
+                                <option value="<?= htmlspecialchars((string) $openEvent['id']) ?>" data-managed="<?= (($openEvent['source'] ?? '') === 'maintenance' && !empty($maintenance['enabled'])) ? '1' : '0' ?>"><?= htmlspecialchars((string) $openEvent['id']) ?> — <?= htmlspecialchars((string) $openEvent['title']) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -809,9 +905,55 @@ $sessionOverview = atasoft_is_logged_in()
                     <label for="status-update-note">Timeline note (public)</label>
                     <input id="status-update-note" type="text" name="status_note" maxlength="500" placeholder="e.g. Fix deployed; watching the error rate for 30 minutes.">
                 </div>
+                <span id="status-update-hint" class="maintenance-note" style="display:none;"></span>
                 <div style="margin-top:12px;"><button type="submit" class="secondary">Add timeline update</button></div>
             </form>
+            <script>
+                (function () {
+                    const ref = document.getElementById('status-update-id');
+                    const state = document.getElementById('status-update-state');
+                    const hint = document.getElementById('status-update-hint');
+                    if (!ref || !state || !hint) return;
+                    const sync = function () {
+                        const option = ref.options[ref.selectedIndex];
+                        const managed = option && option.dataset.managed === '1';
+                        Array.prototype.forEach.call(state.options, function (item) {
+                            if (item.value === 'resolved') item.disabled = managed;
+                        });
+                        if (managed && state.value === 'resolved') state.value = 'monitoring';
+                        hint.textContent = managed
+                            ? 'This record belongs to the maintenance switch. Use Mark monitoring here; turn maintenance off to resolve it.'
+                            : '';
+                        hint.style.display = managed ? 'block' : 'none';
+                    };
+                    ref.addEventListener('change', sync);
+                    sync();
+                })();
+            </script>
         <?php endif; ?>
+
+        <h2 style="font-size:1em; margin:22px 0 4px;">Clean up</h2>
+        <p class="sub">
+            The register now refuses copies: a record with the same title, type and source as a live record started within
+            ten minutes is treated as the same event, so the newer submission is dropped and the original stays. A copy is
+            also removed automatically when this panel loads.
+        </p>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <form method="post">
+                <input type="hidden" name="action" value="status_dedupe">
+                <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
+                <button type="submit" class="secondary">Remove duplicate copies</button>
+            </form>
+            <form method="post" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <input type="hidden" name="action" value="status_delete_all">
+                <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
+                <label style="display:inline-flex; gap:6px; align-items:center; margin:0; font-size:.82em;">
+                    <input type="checkbox" name="confirm_delete_all" value="yes" required>
+                    Delete every record, permanently
+                </label>
+                <button type="submit" style="background:var(--danger); color:#fff;">Delete all records</button>
+            </form>
+        </div>
 
         <h2 style="font-size:1em; margin:22px 0 4px;">Publish a new record</h2>
         <p class="sub">A reference is generated automatically. The start defaults to now; the expected end is optional and can be changed by updating the record later.</p>

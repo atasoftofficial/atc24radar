@@ -253,7 +253,7 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
                         <input type="hidden" name="csrf" value="<?= $e($csrf) ?>" />
                         <input type="hidden" name="action" value="settings" />
                         <label class="auth-email-check">
-                            <input type="checkbox" name="notifications" value="1" <?= ((int) ($user['mail_notifications'] ?? 1) === 1) ? 'checked' : '' ?> />
+                            <input type="checkbox" name="notifications" value="1" <?= ((int) ($user['mail_notifications'] ?? 0) === 1) ? 'checked' : '' ?> />
                             <span>Send queue and ATC emails (recommended).</span>
                         </label>
                         <div class="auth-email-actions">

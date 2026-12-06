@@ -1288,6 +1288,22 @@
     text-transform: uppercase;
 }
 
+.auth-cta-prereq {
+    margin: 12px 0 0;
+    padding: 9px 11px;
+    border: 1px solid rgba(120, 149, 255, .24);
+    border-radius: 8px;
+    background: rgba(90, 120, 255, .06);
+    color: #b9c7eb;
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 10px;
+    line-height: 1.55;
+}
+
+.auth-cta-prereq code {
+    color: #f0d47a;
+}
+
 .auth-server-link {
     display: flex;
     align-items: center;

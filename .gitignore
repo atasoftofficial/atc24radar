@@ -155,3 +155,12 @@ inc/secrets/mail.php
 
 # Local Ed25519 release signing key - never published.
 .keys/
+
+# Desktop release builds staged by tools/build-desktop-release.php.
+storage/desktop/
+# SQLite daily backups, the integrity marker and the status-register lock.
+storage/backups/
+storage/*.health
+storage/status-events.json.lock
+# The WebView2 SDK is placed locally for the Windows build, never redistributed.
+desktop/vendor/webview2/

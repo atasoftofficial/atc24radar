@@ -382,7 +382,9 @@ function atasoft_auth_config(bool $reload = false): array
         $config['ip_pepper'] = atasoft_crypto_hash_hex('atasoft|' . $config['app_origin'] . '|' . $config['discord_client_secret']);
     }
 
-    $config['session_days'] = max(1, min(30, (int) $config['session_days']));
+    // 15 days is the documented maximum: a longer value from the environment
+    // must not extend a session (or the account-retention window) past it.
+    $config['session_days'] = max(1, min(15, (int) $config['session_days']));
     $config['session_ttl'] = $config['session_days'] * 86400;
 
     $cookieSecureEnv = atasoft_auth_env('ATASOFT_COOKIE_SECURE');

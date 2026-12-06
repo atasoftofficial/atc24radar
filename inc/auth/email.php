@@ -264,7 +264,7 @@ function atasoft_auth_email_verify_otp(array $user, string $code, ?bool $notific
     if ($verifiedUser) {
         $email = (string) ($verifiedUser['email'] ?? '');
         $name = atasoft_auth_email_name($verifiedUser);
-        if ($email !== '' && (int) ($verifiedUser['mail_notifications'] ?? 1) === 1) {
+        if ($email !== '' && (int) ($verifiedUser['mail_notifications'] ?? 0) === 1) {
             atasoft_radar_mail_defer(static function () use ($email, $name): void {
                 $result = atasoft_radar_mail_send_welcome($email, $name);
                 if (empty($result['ok'])) {
@@ -344,7 +344,7 @@ function atasoft_radar_notify_state(array $user, array $claims, array $queueEven
     }
     $email = trim((string) ($user['email'] ?? ''));
     $enabled = (int) ($user['email_confirmed_at'] ?? 0) > 0
-        && (int) ($user['mail_notifications'] ?? 1) === 1
+        && (int) ($user['mail_notifications'] ?? 0) === 1
         && $email !== ''
         && atasoft_mail_valid_email($email);
     $name = atasoft_auth_email_name($user);

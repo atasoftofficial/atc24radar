@@ -74,7 +74,7 @@ if ($length > CLIENT_FPL_MAX_BODY) {
     fpl_feed_fail(413, 'payload too large');
 }
 
-$raw = file_get_contents('php://input');
+$raw = file_get_contents('php://input', false, null, 0, CLIENT_FPL_MAX_BODY + 1);
 if (!is_string($raw) || $raw === '' || strlen($raw) > CLIENT_FPL_MAX_BODY) {
     fpl_feed_fail(400, 'empty body');
 }

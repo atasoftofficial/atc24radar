@@ -232,7 +232,7 @@ looked at; do not claim a visual check you did not perform.
    the app also polls, so a browser that refuses custom protocols still
    completes the sign-in.
 5. `api/v24/auth.php` exchanges the code and PKCE verifier for a revocable
-   30-day device session. The app never stores a Discord password.
+   15-day device session. The app never stores a Discord password.
 
 ### Update feed
 

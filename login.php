@@ -126,17 +126,10 @@ if ($loginError === '' && ($code !== '' || $state !== '')) {
                         if ((string) $user['discord_id'] !== $oauthDiscordId) {
                             throw new RuntimeException('discord_identity_mismatch');
                         }
-                        $join = atasoft_auth_discord_join((string) $user['discord_id'], $token['access_token']);
-                        atasoft_auth_oauth_log('guild_join', [
-                            'ok' => (bool) $join['ok'],
-                            'skipped' => (bool) $join['skipped'],
-                            'error' => (string) $join['error'],
-                        ], $loginTrace);
-                        atasoft_auth_audit(
-                            'oauth_login',
-                            (int) $user['id'],
-                            'guild_join=' . ($join['ok'] ? 'ok' : ($join['skipped'] ? 'skipped:' . $join['error'] : $join['error']))
-                        );
+                        // Server membership is a manual step: OAuth no longer requests
+                        // guilds.join and the radar never calls the bot's member-add
+                        // endpoint. Bloxlink verification remains the access gate.
+                        atasoft_auth_audit('oauth_login', (int) $user['id'], 'guilds_join=disabled');
                         // The first sign-in checks immediately; every later OAuth
                         // does the same, so a changed Discord/Roblox link is picked
                         // up without waiting for the 25-second retry cooldown.
@@ -187,6 +180,9 @@ if ($loginError === '') {
 
 if (isset($_GET['logged_out'])) {
     $notice = 'You have been signed out. Sign in again to use the radar.';
+}
+if (isset($_GET['deleted'])) {
+    $notice = 'Your account and every linked record were erased. Signing in again creates a new, empty account.';
 }
 
 $nextPath = atasoft_auth_safe_next((string) ($_GET['next'] ?? '/'));
@@ -395,6 +391,7 @@ $seoSchema = [
                             <span>Continue with Discord</span>
                             <span class="auth-cta-arrow" aria-hidden="true">→</span>
                         </a>
+                        <p class="auth-cta-prereq">Before signing in, join the ATASOFT Discord server and run <code>/verify</code>.</p>
                         <p class="auth-cta-note"><span class="auth-live-dot" aria-hidden="true"></span> 15-day secure session · No password stored</p>
                         <a class="auth-server-link is-mandatory<?= ($errorMessage !== '' || $accessRequired) ? ' is-priority' : '' ?>" href="<?= atasoft_login_e((string) $config['discord_invite']) ?>" target="_blank" rel="noopener" aria-label="Join the ATASOFT Discord server in a new tab">
                             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.32 4.37a19.79 19.79 0 0 0-4.93-1.52.07.07 0 0 0-.08.04c-.21.38-.45.87-.61 1.25a18.27 18.27 0 0 0-5.4 0 12.6 12.6 0 0 0-.62-1.25.08.08 0 0 0-.08-.04 19.74 19.74 0 0 0-4.93 1.52.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.05 19.9 19.9 0 0 0 6.05 3.03.08.08 0 0 0 .08-.03c.47-.64.88-1.31 1.24-2.02a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.9-.9.08.08 0 0 1-.01-.13c.13-.1.26-.2.38-.3a.07.07 0 0 1 .08-.01c3.99 1.82 8.3 1.82 12.25 0a.07.07 0 0 1 .08.01c.12.1.25.2.38.3a.08.08 0 0 1-.01.13c-.6.35-1.24.65-1.9.9a.08.08 0 0 0-.04.11c.36.71.78 1.38 1.24 2.02a.08.08 0 0 0 .08.03 19.84 19.84 0 0 0 6.06-3.03.08.08 0 0 0 .03-.05c.5-5.18-.84-9.68-3.55-13.66a.06.06 0 0 0-.03-.03ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.16-1.08-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42Z"/></svg>

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "browser.h"
 #include "client.h"
 #include "media.h"
 #include "ui.h"
@@ -108,6 +109,10 @@ struct App {
     HWND hwnd = nullptr;
     Ui ui;
     Client client;
+    // The split workspace's Chromium surface. It is hidden unless page 15 is
+    // actually on screen and no overlay is covering it; WebView2 owns a native
+    // child HWND that always paints above Direct2D.
+    AtcBrowser browser;
     SharedState shared;
     std::thread worker;
     std::atomic<bool> running{true};
@@ -116,7 +121,7 @@ struct App {
 
     // 0 ATIS, 1 BOARD, 2 APPROACHES, 3 PLANNER, 4 REPLAY, 5 STATUS, 6 GUIDE,
     // 7 UPDATES, 8 ACCOUNT, 9 SETTINGS, 10 CHAT, 11 CENTRE, 12 TRACKED,
-    // 13 ONLINE ATCS
+    // 13 ONLINE ATCS, 14 APP SETTINGS, 15 ATC24BROWSER
     int page = 0;
     // The website's three screen layouts: radar only, radar + page (split),
     // page only. `split` is kept as the second case so every existing draw
@@ -209,6 +214,12 @@ struct App {
     int airspaceCapNm = 40;
     int alertScope = 0; // 0 station, 1 all, 2 off
     bool split = false;
+    // ATC24Browser (page 15). The pane rect is recomputed on every draw and
+    // handed to WebView2 in physical pixels; focusField 40 owns the address
+    // bar, exactly like the other native text fields.
+    Rect browserViewRect;
+    std::wstring browserAddress;
+    bool browserAddressEditing = false;
     bool airportMenu = false;
     bool showAllAirports = false;
     bool showGroundAircraft = true;
@@ -476,6 +487,8 @@ struct App {
     std::unordered_map<std::string, long long> trafficAlertAt;
     std::string lastPositionLabel;
     std::string lastQueueLabel;
+    std::string lastQueueAirport;
+    int lastQueueRank = 0;
     DWORD lastAlertSound = 0;
     // checkLiveNotifications() runs once per successful aircraft snapshot, not
     // once per 16 ms paint: it owns the airspace transitions and every other
@@ -493,6 +506,11 @@ struct App {
     DWORD rpcUpdatedAt = 0;
     bool rpcEverLive = false;
     bool signingOut = false;
+    NOTIFYICONDATAW trayIcon{};
+    bool trayReady = false;
+    // Explorer broadcasts TaskbarCreated after a restart; the tray icon has to
+    // be added again or every balloon silently disappears for the session.
+    UINT taskbarCreatedMessage = 0;
     std::string rpcLastDetails;
     std::string rpcLastState;
     Rect replayScrubRect;
@@ -520,7 +538,11 @@ struct App {
     void drawTracked(Rect rect);
     void drawLogin(Rect rect);
     void drawPane(Rect rect);
+    void drawBrowser(Rect rect);
+    void syncBrowser();
+    void browseTo(const std::wstring& input);
     void drawBanner(Rect rect);
+    void drawMaintenanceLock(Rect rect);
     void drawRadar(Rect rect);
     void drawReplayOverlay(Rect rect);
     void drawAircraftPanel(Rect rect, const Aircraft& ac);
@@ -540,6 +562,14 @@ struct App {
     void publish(const Snapshot& snapshot);
     std::shared_ptr<Snapshot> snapshot();
     void toastMessage(const std::string& message);
+    // A queue move or ATC claim is raised as a Windows notification whenever
+    // ATC24 is in the background or minimised, because the in-app card is not
+    // on screen then. The taskbar also flashes as a fallback.
+    void initNotifications();
+    void shutdownNotifications();
+    void ensureTrayIcon();
+    bool windowInForeground() const;
+    void notifyDesktop(const std::string& title, const std::string& body, bool warning = false);
     std::string selectedAirportName() const;
     // src/positionClaim.js airspaceFieldFor(): the field whose airspace a CTR
     // code covers (IOCC -> ITKO and the pinned IBCC/IPCC/IGCC cases).

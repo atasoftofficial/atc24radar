@@ -9,7 +9,7 @@ declare(strict_types=1);
  * (which is an mtime-based cache-busting token, not a human version).
  */
 if (!defined('ATASOFT_VERSION')) {
-    define('ATASOFT_VERSION', '8.6.0');
+    define('ATASOFT_VERSION', '8.7.1');
 }
 
 /**
@@ -19,7 +19,7 @@ if (!defined('ATASOFT_VERSION')) {
  * on its next visit, and the accepted revision is stored with the account.
  */
 if (!defined('ATASOFT_CONSENT_VERSION')) {
-    define('ATASOFT_CONSENT_VERSION', '2026-11-24');
+    define('ATASOFT_CONSENT_VERSION', '2026-12-06');
 }
 
 function atasoft_version(): string

@@ -4,6 +4,9 @@ declare(strict_types=1);
 /** Chat messages are kept for a rolling 24 hours. */
 const ATASOFT_CHAT_RETENTION_SECONDS = 86400;
 
+/** Accounts with no sign-in for this long and no live session are erased. */
+const ATASOFT_ACCOUNT_RETENTION_SECONDS = 15 * 86400;
+
 /**
  * ATASOFT ATC24 Radar - SQLite store for accounts, sessions and chat.
  *
@@ -88,6 +91,13 @@ function atasoft_auth_db(): PDO
         'PRAGMA busy_timeout = 5000',
         'PRAGMA temp_store = MEMORY',
         'PRAGMA cache_size = -16000',
+        // ATASOFT v7.0.7: never trust a schema object a previous compromise
+        // could have planted (SQLite 3.31+), and let the engine verify cell
+        // boundaries as it reads so a damaged page is an error, not data.
+        'PRAGMA trusted_schema = OFF',
+        'PRAGMA cell_size_check = ON',
+        // A runaway journal cannot grow past 8 MB before its next checkpoint.
+        'PRAGMA journal_size_limit = 8388608',
     ] as $pragma) {
         try {
             $pdo->exec($pragma);
@@ -113,8 +123,96 @@ function atasoft_auth_db(): PDO
     atasoft_auth_db_migrate($pdo);
     if ($path !== ':memory:') {
         @chmod($path, 0600);
+        // Once a day: prove the file still passes SQLite's own check and keep
+        // a rotating copy of it. Throttled and best effort, so a slow disk can
+        // never turn a normal request into a failure.
+        atasoft_auth_db_health_tick($pdo);
+        // Erasure is a promise, not a VACUUM optimisation: the retention tick
+        // must still run when ATASOFT_DB_MAINTENANCE=0 disables the health job.
+        atasoft_auth_db_retention_tick($pdo);
     }
     return $pdo;
+}
+
+/** A full integrity walk; quick_check skips the slow index comparison. */
+function atasoft_auth_db_quick_check(PDO $pdo): array
+{
+    try {
+        $rows = $pdo->query('PRAGMA quick_check(1)')->fetchAll(PDO::FETCH_COLUMN);
+        $result = strtolower(trim(implode(' ', array_map('strval', $rows ?: []))));
+        return ['ok' => $result === 'ok', 'result' => $result !== '' ? $result : 'no answer', 'at' => time()];
+    } catch (Throwable $e) {
+        return ['ok' => false, 'result' => $e->getMessage(), 'at' => time()];
+    }
+}
+
+/**
+ * Online, consistent copy of the store (VACUUM INTO), keeping the newest few.
+ * The copies live in storage/backups/, which is denied over HTTP by
+ * storage/.htaccess, and are readable only by the account the site runs as.
+ *
+ * @return array{ok:bool,path:string,error:string}
+ */
+function atasoft_auth_db_backup(PDO $pdo, int $keep = 3): array
+{
+    $path = atasoft_auth_db_path();
+    if ($path === ':memory:') {
+        return ['ok' => false, 'path' => '', 'error' => 'The in-memory store cannot be backed up.'];
+    }
+    $dir = dirname($path) . DIRECTORY_SEPARATOR . 'backups';
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+        return ['ok' => false, 'path' => '', 'error' => 'The backup directory cannot be created.'];
+    }
+    $target = $dir . DIRECTORY_SEPARATOR . 'atc24radar-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(3)) . '.sqlite';
+    try {
+        $pdo->exec("VACUUM INTO '" . str_replace("'", "''", $target) . "'");
+    } catch (Throwable $e) {
+        @unlink($target);
+        return ['ok' => false, 'path' => '', 'error' => $e->getMessage()];
+    }
+    @chmod($target, 0600);
+    $copies = glob($dir . DIRECTORY_SEPARATOR . 'atc24radar-*.sqlite') ?: [];
+    rsort($copies);
+    foreach (array_slice($copies, max(1, $keep)) as $old) {
+        @unlink($old);
+    }
+    return ['ok' => true, 'path' => $target, 'error' => ''];
+}
+
+/**
+ * Runs at most once every 24 hours, from the first connection of the day.
+ * ATASOFT_DB_MAINTENANCE=0 turns it off, which verification runs and hosts
+ * that dislike VACUUM can use.
+ */
+function atasoft_auth_db_health_tick(PDO $pdo): void
+{
+    if (getenv('ATASOFT_DB_MAINTENANCE') === '0') {
+        return;
+    }
+    $path = atasoft_auth_db_path();
+    if ($path === ':memory:') {
+        return;
+    }
+    $marker = $path . '.health';
+    $last = is_file($marker) ? (int) @file_get_contents($marker) : 0;
+    if ($last > 0 && time() - $last < 86400) {
+        return;
+    }
+    // Claim the slot first: concurrent requests must not all run the check.
+    @file_put_contents($marker, (string) time(), LOCK_EX);
+    $check = atasoft_auth_db_quick_check($pdo);
+    if (!$check['ok']) {
+        error_log('ATASOFT: SQLite quick_check reported a problem: ' . $check['result']);
+        return;
+    }
+    $size = @filesize($path);
+    if ($size !== false && $size > 128 * 1024 * 1024) {
+        return;
+    }
+    $backup = atasoft_auth_db_backup($pdo);
+    if (!$backup['ok']) {
+        error_log('ATASOFT: SQLite backup failed: ' . $backup['error']);
+    }
 }
 
 function atasoft_auth_db_migrate(PDO $pdo): void
@@ -136,7 +234,7 @@ CREATE TABLE IF NOT EXISTS users (
     email_otp_expires INTEGER NOT NULL DEFAULT 0,
     email_otp_sent_at INTEGER NOT NULL DEFAULT 0,
     email_otp_attempts INTEGER NOT NULL DEFAULT 0,
-    mail_notifications INTEGER NOT NULL DEFAULT 1,
+    mail_notifications INTEGER NOT NULL DEFAULT 0,
     discord_created_at TEXT,
     roblox_id TEXT,
     roblox_name TEXT,
@@ -330,7 +428,7 @@ SQL);
         'email_otp_expires' => 'INTEGER NOT NULL DEFAULT 0',
         'email_otp_sent_at' => 'INTEGER NOT NULL DEFAULT 0',
         'email_otp_attempts' => 'INTEGER NOT NULL DEFAULT 0',
-        'mail_notifications' => 'INTEGER NOT NULL DEFAULT 1',
+        'mail_notifications' => 'INTEGER NOT NULL DEFAULT 0',
     ] as $name => $definition) {
         if (!isset($columns[$name])) {
             $pdo->exec('ALTER TABLE users ADD COLUMN ' . $name . ' ' . $definition);
@@ -479,4 +577,114 @@ function atasoft_auth_prune(): void
     } catch (Throwable $e) {
         // Housekeeping is opportunistic.
     }
+    // A still-valid session always keeps its account; only accounts whose
+    // last session has expired and whose last sign-in is older than the
+    // retention window are erased.
+    atasoft_auth_purge_inactive_accounts();
+}
+
+/**
+ * Deletes one account and everything linked to it: Discord profile, email,
+ * Roblox link, sessions, chat, queues, mail state, consent receipt, watch
+ * presence, update receipts, desktop pairings, API applications and the audit
+ * rows that still point at the account. Replay samples that carry the linked
+ * Roblox pilot name are removed too. Used by the account page and by the
+ * automatic 15-day retention purge.
+ */
+function atasoft_auth_erase_account(int $userId): bool
+{
+    if ($userId <= 0) {
+        return false;
+    }
+    try {
+        $pdo = atasoft_auth_db();
+        $robloxName = '';
+        try {
+            $stmt = $pdo->prepare('SELECT roblox_name FROM users WHERE id = ?');
+            $stmt->execute([$userId]);
+            $robloxName = (string) ($stmt->fetchColumn() ?: '');
+        } catch (Throwable $e) {
+            // The delete below still removes the account.
+        }
+
+        // audit_log and api_audit are deliberately FK-free security trails.
+        // Unlink and blank them rather than keeping a profile of the account.
+        foreach ([
+            'UPDATE audit_log SET user_id = NULL, detail = \'\' WHERE user_id = ?',
+            'DELETE FROM api_audit WHERE user_id = ?',
+            'DELETE FROM desktop_auth WHERE user_id = ?',
+        ] as $sql) {
+            try {
+                $pdo->prepare($sql)->execute([$userId]);
+            } catch (Throwable $e) {
+                // The table may not exist on an older install yet.
+            }
+        }
+
+        if ($robloxName !== '') {
+            try {
+                $pdo->prepare('DELETE FROM flight_tracks WHERE player = ? COLLATE NOCASE')
+                    ->execute([$robloxName]);
+            } catch (Throwable $e) {
+                // Replay cleanup must not block the account deletion.
+            }
+        }
+
+        // users cascades to sessions, oauth states, chat, queues, mail,
+        // emergency marks, update receipts, watch presence and API apps.
+        $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$userId]);
+        return true;
+    } catch (Throwable $e) {
+        error_log('ATASOFT: account erasure failed: ' . $e->getMessage());
+        return false;
+    }
+}
+
+/**
+ * Erases accounts whose session has expired and whose last sign-in is older
+ * than the 15-day window. A still-valid session always keeps the account, even
+ * if the sign-in time is old. Limited per run so a shared host never spends a
+ * request rewriting thousands of rows.
+ */
+function atasoft_auth_purge_inactive_accounts(): int
+{
+    try {
+        $pdo = atasoft_auth_db();
+        $now = time();
+        $cutoff = $now - ATASOFT_ACCOUNT_RETENTION_SECONDS;
+        $stmt = $pdo->prepare('SELECT u.id FROM users u
+            WHERE COALESCE(NULLIF(u.last_login_at, 0), u.created_at) < ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM sessions s
+                  WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > ?
+              )
+            ORDER BY u.id LIMIT 25');
+        $stmt->execute([$cutoff, $now]);
+        $erased = 0;
+        foreach ((array) $stmt->fetchAll(PDO::FETCH_COLUMN) as $id) {
+            if (atasoft_auth_erase_account((int) $id)) {
+                $erased++;
+            }
+        }
+        return $erased;
+    } catch (Throwable $e) {
+        return 0;
+    }
+}
+
+function atasoft_auth_db_retention_tick(PDO $pdo): void
+{
+    // Unlike the health/VACUUM tick, erasure is a promise to members and must
+    // not be disabled by ATASOFT_DB_MAINTENANCE=0 on hosts that dislike VACUUM.
+    $path = atasoft_auth_db_path();
+    if ($path === ':memory:') {
+        return;
+    }
+    $marker = $path . '.retention';
+    $last = is_file($marker) ? (int) @file_get_contents($marker) : 0;
+    if ($last > 0 && time() - $last < 3600) {
+        return;
+    }
+    @file_put_contents($marker, (string) time(), LOCK_EX);
+    atasoft_auth_prune();
 }

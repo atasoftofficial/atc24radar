@@ -124,7 +124,7 @@ function dlx(string $value): string
     <div>
         <div class="eyebrow">WINDOWS 10 &amp; 11 · x64 · NATIVE</div>
         <h1>Your scope.<br /><span>Off the browser.</span></h1>
-        <p class="lead">ATC24 Radar Desktop is the same radar, ATIS board, flight board, planner and replay you know — rebuilt as a native Direct2D application. No WebView2, no embedded browser, and a split workspace that lets you work radar and ATIS side by side.</p>
+        <p class="lead">ATC24 Radar Desktop is the same radar, ATIS board, flight board, planner and replay you know — rebuilt as a native Direct2D application. The split workspace now includes ATC24Browser, an embedded Chromium pane for YouTube and the open web, while the radar domain stays blocked in it by design.</p>
         <div class="cta">
             <?php if ($installerExists): ?>
                 <a class="button primary" href="/download/latest-version">DOWNLOAD ATC24 APP</a>
@@ -148,10 +148,11 @@ function dlx(string $value): string
 <section class="cards">
     <div class="card"><div class="num">01 / SCOPE</div><h3>Native Direct2D radar</h3><p>Live traffic, trails, altitude colouring, airport diagrams, the published chart and a selectable aircraft card — drawn by the GPU, not a browser engine.</p></div>
     <div class="card"><div class="num">02 / WORKSPACE</div><h3>Split RADAR + ATIS</h3><p>Two independently updating panes with a divider you can drag. Widen the scope, shrink the ATIS board, or swap the second pane to board, replay or status.</p></div>
-    <div class="card"><div class="num">03 / ACCOUNT</div><h3>Browser sign-in, app session</h3><p>Discord handles the account in your default browser. The app receives a revocable 30-day session through a one-time PKCE code — never your password.</p></div>
+    <div class="card"><div class="num">03 / ACCOUNT</div><h3>Browser sign-in, app session</h3><p>Discord handles the account in your default browser. The app receives a revocable 15-day session through a one-time PKCE code — never your password.</p></div>
     <div class="card"><div class="num">04 / UPDATES</div><h3>Changed files only</h3><p>ATC24RadarUpdater checks once a minute. It downloads only files whose SHA-256 changed, verifies every byte, then swaps them in after you choose to update.</p></div>
     <div class="card"><div class="num">05 / PRESENCE</div><h3>Discord Rich Presence</h3><p>Your current ATC position appears on your Discord profile with the ATC24 Radar mark and a download button for other controllers.</p></div>
     <div class="card"><div class="num">06 / STATUS</div><h3>Same status as the site</h3><p>Overload, maintenance and open incidents are pulled from the same public status feed the website shows, with the same red banner and retry guidance.</p></div>
+    <div class="card"><div class="num">07 / BROWSER</div><h3>ATC24Browser in the split</h3><p>Open YouTube, YouTube Music or the open web in a Chromium pane without a Google account. atc24radar.atasoft.xyz and its subdomains are blocked in this browser.</p></div>
 </section>
 
 <section class="section">
@@ -162,6 +163,7 @@ function dlx(string $value): string
         <div><b>DISK</b><span>About <?= dlx($sizeMb) ?> MB in Program Files (x86)</span></div>
         <div><b>NETWORK</b><span>HTTPS access to atc24radar.atasoft.xyz</span></div>
         <div><b>ACCOUNT</b><span>Verified ATC24 Radar account with Discord</span></div>
+        <div><b>BROWSER</b><span>Microsoft Edge WebView2 Runtime; Windows 11 and most Windows 10 PCs already have it, and the app links to the Microsoft installer if not</span></div>
     </div>
 </section>
 

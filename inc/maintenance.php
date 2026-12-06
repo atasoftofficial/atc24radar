@@ -890,6 +890,16 @@ function atasoft_maintenance_guard(): void
     }
     $uri = (string) ($_SERVER['REQUEST_URI'] ?? '');
     $path = (string) (parse_url($uri, PHP_URL_PATH) ?: '');
+    // The desktop shell has to restore its saved session and read the public
+    // status feed while the radar itself is closed. These endpoints expose no
+    // aircraft, ATIS, controller, board or flight-plan data, so they stay up
+    // and the app can show the maintenance lock instead of a broken login.
+    if (in_array($script, ['api-state.php', 'api-session.php'], true)) {
+        return;
+    }
+    if (preg_match('#^/api/v24/(status|auth)\.php$#', $path) === 1) {
+        return;
+    }
     if ($path === '/admin' || str_starts_with($path, '/admin/')) {
         return;
     }

@@ -115,7 +115,21 @@ std::string readLocalJson(const std::wstring& path, std::string& raw) {
 std::wstring originFromManifest(const J& data) {
     std::string value = data["origin"].str("https://atc24radar.atasoft.xyz");
     while (!value.empty() && value.back() == '/') value.pop_back();
-    return utf8ToWide(value);
+    // install.json is a local file. Treating an arbitrary host from it as the
+    // update origin would let a local edit replay a different signed release or
+    // turn the updater into a request generator. Only the compiled-in site and
+    // a real loopback development server are valid.
+    const std::wstring wide = utf8ToWide(value);
+    const bool canonical = lower(value) == lower(wideToUtf8(DEFAULT_ORIGIN));
+    const auto loopback = [&wide](const std::wstring& prefix) {
+        if (wide.rfind(prefix, 0) != 0) return false;
+        return wide.size() == prefix.size() || wide[prefix.size()] == L':' ||
+               wide[prefix.size()] == L'/' || wide[prefix.size()] == L'?';
+    };
+    if (!canonical && !loopback(L"http://127.0.0.1") && !loopback(L"http://localhost")) {
+        return DEFAULT_ORIGIN;
+    }
+    return wide;
 }
 
 std::wstring currentVersionFromManifest(const J& data) {
@@ -352,6 +366,10 @@ struct Updater {
         }
         Update next;
         next.version = root["version"].str();
+        if (!validReleaseVersion(next.version)) {
+            fail("The update server returned an invalid version.");
+            return;
+        }
         for (const auto& note : root["notes"].items) {
             if (note.isString() && !note.text.empty()) next.notes.push_back(note.text);
         }
@@ -473,7 +491,7 @@ struct Updater {
     // updater are closed, and only then are files replaced. Nothing is
     // fetched here, so the install works even if the network is down.
     bool installStaged(const std::string& version) {
-        if (version.empty() || version.size() > 40) return false;
+        if (!validReleaseVersion(version)) return false;
         if (!canWriteAppDir()) {
             // Relaunch with a UAC prompt; the elevated copy does the actual
             // file replacement. The app stays open until that copy closes it.
@@ -893,7 +911,7 @@ int downloadOnlyImpl() {
     }
     if (!root["update_available"].flag()) return 0;
     const std::string version = root["version"].str();
-    if (version.empty() || version == wideToUtf8(currentVersionFromManifest(meta))) return 0;
+    if (!validReleaseVersion(version) || version == wideToUtf8(currentVersionFromManifest(meta))) return 0;
     std::wstring stagingRoot = joinPath(dataDir(), L"updates");
     std::wstring staging = joinPath(stagingRoot, utf8ToWide(version));
     if (fileExists(joinPath(staging, L"ready.json"))) return 0;

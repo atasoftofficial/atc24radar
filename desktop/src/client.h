@@ -178,6 +178,7 @@ struct Incident {
     std::string summary;
     std::string url;
     long long startedAt = 0;
+    long long expectedAt = 0;
     bool resolved = false;
 };
 

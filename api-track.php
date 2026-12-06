@@ -67,7 +67,10 @@ function atasoft_watch_total(): int
 if (atasoft_auth_require_method_get_or_post() === 'POST') {
     atasoft_auth_require_csrf($auth);
 
-    $raw = (string) file_get_contents('php://input');
+    $raw = (string) file_get_contents('php://input', false, null, 0, 262145);
+    if (strlen($raw) > 262144) {
+        atasoft_auth_json_error('payload_too_large', 'Request body is too large.', 413);
+    }
     $payload = $raw !== '' ? json_decode($raw, true) : null;
     if (!is_array($payload)) {
         $payload = $_POST;

@@ -28,7 +28,10 @@ try {
     // page is the first to see the challenge, register the pending attempt here
     // exactly as /api/v24/auth.php?action=start would.
     if ($pair === null && atasoft_desktop_is_hex($state, 16) && atasoft_desktop_is_hex($challenge, 32)) {
-        if (atasoft_desktop_start($challenge, $state, $deviceHint) !== null) {
+        if (!atasoft_auth_rate_limit('desktop_page:' . atasoft_auth_ip_hash(), 20, 60)) {
+            $errorTitle = 'Too many attempts';
+            $error = 'Too many sign-in attempts from this connection. Wait a minute and open the link again.';
+        } elseif (atasoft_desktop_start($challenge, $state, $deviceHint) !== null) {
             $pair = atasoft_desktop_pair_for_page($state);
         }
     }
@@ -221,7 +224,7 @@ function atc24x(string $value): string
 
             <ul class="scopes">
                 <li>Read live aircraft, ATIS, controllers, flight board and replay for your positions</li>
-                <li>Use your own revocable 30-day session - no password is ever sent to the app</li>
+                <li>Use your own revocable 15-day session - no password is ever sent to the app</li>
                 <li>Keep your Terms of Service and Privacy Policy acceptance exactly as it is</li>
             </ul>
 

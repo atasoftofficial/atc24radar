@@ -67,7 +67,7 @@ The 8.1.0 baseline remains:
 
 The desktop app is a native Direct2D C++20 application. It signs in through the
 normal `/desktop-auth` browser hand-off, then polls the existing PHP endpoints
-with a revocable 30-day device session. No password or client secret is stored
+with a revocable 15-day device session. No password or client secret is stored
 in the executable.
 
 ## What this build changes vs. upstream

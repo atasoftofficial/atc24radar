@@ -67,10 +67,18 @@ void Client::readOriginOverride() {
     std::string value = trim(data);
     if (value.empty()) return;
     std::wstring wide = utf8ToWide(value);
-    bool loopback = wide.find(L"http://127.0.0.1") == 0 || wide.find(L"http://localhost") == 0;
-    bool secure = wide.find(L"https://") == 0;
-    if (!loopback && !secure) return;
     while (!wide.empty() && wide.back() == L'/') wide.pop_back();
+    // Parse the host boundary instead of trusting a textual prefix: the old
+    // check accepted "http://127.0.0.1.evil.example" as loopback and could
+    // send the session cookie there. Only the canonical site or a real
+    // loopback host is a valid target.
+    const bool canonical = lower(wideToUtf8(wide)) == lower(wideToUtf8(DEFAULT_ORIGIN));
+    const auto loopback = [&wide](const std::wstring& host) {
+        if (wide.rfind(host, 0) != 0) return false;
+        const wchar_t next = wide.size() == host.size() ? L'\0' : wide[host.size()];
+        return next == L'\0' || next == L':';
+    };
+    if (!canonical && !loopback(L"http://127.0.0.1") && !loopback(L"http://localhost")) return;
     origin = wide;
 }
 
@@ -665,7 +673,10 @@ Res<StatusSnapshot> Client::fetchStatus() {
     status.key = str(summary, "key", "operational");
     status.label = str(summary, "label", "All systems operational");
     status.tone = str(summary, "tone", "ok");
-    status.maintenance = flag(summary, "maintenance");
+    // The public summary keeps maintenance=true while the switch is on, even
+    // when an older auto record has already been marked resolved. The key is
+    // the second, independent marker used by the v24 feed.
+    status.maintenance = flag(summary, "maintenance") || status.key == "maintenance";
     status.openCount = num(summary, "open");
     status.generatedAt = (long long)(data["generated_at"].isNumber() ? data["generated_at"].number : 0);
     const J& live = data["live"];
@@ -686,6 +697,7 @@ Res<StatusSnapshot> Client::fetchStatus() {
             incident.summary = str(item, "summary");
             incident.url = str(item, "url");
             incident.startedAt = (long long)(item["started_at"].isNumber() ? item["started_at"].number : 0);
+            incident.expectedAt = (long long)(item["expected_end"].isNumber() ? item["expected_end"].number : 0);
             incident.resolved = incident.state == "resolved";
             std::string haystack = lower(incident.title + " " + incident.summary + " " + status.label);
             if (haystack.find("overload") != std::string::npos) status.overloaded = true;

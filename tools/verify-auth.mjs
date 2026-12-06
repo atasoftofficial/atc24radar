@@ -151,7 +151,7 @@ const fake = http.createServer((request, response) => {
                 access_token: 'test-access-token',
                 token_type: 'Bearer',
                 expires_in: 604800,
-                scope: 'guilds.join openid identify email',
+                scope: 'openid identify email',
             });
         }
 
@@ -387,7 +387,10 @@ async function main() {
     const authorize = new URL(String(start.headers.get('location')));
     const state = authorize.searchParams.get('state');
     check('auth start redirects to the provider', start.status === 302 && authorize.origin === `http://127.0.0.1:${fakePort}`);
-    check('authorize scope asks for guilds.join', (authorize.searchParams.get('scope') || '').includes('guilds.join'));
+    const authorizeScope = authorize.searchParams.get('scope') || '';
+    check('authorize scope asks only for identify and email',
+        authorizeScope.includes('identify') && authorizeScope.includes('email')
+        && !authorizeScope.includes('guilds.join'));
     check('authorize redirect_uri is /login', authorize.searchParams.get('redirect_uri') === `${origin}/login`);
     check('state is 64 hex characters', /^[a-f0-9]{64}$/.test(state || ''));
     const stateCookieHeader = start.headers.getSetCookie().find((line) => line.startsWith('atasoft_oauth_state=')) || '';
@@ -437,7 +440,7 @@ async function main() {
     const verifyPage = await request('/verify');
     const verifyHtml = await verifyPage.text();
     check('verify page asks the user to join and run Bloxlink', verifyPage.status === 200 && verifyHtml.includes('see you on our Discord server') && verifyHtml.includes('If you'), verifyHtml.slice(0, 160));
-    check('verify page makes the Discord server action prominent', verifyHtml.includes('auth-server-cta is-priority') && verifyHtml.includes('Open the ATASOFT Discord') && verifyHtml.indexOf('auth-server-cta') < verifyHtml.indexOf('auth-discord-verify'));
+    check('verify page makes the Discord server action prominent', verifyHtml.includes('auth-server-cta is-priority') && verifyHtml.includes('JOIN THE ATASOFT DISCORD SERVER') && verifyHtml.indexOf('auth-server-cta') < verifyHtml.indexOf('auth-discord-verify'));
 
     const csrfSession = await (await request('/api-session.php')).json();
     check('session API works before verification (for the CSRF token)', csrfSession.ok === true && Boolean(csrfSession.csrf));
@@ -490,7 +493,7 @@ async function main() {
         failedHtml.slice(0, 240));
     check('the failure page keeps the Discord server action prominent',
         failedHtml.includes('auth-server-cta is-priority')
-        && failedHtml.includes('Open the ATASOFT Discord'),
+        && failedHtml.includes('JOIN THE ATASOFT DISCORD SERVER'),
         failedHtml.slice(0, 240));
 
     resetUnverified();
@@ -536,7 +539,7 @@ async function main() {
         emailSend.status === 302 && String(emailSend.headers.get('location')) === '/verify-email?sent=1',
         `${emailSend.status} ${emailSend.headers.get('location')}`);
     const otpMail = latestMailContaining('verification code');
-    const otpCode = otpMail ? (String(otpMail.html || '').match(/font-size:36px[^>]*>\s*(\d{6})/) || [])[1] : '';
+    const otpCode = otpMail ? (String(otpMail.html || '').match(/font-size:\d+px[^>]*>\s*(\d{6})/) || [])[1] : '';
     check('the verification mail reaches the captured SMTP envelope',
         Boolean(otpMail)
         && String(otpMail.to) === 'test@example.com'
@@ -567,7 +570,11 @@ async function main() {
     check('the correct OTP passes the email gate',
         emailVerified.status === 302 && String(emailVerified.headers.get('location')) === '/',
         `${emailVerified.status} ${emailVerified.headers.get('location')}`);
-    const welcomeMail = latestMailContaining("Your account is ready");
+    let welcomeMail = latestMailContaining("Your account is ready");
+    for (let attempt = 0; !welcomeMail && attempt < 40; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        welcomeMail = latestMailContaining("Your account is ready");
+    }
     check('a verified controller receives the radar welcome mail', Boolean(welcomeMail), welcomeMail ? String(welcomeMail.subject) : 'no welcome mail');
 
     // ATASOFT v6.1.8: a newly verified account has not accepted the Terms and
@@ -598,7 +605,7 @@ async function main() {
         `${consentPost.status} ${consentPost.headers.get('location')}`);
     const consentRows = JSON.parse(phpDb('echo json_encode($pdo->query("SELECT tos_version, tos_accepted_at FROM users LIMIT 1")->fetchAll(PDO::FETCH_ASSOC));'));
     check('the accepted revision is stored on the account',
-        (consentRows[0] || {}).tos_version === '2026-11-24' && Number((consentRows[0] || {}).tos_accepted_at) > 0,
+        (consentRows[0] || {}).tos_version === '2026-12-06' && Number((consentRows[0] || {}).tos_accepted_at) > 0,
         JSON.stringify(consentRows[0] || {}));
 
     // ATASOFT v6.1.3: a newly verified account has not opened the current
@@ -652,7 +659,7 @@ async function main() {
         && proxyCalls === proxyBeforeCache
         && allOriginsCalls === allOriginsBeforeCache,
         `direct=${robloxCalls} proxy=${proxyCalls} allorigins=${allOriginsCalls}`);
-    check('guilds.join was attempted with the bot token', joinCalls === 1, `joins=${joinCalls}`);
+    check('guilds.join is never requested or attempted', joinCalls === 0, `joins=${joinCalls}`);
     check('token was exchanged once', tokenCalls === 1, `tokens=${tokenCalls}`);
     check(
         'token exchange sends the documented form fields and no scope',

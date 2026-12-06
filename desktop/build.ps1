@@ -14,6 +14,7 @@ $root = $PSScriptRoot
 $project = Split-Path -Parent $root
 $src = Join-Path $root 'src'
 $vendor = Join-Path $root 'vendor\discord-rpc-3.4.0'
+$webview = Join-Path $root 'vendor\webview2'
 $out = Join-Path $root 'build'
 $obj = Join-Path $out 'obj'
 
@@ -32,6 +33,14 @@ if (-not (Test-Path $cxx)) {
 }
 
 New-Item -ItemType Directory -Force -Path $out, $obj | Out-Null
+# WebView2Loader.dll is the only runtime file the embedded Chromium surface
+# needs beside the executable. The Microsoft runtime itself is installed
+# machine-wide; this loader is shipped with the app.
+$webviewLoader = Join-Path $webview 'x64\WebView2Loader.dll'
+if (-not (Test-Path $webviewLoader)) {
+    throw "WebView2Loader.dll was not found at $webviewLoader"
+}
+Copy-Item -Force $webviewLoader (Join-Path $out 'WebView2Loader.dll')
 if ($Clean) {
     Remove-Item -Recurse -Force (Join-Path $obj '*') -ErrorAction SilentlyContinue
 }
@@ -39,7 +48,8 @@ if ($Clean) {
 $commonFlags = @(
     '-std=c++20', '-O2', '-DNDEBUG', '-DUNICODE', '-D_UNICODE', '-DWIN32_LEAN_AND_MEAN',
     '-DDISCORD_WINDOWS', '-fno-strict-aliasing', '-Wno-unknown-pragmas',
-    "-I$src", "-I$vendor\include", "-I$vendor\thirdparty\rapidjson", "-I$vendor\tweetnacl"
+    "-I$src", "-I$vendor\include", "-I$vendor\thirdparty\rapidjson", "-I$vendor\tweetnacl",
+    "-I$webview\include"
 )
 $libs = @(
     '-ld2d1', '-ldwrite', '-lwindowscodecs', '-ldwmapi', '-lwinhttp', '-lcrypt32', '-lbcrypt',
@@ -136,6 +146,8 @@ $baseObjects += Compile (Join-Path $src 'manifest_verify.cpp') 'manifest_verify'
 
 if ($Target -eq 'app' -or $Target -eq 'all') {
     $objects = @($baseObjects)
+    $objects += Compile (Join-Path $src 'browser_url.cpp') 'browser_url'
+    $objects += Compile (Join-Path $src 'browser.cpp') 'browser'
     $objects += Compile (Join-Path $src 'client.cpp') 'client'
     $objects += Compile (Join-Path $src 'media.cpp') 'media'
     $objects += Compile (Join-Path $src 'presence.cpp') 'presence'

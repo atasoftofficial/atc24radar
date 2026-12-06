@@ -27,6 +27,14 @@ const ATASOFT_STATUS_MAX_EVENTS = 250;
 const ATASOFT_STATUS_ID_PATTERN = '/^ATC24RDR-[A-Z0-9]{8}-[A-Z0-9]{7}$/';
 const ATASOFT_STATUS_MAX_AGE_DAYS = 400;
 
+/**
+ * Two records with the same title, type and source whose start times are this
+ * close together are the same event, not two: a reloaded form, a double click
+ * and two overlapping health checks all land seconds apart. The older record
+ * (the original) is kept and the copy is dropped.
+ */
+const ATASOFT_STATUS_DUPLICATE_WINDOW = 600;
+
 function atasoft_status_path(): string
 {
     $override = getenv('ATASOFT_STATUS_PATH');
@@ -84,6 +92,11 @@ function atasoft_status_write(array $state): bool
             $events[] = $event;
         }
     }
+    // A copy is never written back. Every write path (create, update,
+    // maintenance sync, the API overload watcher) ends here, so even a record
+    // an older build already stored is collapsed on the next write.
+    $deduped = atasoft_status_dedupe_events($events);
+    $events = $deduped['events'];
     usort($events, static function (array $a, array $b): int {
         return ((int) ($b['started_at'] ?? 0)) <=> ((int) ($a['started_at'] ?? 0));
     });
@@ -110,6 +123,219 @@ function atasoft_status_write(array $state): bool
     }
     @chmod($path, 0600);
     return true;
+}
+
+/**
+ * One writer at a time. Two requests that both read the register before either
+ * wrote used to be able to add the same record twice; the lock makes the
+ * read-check-write sequence in create/update/sync atomic.
+ *
+ * @return resource|null
+ */
+function atasoft_status_lock()
+{
+    $handle = @fopen(atasoft_status_path() . '.lock', 'c');
+    if ($handle === false) {
+        return null;
+    }
+    @chmod(atasoft_status_path() . '.lock', 0600);
+    $deadline = microtime(true) + 3.0;
+    while (!@flock($handle, LOCK_EX | LOCK_NB)) {
+        if (microtime(true) >= $deadline) {
+            // A stuck writer must not take the admin panel down with it; the
+            // atomic rename in write() still keeps the file readable.
+            break;
+        }
+        usleep(20000);
+    }
+    return $handle;
+}
+
+/** @param resource|null $handle */
+function atasoft_status_unlock($handle): void
+{
+    if (!is_resource($handle)) {
+        return;
+    }
+    @flock($handle, LOCK_UN);
+    @fclose($handle);
+}
+
+/**
+ * A stable identity for a record. The public reference is deliberately left
+ * out: a copy has its own reference, which is exactly what has to be caught.
+ *
+ * @param array<string, mixed> $event
+ */
+function atasoft_status_fingerprint(array $event): string
+{
+    $title = trim((string) ($event['title'] ?? ''));
+    $title = function_exists('mb_strtolower') ? mb_strtolower($title, 'UTF-8') : strtolower($title);
+    return $title
+        . '|' . strtolower(trim((string) ($event['type'] ?? 'incident')))
+        . '|' . strtolower(trim((string) ($event['source'] ?? 'manual')));
+}
+
+/**
+ * @param array<string, mixed> $a
+ * @param array<string, mixed> $b
+ */
+function atasoft_status_same_event(array $a, array $b): bool
+{
+    if (atasoft_status_fingerprint($a) !== atasoft_status_fingerprint($b)) {
+        return false;
+    }
+    // A closed record and an open one are not copies of each other: the
+    // operator may open the same incident again later.
+    if ((($a['state'] ?? '') === 'resolved') !== (($b['state'] ?? '') === 'resolved')) {
+        return false;
+    }
+    $startA = (int) ($a['started_at'] ?? 0) ?: (int) ($a['created_at'] ?? 0);
+    $startB = (int) ($b['started_at'] ?? 0) ?: (int) ($b['created_at'] ?? 0);
+    return abs($startA - $startB) <= ATASOFT_STATUS_DUPLICATE_WINDOW;
+}
+
+/**
+ * Collapse duplicate copies, keeping the oldest record of each group.
+ *
+ * @param array<int, array<string, mixed>> $events
+ * @return array{events:array<int, array<string, mixed>>,removed:int}
+ */
+function atasoft_status_dedupe_events(array $events): array
+{
+    $ordered = array_values($events);
+    usort($ordered, static function (array $a, array $b): int {
+        return [(int) ($a['created_at'] ?? 0), (int) ($a['started_at'] ?? 0), (string) ($a['id'] ?? '')]
+            <=> [(int) ($b['created_at'] ?? 0), (int) ($b['started_at'] ?? 0), (string) ($b['id'] ?? '')];
+    });
+    $kept = [];
+    $removed = 0;
+    foreach ($ordered as $event) {
+        foreach ($kept as $existing) {
+            if (atasoft_status_same_event($existing, $event)) {
+                $removed++;
+                continue 2;
+            }
+        }
+        $kept[] = $event;
+    }
+    return ['events' => $kept, 'removed' => $removed];
+}
+
+/**
+ * @param array<int, array<string, mixed>> $events
+ * @param array<string, mixed> $candidate
+ * @return array<string, mixed>|null
+ */
+function atasoft_status_find_duplicate(array $events, array $candidate): ?array
+{
+    foreach ($events as $event) {
+        if (atasoft_status_same_event($event, $candidate)) {
+            return $event;
+        }
+    }
+    return null;
+}
+
+/** @return array{ok:bool,removed:int,before:int,after:int,error:string} */
+function atasoft_status_dedupe(): array
+{
+    $lock = atasoft_status_lock();
+    try {
+        $state = atasoft_status_read();
+        $before = count($state['events']);
+        $result = atasoft_status_dedupe_events($state['events']);
+        if ($result['removed'] <= 0) {
+            return ['ok' => true, 'removed' => 0, 'before' => $before, 'after' => $before, 'error' => ''];
+        }
+        $state['events'] = $result['events'];
+        if (!atasoft_status_write($state)) {
+            return [
+                'ok' => false,
+                'removed' => 0,
+                'before' => $before,
+                'after' => $before,
+                'error' => 'The status register could not be written. Check that storage/ is writable.',
+            ];
+        }
+        return [
+            'ok' => true,
+            'removed' => $result['removed'],
+            'before' => $before,
+            'after' => count($result['events']),
+            'error' => '',
+        ];
+    } finally {
+        atasoft_status_unlock($lock);
+    }
+}
+
+/**
+ * Collapse copies an older build already stored, the moment a page loads, so
+ * the operator never has to press anything and a reload cannot leave a copy on
+ * screen. It reads first without the lock: a clean register never locks or
+ * writes, so this stays cheap on every request.
+ */
+function atasoft_status_autoclean(): int
+{
+    $state = atasoft_status_read();
+    if (count($state['events']) < 2) {
+        return 0;
+    }
+    $probe = atasoft_status_dedupe_events($state['events']);
+    if ($probe['removed'] <= 0) {
+        return 0;
+    }
+    $cleanup = atasoft_status_dedupe();
+    return $cleanup['ok'] ? (int) $cleanup['removed'] : 0;
+}
+/** @return array{ok:bool,error:string,event:array<string,mixed>} */
+function atasoft_status_delete(string $id): array
+{
+    $id = strtoupper(trim($id));
+    if (preg_match(ATASOFT_STATUS_ID_PATTERN, $id) !== 1) {
+        return ['ok' => false, 'error' => 'No status record has that reference.', 'event' => atasoft_status_blank_event()];
+    }
+    $lock = atasoft_status_lock();
+    try {
+        $state = atasoft_status_read();
+        $removed = null;
+        $kept = [];
+        foreach ($state['events'] as $event) {
+            if ($removed === null && strtoupper((string) ($event['id'] ?? '')) === $id) {
+                $removed = $event;
+                continue;
+            }
+            $kept[] = $event;
+        }
+        if ($removed === null) {
+            return ['ok' => false, 'error' => 'No status record has that reference.', 'event' => atasoft_status_blank_event()];
+        }
+        $state['events'] = $kept;
+        if (!atasoft_status_write($state)) {
+            return ['ok' => false, 'error' => 'The status register could not be written. Check that storage/ is writable.', 'event' => $removed];
+        }
+        return ['ok' => true, 'error' => '', 'event' => $removed];
+    } finally {
+        atasoft_status_unlock($lock);
+    }
+}
+
+/** @return array{ok:bool,removed:int,error:string} */
+function atasoft_status_delete_all(): array
+{
+    $lock = atasoft_status_lock();
+    try {
+        $state = atasoft_status_read();
+        $removed = count($state['events']);
+        $state['events'] = [];
+        if (!atasoft_status_write($state)) {
+            return ['ok' => false, 'removed' => 0, 'error' => 'The status register could not be written. Check that storage/ is writable.'];
+        }
+        return ['ok' => true, 'removed' => $removed, 'error' => ''];
+    } finally {
+        atasoft_status_unlock($lock);
+    }
 }
 
 /** @return array<string, mixed> */
@@ -315,13 +541,37 @@ function atasoft_status_normalize(array $input, ?array $existing = null): array
     return ['ok' => true, 'error' => '', 'event' => $event];
 }
 
-/** @return array{ok:bool,error:string,event:array<string,mixed>} */
+/**
+ * Open a record. A submission that matches a live record of the same kind
+ * (same title, type and source, started within the duplicate window) returns
+ * that record instead of opening a copy, so a reloaded form, a double click or
+ * a repeated health check can never grow the register twice.
+ *
+ * @param array<string, mixed> $input
+ * @param array<string, mixed> $extra
+ * @return array{ok:bool,error:string,event:array<string,mixed>,duplicate:bool}
+ */
 function atasoft_status_create(array $input, array $extra = []): array
+{
+    $lock = atasoft_status_lock();
+    try {
+        return atasoft_status_create_locked($input, $extra);
+    } finally {
+        atasoft_status_unlock($lock);
+    }
+}
+
+/**
+ * @param array<string, mixed> $input
+ * @param array<string, mixed> $extra
+ * @return array{ok:bool,error:string,event:array<string,mixed>,duplicate:bool}
+ */
+function atasoft_status_create_locked(array $input, array $extra = []): array
 {
     $state = atasoft_status_read();
     $normalized = atasoft_status_normalize($input);
     if (!$normalized['ok']) {
-        return $normalized;
+        return $normalized + ['duplicate' => false];
     }
     $event = $normalized['event'];
     if (isset($extra['source'])) {
@@ -332,6 +582,10 @@ function atasoft_status_create(array $input, array $extra = []): array
         $privacy = strtolower(trim((string) $extra['privacy']));
         $event['privacy'] = in_array($privacy, ['', 'api'], true) ? $privacy : '';
     }
+    $existing = atasoft_status_find_duplicate($state['events'], $event);
+    if ($existing !== null) {
+        return ['ok' => true, 'error' => '', 'event' => $existing, 'duplicate' => true];
+    }
     $event['id'] = atasoft_status_new_id($state['events']);
     $event['created_at'] = time();
     $event['updates'] = [[
@@ -341,13 +595,27 @@ function atasoft_status_create(array $input, array $extra = []): array
     ]];
     $state['events'][] = $event;
     if (!atasoft_status_write($state)) {
-        return ['ok' => false, 'error' => 'The status register could not be written. Check that storage/ is writable.', 'event' => $event];
+        return ['ok' => false, 'error' => 'The status register could not be written. Check that storage/ is writable.', 'event' => $event, 'duplicate' => false];
     }
-    return ['ok' => true, 'error' => '', 'event' => $event];
+    return ['ok' => true, 'error' => '', 'event' => $event, 'duplicate' => false];
+}
+
+/**
+ * @param array<string, mixed> $input
+ * @return array{ok:bool,error:string,event:array<string,mixed>}
+ */
+function atasoft_status_update_event(string $id, array $input): array
+{
+    $lock = atasoft_status_lock();
+    try {
+        return atasoft_status_update_event_locked($id, $input);
+    } finally {
+        atasoft_status_unlock($lock);
+    }
 }
 
 /** @return array{ok:bool,error:string,event:array<string,mixed>} */
-function atasoft_status_update_event(string $id, array $input): array
+function atasoft_status_update_event_locked(string $id, array $input): array
 {
     $id = strtoupper(trim($id));
     $state = atasoft_status_read();
@@ -367,10 +635,28 @@ function atasoft_status_update_event(string $id, array $input): array
         return $normalized;
     }
     $event = $normalized['event'];
+    // The maintenance switch owns its own record. Closing that record while
+    // the switch is still on used to make the next sync open a fresh copy;
+    // refuse the contradiction instead of manufacturing a duplicate.
+    if (($found['source'] ?? '') === 'maintenance'
+        && $event['state'] === 'resolved'
+        && !empty(atasoft_maintenance_read()['enabled'])) {
+        return [
+            'ok' => false,
+            'error' => 'This maintenance record is owned by the maintenance switch. Turn maintenance mode off to close it.',
+            'event' => $found,
+        ];
+    }
     $note = atasoft_status_cut((string) ($input['note'] ?? ''), 500);
     $updates = is_array($event['updates'] ?? null) ? $event['updates'] : [];
     $previousState = (string) ($found['state'] ?? '');
-    if ($note !== '' || $previousState !== $event['state']) {
+    // A re-sent update must not fill the timeline with the same line twice.
+    $last = $updates !== [] ? $updates[count($updates) - 1] : null;
+    $repeat = is_array($last)
+        && (string) ($last['note'] ?? '') === $note
+        && (string) ($last['state'] ?? '') === (string) $event['state']
+        && (int) ($last['at'] ?? 0) >= time() - 120;
+    if (!$repeat && ($note !== '' || $previousState !== $event['state'])) {
         $updates[] = [
             'at' => time(),
             'state' => $event['state'],
@@ -484,13 +770,32 @@ function atasoft_status_summary(): array
  */
 function atasoft_status_sync_maintenance(): void
 {
+    $lock = atasoft_status_lock();
+    try {
+        atasoft_status_sync_maintenance_locked();
+    } finally {
+        atasoft_status_unlock($lock);
+    }
+}
+
+function atasoft_status_sync_maintenance_locked(): void
+{
     $maintenance = atasoft_maintenance_read();
     $state = atasoft_status_read();
     $openAuto = null;
+    $alreadyRecorded = false;
+    $currentStarted = (int) ($maintenance['started_at'] ?? 0);
     foreach ($state['events'] as $event) {
-        if (($event['source'] ?? '') === 'maintenance' && ($event['state'] ?? '') !== 'resolved') {
+        if (($event['source'] ?? '') !== 'maintenance') {
+            continue;
+        }
+        // The window already has its record, open or deliberately closed.
+        // Opening another one on the next page load is what produced copies.
+        if ($currentStarted > 0 && (int) ($event['started_at'] ?? 0) === $currentStarted) {
+            $alreadyRecorded = true;
+        }
+        if ($openAuto === null && ($event['state'] ?? '') !== 'resolved') {
             $openAuto = $event;
-            break;
         }
     }
 
@@ -502,6 +807,12 @@ function atasoft_status_sync_maintenance(): void
         $eta = trim((string) ($maintenance['eta'] ?? ''));
         $expected = $eta !== '' ? atasoft_status_timestamp($eta) : 0;
         if ($openAuto === null) {
+            // A record for this exact window - open, or closed by the operator
+            // - means the window is already published. Never open a copy on
+            // the next page load while the switch is still on.
+            if ($alreadyRecorded) {
+                return;
+            }
             $event = atasoft_status_blank_event();
             $event['id'] = atasoft_status_new_id($state['events']);
             $event['title'] = 'Scheduled maintenance';
@@ -549,8 +860,9 @@ function atasoft_status_sync_maintenance(): void
     }
 
     if ($openAuto !== null) {
+        $resolvedAny = false;
         foreach ($state['events'] as $index => $event) {
-            if (($event['id'] ?? '') !== ($openAuto['id'] ?? '')) {
+            if (($event['source'] ?? '') !== 'maintenance' || ($event['state'] ?? '') === 'resolved') {
                 continue;
             }
             $event['state'] = 'resolved';
@@ -564,8 +876,11 @@ function atasoft_status_sync_maintenance(): void
             ];
             $event['updates'] = $updates;
             $state['events'][$index] = $event;
+            $resolvedAny = true;
         }
-        atasoft_status_write($state);
+        if ($resolvedAny) {
+            atasoft_status_write($state);
+        }
     }
 }
 

@@ -16,7 +16,7 @@ return [
     'discord_client_secret' => '',
     'discord_guild_id' => '',
     'discord_invite' => '',
-    // Optional bot token for guilds.join; leave empty to require a manual join.
+    // Unused: sign-in never requests guilds.join, so no bot token is needed.
     'discord_bot_token' => '',
     'bloxlink_api_key' => '',
     'bloxlink_guild_id' => '',

@@ -48,7 +48,7 @@ if ($originHost === '' || $host === '' || $originHost !== $host) {
     exit;
 }
 
-$raw = file_get_contents('php://input');
+$raw = file_get_contents('php://input', false, null, 0, 2049);
 if (!is_string($raw) || $raw === '') {
     http_response_code(400);
     exit;

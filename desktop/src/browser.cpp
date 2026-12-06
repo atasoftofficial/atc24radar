@@ -1,0 +1,780 @@
+#include "browser.h"
+
+#include "browser_url.h"
+
+#include "WebView2.h"
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+namespace atc {
+namespace {
+
+std::wstring lowerW(std::wstring value) {
+    for (wchar_t& character : value) {
+        if (character >= L'A' && character <= L'Z') character = (wchar_t)(character + 32);
+    }
+    return value;
+}
+
+std::wstring hresultText(HRESULT result) {
+    wchar_t buffer[32]{};
+    std::swprintf(buffer, 32, L"0x%08lX", (unsigned long)result);
+    return buffer;
+}
+
+using GetVersionFn = HRESULT(STDMETHODCALLTYPE*)(PCWSTR, LPWSTR*);
+using CreateEnvironmentFn = HRESULT(STDMETHODCALLTYPE*)(
+    PCWSTR, PCWSTR, ICoreWebView2EnvironmentOptions*,
+    ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler*);
+
+template <typename T>
+class ComBase : public T {
+public:
+    explicit ComBase(AtcBrowser* browser) : owner(browser) {}
+    virtual ~ComBase() = default;
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        if (riid == IID_IUnknown || riid == interfaceIid()) {
+            *ppv = static_cast<T*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+
+    ULONG STDMETHODCALLTYPE AddRef() override {
+        return (ULONG)InterlockedIncrement(&references);
+    }
+
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG remaining = (ULONG)InterlockedDecrement(&references);
+        if (remaining == 0) delete this;
+        return remaining;
+    }
+
+protected:
+    // MinGW does not instantiate __uuidof for the WebView2 interfaces, so each
+    // concrete handler returns the IID constant from WebView2.h explicitly.
+    virtual const IID& interfaceIid() const = 0;
+
+    AtcBrowser* owner = nullptr;
+
+private:
+    LONG references = 1;
+};
+
+} // namespace
+
+struct AtcBrowser::Impl {
+    AtcBrowser* owner = nullptr;
+    HWND parent = nullptr;
+    std::wstring userDataDir;
+    HMODULE loader = nullptr;
+
+    ICoreWebView2Controller* controller = nullptr;
+    ICoreWebView2* webview = nullptr;
+
+    EventRegistrationToken navigationToken{};
+    EventRegistrationToken newWindowToken{};
+    EventRegistrationToken sourceToken{};
+    EventRegistrationToken focusToken{};
+    EventRegistrationToken navigationDoneToken{};
+    bool navigationAdded = false;
+    bool newWindowAdded = false;
+    bool sourceAdded = false;
+    bool focusAdded = false;
+    bool navigationDoneAdded = false;
+
+    RECT bounds{};
+    bool hasBounds = false;
+    float scale = 1.0f;
+    float appliedScale = 0.0f;
+    bool visible = false;
+    bool ready = false;
+    bool shuttingDown = false;
+    int generation = 0;
+    std::wstring url;
+    std::wstring error;
+    // Navigation recovery. A connection-level failure (ERR_CONNECTION_REFUSED
+    // and friends) is usually a stale proxy/DNS answer held by the browser
+    // process, so the environment is rebuilt once and the same address is
+    // retried before the Chromium error page is left on screen.
+    bool navigationFailed = false;
+    bool restartScheduled = false;
+    std::wstring lastRequestedUrl;
+    std::wstring lastFailedUrl;
+    std::wstring pendingUrl;
+
+    bool init(HWND window, const std::wstring& directory);
+    void shutdown();
+    bool restart();
+    bool restartTo(const std::wstring& address);
+    void setBounds(Rect rect, float dpiScale);
+    void setVisible(bool shown);
+    void navigate(const std::wstring& input);
+    void navigateUrl(const std::wstring& address);
+    void home();
+    void back();
+    void forward();
+    void reload();
+    bool canGoBack() const;
+    bool canGoForward() const;
+    void showBlocked(const std::wstring& address, const std::wstring& reason = {});
+
+    void onEnvironment(HRESULT result, ICoreWebView2Environment* environment, int generation);
+    void onController(HRESULT result, ICoreWebView2Controller* created, int generation);
+    void onNavigationStarting(ICoreWebView2NavigationStartingEventArgs* args);
+    void onNavigationCompleted(ICoreWebView2NavigationCompletedEventArgs* args);
+    void onNewWindow(ICoreWebView2NewWindowRequestedEventArgs* args);
+    void onSourceChanged();
+    void onFocus();
+    void postBlocked(const std::wstring& address);
+    void postInvalid(const std::wstring& address);
+    void postRestart(const std::wstring& address);
+    void logNavigationFailure(const std::wstring& address, int status);
+    void setError(const std::wstring& text);
+    void applyRasterization();
+};
+
+class EnvCompletedHandler final
+    : public ComBase<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler> {
+public:
+    EnvCompletedHandler(AtcBrowser* browser, int generation) : ComBase(browser), generation(generation) {}
+    HRESULT STDMETHODCALLTYPE Invoke(HRESULT result, ICoreWebView2Environment* environment) override {
+        if (owner) owner->m_impl->onEnvironment(result, environment, generation);
+        return S_OK;
+    }
+protected:
+    const IID& interfaceIid() const override { return IID_ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler; }
+private:
+    int generation = 0;
+};
+
+class ControllerCompletedHandler final
+    : public ComBase<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler> {
+public:
+    ControllerCompletedHandler(AtcBrowser* browser, int generation) : ComBase(browser), generation(generation) {}
+    HRESULT STDMETHODCALLTYPE Invoke(HRESULT result, ICoreWebView2Controller* controller) override {
+        if (owner) owner->m_impl->onController(result, controller, generation);
+        return S_OK;
+    }
+protected:
+    const IID& interfaceIid() const override { return IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler; }
+private:
+    int generation = 0;
+};
+
+class NavigationStartingHandler final
+    : public ComBase<ICoreWebView2NavigationStartingEventHandler> {
+public:
+    explicit NavigationStartingHandler(AtcBrowser* browser) : ComBase(browser) {}
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,
+                                     ICoreWebView2NavigationStartingEventArgs* args) override {
+        if (owner) owner->m_impl->onNavigationStarting(args);
+        return S_OK;
+    }
+protected:
+    const IID& interfaceIid() const override { return IID_ICoreWebView2NavigationStartingEventHandler; }
+};
+
+class NewWindowRequestedHandler final
+    : public ComBase<ICoreWebView2NewWindowRequestedEventHandler> {
+public:
+    explicit NewWindowRequestedHandler(AtcBrowser* browser) : ComBase(browser) {}
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,
+                                     ICoreWebView2NewWindowRequestedEventArgs* args) override {
+        if (owner) owner->m_impl->onNewWindow(args);
+        return S_OK;
+    }
+protected:
+    const IID& interfaceIid() const override { return IID_ICoreWebView2NewWindowRequestedEventHandler; }
+};
+
+class SourceChangedHandler final
+    : public ComBase<ICoreWebView2SourceChangedEventHandler> {
+public:
+    explicit SourceChangedHandler(AtcBrowser* browser) : ComBase(browser) {}
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,
+                                     ICoreWebView2SourceChangedEventArgs*) override {
+        if (owner) owner->m_impl->onSourceChanged();
+        return S_OK;
+    }
+protected:
+    const IID& interfaceIid() const override { return IID_ICoreWebView2SourceChangedEventHandler; }
+};
+
+class NavigationCompletedHandler final
+    : public ComBase<ICoreWebView2NavigationCompletedEventHandler> {
+public:
+    explicit NavigationCompletedHandler(AtcBrowser* browser) : ComBase(browser) {}
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,
+                                     ICoreWebView2NavigationCompletedEventArgs* args) override {
+        if (owner) owner->m_impl->onNavigationCompleted(args);
+        return S_OK;
+    }
+protected:
+    const IID& interfaceIid() const override { return IID_ICoreWebView2NavigationCompletedEventHandler; }
+};
+
+class FocusChangedHandler final
+    : public ComBase<ICoreWebView2FocusChangedEventHandler> {
+public:
+    explicit FocusChangedHandler(AtcBrowser* browser) : ComBase(browser) {}
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2Controller*, IUnknown*) override {
+        if (owner) owner->m_impl->onFocus();
+        return S_OK;
+    }
+protected:
+    const IID& interfaceIid() const override { return IID_ICoreWebView2FocusChangedEventHandler; }
+};
+
+bool AtcBrowser::Impl::init(HWND window, const std::wstring& directory) {
+    shutdown();
+    parent = window;
+    userDataDir = directory;
+    shuttingDown = false;
+    const int currentGeneration = ++generation;
+    error.clear();
+    ready = false;
+    visible = false;
+    hasBounds = false;
+    appliedScale = 0.0f;
+
+    if (!parent) {
+        setError(L"ATC24Browser has no parent window.");
+        return false;
+    }
+    if (!userDataDir.empty()) CreateDirectoryW(userDataDir.c_str(), nullptr);
+
+    const std::wstring loaderPath = joinPath(appDir(), L"WebView2Loader.dll");
+    // Keep the loader resident across RETRY: a pending WebView2 callback may
+    // still return after the old controller was closed. The module is small
+    // and the process owns it until exit.
+    if (!loader) loader = LoadLibraryW(loaderPath.c_str());
+    if (!loader) {
+        setError(L"WebView2Loader.dll is missing next to ATC24Radar.exe. Reinstall ATC24 Radar, then press RETRY.");
+        return false;
+    }
+
+    auto getVersion = reinterpret_cast<GetVersionFn>(
+        GetProcAddress(loader, "GetAvailableCoreWebView2BrowserVersionString"));
+    auto createEnvironment = reinterpret_cast<CreateEnvironmentFn>(
+        GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions"));
+    if (!getVersion || !createEnvironment) {
+        setError(L"WebView2Loader.dll does not expose the WebView2 entry points. Reinstall ATC24 Radar.");
+        return false;
+    }
+
+    LPWSTR version = nullptr;
+    const HRESULT versionResult = getVersion(nullptr, &version);
+    if (version) CoTaskMemFree(version);
+    if (FAILED(versionResult) || !version) {
+        setError(L"Microsoft Edge WebView2 Runtime is not installed. Install it from Microsoft, then press RETRY.");
+        return false;
+    }
+
+    auto* handler = new EnvCompletedHandler(owner, currentGeneration);
+    const HRESULT result = createEnvironment(nullptr, userDataDir.c_str(), nullptr, handler);
+    handler->Release();
+    if (FAILED(result)) {
+        setError(L"WebView2 could not start (" + hresultText(result) + L").");
+        return false;
+    }
+    return true;
+}
+
+void AtcBrowser::Impl::shutdown() {
+    shuttingDown = true;
+    ++generation;
+    if (webview) {
+        if (navigationAdded) webview->remove_NavigationStarting(navigationToken);
+        if (navigationDoneAdded) webview->remove_NavigationCompleted(navigationDoneToken);
+        if (newWindowAdded) webview->remove_NewWindowRequested(newWindowToken);
+        if (sourceAdded) webview->remove_SourceChanged(sourceToken);
+    }
+    if (controller && focusAdded) controller->remove_GotFocus(focusToken);
+    navigationAdded = newWindowAdded = sourceAdded = focusAdded = navigationDoneAdded = false;
+    if (controller) {
+        controller->Close();
+        controller->Release();
+        controller = nullptr;
+    }
+    if (webview) {
+        webview->Release();
+        webview = nullptr;
+    }
+    // loader stays loaded until process exit; see init().
+    ready = false;
+    visible = false;
+    hasBounds = false;
+    appliedScale = 0.0f;
+    url.clear();
+    error.clear();
+}
+
+bool AtcBrowser::Impl::restart() {
+    const HWND window = parent;
+    const std::wstring directory = userDataDir;
+    shutdown();
+    return init(window, directory);
+}
+
+bool AtcBrowser::Impl::restartTo(const std::wstring& address) {
+    // restartScheduled deliberately stays set: the rebuilt environment retries
+    // the address once, and a second failure must not rebuild it forever.
+    pendingUrl = address;
+    return restart();
+}
+
+void AtcBrowser::Impl::setBounds(Rect rect, float dpiScale) {
+    if (!rect.valid() || dpiScale <= 0.0f) {
+        hasBounds = false;
+        return;
+    }
+    const int left = (int)std::lround(rect.x * dpiScale);
+    const int top = (int)std::lround(rect.y * dpiScale);
+    const int right = (int)std::lround((rect.x + rect.w) * dpiScale);
+    const int bottom = (int)std::lround((rect.y + rect.h) * dpiScale);
+    if (right <= left || bottom <= top) {
+        hasBounds = false;
+        return;
+    }
+    const RECT next{left, top, right, bottom};
+    const bool changed = !hasBounds || !EqualRect(&bounds, &next);
+    bounds = next;
+    hasBounds = true;
+    scale = dpiScale;
+    if (!controller) return;
+    if (changed) controller->put_Bounds(bounds);
+    if (std::fabs(appliedScale - scale) > 0.001f) applyRasterization();
+}
+
+void AtcBrowser::Impl::applyRasterization() {
+    if (!controller) return;
+    ICoreWebView2Controller3* controller3 = nullptr;
+    if (SUCCEEDED(controller->QueryInterface(IID_ICoreWebView2Controller3, (void**)&controller3)) &&
+        controller3) {
+        controller3->put_ShouldDetectMonitorScaleChanges(FALSE);
+        controller3->put_RasterizationScale((double)(scale > 0.0f ? scale : 1.0f));
+        controller3->Release();
+        appliedScale = scale;
+    }
+}
+
+void AtcBrowser::Impl::setVisible(bool shown) {
+    if (visible == shown) return;
+    visible = shown;
+    if (!controller) return;
+    controller->put_IsVisible(shown ? TRUE : FALSE);
+    if (!shown) {
+        HWND focus = GetFocus();
+        if (focus && (focus == parent || IsChild(parent, focus))) SetFocus(parent);
+    }
+}
+
+void AtcBrowser::Impl::navigate(const std::wstring& input) {
+    if (!ready || !webview) return;
+    restartScheduled = false;
+    navigationFailed = false;
+    pendingUrl.clear();
+    const std::wstring address = browserResolveInput(input);
+    if (address.empty()) {
+        home();
+        return;
+    }
+    navigateUrl(address);
+}
+
+void AtcBrowser::Impl::navigateUrl(const std::wstring& address) {
+    if (!ready || !webview) return;
+    if (browserUrlBlocked(address)) {
+        showBlocked(address);
+        return;
+    }
+    if (!browserUrlNavigable(address)) {
+        showBlocked(address, L"Only HTTP and HTTPS addresses can be opened in ATC24Browser.");
+        return;
+    }
+    webview->Navigate(address.c_str());
+}
+
+void AtcBrowser::Impl::home() {
+    if (!webview) return;
+    restartScheduled = false;
+    navigationFailed = false;
+    pendingUrl.clear();
+    webview->NavigateToString(browserHomeHtml().c_str());
+    url.clear();
+    InvalidateRect(parent, nullptr, FALSE);
+}
+
+void AtcBrowser::Impl::back() {
+    if (webview) webview->GoBack();
+}
+
+void AtcBrowser::Impl::forward() {
+    if (webview) webview->GoForward();
+}
+
+void AtcBrowser::Impl::reload() {
+    if (webview) webview->Reload();
+}
+
+bool AtcBrowser::Impl::canGoBack() const {
+    BOOL value = FALSE;
+    return webview && SUCCEEDED(webview->get_CanGoBack(&value)) && value;
+}
+
+bool AtcBrowser::Impl::canGoForward() const {
+    BOOL value = FALSE;
+    return webview && SUCCEEDED(webview->get_CanGoForward(&value)) && value;
+}
+
+void AtcBrowser::Impl::showBlocked(const std::wstring& address, const std::wstring& reason) {
+    if (!webview) return;
+    webview->NavigateToString(browserBlockedHtml(address, reason).c_str());
+    url.clear();
+    InvalidateRect(parent, nullptr, FALSE);
+}
+
+void AtcBrowser::Impl::onEnvironment(HRESULT result, ICoreWebView2Environment* environment, int callbackGeneration) {
+    if (shuttingDown || !owner || callbackGeneration != generation) return;
+    if (FAILED(result) || !environment) {
+        setError(L"The WebView2 environment could not be created (" + hresultText(result) + L").");
+        return;
+    }
+    auto* handler = new ControllerCompletedHandler(owner, generation);
+    const HRESULT created = environment->CreateCoreWebView2Controller(parent, handler);
+    handler->Release();
+    if (FAILED(created)) {
+        setError(L"The WebView2 controller could not be created (" + hresultText(created) + L").");
+    }
+}
+
+void AtcBrowser::Impl::onController(HRESULT result, ICoreWebView2Controller* created, int callbackGeneration) {
+    if (shuttingDown || callbackGeneration != generation) {
+        if (created) created->Close();
+        return;
+    }
+    if (FAILED(result) || !created) {
+        setError(L"The WebView2 controller could not start (" + hresultText(result) + L").");
+        return;
+    }
+
+    created->AddRef();
+    controller = created;
+    if (FAILED(controller->get_CoreWebView2(&webview)) || !webview) {
+        setError(L"The WebView2 page surface could not be created.");
+        controller->Close();
+        controller->Release();
+        controller = nullptr;
+        return;
+    }
+
+    controller->put_IsVisible(FALSE);
+    ICoreWebView2Controller2* controller2 = nullptr;
+    if (SUCCEEDED(controller->QueryInterface(IID_ICoreWebView2Controller2, (void**)&controller2)) &&
+        controller2) {
+        const COREWEBVIEW2_COLOR background{255, 7, 11, 20};
+        controller2->put_DefaultBackgroundColor(background);
+        controller2->Release();
+    }
+    if (hasBounds) controller->put_Bounds(bounds);
+    applyRasterization();
+
+    ICoreWebView2Settings* settings = nullptr;
+    if (SUCCEEDED(webview->get_Settings(&settings)) && settings) {
+        settings->put_IsStatusBarEnabled(FALSE);
+        settings->put_AreDevToolsEnabled(FALSE);
+        settings->put_AreDefaultContextMenusEnabled(TRUE);
+        settings->put_IsZoomControlEnabled(TRUE);
+        settings->put_IsBuiltInErrorPageEnabled(TRUE);
+        settings->Release();
+    }
+
+    auto* navigation = new NavigationStartingHandler(owner);
+    if (SUCCEEDED(webview->add_NavigationStarting(navigation, &navigationToken))) navigationAdded = true;
+    navigation->Release();
+
+    auto* popup = new NewWindowRequestedHandler(owner);
+    if (SUCCEEDED(webview->add_NewWindowRequested(popup, &newWindowToken))) newWindowAdded = true;
+    popup->Release();
+
+    auto* source = new SourceChangedHandler(owner);
+    if (SUCCEEDED(webview->add_SourceChanged(source, &sourceToken))) sourceAdded = true;
+    source->Release();
+
+    auto* focus = new FocusChangedHandler(owner);
+    if (SUCCEEDED(controller->add_GotFocus(focus, &focusToken))) focusAdded = true;
+    focus->Release();
+
+    auto* completed = new NavigationCompletedHandler(owner);
+    if (SUCCEEDED(webview->add_NavigationCompleted(completed, &navigationDoneToken))) {
+        navigationDoneAdded = true;
+    }
+    completed->Release();
+
+    error.clear();
+    ready = true;
+    navigationFailed = false;
+    if (!pendingUrl.empty()) {
+        const std::wstring target = pendingUrl;
+        pendingUrl.clear();
+        navigateUrl(target);
+    } else {
+        home();
+    }
+    controller->put_IsVisible(visible ? TRUE : FALSE);
+    InvalidateRect(parent, nullptr, FALSE);
+}
+
+void AtcBrowser::Impl::onNavigationStarting(ICoreWebView2NavigationStartingEventArgs* args) {
+    if (!args) return;
+    LPWSTR raw = nullptr;
+    if (FAILED(args->get_Uri(&raw)) || !raw) return;
+    const std::wstring uri(raw);
+    CoTaskMemFree(raw);
+    // Remember the address that is actually being loaded: on a network error
+    // webview->get_Source can still hold the previous page. Recording it before
+    // the block checks also keeps a cancelled radar navigation from looking
+    // like a failure of the page that was already open.
+    lastRequestedUrl = uri;
+    if (browserUrlBlocked(uri)) {
+        args->put_Cancel(TRUE);
+        postBlocked(uri);
+        return;
+    }
+    if (!browserUrlNavigable(uri)) {
+        args->put_Cancel(TRUE);
+        postInvalid(uri);
+        return;
+    }
+}
+
+void AtcBrowser::Impl::onNavigationCompleted(ICoreWebView2NavigationCompletedEventArgs* args) {
+    if (!args) return;
+    BOOL success = FALSE;
+    COREWEBVIEW2_WEB_ERROR_STATUS status = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+    args->get_IsSuccess(&success);
+    args->get_WebErrorStatus(&status);
+    navigationFailed = success == FALSE;
+    if (success) {
+        restartScheduled = false;
+        lastFailedUrl.clear();
+        return;
+    }
+
+    lastFailedUrl = lastRequestedUrl;
+    if (lastFailedUrl.empty() && webview) {
+        LPWSTR raw = nullptr;
+        if (SUCCEEDED(webview->get_Source(&raw)) && raw) {
+            lastFailedUrl = raw;
+            CoTaskMemFree(raw);
+        }
+    }
+    logNavigationFailure(lastFailedUrl, (int)status);
+    // A blocked or non-HTTP address never came from the network; do not reset
+    // the embedded browser for it.
+    if (lastFailedUrl.empty() || browserUrlBlocked(lastFailedUrl) ||
+        !browserUrlNavigable(lastFailedUrl)) {
+        return;
+    }
+
+    // ERR_CONNECTION_REFUSED arrives as UNKNOWN on some WebView2 runtimes, so
+    // every failed load that is not a user cancel, a certificate problem or an
+    // authentication prompt is treated as a network-state failure. The retry
+    // runs at most once per navigation; a genuine outage still shows the
+    // Chromium error page afterwards.
+    const bool recoverable =
+        status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN ||
+        status == COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT ||
+        status == COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE ||
+        status == COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT ||
+        status == COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE ||
+        status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED ||
+        status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET ||
+        status == COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED ||
+        status == COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED ||
+        status == COREWEBVIEW2_WEB_ERROR_STATUS_REDIRECT_FAILED;
+    if (!recoverable || restartScheduled || lastFailedUrl.empty()) return;
+    restartScheduled = true;
+    postRestart(lastFailedUrl);
+}
+
+void AtcBrowser::Impl::onNewWindow(ICoreWebView2NewWindowRequestedEventArgs* args) {
+    if (!args) return;
+    args->put_Handled(TRUE);
+    LPWSTR raw = nullptr;
+    if (FAILED(args->get_Uri(&raw)) || !raw) return;
+    const std::wstring uri(raw);
+    CoTaskMemFree(raw);
+    if (browserUrlBlocked(uri)) {
+        postBlocked(uri);
+        return;
+    }
+    if (!browserUrlNavigable(uri)) {
+        postInvalid(uri);
+        return;
+    }
+    if (webview) webview->Navigate(uri.c_str());
+}
+
+void AtcBrowser::Impl::onSourceChanged() {
+    if (!webview) return;
+    LPWSTR raw = nullptr;
+    if (FAILED(webview->get_Source(&raw)) || !raw) return;
+    const std::wstring source(raw);
+    CoTaskMemFree(raw);
+    if (browserUrlBlocked(source)) {
+        postBlocked(source);
+        return;
+    }
+    url = lowerW(source) == L"about:blank" ? std::wstring() : source;
+    InvalidateRect(parent, nullptr, FALSE);
+}
+
+void AtcBrowser::Impl::onFocus() {
+    if (parent) PostMessageW(parent, WM_APP_BROWSER_FOCUS, 0, 0);
+}
+
+void AtcBrowser::Impl::postBlocked(const std::wstring& address) {
+    if (!parent) return;
+    auto* copy = new std::wstring(address);
+    if (!PostMessageW(parent, WM_APP_BROWSER_BLOCK, 0, (LPARAM)copy)) delete copy;
+}
+
+void AtcBrowser::Impl::postInvalid(const std::wstring& address) {
+    if (!parent) return;
+    auto* copy = new std::wstring(address);
+    if (!PostMessageW(parent, WM_APP_BROWSER_INVALID, 0, (LPARAM)copy)) delete copy;
+}
+
+void AtcBrowser::Impl::postRestart(const std::wstring& address) {
+    if (!parent) return;
+    auto* copy = new std::wstring(address);
+    if (!PostMessageW(parent, WM_APP_BROWSER_RESTART, 0, (LPARAM)copy)) delete copy;
+}
+
+void AtcBrowser::Impl::logNavigationFailure(const std::wstring& address, int status) {
+    const std::wstring path = joinPath(dataDir(), L"browser.log");
+    HANDLE file = CreateFileW(path.c_str(), FILE_APPEND_DATA,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                              OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    const std::string narrow = wideToUtf8(address);
+    char line[1024];
+    const int length = std::snprintf(
+        line, sizeof line, "%04d-%02d-%02d %02d:%02d:%02d webview2 status=%d %s\r\n",
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+        status, narrow.c_str());
+    if (length > 0) {
+        DWORD written = 0;
+        const DWORD count = (DWORD)(length < (int)sizeof line ? length : (int)sizeof line - 1);
+        WriteFile(file, line, count, &written, nullptr);
+    }
+    CloseHandle(file);
+}
+
+void AtcBrowser::Impl::setError(const std::wstring& text) {
+    error = text;
+    ready = false;
+    if (parent) InvalidateRect(parent, nullptr, FALSE);
+}
+
+AtcBrowser::AtcBrowser() : m_impl(std::make_unique<Impl>()) {
+    m_impl->owner = this;
+}
+
+AtcBrowser::~AtcBrowser() = default;
+
+bool AtcBrowser::init(HWND parent, const std::wstring& userDataDir) {
+    return m_impl->init(parent, userDataDir);
+}
+
+void AtcBrowser::shutdown() {
+    m_impl->shutdown();
+}
+
+bool AtcBrowser::restart() {
+    return m_impl->restart();
+}
+
+bool AtcBrowser::restartTo(const std::wstring& url) {
+    return m_impl->restartTo(url);
+}
+
+bool AtcBrowser::navigationFailed() const {
+    return m_impl->navigationFailed;
+}
+
+std::wstring AtcBrowser::failedUrl() const {
+    return m_impl->lastFailedUrl;
+}
+
+bool AtcBrowser::ready() const {
+    return m_impl->ready;
+}
+
+bool AtcBrowser::failed() const {
+    return !m_impl->error.empty();
+}
+
+std::wstring AtcBrowser::error() const {
+    return m_impl->error;
+}
+
+void AtcBrowser::setBounds(Rect rect, float scale) {
+    m_impl->setBounds(rect, scale);
+}
+
+void AtcBrowser::setVisible(bool visible) {
+    m_impl->setVisible(visible);
+}
+
+void AtcBrowser::navigate(const std::wstring& input) {
+    m_impl->navigate(input);
+}
+
+void AtcBrowser::navigateUrl(const std::wstring& url) {
+    m_impl->navigateUrl(url);
+}
+
+void AtcBrowser::home() {
+    m_impl->home();
+}
+
+void AtcBrowser::back() {
+    m_impl->back();
+}
+
+void AtcBrowser::forward() {
+    m_impl->forward();
+}
+
+void AtcBrowser::reload() {
+    m_impl->reload();
+}
+
+bool AtcBrowser::canGoBack() const {
+    return m_impl->canGoBack();
+}
+
+bool AtcBrowser::canGoForward() const {
+    return m_impl->canGoForward();
+}
+
+std::wstring AtcBrowser::url() const {
+    return m_impl->url;
+}
+
+void AtcBrowser::showBlocked(const std::wstring& url, const std::wstring& reason) {
+    m_impl->showBlocked(url, reason);
+}
+
+} // namespace atc

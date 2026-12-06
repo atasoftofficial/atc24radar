@@ -45,7 +45,7 @@ function atasoft_privacy_e(string $value): string
         <p class="doc-kicker">ATC24 Radar · Privacy Policy</p>
         <h1>Privacy Policy</h1>
         <p class="doc-meta">
-            Revision <code><?= atasoft_privacy_e($revision) ?></code> · Effective 24 November 2026 · Applies to
+            Revision <code><?= atasoft_privacy_e($revision) ?></code> · Effective 6 December 2026 · Applies to
             ATC24 Radar v<?= atasoft_privacy_e($version) ?>
         </p>
 
@@ -76,6 +76,9 @@ function atasoft_privacy_e(string $value): string
                 and Most Tracked, and operate the public API. We do not sell your data, we do not run advertising
                 or analytics trackers, and we never receive your Discord password or keep your Discord access
                 token. Most records disappear within hours or days; the exact periods are listed below.
+                <strong>A session lasts 15 days. If you do not sign in again, your account and all Discord and
+                Roblox data linked to it are erased automatically 15 days after your last sign-in. You can erase
+                everything immediately from the Account page.</strong>
             </p>
         </div>
 
@@ -151,12 +154,12 @@ function atasoft_privacy_e(string $value): string
                         <tr>
                             <td><strong>Discord account</strong></td>
                             <td>User id, username, display name, discriminator, avatar and decoration, email and email-verified flag, account creation date, last sign-in.</td>
-                            <td>Until you delete your account.</td>
+                            <td>15 days after the last sign-in with no active session, then erased automatically; immediate deletion from <a href="/account">Account</a>.</td>
                         </tr>
                         <tr>
                             <td><strong>Roblox link</strong></td>
                             <td>Roblox id, username, display name, account creation date, banned flag, verification state and time.</td>
-                            <td>Until you relink or delete your account.</td>
+                            <td>Until you relink, or 15 days after the last sign-in with no active session (automatic erasure).</td>
                         </tr>
                         <tr>
                             <td><strong>Session and security</strong></td>
@@ -195,16 +198,17 @@ function atasoft_privacy_e(string $value): string
             <h3>2.1 Discord account</h3>
             <p>
                 Sign-in uses Discord OAuth 2.0 with the <code>identify</code>, <code>email</code> and
-                <code>guilds.join</code> scopes. Discord returns your user id, username, global display name,
+                <code>openid</code> scopes. Discord returns your user id, username, global display name,
                 discriminator, avatar hash, optional avatar decoration, email address, email-verified flag and
-                account creation date. We store those fields, plus the time you last signed in. If you are not
-                already in the ATASOFT Discord server, the <code>guilds.join</code> scope lets our bot add you to
-                it as part of gaining access.
+                account creation date. We store those fields, plus the time you last signed in. Joining the
+                ATASOFT Discord server is a manual step on the login page; the radar does not request
+                <code>guilds.join</code> and never adds you to a server automatically.
             </p>
             <ul>
                 <li><strong>We never receive or store your Discord password.</strong></li>
-                <li><strong>We do not store your Discord access token.</strong> It is used during the callback to read your profile and, where needed, add you to the server, then discarded.</li>
+                <li><strong>We do not store your Discord access token.</strong> It is used during the callback only to read your profile, then discarded. The radar never adds you to a server.</li>
                 <li>Your email is stored because Discord includes it in the profile you authorise. We do not send marketing email, sell it, or use it for advertising. It is available for account identification, security and support.</li>
+                <li>Queue and ATC notification email is opt-in. It is off for new accounts and can be changed at any time on the <a href="/account">Account</a> page; verification and security messages are always sent.</li>
             </ul>
 
             <h3>2.2 Roblox link</h3>
@@ -445,7 +449,7 @@ function atasoft_privacy_e(string $value): string
                         <tr>
                             <td><strong>Discord</strong></td>
                             <td>OAuth sign-in, guild membership, operator and critical webhooks.</td>
-                            <td>Discord id, profile, email, guild join; callsign, display name and position in a 7700 or status notice.</td>
+                            <td>Discord id, profile, email, guild membership check; callsign, display name and position in a 7700 or status notice.</td>
                         </tr>
                         <tr>
                             <td><strong>Bloxlink</strong></td>
@@ -532,6 +536,13 @@ function atasoft_privacy_e(string $value): string
                 opportunistic clean-up (rather than a scheduled job), the row may survive a little longer than the
                 active period but is never shown after it expires.
             </p>
+            <p>
+                <strong>Automatic account erasure after 15 days.</strong> A session lasts 15 days. When it expires
+                and you have not signed in again within 15 days, your account and the linked Discord profile, email,
+                Roblox link, sessions, chat, queues, mail records, consent receipt, desktop pairings and API
+                applications are deleted automatically. The purge runs at most once an hour. You can erase the same
+                records immediately from the <a href="/account">Account</a> page; erasure cannot be undone.
+            </p>
 
             <div class="doc-table-wrap">
                 <table class="doc-table">
@@ -540,9 +551,10 @@ function atasoft_privacy_e(string $value): string
                         <tr><th scope="col">Record</th><th scope="col">Period</th><th scope="col">Notes</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td><strong>Session and CSRF data</strong></td><td>15 days from sign-in</td><td>Expired sessions are purged within about a day.</td></tr>
+                        <tr><td><strong>Session and CSRF data</strong></td><td>15 days from sign-in</td><td>Expired sessions are purged within about a day; the account is then erased if you have not signed in again.</td></tr>
+                        <tr><td><strong>Account and linked records</strong></td><td>15 days after the last sign-in, or immediately from the Account page</td><td>The account row and every cascading record are erased; the purge is opportunistic and runs at most once an hour.</td></tr>
                         <tr><td><strong>OAuth state</strong></td><td>10 minutes</td><td>Stale rows are purged within an hour.</td></tr>
-                        <tr><td><strong>Discord profile and Roblox link</strong></td><td>Until account deletion</td><td>Refreshed when you sign in or re-verify.</td></tr>
+                        <tr><td><strong>Discord profile and Roblox link</strong></td><td>Until 15 days after the last sign-in, or immediate deletion</td><td>Refreshed when you sign in or re-verify; erased automatically with the account.</td></tr>
                         <tr><td><strong>Consent receipt</strong></td><td>Until account deletion</td><td>Revision and acceptance time.</td></tr>
                         <tr><td><strong>Chat messages</strong></td><td>24 hours</td><td>Reads are filtered even before the next prune.</td></tr>
                         <tr><td><strong>Queue observations</strong></td><td>Until replaced, left, or account deletion</td><td>No standalone claim record is kept.</td></tr>
@@ -601,7 +613,7 @@ function atasoft_privacy_e(string $value): string
                     <tbody>
                         <tr><td><strong>Access</strong></td><td>Ask whether we process your data and receive a copy of the account-linked records we hold.</td></tr>
                         <tr><td><strong>Correction</strong></td><td>Ask us to correct inaccurate account data. Discord and Roblox profile fields are refreshed from those services at sign-in.</td></tr>
-                        <tr><td><strong>Deletion</strong></td><td>Ask us to delete your account and the records linked to it, subject to the retention and legal exceptions below.</td></tr>
+                        <tr><td><strong>Deletion</strong></td><td>Erase your account and linked records immediately from the Account page (type DELETE to confirm), subject to the retention and legal exceptions below. Automatic erasure does the same 15 days after your last sign-in.</td></tr>
                         <tr><td><strong>Restriction and objection</strong></td><td>Ask us to stop or limit processing based on legitimate interests, for example security logging. We may refuse where we have compelling grounds or a legal obligation.</td></tr>
                         <tr><td><strong>Portability</strong></td><td>Receive the account data you gave us in a structured, machine-readable format.</td></tr>
                         <tr><td><strong>Withdraw consent</strong></td><td>Where processing relies on consent, withdraw it at any time; earlier processing remains lawful.</td></tr>
@@ -632,13 +644,16 @@ function atasoft_privacy_e(string $value): string
                 need more time and why. Requests are free unless they are manifestly unfounded or repetitive.
             </p>
             <p>
-                Deleting your account removes the linked session, consent, chat, queue, emergency, presence, update
-                receipt and API application rows through database cascades. Some records are not linked to your
-                account or must be kept for a limited time: audit entries remain up to 30 days, API audit up to 90
-                days, replay samples are kept as a permanent archive (and are removed on a granted deletion
-                request), and diagnostics until they rotate. Discord messages already
-                posted to the operator's server remain under Discord's retention. We will explain what was deleted
-                and what remains.
+                <strong>You can erase your account immediately from the <a href="/account">Account</a> page</strong>
+                (type DELETE to confirm). Automatic erasure does the same thing 15 days after your last sign-in
+                once the session has expired. Deletion removes the Discord profile, email, Roblox link, session,
+                consent, chat, queue, emergency, presence, update receipt, desktop pairing and API application rows
+                through database cascades, and removes replay samples that carry your linked Roblox pilot name.
+                Some records are not linked to your account or must be kept for a limited time: audit entries are
+                unlinked and their detail erased but the security event remains for up to 30 days, API audit rows
+                for up to 90 days, diagnostics until they rotate, and replay samples that do not carry your pilot
+                name remain part of the anonymous archive. Discord messages already posted to the operator's
+                server remain under Discord's retention. We will explain what was deleted and what remains.
             </p>
         </section>
 

@@ -109,7 +109,7 @@ function atasoft_auth_public_user(array $user): array
         'verification_state' => (string) ($user['verification_state'] ?? 'pending'),
         'email_verified' => atasoft_auth_email_verified($user),
         'email_masked' => function_exists('atasoft_auth_email_mask') ? atasoft_auth_email_mask((string) ($user['email'] ?? '')) : '',
-        'mail_notifications' => (int) ($user['mail_notifications'] ?? 1) === 1,
+        'mail_notifications' => (int) ($user['mail_notifications'] ?? 0) === 1,
         'consent_required' => atasoft_auth_consent_required($user),
         'consent_version' => (string) ($user['tos_version'] ?? ''),
     ];

@@ -436,6 +436,10 @@ void App::create(HWND window) {
     }
     backgroundUpdates = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"BackgroundUpdates") == L"1";
     loadUiPrefs();
+    // ATC24Browser is optional at runtime: if WebView2 is missing, this records
+    // an error that the BROWSER page shows instead of blocking the radar.
+    browser.init(window, joinPath(dataDir(), L"WebView2"));
+    initNotifications();
     palette::apply(surfaceMode(1));
     registerProtocol(exePath());
     rpcClientId = desktopDiscordClientId();
@@ -479,7 +483,83 @@ void App::shutdown() {
         delete rpc;
         rpc = nullptr;
     }
+    browser.shutdown();
+    shutdownNotifications();
     ui.shutdown();
+}
+
+void App::browseTo(const std::wstring& input) {
+    if (input.empty()) browserAddress.clear();
+    browser.navigate(input);
+    browserAddressEditing = false;
+    focusField = 0;
+    if (hwnd) SetFocus(hwnd);
+    invalidate();
+}
+
+void App::initNotifications() {
+    if (!hwnd) return;
+    if (taskbarCreatedMessage == 0) taskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
+    if (trayReady) Shell_NotifyIconW(NIM_DELETE, &trayIcon);
+    trayIcon = {};
+    trayIcon.cbSize = sizeof(trayIcon);
+    trayIcon.hWnd = hwnd;
+    trayIcon.uID = 1;
+    trayIcon.uFlags = NIF_ICON | NIF_TIP;
+    HINSTANCE instance = GetModuleHandleW(nullptr);
+    trayIcon.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0,
+                                       LR_DEFAULTSIZE | LR_SHARED);
+    if (!trayIcon.hIcon) trayIcon.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    lstrcpynW(trayIcon.szTip, L"ATC24 Radar", ARRAYSIZE(trayIcon.szTip));
+    trayReady = Shell_NotifyIconW(NIM_ADD, &trayIcon) != FALSE;
+}
+
+void App::shutdownNotifications() {
+    if (trayReady) Shell_NotifyIconW(NIM_DELETE, &trayIcon);
+    trayReady = false;
+}
+
+void App::ensureTrayIcon() {
+    if (trayReady || !hwnd) return;
+    initNotifications();
+}
+
+// True only while the ATC24 window (or one of its WebView2 child surfaces) is
+// the active window. A minimised or covered window reports false, which is
+// exactly when a queue move or an ATC claim needs a Windows notification.
+bool App::windowInForeground() const {
+    if (!hwnd || IsIconic(hwnd) || !IsWindowVisible(hwnd)) return false;
+    const HWND foreground = GetForegroundWindow();
+    if (!foreground) return false;
+    return foreground == hwnd || GetAncestor(foreground, GA_ROOT) == hwnd ||
+           GetAncestor(foreground, GA_ROOTOWNER) == hwnd;
+}
+
+void App::notifyDesktop(const std::string& title, const std::string& body, bool warning) {
+    if (!hwnd) return;
+    // The foreground window already shows the in-app card above the scope, so
+    // the Windows notification exists for the background/minimised case only.
+    if (windowInForeground()) return;
+    // Flash the taskbar even when notifications are suppressed by Focus Assist;
+    // the voice alert still fires independently.
+    FLASHWINFO flash{};
+    flash.cbSize = sizeof(flash);
+    flash.hwnd = hwnd;
+    flash.dwFlags = FLASHW_TRAY | FLASHW_TIMERNOFG;
+    flash.uCount = 3;
+    FlashWindowEx(&flash);
+    ensureTrayIcon();
+    if (!trayReady) return;
+
+    NOTIFYICONDATAW data = trayIcon;
+    data.uFlags = NIF_INFO;
+    data.dwInfoFlags = warning ? NIIF_WARNING : NIIF_INFO;
+    data.uTimeout = 10000;
+    const std::wstring wideTitle = utf8ToWide(title);
+    const std::wstring wideBody = utf8ToWide(body);
+    lstrcpynW(data.szInfoTitle, wideTitle.c_str(), ARRAYSIZE(data.szInfoTitle));
+    lstrcpynW(data.szInfo, wideBody.c_str(), ARRAYSIZE(data.szInfo));
+    Shell_NotifyIconW(NIM_MODIFY, &data);
 }
 
 void App::postCommand(const std::string& command) {
@@ -682,6 +762,11 @@ void App::startWorker() {
                     if (result.ok) {
                         work.status = result.value;
                         work.statusAt = (long long)time(nullptr);
+                    } else if (result.status == 503) {
+                        work.status.ok = true;
+                        work.status.maintenance = true;
+                        work.status.key = "maintenance";
+                        work.status.label = "Maintenance in progress";
                     }
                     publish(work);
                 } else if (command.rfind("chat:poll", 0) == 0) {
@@ -932,6 +1017,16 @@ void App::startWorker() {
                     } else {
                         work.dataStatus = result.status;
                         work.error = result.error;
+                        if (result.status == 503) {
+                            // Never leave the last pre-maintenance frame on
+                            // screen: the lock is a data boundary, not a label.
+                            work.aircraft.clear();
+                            work.dataAt = 0;
+                            work.status.ok = true;
+                            work.status.maintenance = true;
+                            work.status.key = "maintenance";
+                            work.status.label = "Maintenance in progress";
+                        }
                         dataOkStreak = 0;
                         ++dataErrorStreak;
                         if (dataDelay == std::chrono::milliseconds(1000)) {
@@ -966,6 +1061,10 @@ void App::startWorker() {
                         work.atisStatus = 200;
                     } else {
                         work.atisStatus = result.status;
+                        if (result.status == 503) {
+                            work.atis.clear();
+                            work.atisAt = 0;
+                        }
                     }
                 }
                 if (now >= nextControllers) {
@@ -974,6 +1073,9 @@ void App::startWorker() {
                     if (result.ok) {
                         work.controllers = std::move(result.value);
                         work.controllersAt = (long long)time(nullptr);
+                    } else if (result.status == 503) {
+                        work.controllers.clear();
+                        work.controllersAt = 0;
                     }
                 }
                 if (now >= nextTracked) {
@@ -982,6 +1084,9 @@ void App::startWorker() {
                     if (result.ok) {
                         work.tracked = result.value;
                         work.trackedAt = (long long)time(nullptr);
+                    } else if (result.status == 503) {
+                        work.tracked = TrackedSnapshot{};
+                        work.trackedAt = 0;
                     }
                 }
                 if (now >= nextBoard) {
@@ -995,6 +1100,10 @@ void App::startWorker() {
                     } else {
                         work.flightBoardShared = false;
                         work.flightBoardError = result.error;
+                        if (result.status == 503) {
+                            work.flightBoard.clear();
+                            work.flightBoardAt = 0;
+                        }
                     }
                 }
                 if (now >= nextStatus) {
@@ -1003,6 +1112,11 @@ void App::startWorker() {
                     if (result.ok) {
                         work.status = result.value;
                         work.statusAt = (long long)time(nullptr);
+                    } else if (result.status == 503) {
+                        work.status.ok = true;
+                        work.status.maintenance = true;
+                        work.status.key = "maintenance";
+                        work.status.label = "Maintenance in progress";
                     }
                 }
                 if (now >= nextPosition) {
@@ -1370,6 +1484,7 @@ std::string App::rpcActivityText(const Snapshot& snap) const {
         case 12: activity = "Browsing the most tracked aircraft"; break;
         case 13: activity = "Viewing online ATC positions"; break;
         case 14: activity = "In the app settings"; break;
+        case 15: activity = "In ATC24Browser"; break;
         default: activity = "On the radar page"; break;
     }
     return pageOnly ? activity + " · page only" : activity + " · split view";
@@ -1579,6 +1694,33 @@ void App::frame() {
         active = true;
     } else if (panVelX != 0.0f || panVelY != 0.0f) {
         panVelX = panVelY = 0.0f;
+    }
+    // Wheel targets were previously written but never consumed: settings and
+    // the aircraft panel only drew scrollSettings/scrollAircraftPanel. Ease
+    // the visible value towards the target here, on the 60 Hz frame timer.
+    const float settingsMax = settingsOpen
+        ? std::max(0.0f, settingsContentH - settingsPanelRect.h + 28.0f)
+        : std::max(0.0f, settingsContentH - contentRect.h + 16.0f);
+    scrollSettingsTarget = std::clamp(scrollSettingsTarget, 0.0f, settingsMax);
+    const float settingsDelta = scrollSettingsTarget - scrollSettings;
+    if (std::fabs(settingsDelta) > 0.05f) {
+        scrollSettings += settingsDelta * 0.30f;
+        if (std::fabs(scrollSettingsTarget - scrollSettings) < 0.05f) scrollSettings = scrollSettingsTarget;
+        active = true;
+    } else if (scrollSettings != scrollSettingsTarget) {
+        scrollSettings = scrollSettingsTarget;
+        active = true;
+    }
+    const float aircraftMax = std::max(0.0f, aircraftPanelContentH - (aircraftPanelRect.h - 28.0f));
+    scrollAircraftTarget = std::clamp(scrollAircraftTarget, 0.0f, aircraftMax);
+    const float aircraftDelta = scrollAircraftTarget - scrollAircraftPanel;
+    if (std::fabs(aircraftDelta) > 0.05f) {
+        scrollAircraftPanel += aircraftDelta * 0.30f;
+        if (std::fabs(scrollAircraftTarget - scrollAircraftPanel) < 0.05f) scrollAircraftPanel = scrollAircraftTarget;
+        active = true;
+    } else if (scrollAircraftPanel != scrollAircraftTarget) {
+        scrollAircraftPanel = scrollAircraftTarget;
+        active = true;
     }
     if (active) invalidate();
 }
@@ -2160,29 +2302,58 @@ void App::checkLiveNotifications(const Snapshot& snap) {
         if (!position.empty()) {
             pushToast("POSITION CLAIM", "You are now " + position, 1);
             alertTone(0);
-            if (notifyClaim) speak("You're now " + spokenPosition(position, airport) + ".", volumeClaim);
+            if (notifyClaim) {
+                speak("You're now " + spokenPosition(position, airport) + ".", volumeClaim);
+                notifyDesktop("ATC24 RADAR - ATC POSITION", "You are now " + position + ".", false);
+            }
         } else if (!lastPositionLabel.empty()) {
             pushToast("POSITION", "ATC position released", 2);
         }
         lastPositionLabel = position;
     }
     if (snap.position.queued) {
+        const int rank = snap.position.queueRank;
         const std::string queue = snap.position.queueAirport + "#" +
-                                  std::to_string(snap.position.queueRank) + "#" + snap.position.queueLabel;
+                                  std::to_string(rank) + "#" + snap.position.queueLabel;
         if (queue != lastQueueLabel) {
             const std::string label = snap.position.queueLabel.empty()
                 ? snap.position.queueAirport
                 : snap.position.queueLabel;
-            pushToast("Queued - " + label,
-                      "You are " + ordinal(snap.position.queueRank) + " in line for " + label + ".", 0);
+            const bool joined = lastQueueRank <= 0;
+            const bool movedUp = !joined && rank > 0 && rank < lastQueueRank &&
+                                 snap.position.queueAirport == lastQueueAirport;
+            const std::string place = rank > 0 ? ordinal(rank) : std::string("queued");
+            std::string title = joined ? "QUEUED - " : (movedUp ? "QUEUE MOVED UP - " : "QUEUE UPDATE - ");
+            title += label;
+            std::string body;
+            if (joined) {
+                body = "You are " + place + " in line for " + label + ".";
+            } else if (movedUp) {
+                body = "You moved up from " + ordinal(lastQueueRank) + " to " + place +
+                       " in line for " + label + ".";
+            } else {
+                body = "You are now " + place + " in line for " + label + ".";
+            }
+            pushToast(title, body, movedUp ? 1 : 0);
             alertTone(0);
-            if (notifyQueue)
-                speak("You're Queued " + spokenPosition(label, airport) + ", " +
-                      ordinal(snap.position.queueRank) + " in line.", volumeQueue);
+            if (notifyQueue) {
+                if (movedUp) {
+                    speak("Queue moved up. You're now " + place + " in line for " +
+                          spokenPosition(label, airport) + ".", volumeQueue);
+                } else {
+                    speak("You're Queued " + spokenPosition(label, airport) + ", " +
+                          place + " in line.", volumeQueue);
+                }
+                notifyDesktop("ATC24 RADAR - QUEUE", body, false);
+            }
             lastQueueLabel = queue;
+            lastQueueRank = rank;
+            lastQueueAirport = snap.position.queueAirport;
         }
     } else {
         lastQueueLabel.clear();
+        lastQueueRank = 0;
+        lastQueueAirport.clear();
     }
 
     // ATC online: the website announces a controller who appears on the
@@ -2542,7 +2713,7 @@ void App::handleAction(const std::string& id) {
         if (id == "stats:aircraft") page = 12;
         else if (id == "stats:atc") page = 13;
         else if (id == "stats:issues") page = 5;
-        else if (id.rfind("nav:page:", 0) == 0) page = std::clamp(std::stoi(id.substr(9)), 0, 14);
+        else if (id.rfind("nav:page:", 0) == 0) page = std::clamp(std::stoi(id.substr(9)), 0, 15);
         else return;
         split = true;
         pageOnly = false;
@@ -2553,6 +2724,45 @@ void App::handleAction(const std::string& id) {
         if (page == 10) { chatPollAt = 0; focusField = 20; }
         saveUiPrefs();
         invalidate();
+        return;
+    }
+    if (id == "browser:back") { browser.back(); invalidate(); return; }
+    if (id == "browser:forward") { browser.forward(); invalidate(); return; }
+    if (id == "browser:reload") {
+        // After a connection error a plain reload keeps the same stale proxy/
+        // DNS state inside WebView2, so rebuild the environment and retry the
+        // address instead. Normal reloads keep working as before.
+        if (browser.navigationFailed()) {
+            const std::wstring failed = browser.failedUrl();
+            browser.restartTo(failed.empty() ? L"https://www.youtube.com" : failed);
+        } else {
+            browser.reload();
+        }
+        invalidate();
+        return;
+    }
+    if (id == "browser:home") {
+        browser.home();
+        browserAddress.clear();
+        browserAddressEditing = false;
+        focusField = 0;
+        invalidate();
+        return;
+    }
+    if (id == "browser:go") { browseTo(browserAddress); return; }
+    if (id == "browser:youtube") { browseTo(L"https://www.youtube.com"); return; }
+    if (id == "browser:music") { browseTo(L"https://music.youtube.com"); return; }
+    if (id == "browser:google") { browseTo(L"https://www.google.com"); return; }
+    if (id == "browser:wikipedia") { browseTo(L"https://en.wikipedia.org"); return; }
+    if (id == "browser:retry") {
+        browser.restart();
+        browserAddressEditing = false;
+        focusField = 0;
+        invalidate();
+        return;
+    }
+    if (id == "browser:runtime") {
+        openUrl(L"https://go.microsoft.com/fwlink/p/?LinkId=2124703");
         return;
     }
     if (id == "nav:radar") {
@@ -2770,6 +2980,12 @@ void App::handleAction(const std::string& id) {
         else if (fieldName == "plan-route") focusField = 6;
         else if (fieldName == "plan-level") focusField = 7;
         else if (fieldName == "chat") focusField = 20;
+        else if (fieldName == "browser") {
+            focusField = 40;
+            browserAddressEditing = true;
+            if (browserAddress.empty()) browserAddress = browser.url();
+            SetFocus(hwnd);
+        }
         else if (fieldName == "atisqnh") focusField = 30;
         else if (fieldName == "scratchpad") focusField = 21;
         else if (fieldName == "ops-fl") focusField = 22;
@@ -3081,6 +3297,13 @@ void App::handleAction(const std::string& id) {
     }
     if (id == "replay:close") { replayOnScope = false; replayPlaying = false; invalidate(); return; }
     if (id == "status:refresh") { postCommand("status"); toastMessage("Refreshing status…"); invalidate(); return; }
+    if (id == "status:block") return;
+    if (id == "status:retry") {
+        postCommand("status");
+        toastMessage("Retrying the radar feed…");
+        invalidate();
+        return;
+    }
     if (id == "update:check") { postCommand("update:check"); toastMessage("Checking for updates…"); invalidate(); return; }
     if (id == "update:open") { page = 7; split = true; invalidate(); return; }
     if (id == "update:install") {
@@ -3609,6 +3832,25 @@ void App::handleChar(wchar_t character) {
         invalidate();
         return;
     }
+    if (focusField == 40) {
+        // The ATC24Browser address bar is a native D2D field above WebView2.
+        // It accepts a URL, a bare domain, or a search phrase; browseTo()
+        // applies the same radar-domain guard as the page itself.
+        if (character == 8) {
+            if (!browserAddress.empty()) browserAddress.pop_back();
+        } else if (character == 13) {
+            browseTo(browserAddress);
+            return;
+        } else if (character == 27) {
+            browserAddress = browser.url();
+            browserAddressEditing = false;
+            focusField = 0;
+        } else if (character >= 32 && character != 127 && browserAddress.size() < 512) {
+            browserAddress.push_back(character);
+        }
+        invalidate();
+        return;
+    }
     if (focusField == 20 && chatSending) return;
     if (focusField == 20) {
         if (character == 8) {
@@ -3693,6 +3935,34 @@ void App::handleChar(wchar_t character) {
 void App::handleKey(WPARAM key) {
     // Reliable settings entry even if the bottom-right pill is covered.
     if (key == VK_F9) { handleAction("settings:open"); return; }
+    if (focusField == 40) {
+        if (key == VK_RETURN) {
+            browseTo(browserAddress);
+            return;
+        }
+        if (key == VK_ESCAPE) {
+            browserAddress = browser.url();
+            browserAddressEditing = false;
+            focusField = 0;
+            invalidate();
+            return;
+        }
+        if (key == 'V' && (GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+            if (OpenClipboard(hwnd)) {
+                if (HANDLE data = GetClipboardData(CF_UNICODETEXT)) {
+                    if (const wchar_t* text = (const wchar_t*)GlobalLock(data)) {
+                        for (size_t i = 0; text[i] && browserAddress.size() < 512; ++i) {
+                            if (text[i] >= 32) browserAddress.push_back(text[i]);
+                        }
+                        GlobalUnlock(data);
+                    }
+                }
+                CloseClipboard();
+            }
+            invalidate();
+            return;
+        }
+    }
     if (focusField == 0) {
         if (key == VK_OEM_PLUS || key == VK_ADD) { zoomTo(targetRange - 2.0f); return; }
         if (key == VK_OEM_MINUS || key == VK_SUBTRACT) { zoomTo(targetRange + 2.0f); return; }
@@ -3828,9 +4098,17 @@ void App::wheel(float delta, float x, float y) {
         invalidate();
         return;
     }
+    if (page == 14 && (pageOnly || (split && x > splitterRect.x)) && contentRect.contains(x, y)) {
+        const float maxScroll = std::max(0.0f, settingsContentH - contentRect.h + 16.0f);
+        scrollSettingsTarget = std::clamp(scrollSettingsTarget - delta / 120.0f * 64.0f, 0.0f, maxScroll);
+        animationUntil = GetTickCount() + 500;
+        invalidate();
+        return;
+    }
     if (!selected.empty() && aircraftPanelRect.contains(x, y)) {
-        const float maxScroll = std::max(0.0f, aircraftPanelContentH - aircraftPanelRect.h + 24.0f);
-        scrollAircraftTarget = std::clamp(scrollAircraftTarget - delta / 120.0f * 56.0f, 0.0f, maxScroll);
+        // Match drawAircraftPanel exactly so the last row is reachable.
+        const float maxScroll = std::max(0.0f, aircraftPanelContentH - (aircraftPanelRect.h - 28.0f));
+        scrollAircraftTarget = std::clamp(scrollAircraftTarget - delta / 120.0f * 64.0f, 0.0f, maxScroll);
         animationUntil = GetTickCount() + 500;
         invalidate();
         return;
@@ -4099,7 +4377,51 @@ void App::copyPanelPhrase(int index) {
 namespace {
 LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     App* app = g_app;
+    if (app && app->taskbarCreatedMessage != 0 && message == app->taskbarCreatedMessage) {
+        // Explorer restarted: put the tray icon back so balloons keep working.
+        app->initNotifications();
+        return 0;
+    }
     switch (message) {
+        case WM_APP_BROWSER_RESTART: {
+            auto* url = reinterpret_cast<std::wstring*>(lParam);
+            if (app && url) {
+                // A connection-level failure leaves the browser process holding
+                // the old proxy/DNS state; rebuild it and retry after the
+                // NavigationCompleted callback has returned. Ignore a queued
+                // recovery if a later navigation already succeeded.
+                if (app->browser.navigationFailed() && app->browser.failedUrl() == *url) {
+                    app->browser.restartTo(*url);
+                    app->invalidate();
+                }
+                delete url;
+            }
+            return 0;
+        }
+        case WM_APP_BROWSER_BLOCK:
+        case WM_APP_BROWSER_INVALID: {
+            auto* url = reinterpret_cast<std::wstring*>(lParam);
+            if (app && url) {
+                app->browserAddress = *url;
+                app->browserAddressEditing = false;
+                app->focusField = 0;
+                if (message == WM_APP_BROWSER_INVALID) {
+                    app->browser.showBlocked(*url, L"Only HTTP and HTTPS addresses can be opened in ATC24Browser.");
+                } else {
+                    app->browser.showBlocked(*url);
+                }
+                app->invalidate();
+            }
+            delete url;
+            return 0;
+        }
+        case WM_APP_BROWSER_FOCUS:
+            if (app) {
+                app->focusField = 0;
+                app->browserAddressEditing = false;
+                app->invalidate();
+            }
+            return 0;
         case WM_NCCALCSIZE:
             if (wParam == TRUE) return 0;
             break;
@@ -4107,7 +4429,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             if (!app) break;
             POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
             POINT gearClient = cursor; ScreenToClient(hwnd, &gearClient);
-            if (app->settingsGearRect.contains((float)gearClient.x, (float)gearClient.y)) return HTCLIENT;
+            const float gearScale = app->ui.scale() > 0.0f ? app->ui.scale() : 1.0f;
+            if (app->settingsGearRect.contains((float)gearClient.x / gearScale,
+                                               (float)gearClient.y / gearScale)) return HTCLIENT;
             RECT window{};
             GetWindowRect(hwnd, &window);
             const int border = 6;
@@ -4127,8 +4451,25 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         case WM_GETMINMAXINFO: {
             MINMAXINFO* info = (MINMAXINFO*)lParam;
-            info->ptMinTrackSize.x = 1100;
-            info->ptMinTrackSize.y = 700;
+            UINT dpi = GetDpiForWindow(hwnd);
+            if (dpi == 0) dpi = 96;
+            info->ptMinTrackSize.x = MulDiv(1100, dpi, 96);
+            info->ptMinTrackSize.y = MulDiv(700, dpi, 96);
+            return 0;
+        }
+        case WM_DPICHANGED: {
+            const RECT* suggested = (const RECT*)lParam;
+            if (suggested) {
+                SetWindowPos(hwnd, nullptr, suggested->left, suggested->top,
+                             suggested->right - suggested->left, suggested->bottom - suggested->top,
+                             SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            if (app) {
+                RECT client{};
+                GetClientRect(hwnd, &client);
+                app->ui.resize((UINT)(client.right - client.left), (UINT)(client.bottom - client.top));
+                app->invalidate();
+            }
             return 0;
         }
         case WM_SIZE:
@@ -4156,8 +4497,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             return 0;
         case WM_MOUSEMOVE: {
             if (!app) break;
-            app->mouseX = (float)GET_X_LPARAM(lParam);
-            app->mouseY = (float)GET_Y_LPARAM(lParam);
+            const float s = app->ui.scale() > 0.0f ? app->ui.scale() : 1.0f;
+            app->mouseX = (float)GET_X_LPARAM(lParam) / s;
+            app->mouseY = (float)GET_Y_LPARAM(lParam) / s;
             if (app->draggingSettingsScroll) {
                 const float maxScroll = std::max(0.0f, app->settingsContentH - app->settingsPanelRect.h + 28.0f);
                 const float t = std::clamp((app->mouseY - app->settingsScrollTrack.y) / std::max(1.0f, app->settingsScrollTrack.h), 0.0f, 1.0f);
@@ -4192,8 +4534,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         case WM_LBUTTONDBLCLK: {
             if (!app) break;
-            const float x = (float)GET_X_LPARAM(lParam);
-            const float y = (float)GET_Y_LPARAM(lParam);
+            const float s = app->ui.scale() > 0.0f ? app->ui.scale() : 1.0f;
+            const float x = (float)GET_X_LPARAM(lParam) / s;
+            const float y = (float)GET_Y_LPARAM(lParam) / s;
             bool onAircraft = false;
             for (const auto& hit : app->hits) {
                 if (hit.rect.contains(x, y) && hit.id.rfind("ac:", 0) == 0) { onAircraft = true; break; }
@@ -4216,9 +4559,14 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         case WM_LBUTTONDOWN: {
             if (!app) break;
+            // A click on the native toolbar must take keyboard focus back from
+            // the WebView2 child, or the address field would draw a caret but
+            // never receive WM_CHAR.
+            SetFocus(hwnd);
+            const float s = app->ui.scale() > 0.0f ? app->ui.scale() : 1.0f;
             app->mouseDown = true;
-            app->downX = (float)GET_X_LPARAM(lParam);
-            app->downY = (float)GET_Y_LPARAM(lParam);
+            app->downX = (float)GET_X_LPARAM(lParam) / s;
+            app->downY = (float)GET_Y_LPARAM(lParam) / s;
             app->mouseX = app->downX;
             app->mouseY = app->downY;
             if (app->settingsGearRect.contains(app->mouseX, app->mouseY)) {
@@ -4278,8 +4626,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         case WM_LBUTTONUP: {
             if (!app) break;
-            float x = (float)GET_X_LPARAM(lParam);
-            float y = (float)GET_Y_LPARAM(lParam);
+            const float s = app->ui.scale() > 0.0f ? app->ui.scale() : 1.0f;
+            float x = (float)GET_X_LPARAM(lParam) / s;
+            float y = (float)GET_Y_LPARAM(lParam) / s;
             bool moved = std::abs(x - app->downX) + std::abs(y - app->downY) > 5;
             bool wasGear = app->settingsGearPressed;
             app->settingsGearPressed = false;
@@ -4316,14 +4665,16 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         case WM_MBUTTONDOWN: {
             if (!app) break;
-            app->togglePinnedAt((float)GET_X_LPARAM(lParam), (float)GET_Y_LPARAM(lParam));
+            const float s = app->ui.scale() > 0.0f ? app->ui.scale() : 1.0f;
+            app->togglePinnedAt((float)GET_X_LPARAM(lParam) / s, (float)GET_Y_LPARAM(lParam) / s);
             return 0;
         }
         case WM_MOUSEWHEEL: {
             if (!app) break;
             POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
             ScreenToClient(hwnd, &point);
-            app->wheel((float)GET_WHEEL_DELTA_WPARAM(wParam), (float)point.x, (float)point.y);
+            const float s = app->ui.scale() > 0.0f ? app->ui.scale() : 1.0f;
+            app->wheel((float)GET_WHEEL_DELTA_WPARAM(wParam), (float)point.x / s, (float)point.y / s);
             return 0;
         }
         case WM_CHAR:
@@ -4337,12 +4688,15 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             POINT point{};
             GetCursorPos(&point);
             ScreenToClient(hwnd, &point);
-            if (app->splitterRect.contains((float)point.x, (float)point.y)) {
+            const float s = app->ui.scale() > 0.0f ? app->ui.scale() : 1.0f;
+            const float mx = (float)point.x / s;
+            const float my = (float)point.y / s;
+            if (app->splitterRect.contains(mx, my)) {
                 SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
                 return TRUE;
             }
             for (const auto& hit : app->hits) {
-                if (hit.rect.contains((float)point.x, (float)point.y)) {
+                if (hit.rect.contains(mx, my)) {
                     if (hit.id.rfind("disabled:", 0) == 0) SetCursor(LoadCursorW(nullptr, IDC_NO));
                     else if (hit.id.rfind("field:", 0) == 0) SetCursor(LoadCursorW(nullptr, IDC_IBEAM));
                     else if (hit.id.rfind("ac:", 0) != 0) SetCursor(LoadCursorW(nullptr, IDC_HAND));
@@ -4418,9 +4772,18 @@ int runApp(HINSTANCE instance, const std::string& initialDeepLink) {
 
     App app;
     g_app = &app;
-    int width = 1440, height = 900;
-    int x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
-    int y = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
+    UINT dpi = GetDpiForSystem();
+    if (dpi == 0) dpi = 96;
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const int workW = std::max(1, (int)(work.right - work.left));
+    const int workH = std::max(1, (int)(work.bottom - work.top));
+    int width = std::min(MulDiv(1440, (int)dpi, 96), std::max(800, workW - 80));
+    int height = std::min(MulDiv(900, (int)dpi, 96), std::max(600, workH - 80));
+    width = std::max(width, std::min(MulDiv(1100, (int)dpi, 96), workW));
+    height = std::max(height, std::min(MulDiv(700, (int)dpi, 96), workH));
+    int x = work.left + (workW - width) / 2;
+    int y = work.top + (workH - height) / 2;
     HWND hwnd = CreateWindowExW(0, CLASS_NAME, L"ATC24 Radar", WS_POPUP | WS_THICKFRAME | WS_CLIPCHILDREN,
                                 x, y, width, height, nullptr, nullptr, instance, nullptr);
     if (!hwnd) return 1;

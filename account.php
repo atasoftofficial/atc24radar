@@ -69,6 +69,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             atasoft_auth_audit('account_sessions_revoked', $userId, 'all=' . $revoked);
             atasoft_auth_clear_cookie();
             atasoft_auth_redirect('/login?logged_out=1&all=1');
+        } elseif ($action === 'delete_account') {
+            if (trim((string) ($_POST['confirm_delete'] ?? '')) !== 'DELETE') {
+                $error = 'Type DELETE in the confirmation box to erase the account.';
+            } elseif (atasoft_auth_erase_account($userId)) {
+                atasoft_auth_clear_cookie();
+                atasoft_auth_redirect('/login?deleted=1');
+            } else {
+                $error = 'The account could not be erased. Try again, or ask the operator in Discord.';
+            }
         } else {
             $error = 'Unknown account action. Refresh the page and try again.';
         }
@@ -93,7 +102,7 @@ $robloxName = trim((string) (($user['roblox_display_name'] ?? '') !== '' ? $user
 $avatar = trim((string) ($user['avatar_url'] ?? ''));
 $emailMasked = trim((string) ($public['email_masked'] ?? ''));
 $confirmed = atasoft_auth_email_verified($user);
-$notificationsOn = (int) ($user['mail_notifications'] ?? 1) === 1 && $confirmed;
+$notificationsOn = (int) ($user['mail_notifications'] ?? 0) === 1 && $confirmed;
 $verified = atasoft_auth_is_verified($user);
 $memberSince = (int) ($user['created_at'] ?? 0);
 $lastLogin = (int) ($user['last_login_at'] ?? 0);
@@ -321,7 +330,34 @@ $initials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $displayName) ?
                                 <button class="acct-button" type="submit">Sign out everywhere</button>
                             </div>
                         </form>
-                        <p class="acct-note">The Windows app uses its own revocable 30-day device session and is managed from the app. Signing out browsers here does not close the app.</p>
+                        <p class="acct-note">The Windows app uses its own revocable 15-day device session and is managed from the app. Signing out browsers here does not close the app.</p>
+                    </section>
+
+                    <section class="auth-verification-panel acct-card" aria-labelledby="account-delete-title" style="margin-top:16px;border-color:rgba(255,90,102,.24);">
+                        <div class="auth-panel-head">
+                            <div>
+                                <p class="auth-panel-kicker">Data control</p>
+                                <h2 id="account-delete-title">Erase account and data</h2>
+                            </div>
+                        </div>
+                        <p class="acct-copy">
+                            This erases your Discord profile, email, Roblox link, sessions, chat messages, queues,
+                            API applications and the rest of the account-linked records immediately. It cannot be
+                            undone. Your session lasts 15 days; if you do not sign in again within 15 days after
+                            that, the same erasure happens automatically.
+                        </p>
+                        <form method="post" action="/account" onsubmit="return confirm('Erase your account and every linked record? This cannot be undone.');">
+                            <input type="hidden" name="csrf" value="<?= acct_e($csrf) ?>" />
+                            <input type="hidden" name="action" value="delete_account" />
+                            <label class="acct-check">
+                                <span>Type <strong>DELETE</strong> to confirm.</span>
+                                <input type="text" name="confirm_delete" value="" autocomplete="off" spellcheck="false" required
+                                    style="max-width:140px;padding:8px 10px;border:1px solid var(--auth-line);border-radius:8px;background:var(--auth-panel-2);color:var(--auth-text);font:600 12px var(--auth-data);" />
+                            </label>
+                            <div class="acct-actions">
+                                <button class="acct-button danger" type="submit">Erase account and data</button>
+                            </div>
+                        </form>
                     </section>
                 </div>
             </div>

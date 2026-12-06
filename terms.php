@@ -45,7 +45,7 @@ function atasoft_terms_e(string $value): string
         <p class="doc-kicker">ATC24 Radar · Terms of Service</p>
         <h1>Terms of Service</h1>
         <p class="doc-meta">
-            Revision <code><?= atasoft_terms_e($revision) ?></code> · Effective 24 November 2026 · Applies to
+            Revision <code><?= atasoft_terms_e($revision) ?></code> · Effective 6 December 2026 · Applies to
             ATC24 Radar v<?= atasoft_terms_e($version) ?>
         </p>
 
@@ -75,7 +75,9 @@ function atasoft_terms_e(string $value): string
                 abuse other people, the 7700 mark or the API, and remember that nothing here is real aviation. You
                 need Discord and a linked Roblox account, and you accept these Terms and the Privacy Policy before
                 the radar opens. The Service is provided as-is, may change or go offline, and is not an air
-                traffic control system.
+                traffic control system. A session lasts 15 days. If you do not sign in again, your account and the
+                linked Discord/Roblox data are erased automatically, and you can erase everything immediately from
+                the Account page.
             </p>
         </div>
 
@@ -149,6 +151,7 @@ function atasoft_terms_e(string $value): string
                 <li>You are responsible for activity under your Account and for keeping your Discord account secure. Do not share your session, cookie, CSRF token or account with anyone.</li>
                 <li>An Account is personal. You may not sell, transfer, rent or lend it, or create accounts to evade a suspension or a moderation decision.</li>
                 <li>Tell us promptly in Discord if you believe your Account is compromised. Signing out revokes the session; signing in again rotates the token.</li>
+                <li><strong>Session and erasure.</strong> A session lasts 15 days. If the session expires and you do not sign in again within 15 days, your Account and the linked Discord profile, email, Roblox link and community records are erased automatically. You can erase everything immediately from the <a href="/account">Account</a> page. Erasure is permanent and cannot be undone. This is a retention rule, not a penalty or a termination.</li>
                 <li>We may refuse, suspend or terminate an Account as described in section 16.</li>
             </ul>
         </section>
@@ -409,8 +412,9 @@ function atasoft_terms_e(string $value): string
         <section class="doc-section">
             <h2 id="termination">16. Suspension and termination</h2>
             <p>
-                You may stop using the Service at any time and sign out. You may ask us to delete your Account as
-               described in the Privacy Policy. We may suspend, restrict or terminate your access, a seat, a
+                You may stop using the Service at any time and sign out. You can delete your Account and linked data
+               immediately from the <a href="/account">Account</a> page; if you do not sign in again within 15 days,
+               it is erased automatically as described in the Privacy Policy. We may suspend, restrict or terminate your access, a seat, a
                 feature or an API application if you breach these Terms, if your use creates a security, legal or
                 operational risk, if we are required to by law, or if the Service is discontinued. Where
                 practicable, we will explain the reason and give you a chance to respond in Discord, except where

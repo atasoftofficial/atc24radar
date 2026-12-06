@@ -2,6 +2,7 @@
 
 #include <objbase.h>
 #include <cstring>
+#include <cmath>
 #include <d2d1helper.h>
 
 namespace atc {
@@ -334,19 +335,33 @@ void Ui::shutdown() {
 }
 
 void Ui::resize(UINT width, UINT height) {
-    m_width = width ? width : 1;
-    m_height = height ? height : 1;
+    m_pixelWidth = width ? width : 1;
+    m_pixelHeight = height ? height : 1;
+    float scale = 1.0f;
+    if (m_hwnd) {
+        UINT dpi = GetDpiForWindow(m_hwnd);
+        if (dpi == 0) dpi = 96;
+        scale = (float)dpi / 96.0f;
+    }
+    m_scale = scale > 0.0f ? scale : 1.0f;
+    // Layout and type stay in CSS-like DIPs. The render target is sized in
+    // physical pixels and carries the monitor DPI, so 11.2 px of settings text
+    // stays 11.2 CSS px at 100%, 125% and 150% instead of shrinking as Windows
+    // scaling increases.
+    m_width = (UINT)std::max(1.0f, std::round((float)m_pixelWidth / m_scale));
+    m_height = (UINT)std::max(1.0f, std::round((float)m_pixelHeight / m_scale));
     if (!m_factory) return;
     if (!m_target) {
         D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties();
-        props.dpiX = 96.0f;
-        props.dpiY = 96.0f;
+        props.dpiX = 96.0f * m_scale;
+        props.dpiY = 96.0f * m_scale;
         D2D1_HWND_RENDER_TARGET_PROPERTIES hwndProps =
-            D2D1::HwndRenderTargetProperties(m_hwnd, D2D1::SizeU(m_width, m_height),
+            D2D1::HwndRenderTargetProperties(m_hwnd, D2D1::SizeU(m_pixelWidth, m_pixelHeight),
                                              D2D1_PRESENT_OPTIONS_IMMEDIATELY);
         m_factory->CreateHwndRenderTarget(props, hwndProps, &m_target);
     } else {
-        m_target->Resize(D2D1::SizeU(m_width, m_height));
+        m_target->SetDpi(96.0f * m_scale, 96.0f * m_scale);
+        m_target->Resize(D2D1::SizeU(m_pixelWidth, m_pixelHeight));
     }
 }
 
@@ -376,7 +391,7 @@ void Ui::end() {
         if (m_brush) { m_brush->Release(); m_brush = nullptr; }
         m_target->Release();
         m_target = nullptr;
-        resize(m_width, m_height);
+        resize(m_pixelWidth, m_pixelHeight);
         if (!m_logoPath.empty()) preloadLogo(m_logoPath);
         else loadLogoResource(2);
     }

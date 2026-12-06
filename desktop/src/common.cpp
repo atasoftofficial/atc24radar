@@ -39,6 +39,16 @@ std::string trim(std::string value) {
     return value;
 }
 
+bool validReleaseVersion(const std::string& version) {
+    if (version.empty() || version.size() > 40) return false;
+    if (version.front() == '.' || version.back() == '.') return false;
+    if (version.find("..") != std::string::npos) return false;
+    for (char c : version) {
+        if (!(std::isdigit((unsigned char)c) || c == '.')) return false;
+    }
+    return true;
+}
+
 std::string lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
                    [](unsigned char c) { return (char)std::tolower(c); });

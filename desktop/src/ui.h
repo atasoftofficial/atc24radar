@@ -161,6 +161,7 @@ private:
     IWICImagingFactory* m_wic = nullptr;
     HWND m_hwnd = nullptr;
     UINT m_width = 0, m_height = 0;
+    UINT m_pixelWidth = 0, m_pixelHeight = 0;
     float m_scale = 1.0f;
     ID2D1SolidColorBrush* m_brush = nullptr;
     std::unordered_map<uint32_t, ID2D1SolidColorBrush*> m_brushes;

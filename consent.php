@@ -142,6 +142,11 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
                     Your acceptance is saved with the revision and time. If either document changes, this page
                     appears once more before the radar opens.
                 </p>
+                <p class="legal-note">
+                    ATC24 Radar keeps a 15-day session. Accounts with no active session and no sign-in for 15 days
+                    are erased automatically; you can erase everything immediately from the Account page after
+                    signing in.
+                </p>
         </section>
 
         <footer class="legal-foot">

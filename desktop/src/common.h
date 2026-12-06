@@ -37,9 +37,9 @@
 namespace atc {
 
 constexpr const wchar_t* APP_NAME = L"ATC24 Radar";
-constexpr const wchar_t* APP_VERSION = L"8.6.0";
+constexpr const wchar_t* APP_VERSION = L"8.7.1";
 constexpr const wchar_t* APP_PUBLISHER = L"ATASOFT";
-constexpr const char* APP_VERSION_A = "8.6.0";
+constexpr const char* APP_VERSION_A = "8.7.1";
 constexpr const wchar_t* DEFAULT_ORIGIN = L"https://atc24radar.atasoft.xyz";
 constexpr const wchar_t* DOWNLOAD_URL = L"https://atc24radar.atasoft.xyz/download/latest-version";
 constexpr const wchar_t* PROTOCOL = L"atc24radar";
@@ -135,6 +135,11 @@ inline HttpResponse httpPost(const std::wstring& url, const std::string& body,
 using DownloadProgress = std::function<void(uint64_t received, uint64_t total)>;
 bool httpDownload(const std::wstring& url, const std::wstring& filePath,
                   DownloadProgress progress, std::wstring& error, int timeoutMs = 120000);
+
+// Release versions are dotted digits only ("8.7.1"). They are also used as a
+// staging directory name, so a slash, dot segment or space must never reach
+// the filesystem.
+bool validReleaseVersion(const std::string& version);
 
 // ---------------------------------------------------------------------------
 // Crypto and storage

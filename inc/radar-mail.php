@@ -31,13 +31,32 @@ if (is_file($atasoftMailTransport)) {
     require_once $atasoftMailTransport;
 }
 if (!defined('ATASOFT_MAIL_FROM')) {
-    define('ATASOFT_MAIL_FROM', 'noreply@atc24radar.atasoft.xyz');
+    define('ATASOFT_MAIL_FROM', 'noreply@atasoft.xyz');
 }
 if (!function_exists('atasoft_mail_send_smtp')) {
     /** @return array{ok:bool,error:string} */
     function atasoft_mail_send_smtp(string $toEmail, string $toName, string $subject, string $html, string $plain): array
     {
         return ['ok' => false, 'error' => 'mail_not_configured'];
+    }
+}
+
+if (!function_exists("atasoft_mail_valid_email")) {
+    /**
+     * Public fallback for a fresh clone or a host that has not copied the
+     * server-only mail.php yet. The operator transport may define its own
+     * stricter validator; that definition wins when present.
+     */
+    function atasoft_mail_valid_email($email): bool
+    {
+        if (!is_string($email)) {
+            return false;
+        }
+        $email = trim($email);
+        if ($email === "" || strlen($email) > 254) {
+            return false;
+        }
+        return filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
     }
 }
 
@@ -58,32 +77,44 @@ function atasoft_radar_mail_e($value): string
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-function atasoft_radar_mail_button(string $label, string $url): string
+/**
+ * Gold primary button; $secondary renders a quieter outlined button in the
+ * same family so a mail can offer two actions without two loud CTAs.
+ */
+function atasoft_radar_mail_button(string $label, string $url, bool $secondary = false): string
 {
     $label = atasoft_radar_mail_e($label);
     $url = atasoft_radar_mail_e($url);
+    $background = $secondary ? '#20180a' : '#d4af37';
+    $foreground = $secondary ? '#f0d78c' : '#1a1306';
+    $border = $secondary ? 'border:1px solid #6b5a2a;' : 'border:1px solid #d4af37;';
     return '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 6px;">'
-        . '<tr><td bgcolor="#0b8f86" style="border-radius:11px;background-color:#0b8f86;">'
+        . '<tr><td bgcolor="' . $background . '" style="' . $border . 'border-radius:10px;background-color:' . $background . ';">'
         . '<a href="' . $url . '" target="_blank" rel="noopener" '
-        . 'style="display:inline-block;padding:13px 28px;font-family:Arial,Helvetica,sans-serif;font-size:14px;'
-        . 'font-weight:bold;letter-spacing:.2px;color:#ffffff;text-decoration:none;border-radius:11px;">'
+        . 'style="display:inline-block;padding:14px 30px;font-family:Arial,Helvetica,sans-serif;font-size:13px;'
+        . 'font-weight:bold;letter-spacing:.5px;color:' . $foreground . ';text-decoration:none;border-radius:10px;">'
         . $label . '</a></td></tr></table>';
 }
 
 function atasoft_radar_mail_meta(array $rows): string
 {
+    $count = count($rows);
     $html = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
-        . 'bgcolor="#f6f9fd" style="width:100%;background-color:#f6f9fd;border:1px solid #e2ebf5;'
-        . 'border-radius:12px;margin:20px 0;">';
+        . 'bgcolor="#120e06" style="width:100%;background-color:#120e06;border:1px solid #3a2f15;'
+        . 'border-radius:12px;margin:22px 0;">';
+    $index = 0;
     foreach ($rows as $row) {
         $label = atasoft_radar_mail_e((string) ($row[0] ?? ''));
         $value = (string) ($row[1] ?? '');
+        $divider = $index < $count - 1 ? 'border-bottom:1px solid #2b2411;' : '';
         $html .= '<tr>'
-            . '<td style="padding:12px 16px 4px;font-family:Arial,Helvetica,sans-serif;font-size:10px;'
-            . 'letter-spacing:1.2px;text-transform:uppercase;color:#7b8ea5;font-weight:bold;">' . $label . '</td>'
-            . '<td style="padding:12px 16px 4px;font-family:Arial,Helvetica,sans-serif;font-size:13px;'
-            . 'color:#0d1b2a;text-align:right;vertical-align:top;">' . $value . '</td>'
+            . '<td style="padding:13px 16px;' . $divider . 'font-family:Arial,Helvetica,sans-serif;font-size:10px;'
+            . 'letter-spacing:1.4px;text-transform:uppercase;color:#a9945a;font-weight:bold;vertical-align:middle;">'
+            . $label . '</td>'
+            . '<td style="padding:13px 16px;' . $divider . 'font-family:Georgia,\'Times New Roman\',serif;font-size:14px;'
+            . 'color:#f6eddc;text-align:right;vertical-align:middle;">' . $value . '</td>'
             . '</tr>';
+        ++$index;
     }
     return $html . '</table>';
 }
@@ -92,7 +123,7 @@ function atasoft_radar_mail_meta(array $rows): string
 function atasoft_radar_mail_steps(array $steps): string
 {
     $html = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
-        . 'style="width:100%;margin:18px 0 4px;">';
+        . 'style="width:100%;margin:20px 0 6px;">';
     $number = 1;
     foreach ($steps as $step) {
         $text = (string) $step;
@@ -100,13 +131,13 @@ function atasoft_radar_mail_steps(array $steps): string
             continue;
         }
         $html .= '<tr>'
-            . '<td width="30" valign="top" style="padding:0 10px 12px 0;">'
+            . '<td width="30" valign="top" style="padding:0 10px 13px 0;">'
             . '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
-            . '<td width="24" height="24" bgcolor="#e8f7f5" style="width:24px;height:24px;background-color:#e8f7f5;'
-            . 'border-radius:12px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:11px;'
-            . 'font-weight:bold;color:#0b8f86;">' . $number . '</td></tr></table></td>'
-            . '<td valign="top" style="padding:2px 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:13px;'
-            . 'line-height:1.6;color:#475569;">' . $text . '</td>'
+            . '<td width="24" height="24" bgcolor="#20180a" style="width:24px;height:24px;background-color:#20180a;'
+            . 'border:1px solid #6b5a2a;border-radius:12px;text-align:center;font-family:Georgia,\'Times New Roman\',serif;'
+            . 'font-size:12px;font-weight:bold;color:#f0d78c;">' . $number . '</td></tr></table></td>'
+            . '<td valign="top" style="padding:2px 0 13px;font-family:Arial,Helvetica,sans-serif;font-size:13px;'
+            . 'line-height:1.65;color:#c9c0b1;">' . $text . '</td>'
             . '</tr>';
         ++$number;
     }
@@ -123,74 +154,83 @@ function atasoft_radar_mail_shell(string $preheader, string $contentHtml): strin
     return '<!DOCTYPE html><html lang="en"><head>'
         . '<meta charset="UTF-8">'
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        . '<meta name="color-scheme" content="light only">'
-        . '<meta name="supported-color-schemes" content="light only">'
+        . '<meta name="color-scheme" content="dark only">'
+        . '<meta name="supported-color-schemes" content="dark only">'
+        . '<meta name="x-apple-disable-message-reformatting">'
         . '<title>ATC24 Radar</title>'
         . '<style>'
-        . ':root{color-scheme:light only;supported-color-schemes:light only;}'
+        . ':root{color-scheme:dark only;supported-color-schemes:dark only;}'
         . 'body,table,td{-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}'
-        . 'img{-ms-interpolation-mode:bicubic;border:0;}'
-        . '@media (prefers-color-scheme:dark){'
-        . '.radar-bg{background-color:#eaf1f9!important;}'
-        . '.radar-card{background-color:#ffffff!important;}'
-        . '.radar-body,.radar-body *{color:#0d1b2a!important;}'
-        . '.radar-footer{background-color:#071421!important;}'
-        . '.radar-footer,.radar-footer *{color:#93a4b8!important;}'
+        . 'img{-ms-interpolation-mode:bicubic;border:0;outline:none;text-decoration:none;}'
+        . 'a{text-decoration:none;}'
+        . '[data-ogsc] .radar-bg,[data-ogsb] .radar-bg{background-color:#0a0803!important;}'
+        . '[data-ogsc] .radar-card,[data-ogsb] .radar-card{background-color:#171107!important;}'
+        . '[data-ogsc] .radar-body,[data-ogsb] .radar-body{color:#f6eddc!important;}'
+        . '[data-ogsc] .radar-footer,[data-ogsb] .radar-footer{background-color:#0c0903!important;}'
+        . '@media (max-width:620px){'
+        . '.radar-card{width:100%!important;}'
+        . '.radar-pad{padding-left:22px!important;padding-right:22px!important;}'
+        . '.radar-head{padding-top:19px!important;padding-bottom:19px!important;}'
+        . '.radar-head-label{display:none!important;}'
+        . '.radar-title{font-size:23px!important;}'
+        . '.radar-code{font-size:30px!important;letter-spacing:8px!important;}'
         . '}'
-        . '[data-ogsc] .radar-bg,[data-ogsb] .radar-bg{background-color:#eaf1f9!important;}'
-        . '[data-ogsc] .radar-card,[data-ogsb] .radar-card{background-color:#ffffff!important;}'
-        . '[data-ogsc] .radar-body,[data-ogsc] .radar-body *,[data-ogsb] .radar-body,[data-ogsb] .radar-body *{color:#0d1b2a!important;}'
-        . '[data-ogsc] .radar-footer,[data-ogsb] .radar-footer{background-color:#071421!important;}'
         . '</style>'
         . '</head>'
-        . '<body class="radar-bg" bgcolor="#eaf1f9" style="margin:0;padding:0;background-color:#eaf1f9;'
-        . 'font-family:Arial,Helvetica,sans-serif;color:#0d1b2a;">'
+        . '<body class="radar-bg" bgcolor="#0a0803" style="margin:0;padding:0;background-color:#0a0803;'
+        . 'font-family:Georgia,\'Times New Roman\',serif;color:#f6eddc;">'
         . '<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:transparent;'
         . 'font-size:1px;line-height:1px;">' . $preheader . '</div>'
-        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#eaf1f9" '
-        . 'class="radar-bg" style="background-color:#eaf1f9;padding:34px 12px;"><tr><td align="center">'
-        . '<table role="presentation" width="620" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" '
-        . 'class="radar-card" style="width:100%;max-width:620px;background-color:#ffffff;border:1px solid #dbe6f3;'
-        . 'border-radius:20px;overflow:hidden;">'
-        . '<tr><td bgcolor="#071421" style="background-color:#071421;padding:20px 30px;">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0a0803" '
+        . 'class="radar-bg" style="background-color:#0a0803;padding:38px 12px;"><tr><td align="center">'
+        . '<table role="presentation" width="620" cellpadding="0" cellspacing="0" border="0" bgcolor="#171107" '
+        . 'class="radar-card" style="width:100%;max-width:620px;background-color:#171107;border:1px solid #3d3216;'
+        . 'border-radius:18px;overflow:hidden;">'
+        . '<tr><td bgcolor="#d4af37" style="height:3px;background-color:#d4af37;'
+        . 'background-image:linear-gradient(90deg,#a98622,#d4af37 48%,#f0d78c);font-size:0;line-height:0;">&nbsp;</td></tr>'
+        . '<tr><td bgcolor="#0c0903" class="radar-head radar-pad" '
+        . 'style="background-color:#0c0903;border-bottom:1px solid #2b2411;padding:23px 32px;">'
         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
-        . '<td align="left" style="vertical-align:middle;">'
+        . '<td width="46" align="left" style="vertical-align:middle;">'
         . '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
-        . '<td style="vertical-align:middle;font-family:Georgia,\'Times New Roman\',serif;font-size:30px;'
-        . 'line-height:1;color:#d4af37;" aria-hidden="true">&#9992;&#65038;</td>'
+        . '<td width="42" height="42" bgcolor="#20180a" style="width:42px;height:42px;background-color:#20180a;'
+        . 'border:1px solid #6b5a2a;border-radius:12px;text-align:center;vertical-align:middle;'
+        . 'font-family:Georgia,\'Times New Roman\',serif;font-size:21px;line-height:42px;color:#f0d78c;" '
+        . 'aria-hidden="true">&#9992;&#65038;</td></tr></table></td>'
+        . '<td style="padding-left:14px;vertical-align:middle;">'
+        . '<div style="font-family:Georgia,\'Times New Roman\',serif;font-size:18px;font-weight:bold;'
+        . 'letter-spacing:2.6px;color:#f6eddc;">ATC24 <span style="color:#d4af37;">RADAR</span></div>'
+        . '<div style="font-family:Arial,Helvetica,sans-serif;font-size:9px;font-weight:bold;'
+        . 'letter-spacing:2px;color:#a9945a;margin-top:4px;">ATASOFT &middot; LIVE OPERATIONS</div>'
         . '</td>'
-        . '<td style="padding-left:12px;vertical-align:middle;">'
-        . '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:bold;color:#ffffff;'
-        . 'letter-spacing:1.6px;">ATC24 RADAR</div>'
-        . '<div style="font-family:Arial,Helvetica,sans-serif;font-size:9px;font-weight:bold;color:#8fa3b8;'
-        . 'letter-spacing:1.5px;margin-top:3px;">ATASOFT · LIVE OPERATIONS</div>'
-        . '</td></tr></table></td>'
-        . '<td align="right" style="vertical-align:middle;font-family:Arial,Helvetica,sans-serif;font-size:9px;'
-        . 'font-weight:bold;letter-spacing:1.5px;color:#8fa3b8;text-transform:uppercase;">TACTICAL NOTICE</td>'
+        . '<td class="radar-head-label" align="right" style="vertical-align:middle;font-family:Arial,Helvetica,sans-serif;'
+        . 'font-size:9px;font-weight:bold;letter-spacing:1.8px;color:#8f7f55;text-transform:uppercase;">TACTICAL NOTICE</td>'
         . '</tr></table></td></tr>'
-        . '<tr><td bgcolor="#0b8f86" style="height:4px;background-color:#0b8f86;'
-        . 'background-image:linear-gradient(90deg,#12b8a6,#2f7cf6);font-size:0;line-height:0;">&nbsp;</td></tr>'
-        . '<tr><td bgcolor="#ffffff" class="radar-card radar-body" '
-        . 'style="background-color:#ffffff;padding:34px 32px 28px;color:#0d1b2a;">'
+        . '<tr><td bgcolor="#171107" class="radar-card radar-body radar-pad" '
+        . 'style="background-color:#171107;padding:36px 34px 32px;color:#f6eddc;">'
         . $contentHtml
         . '</td></tr>'
-        . '<tr><td bgcolor="#071421" class="radar-footer" '
-        . 'style="background-color:#071421;padding:24px 32px;color:#93a4b8;font-family:Arial,Helvetica,sans-serif;'
-        . 'font-size:12px;line-height:1.75;">'
+        . '<tr><td bgcolor="#0c0903" class="radar-footer radar-pad" '
+        . 'style="background-color:#0c0903;border-top:1px solid #2b2411;padding:24px 32px;color:#a49c8d;'
+        . 'font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.75;">'
         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
-        . '<td style="padding-bottom:10px;">'
-        . '<strong style="color:#ffffff;font-size:13px;">ATC24 Radar by ATASOFT</strong><br>'
+        . '<td style="padding-bottom:7px;font-family:Georgia,\'Times New Roman\',serif;font-size:14px;'
+        . 'font-weight:bold;color:#f6eddc;">ATC24 Radar '
+        . '<span style="font-family:Arial,Helvetica,sans-serif;font-size:9px;font-weight:bold;'
+        . 'letter-spacing:1.6px;color:#a9945a;">BY ATASOFT</span></td></tr>'
+        . '<tr><td style="padding-bottom:14px;font-size:12px;color:#a49c8d;">'
         . 'Live ATC positions, queues and flight tracking.'
-        . '</td></tr><tr><td style="padding-bottom:12px;">'
+        . '</td></tr><tr><td style="padding-bottom:15px;">'
         . '<a href="' . atasoft_radar_mail_e($origin) . '" target="_blank" rel="noopener" '
-        . 'style="color:#7dd3fc;text-decoration:none;font-weight:bold;margin-right:16px;">Open radar</a>'
+        . 'style="color:#f0d78c;text-decoration:none;font-weight:bold;margin-right:18px;">Open radar</a>'
         . '<a href="' . atasoft_radar_mail_e($origin . '/account') . '" target="_blank" rel="noopener" '
-        . 'style="color:#94a3b8;text-decoration:none;margin-right:16px;">Manage account</a>'
+        . 'style="color:#a49c8d;text-decoration:none;margin-right:18px;">Manage account</a>'
         . '<a href="' . atasoft_radar_mail_e($support) . '" target="_blank" rel="noopener" '
-        . 'style="color:#94a3b8;text-decoration:none;margin-right:16px;">Support</a>'
+        . 'style="color:#a49c8d;text-decoration:none;margin-right:18px;">Support</a>'
         . '<a href="' . atasoft_radar_mail_e($origin . '/privacy') . '" target="_blank" rel="noopener" '
-        . 'style="color:#94a3b8;text-decoration:none;">Privacy</a>'
-        . '</td></tr><tr><td style="border-top:1px solid #1d2c3c;padding-top:12px;color:#6f8298;">'
+        . 'style="color:#a49c8d;text-decoration:none;">Privacy</a>'
+        . '</td></tr><tr><td style="border-top:1px solid #2b2411;padding-top:12px;font-size:10px;'
+        . 'line-height:1.7;color:#857b66;">'
         . '&copy; ' . $year . ' ATASOFT. This email was sent automatically for your ATC24 Radar account'
         . (defined('ATASOFT_VERSION') ? ' (v' . atasoft_radar_mail_e((string) ATASOFT_VERSION) . ')' : '') . '.'
         . '</td></tr></table></td></tr>'
@@ -233,28 +273,30 @@ function atasoft_radar_mail_send_otp(string $toEmail, string $toName, string $co
     $safeName = trim($toName) !== '' ? $toName : 'Controller';
     $expiresMinutes = max(1, min(30, $expiresMinutes));
     $subject = 'ATC24 Radar · Your email verification code';
-    $content = '<p style="margin:0 0 10px;font-family:Arial,Helvetica,sans-serif;font-size:10px;font-weight:bold;'
-        . 'letter-spacing:1.8px;text-transform:uppercase;color:#0b8f86;">SECURITY VERIFICATION</p>'
-        . '<h1 style="margin:0 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:25px;line-height:1.3;'
-        . 'color:#0d1b2a;">Verify your email address</h1>'
-        . '<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#334155;">'
-        . 'Hi <strong>' . atasoft_radar_mail_e($safeName) . '</strong>,</p>'
-        . '<p style="margin:0 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#334155;">'
-        . 'Your 6-digit verification code for your ATC24 Radar account:</p>'
-        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f0fbfa" '
-        . 'style="width:100%;background-color:#f0fbfa;border:1px solid #bfece7;border-radius:14px;margin:20px 0;">'
-        . '<tr><td align="center" style="padding:22px 14px;font-family:Consolas,\'Courier New\',monospace;'
-        . 'font-size:36px;font-weight:bold;letter-spacing:10px;color:#087f78;">'
-        . atasoft_radar_mail_e($code) . '</td></tr></table>'
-        . '<p style="margin:0 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.7;color:#475569;">'
-        . 'This code is valid for <strong>' . $expiresMinutes . ' minutes</strong>. After 5 incorrect attempts, you will need to request a new code.'
-        . '</p>'
+    $content = '<p style="margin:0 0 11px;font-family:Arial,Helvetica,sans-serif;font-size:10px;font-weight:bold;'
+        . 'letter-spacing:2.2px;text-transform:uppercase;color:#d4af37;">SECURITY VERIFICATION</p>'
+        . '<h1 class="radar-title" style="margin:0 0 14px;font-family:Georgia,\'Times New Roman\',serif;font-size:27px;'
+        . 'line-height:1.28;font-weight:bold;color:#f6eddc;">Verify your email address</h1>'
+        . '<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#c9c0b1;">'
+        . 'Hi <strong style="color:#f6eddc;">' . atasoft_radar_mail_e($safeName) . '</strong>,</p>'
+        . '<p style="margin:0 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#c9c0b1;">'
+        . 'Use the code below to finish signing in to your ATC24 Radar account.</p>'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0c0903" '
+        . 'style="width:100%;background-color:#0c0903;border:1px solid #6b5a2a;border-radius:14px;margin:22px 0 18px;">'
+        . '<tr><td align="center" style="padding:20px 14px 2px;font-family:Arial,Helvetica,sans-serif;font-size:9px;'
+        . 'font-weight:bold;letter-spacing:2.2px;color:#a9945a;">YOUR VERIFICATION CODE</td></tr>'
+        . '<tr><td align="center" class="radar-code" style="padding:4px 12px 22px;'
+        . 'font-family:Consolas,\'Courier New\',monospace;font-size:38px;font-weight:bold;letter-spacing:12px;'
+        . 'color:#f0d78c;">' . atasoft_radar_mail_e($code) . '</td></tr></table>'
+        . '<p style="margin:0 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.7;color:#a49c8d;">'
+        . 'This code is valid for <strong style="color:#f6eddc;">' . $expiresMinutes . ' minutes</strong>. '
+        . 'After 5 incorrect attempts, you will need to request a new code.</p>'
         . atasoft_radar_mail_meta([
             ['Device', atasoft_radar_mail_e($device !== '' ? $device : 'Unknown device')],
             ['IP address', atasoft_radar_mail_e($ip !== '' ? $ip : '—')],
             ['Valid for', $expiresMinutes . ' minutes'],
         ])
-        . '<p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.7;color:#64748b;">'
+        . '<p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.75;color:#857b66;">'
         . 'Never share this code with anyone. If you did not start this sign-in, ignore this email and check the security of your Discord account.'
         . '</p>';
 
@@ -277,18 +319,17 @@ function atasoft_radar_mail_send_queue(string $toEmail, string $toName, string $
     $ahead = max(0, $ahead);
     $subject = 'ATC24 Radar · Queue #' . $rank . ' for ' . $seat;
     $awaiting = $ahead === 1 ? '1 controller is ahead of you' : ($ahead > 1 ? "{$ahead} controllers are ahead of you" : 'you are at the front of the queue');
-    $content = '<p style="margin:0 0 10px;font-family:Arial,Helvetica,sans-serif;font-size:10px;font-weight:bold;'
-        . 'letter-spacing:1.8px;text-transform:uppercase;color:#0b8f86;">QUEUE TRACKING</p>'
-        . '<h1 style="margin:0 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:25px;line-height:1.3;'
-        . 'color:#0d1b2a;">You\'re in the queue</h1>'
-        . '<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#334155;">'
-        . 'Hi <strong>' . atasoft_radar_mail_e($name) . '</strong>,</p>'
-        . '<p style="margin:0 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#334155;">'
-        . 'Your queue entry for <strong>' . atasoft_radar_mail_e($seat) . '</strong> is confirmed; ' . $awaiting . '.'
-        . '</p>'
+    $content = '<p style="margin:0 0 11px;font-family:Arial,Helvetica,sans-serif;font-size:10px;font-weight:bold;'
+        . 'letter-spacing:2.2px;text-transform:uppercase;color:#d4af37;">QUEUE TRACKING</p>'
+        . '<h1 class="radar-title" style="margin:0 0 14px;font-family:Georgia,\'Times New Roman\',serif;font-size:27px;'
+        . 'line-height:1.28;font-weight:bold;color:#f6eddc;">You\'re in the queue</h1>'
+        . '<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#c9c0b1;">'
+        . 'Hi <strong style="color:#f6eddc;">' . atasoft_radar_mail_e($name) . '</strong>,</p>'
+        . '<p style="margin:0 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#c9c0b1;">'
+        . 'Your queue entry for <strong style="color:#f6eddc;">' . atasoft_radar_mail_e($seat) . '</strong> is confirmed; ' . $awaiting . '.</p>'
         . atasoft_radar_mail_meta([
             ['Position', atasoft_radar_mail_e($seat)],
-            ['Your place', '<strong style="color:#0b8f86;font-size:16px;">#' . $rank . '</strong>'],
+            ['Your place', '<strong style="color:#f0d78c;font-family:Georgia,\'Times New Roman\',serif;font-size:18px;">#' . $rank . '</strong>'],
             ['People ahead', (string) $ahead],
         ])
         . atasoft_radar_mail_steps([
@@ -297,9 +338,9 @@ function atasoft_radar_mail_send_queue(string $toEmail, string $toName, string $
             'Names and queue order come from the live ATC24 list. If the queue moves, the radar always shows the current place.',
         ])
         . atasoft_radar_mail_button('Open radar and watch the queue', atasoft_radar_mail_origin())
-        . '<p style="margin:10px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.7;color:#64748b;">'
+        . '<p style="margin:10px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.75;color:#857b66;">'
         . 'Queue status is read from the live ATC24 list. You can change this preference or sign out browsers in your '
-        . '<a href="' . atasoft_radar_mail_e(atasoft_radar_mail_origin() . '/account') . '" target="_blank" rel="noopener" style="color:#0b8f86;">account settings</a>.'
+        . '<a href="' . atasoft_radar_mail_e(atasoft_radar_mail_origin() . '/account') . '" target="_blank" rel="noopener" style="color:#f0d78c;font-weight:bold;">account settings</a>.'
         . '</p>';
     $html = atasoft_radar_mail_shell('Queue #' . $rank . ' for ' . $seat . ' · live ATC24 list', $content);
     $plain = "Hi {$name},\n\nYou're in the queue for {$seat}. Your place: #{$rank}. People ahead of you: {$ahead}.\n\n"
@@ -313,27 +354,26 @@ function atasoft_radar_mail_send_atc(string $toEmail, string $toName, string $se
     $name = trim($toName) !== '' ? $toName : 'Controller';
     $seat = trim($seat) !== '' ? $seat : 'ATC position';
     $subject = 'ATC24 Radar · You are cleared for ATC · ' . $seat;
-    $content = '<p style="margin:0 0 10px;font-family:Arial,Helvetica,sans-serif;font-size:10px;font-weight:bold;'
-        . 'letter-spacing:1.8px;text-transform:uppercase;color:#0b8f86;">POSITION ACTIVE</p>'
-        . '<h1 style="margin:0 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:25px;line-height:1.3;'
-        . 'color:#0d1b2a;">You\'re now ATC</h1>'
-        . '<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#334155;">'
-        . 'Hi <strong>' . atasoft_radar_mail_e($name) . '</strong>,</p>'
-        . '<p style="margin:0 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#334155;">'
-        . '<strong>' . atasoft_radar_mail_e($seat) . '</strong> is now yours. The queue is complete; open the radar and take over the position.'
-        . '</p>'
+    $content = '<p style="margin:0 0 11px;font-family:Arial,Helvetica,sans-serif;font-size:10px;font-weight:bold;'
+        . 'letter-spacing:2.2px;text-transform:uppercase;color:#d4af37;">POSITION ACTIVE</p>'
+        . '<h1 class="radar-title" style="margin:0 0 14px;font-family:Georgia,\'Times New Roman\',serif;font-size:27px;'
+        . 'line-height:1.28;font-weight:bold;color:#f6eddc;">You\'re now ATC</h1>'
+        . '<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#c9c0b1;">'
+        . 'Hi <strong style="color:#f6eddc;">' . atasoft_radar_mail_e($name) . '</strong>,</p>'
+        . '<p style="margin:0 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#c9c0b1;">'
+        . '<strong style="color:#f6eddc;">' . atasoft_radar_mail_e($seat) . '</strong> is now yours. The queue is complete; open the radar and take over the position.</p>'
         . atasoft_radar_mail_meta([
             ['Position', atasoft_radar_mail_e($seat)],
-            ['Status', '<strong style="color:#0b8f86;">ATC · active</strong>'],
+            ['Status', '<strong style="color:#93d9a0;">ATC · active</strong>'],
         ])
-        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f0fbfa" '
-        . 'style="width:100%;background-color:#f0fbfa;border:1px solid #bfece7;border-radius:12px;margin:18px 0;">'
-        . '<tr><td style="padding:14px 16px;font-family:Arial,Helvetica,sans-serif;font-size:13px;'
-        . 'line-height:1.65;color:#334155;"><strong style="color:#0b8f86;">Your seat is live.</strong> '
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#20180a" '
+        . 'style="width:100%;background-color:#20180a;border:1px solid #3a2f15;border-left:3px solid #d4af37;border-radius:10px;margin:20px 0;">'
+        . '<tr><td style="padding:15px 17px;font-family:Arial,Helvetica,sans-serif;font-size:13px;'
+        . 'line-height:1.7;color:#c9c0b1;"><strong style="color:#f0d78c;">Your seat is live.</strong> '
         . 'Open the native app or the web radar and take over the position before another controller does.'
         . '</td></tr></table>'
         . atasoft_radar_mail_button('Open radar and take over', atasoft_radar_mail_origin())
-        . '<p style="margin:10px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.7;color:#64748b;">'
+        . '<p style="margin:10px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.75;color:#857b66;">'
         . 'This email was sent when your position was confirmed on the live ATC24 list. '
         . 'You can manage queue alerts and browser sessions in your account settings.'
         . '</p>';
@@ -348,22 +388,21 @@ function atasoft_radar_mail_send_atc_lost(string $toEmail, string $toName, strin
     $name = trim($toName) !== '' ? $toName : 'Controller';
     $seat = trim($seat) !== '' ? $seat : 'ATC position';
     $subject = 'ATC24 Radar · Position update · ' . $seat;
-    $content = '<p style="margin:0 0 10px;font-family:Arial,Helvetica,sans-serif;font-size:10px;font-weight:bold;'
-        . 'letter-spacing:1.8px;text-transform:uppercase;color:#b45309;">POSITION CLOSED</p>'
-        . '<h1 style="margin:0 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:25px;line-height:1.3;'
-        . 'color:#0d1b2a;">You are no longer ATC</h1>'
-        . '<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#334155;">'
-        . 'Hi <strong>' . atasoft_radar_mail_e($name) . '</strong>,</p>'
-        . '<p style="margin:0 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#334155;">'
-        . 'You no longer hold <strong>' . atasoft_radar_mail_e($seat) . '</strong> on the live ATC24 list. '
-        . 'The position may have closed or been taken over by another user.'
-        . '</p>'
+    $content = '<p style="margin:0 0 11px;font-family:Arial,Helvetica,sans-serif;font-size:10px;font-weight:bold;'
+        . 'letter-spacing:2.2px;text-transform:uppercase;color:#ff8877;">POSITION CLOSED</p>'
+        . '<h1 class="radar-title" style="margin:0 0 14px;font-family:Georgia,\'Times New Roman\',serif;font-size:27px;'
+        . 'line-height:1.28;font-weight:bold;color:#f6eddc;">You are no longer ATC</h1>'
+        . '<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#c9c0b1;">'
+        . 'Hi <strong style="color:#f6eddc;">' . atasoft_radar_mail_e($name) . '</strong>,</p>'
+        . '<p style="margin:0 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#c9c0b1;">'
+        . 'You no longer hold <strong style="color:#f6eddc;">' . atasoft_radar_mail_e($seat) . '</strong> on the live ATC24 list. '
+        . 'The position may have closed or been taken over by another user.</p>'
         . atasoft_radar_mail_meta([
             ['Last position', atasoft_radar_mail_e($seat)],
-            ['Status', '<strong style="color:#b45309;">Not ATC</strong>'],
+            ['Status', '<strong style="color:#ff8877;">Not ATC</strong>'],
         ])
         . atasoft_radar_mail_button('Rejoin the queue on the radar', atasoft_radar_mail_origin())
-        . '<p style="margin:10px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.7;color:#64748b;">'
+        . '<p style="margin:10px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.75;color:#857b66;">'
         . 'If this was unexpected, check the live controller list and your active sessions in your account settings.'
         . '</p>';
     $html = atasoft_radar_mail_shell('Position update · ' . $seat . ' · no longer ATC', $content);
@@ -376,19 +415,18 @@ function atasoft_radar_mail_send_welcome(string $toEmail, string $toName): array
 {
     $name = trim($toName) !== '' ? $toName : 'Controller';
     $subject = 'ATC24 Radar · Your account is ready';
-    $content = '<p style="margin:0 0 10px;font-family:Arial,Helvetica,sans-serif;font-size:10px;font-weight:bold;'
-        . 'letter-spacing:1.8px;text-transform:uppercase;color:#0b8f86;">ACCOUNT READY</p>'
-        . '<h1 style="margin:0 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:25px;line-height:1.3;'
-        . 'color:#0d1b2a;">Verified — you\'re all set</h1>'
-        . '<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#334155;">'
-        . 'Hi <strong>' . atasoft_radar_mail_e($name) . '</strong>,</p>'
-        . '<p style="margin:0 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#334155;">'
+    $content = '<p style="margin:0 0 11px;font-family:Arial,Helvetica,sans-serif;font-size:10px;font-weight:bold;'
+        . 'letter-spacing:2.2px;text-transform:uppercase;color:#d4af37;">ACCOUNT READY</p>'
+        . '<h1 class="radar-title" style="margin:0 0 14px;font-family:Georgia,\'Times New Roman\',serif;font-size:27px;'
+        . 'line-height:1.28;font-weight:bold;color:#f6eddc;">Verified — you\'re all set</h1>'
+        . '<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#c9c0b1;">'
+        . 'Hi <strong style="color:#f6eddc;">' . atasoft_radar_mail_e($name) . '</strong>,</p>'
+        . '<p style="margin:0 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7;color:#c9c0b1;">'
         . 'Your email address has been verified. We\'ll send a short notification to this address when you join a queue, '
-        . 'when it\'s your turn, and if you lose an ATC seat.'
-        . '</p>'
+        . 'when it\'s your turn, and if you lose an ATC seat.</p>'
         . atasoft_radar_mail_meta([
             ['Email', '<strong>' . atasoft_radar_mail_e($toEmail) . '</strong>'],
-            ['Notifications', '<strong style="color:#0b8f86;">On</strong>'],
+            ['Notifications', '<strong style="color:#93d9a0;">On</strong>'],
         ])
         . atasoft_radar_mail_steps([
             'Open the radar to see live traffic and take a position when you are ready.',
@@ -396,9 +434,9 @@ function atasoft_radar_mail_send_welcome(string $toEmail, string $toName): array
             'Everything can be reviewed later from Manage account, including the browsers signed in to your account.',
         ])
         . atasoft_radar_mail_button('Open radar', atasoft_radar_mail_origin())
-        . atasoft_radar_mail_button('Manage account', atasoft_radar_mail_origin() . '/account')
-        . '<p style="margin:10px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.7;color:#64748b;">'
-        . 'You can turn queue and ATC notifications off at any time from your account settings.'
+        . '<p style="margin:10px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.75;color:#857b66;">'
+        . 'Manage your alerts and signed-in browsers from '
+        . '<a href="' . atasoft_radar_mail_e(atasoft_radar_mail_origin() . '/account') . '" target="_blank" rel="noopener" style="color:#f0d78c;font-weight:bold;">Manage account</a>.'
         . '</p>';
     $html = atasoft_radar_mail_shell('Email verified · notifications on', $content);
     $plain = "Hi {$name},\n\nYour email address has been verified. Queue and ATC notifications will be sent to this address.\n\n"

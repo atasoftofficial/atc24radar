@@ -56,6 +56,14 @@ const FPLS_CLIENT_MAX_AGE = 120; // seconds a browser-fetched list stays usable
 // description. Nothing is cached, nothing is written, and it only runs when
 // asked for explicitly.
 if (isset($_GET['probe'])) {
+    // This path makes three outbound requests with a six-second timeout. It is
+    // a diagnostic, not a feed: cap it so one signed-in script cannot pin
+    // every PHP worker.
+    if (!atasoft_auth_rate_limit('data_probe:' . atasoft_auth_ip_hash(), 6, 60)) {
+        http_response_code(429);
+        echo json_encode(['ok' => false, 'error' => 'rate_limited']);
+        exit;
+    }
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
