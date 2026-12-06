@@ -164,3 +164,4 @@ storage/*.health
 storage/status-events.json.lock
 # The WebView2 SDK is placed locally for the Windows build, never redistributed.
 desktop/vendor/webview2/
+storage/*.session-clamp

@@ -7,6 +7,9 @@ const ATASOFT_CHAT_RETENTION_SECONDS = 86400;
 /** Accounts with no sign-in for this long and no live session are erased. */
 const ATASOFT_ACCOUNT_RETENTION_SECONDS = 15 * 86400;
 
+/** A session may never outlive 15 days, including rows issued before 8.7.1. */
+const ATASOFT_SESSION_MAX_SECONDS = 15 * 86400;
+
 /**
  * ATASOFT ATC24 Radar - SQLite store for accounts, sessions and chat.
  *
@@ -121,6 +124,7 @@ function atasoft_auth_db(): PDO
     }
 
     atasoft_auth_db_migrate($pdo);
+    atasoft_auth_session_clamp_tick($pdo);
     if ($path !== ':memory:') {
         @chmod($path, 0600);
         // Once a day: prove the file still passes SQLite's own check and keep
@@ -687,4 +691,29 @@ function atasoft_auth_db_retention_tick(PDO $pdo): void
     }
     @file_put_contents($marker, (string) time(), LOCK_EX);
     atasoft_auth_prune();
+}
+
+/**
+ * One-time upgrade from the old 30-day session policy. New sessions already
+ * use session_days (15), but rows issued before 8.7.1 could stay valid for a
+ * month and delay the automatic account erasure. Clamp them once.
+ */
+function atasoft_auth_session_clamp_tick(PDO $pdo): void
+{
+    $path = atasoft_auth_db_path();
+    if ($path === ':memory:') {
+        return;
+    }
+    $marker = $path . '.session-clamp';
+    if (is_file($marker)) {
+        return;
+    }
+    try {
+        $max = ATASOFT_SESSION_MAX_SECONDS;
+        $pdo->prepare('UPDATE sessions SET expires_at = created_at + ? WHERE expires_at > created_at + ?')
+            ->execute([$max, $max]);
+        @file_put_contents($marker, (string) time(), LOCK_EX);
+    } catch (Throwable $e) {
+        // The next connection retries; the old row still has its own expiry.
+    }
 }
