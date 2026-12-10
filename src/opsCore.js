@@ -1,5 +1,5 @@
 // =====================================================================
-// ATASOFT ATC24 Radar - operations core (v8.7.3)
+// ATASOFT ATC24 Radar - operations core (v8.7.3.1)
 // ---------------------------------------------------------------------
 // Pure logic behind the OPS panel:
 //

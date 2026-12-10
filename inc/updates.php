@@ -24,6 +24,24 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.3.1',
+            'date' => '10 December 2026',
+            'title' => 'AUTOMATIC SUGGESTED SETTINGS',
+            'summary' => 'v8.7.3.1 applies the complete Suggested preset automatically once on the website and in the Windows client. No trip to Settings and no SUGGESTED click is needed after this update. This one-time migration replaces existing custom values once. Every value remains editable, and later launches keep the changes the controller makes.',
+            'sections' => [
+                ['heading' => 'Suggested without a click', 'items' => [
+                    'After this update loads, the website applies the same reference setup as Settings -> SUGGESTED: radar aids, sizes, Centre Mode, alerts, notification volumes, position, and the Transparent radar mode.',
+                    'The Windows client applies the same full preset on its first 8.7.3.1 launch and saves it. The desktop SUGGESTED button remains for a manual reapply.',
+                    'This is a one-time migration: custom values are replaced once. Change any setting afterwards and it is saved normally; the next launch will not overwrite it.',
+                    'The automatic pass is recorded per version. A fresh install and an existing install both receive it once.',
+                ]],
+                ['heading' => 'Theme and wording', 'items' => [
+                    'The suggested theme is Transparent on both surfaces. The old Gold transparent wording in the desktop appearance panel is corrected.',
+                    'Version 8.7.3.1.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.3',
             'date' => '10 December 2026',
             'title' => 'OPS DESK, PILOT BOARD AND PREDICTED TRACKS',

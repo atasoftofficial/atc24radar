@@ -85,6 +85,7 @@ import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRou
 // ATASOFT: display themes. The primary Radar Mode and the Advanced per-surface
 // overrides are one small module so the scope, boards and chat cannot drift.
 import { initRadarTheme, setRadarMode, DEFAULT_RADAR_MODE } from './radarTheme.js?v=3';
+import { needsSuggestedAuto, markSuggestedAuto } from './suggestedSettings.js?v=1';
 // ATASOFT: safe AUTO SQK generator (four digits, never starts with 7 or 1).
 import { generateSquawk } from './squawk.js?v=1';
 // ATASOFT: filed departures/arrivals for the worked stations, straight from
@@ -11816,7 +11817,7 @@ document.addEventListener('wheel', (e) => {
 
 
 // =====================================================================
-// ATASOFT 8.7.3 - OPS bridge and predicted tracks
+// ATASOFT 8.7.3.1 - OPS bridge and predicted tracks
 // ---------------------------------------------------------------------
 // The OPS panel is a separate module. It reads only this small bridge and
 // never reaches into the radar's render loop. The predicted-track overlay is
@@ -11935,3 +11936,24 @@ window.ATASOFT_OPS = {
 
 setInterval(atasoftDrawPredictedTracks, 800);
 window.dispatchEvent(new Event('atasoft:ops-ready'));
+
+
+// =====================================================================
+// ATASOFT 8.7.3.1 - automatic Suggested preset
+// ---------------------------------------------------------------------
+// Apply the complete Suggested setup once after this patch is deployed, so a
+// controller does not have to open Settings and press SUGGESTED. The versioned
+// marker makes it a one-time migration: choices made afterwards are saved as
+// usual and are not overwritten on the next load.
+// =====================================================================
+try {
+    const autoStorage = window.localStorage;
+    if (needsSuggestedAuto(autoStorage)) {
+        applySuggestedSettings();
+        markSuggestedAuto(autoStorage);
+    }
+} catch (error) {
+    // Private mode or a broken build must not stop the radar; the SUGGESTED
+    // button still applies the same preset.
+    console.warn('ATASOFT: automatic Suggested preset could not be stored.', error);
+}

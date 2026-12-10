@@ -138,8 +138,8 @@ struct App {
     int fixColorMode = 0; // 0 by type, 1 classic white, 2 high contrast
     bool fixLabels = true;
     bool fixTypes = false;
-    int fixFontTenths = 96;
-    int fixSizePercent = 72;
+    int fixFontTenths = 104;
+    int fixSizePercent = 90;
     bool airspaceBounds = true;
     bool showGroundChart = true;
     bool minimalToolbar = true;
@@ -594,6 +594,7 @@ struct App {
     void setRpcPrivacy(int mode);
     void restartRpc();
     void stopRpc();
+    void applySuggestedSettings();
     void saveUiPrefs();
     void loadUiPrefs();
     void speak(const std::string& text, int volume = -1, bool force = false);

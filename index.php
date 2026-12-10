@@ -546,7 +546,7 @@ $seoSchema = [
         <div class="settings-head">
             <span class="settings-title">SETTINGS</span>
             <button id="settings-suggested" class="settings-suggested" type="button"
-                title="Apply the reference values from the supplied settings screenshots. Every value can still be changed afterwards.">SUGGESTED</button>
+                title="The Suggested values are applied automatically once after this update. Press to apply them again; every value can still be changed afterwards.">SUGGESTED</button>
         </div>
 
         <!-- ATASOFT: one heading per group of related settings, with real space

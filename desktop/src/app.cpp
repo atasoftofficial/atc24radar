@@ -421,7 +421,8 @@ void App::create(HWND window) {
         return;
     }
     // Appearance is a user setting, not a build-time choice: read it once at
-    // startup (gold transparent is the suggested default for a new install).
+    // startup. The full Suggested preset is applied automatically once on the
+    // first launch of 8.7.3.1; later launches keep the controller's choices.
     std::wstring savedTheme = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Theme");
     if (!savedTheme.empty()) {
         try { theme = std::clamp(std::stoi(savedTheme), 0, 4); } catch (...) { theme = 1; }
@@ -436,6 +437,13 @@ void App::create(HWND window) {
     }
     backgroundUpdates = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"BackgroundUpdates") == L"1";
     loadUiPrefs();
+    // 8.7.3.1: the Suggested preset is a one-time migration, not a reset on
+    // every start. The marker is written after the preset is saved.
+    if (regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"SuggestedAutoVersion") != SUGGESTED_AUTO_VERSION) {
+        applySuggestedSettings();
+        regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"SuggestedAutoVersion", SUGGESTED_AUTO_VERSION);
+        saveUiPrefs();
+    }
     // ATC24Browser is optional at runtime: if WebView2 is missing, this records
     // an error that the BROWSER page shows instead of blocking the radar.
     browser.init(window, joinPath(dataDir(), L"WebView2"));
@@ -1225,6 +1233,37 @@ void App::toggleBackgroundUpdates() {
     invalidate();
 }
 
+void App::applySuggestedSettings() {
+    labelSize = 12; groundLabelSize = 12; groundLabelsNm = 5;
+    fplCallsignOnRadar = true; showFixes = true; fixLabels = true; fixTypes = false; fixColorMode = 0;
+    fixFontTenths = 104; fixSizePercent = 90; airspaceBounds = true; showGroundChart = true; speedVectors = true;
+    vectorMinutes = 1; windArrow = true; trailMode = 2; trailSelectedOnly = true; predictedTrack = false;
+    approachLines = true; ilsCones = true; followAtis = true;
+    approachRunwayManual = false; atisApproachAllowed = true;
+    approachRunways.clear(); approachRunwaysAuto.clear(); approachRunwaysManual.clear();
+    // The website's Suggested values (src/main.js applySuggestedSettings):
+    // Voice Alerts off, robotic master on, My Position CTR, ATIS/claim
+    // 70%, queue 76%, the rest 20% (emergency 50%), traffic voice off.
+    centreMode = true; centreDebug = false; scopePosition = "CTR";
+    voiceAlerts = false; voiceAtis = true; scopeToasts = true; atisChime = true;
+    airspaceChime = true; routePreview = true; routeSelectedOnly = true;
+    airspaceCapNm = 40; alertScope = 0;
+    notifyAtis = notifyClaim = notifyQueue = notifyOnline = true;
+    notifyAirspace = true; notifyTraffic = false; notifyFpl = true;
+    notifySurface = true; notifyEmergency = true;
+    volumeAtis = volumeClaim = 70;
+    volumeQueue = 76;
+    volumeOnline = volumeAirspace = volumeTraffic = volumeFpl = volumeSurface = 20;
+    volumeEmergency = 50; masterVolume = 100;
+    minimalToolbar = true;
+    sentenceHelperEnabled = false;
+    theme = 1;
+    for (int& surface : themeSurfaces) surface = 1;
+    settingsAdvanced = false;
+    settingsMenu.clear();
+    palette::apply(surfaceMode(1));
+}
+
 void App::saveUiPrefs() {
     regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"Theme", std::to_wstring(theme));
     regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"SurfaceMap", std::to_wstring(themeSurfaces[0]));
@@ -1400,8 +1439,8 @@ void App::loadUiPrefs() {
     // controller who chose other values keeps them.
     if (regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"SuggestedWaypointDefaults") != L"2") {
         if (fixFontTenths == 104 && fixSizePercent == 90) {
-            fixFontTenths = 96;
-            fixSizePercent = 72;
+            fixFontTenths = 104;
+            fixSizePercent = 90;
         }
         regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"SuggestedWaypointDefaults", L"2");
     }
@@ -3065,11 +3104,11 @@ void App::handleAction(const std::string& id) {
         // The website's Suggested reset returns to the gold-transparent look
         // and a full radar, so the native client offers the same one-click
         // reset instead of making the user find both controls separately.
-        setTheme(4);
+        setTheme(1);
         split = false;
         page = -1;
         saveUiPrefs();
-        toastMessage("Suggested appearance restored: Gold transparent, full radar.");
+        toastMessage("Suggested appearance restored: Transparent, full radar.");
         invalidate();
         return;
     }
@@ -3409,34 +3448,7 @@ void App::handleAction(const std::string& id) {
             speak("ATC24 Radar voice check. Information Bravo, wind two five zero at eight knots, runway two five left.", -1, true);
             toastMessage("Voice check sent to Windows speech.");
         } else if (key == "reset") {
-            labelSize = 12; groundLabelSize = 12; groundLabelsNm = 5;
-            fplCallsignOnRadar = true; showFixes = true; fixLabels = true; fixTypes = false; fixColorMode = 0;
-            fixFontTenths = 96; fixSizePercent = 72; airspaceBounds = true; showGroundChart = true; speedVectors = true;
-            vectorMinutes = 1; windArrow = true; trailMode = 2; trailSelectedOnly = true; predictedTrack = false;
-            approachLines = true; ilsCones = true; followAtis = true;
-            approachRunwayManual = false; atisApproachAllowed = true;
-            approachRunways.clear(); approachRunwaysAuto.clear(); approachRunwaysManual.clear();
-            // The website's Suggested values (src/main.js applySuggestedSettings):
-            // Voice Alerts off, robotic master on, My Position CTR, ATIS/claim
-            // 70%, queue 76%, the rest 20% (emergency 50%), traffic voice off.
-            centreMode = true; centreDebug = false; scopePosition = "CTR";
-            voiceAlerts = false; voiceAtis = true; scopeToasts = true; atisChime = true;
-            airspaceChime = true; routePreview = true; routeSelectedOnly = true;
-            airspaceCapNm = 40; alertScope = 0;
-            notifyAtis = notifyClaim = notifyQueue = notifyOnline = true;
-            notifyAirspace = true; notifyTraffic = false; notifyFpl = true;
-            notifySurface = true; notifyEmergency = true;
-            volumeAtis = volumeClaim = 70;
-            volumeQueue = 76;
-            volumeOnline = volumeAirspace = volumeTraffic = volumeFpl = volumeSurface = 20;
-            volumeEmergency = 50; masterVolume = 100;
-            minimalToolbar = true;
-            sentenceHelperEnabled = false;
-            theme = 1;
-            for (int& surface : themeSurfaces) surface = 1;
-            settingsAdvanced = false;
-            settingsMenu.clear();
-            palette::apply(surfaceMode(1));
+            applySuggestedSettings();
             toastMessage("Suggested settings applied.");
         }
         saveUiPrefs();

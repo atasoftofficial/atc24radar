@@ -958,7 +958,7 @@ void App::drawPane(Rect rect) {
                 Align::Leading, true);
         button(Rect(body.right() - 104, themeY - 5, 104, 25), "SUGGESTED", "appearance:suggested", false, true);
         ui.text(Rect(body.x, themeY + 17, body.w, 14),
-                L"Gold transparent is suggested. The choice is saved for the next launch.",
+                L"Transparent is suggested. The Suggested preset applies automatically after this update; your changes are saved for the next launch.",
                 palette::FAINT, 8.4f, false, Align::Leading, false);
         struct ThemeChoice { const wchar_t* label; int value; };
         const ThemeChoice choices[] = {
