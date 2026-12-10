@@ -9,6 +9,7 @@
  * Run: node tools/verify-radar-theme.mjs
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -75,5 +76,9 @@ const fallback = theme.loadRadarTheme({
 });
 assert.equal(fallback.mode, 'transparent', 'an unknown saved mode falls back to Suggested');
 assert.equal(fallback.surfaces.map, 'cyan', 'a valid per-surface value survives the fallback');
+
+const css = fs.readFileSync(join(here, '..', 'public', 'style.css'), 'utf8');
+assert.ok(!css.includes('atasoft-radar-sweep'), 'the transparent chart must not animate a radar sweep');
+assert.ok(!/body\[data-surface-map="transparent"\] #svg-container::after\s*\{/.test(css), 'the transparent chart must not draw a scan overlay');
 
 console.log('verify-radar-theme: PASS');

@@ -30,8 +30,8 @@ function atasoft_update_releases(): array
             'summary' => 'v8.7.2 makes Transparent the default and rebuilds it as a full-black phosphor radar on the website and in the Windows app. The aircraft panel now falls back to the aircraft family when the exact type has no reference photo, the planner chooses the aircraft from the known ICAO list, and the Windows installer and updater show the Terms/Privacy gate and real download progress. It also fixes the redirect that sent clean page URLs back to the dashboard after sign-in, verification or the release-notes gate.',
             'sections' => [
                 ['heading' => 'Transparent is the radar-black default', 'items' => [
-                    'A fresh browser and a fresh Windows install now start in Transparent: a true black sea, a dark green landmass, a lit coastline, phosphor range rings and a slow sweep. The panels stay glass, so the scope remains visible behind them.',
-                    'The website adds the sweep, the centre reticle and the ring texture in CSS only, and stops the sweep when the operating system asks for reduced motion.',
+                    'A fresh browser and a fresh Windows install now start in Transparent: a true black sea, a dark green landmass, a lit coastline and phosphor range rings. The panels stay glass, so the scope remains visible behind them.',
+                    'The website keeps the centre reticle and the ring texture in CSS only; the chart itself stays static, with no animated sweep.',
                     'An existing saved theme is never overwritten. Settings -> Suggested still applies one mode to all five surfaces, and that mode is now Transparent.',
                 ]],
                 ['heading' => 'Aircraft panel and planner', 'items' => [
