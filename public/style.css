@@ -5940,42 +5940,6 @@ body[data-surface-map="transparent"] #svg-container {
     background-size: 100% 100%, 64px 64px, 64px 64px;
 }
 
-/* A slow sweep and a centre reticle: the two details that make a black map
-   read as a radar instead of a dark chart. The sweep is a screen-blended
-   overlay, so it never changes the chart colours or the label contrast. */
-body[data-surface-map="transparent"] #svg-container::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 200vmax;
-    height: 200vmax;
-    margin: -100vmax 0 0 -100vmax;
-    pointer-events: none;
-    z-index: 3;
-    background: conic-gradient(
-        from 0deg,
-        rgba(124, 255, 178, 0) 0deg,
-        rgba(124, 255, 178, 0) 298deg,
-        rgba(124, 255, 178, 0.10) 344deg,
-        rgba(124, 255, 178, 0.22) 358deg,
-        rgba(124, 255, 178, 0) 360deg
-    );
-    opacity: 0.6;
-    animation: atasoft-radar-sweep 9s linear infinite;
-}
-
-@keyframes atasoft-radar-sweep {
-    to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    body[data-surface-map="transparent"] #svg-container::after {
-        animation: none;
-        opacity: 0.35;
-    }
-}
-
 body[data-surface-map="cyan"] {
     --map-sea: #01080b;
     --map-land: #06232a;
