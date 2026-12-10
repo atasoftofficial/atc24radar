@@ -2368,6 +2368,7 @@ void App::drawSettingsOverlay() {
     section(L"RADAR AIDS");
     toggleRow(L"Predictive Speed Vector", speedVectors, "settings:speed");
     selectRow(L"Vector Length", "vectormin", utf8ToWide(std::to_string(vectorMinutes) + " min"));
+    toggleRow(L"Predicted Track (2 min)", predictedTrack, "settings:predictedtrack");
     toggleRow(L"Wind Arrow (selected airport)", windArrow, "settings:wind");
     selectRow(L"Flight Trails", "trail", trailMode == 0 ? L"Off" : trailMode == 1 ? L"Last 60 s" : L"Full flight");
     toggleRow(L"Only Selected Trail", trailSelectedOnly, "settings:trailselected");

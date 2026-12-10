@@ -148,6 +148,7 @@ struct App {
     bool windArrow = true;
     int trailMode = 2; // 0 off, 1 last 60 s, 2 full flight
     bool trailSelectedOnly = true;
+    bool predictedTrack = false; // Settings -> Radar Aids (Ctrl+P)
     bool approachLines = true;
     bool ilsCones = true;
     bool followAtis = true;

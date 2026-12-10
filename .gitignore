@@ -129,6 +129,7 @@ desktop.ini
 # The Discord client secret, Bloxlink key and optional bot token live only on
 # the server. The template and the HTTP deny file ARE committed.
 inc/secrets/credentials.php
+inc/secrets/maintenance.php
 inc/secrets/*.local.php
 # The SQLite database, its WAL/SHM files and the test scratch directory.
 storage/*.sqlite

@@ -20,12 +20,15 @@ Short version. Every row is in the shipped PHP site and/or the Windows client.
 | Centre mode | Generated routes, arrival briefing and go-around acknowledgement | ATASOFT |
 | Alerts | Traffic/emergency cards, audio, browser toasts and Windows tray notifications | ATASOFT |
 | Chat | Community chat, emergency messages and queue notices | ATASOFT |
+| OPS desk | Conflicts and CPA, arrival/departure ETA sequence, one-click shift handover and training scenarios | ATASOFT |
+| Public pilot board | Read-only DEP/ARR, ATIS and airport status with QR sharing; no sign-in | ATASOFT |
+| Predicted tracks | 1-5 minute dashed projection from current heading and speed; web overlay and Windows Ctrl+P | ATASOFT |
 | Replay | Load a recording and replay the traffic | ATASOFT |
 | Accounts | Discord sign-in, Bloxlink matching, email verification, 15-day session | ATASOFT |
 | Legal | Terms, Privacy, consent revision and Turkish/English Roblox/Discord notice | ATASOFT |
 | Admin | Accounts, access and sessions | ATASOFT |
 | WAF | Origin rules, rate limits, bans and a security log | ATASOFT |
-| Windows | C++20 Direct2D client, signed updater/installer and per-user settings | ATASOFT |
+| Windows | C++20 Direct2D client, signed updater/installer, per-user settings and predicted-track overlay | ATASOFT |
 | Updates | Ed25519-signed manifest and SHA-256 per file | ATASOFT |
 | Data | ATC24 `24data` and AWDEV public endpoints | Upstream data providers |
 | Legacy Node backend | Old Express backend, kept for reference only | atc24radar base (GPL-3.0) |

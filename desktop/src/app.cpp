@@ -1294,6 +1294,7 @@ void App::saveUiPrefs() {
     toggle(L"SpeedVectors", speedVectors);
     toggle(L"WindArrow", windArrow);
     toggle(L"TrailSelected", trailSelectedOnly);
+    toggle(L"PredictedTrack", predictedTrack);
     toggle(L"ApproachLines", approachLines);
     toggle(L"IlsCones", ilsCones);
     toggle(L"FollowAtis", followAtis);
@@ -1381,6 +1382,7 @@ void App::loadUiPrefs() {
     toggle(L"SpeedVectors", speedVectors, true);
     toggle(L"WindArrow", windArrow, true);
     toggle(L"TrailSelected", trailSelectedOnly, true);
+    toggle(L"PredictedTrack", predictedTrack, false);
     toggle(L"ApproachLines", approachLines, true);
     toggle(L"IlsCones", ilsCones, true);
     toggle(L"FollowAtis", followAtis, true);
@@ -3356,6 +3358,7 @@ void App::handleAction(const std::string& id) {
         else if (key == "wind") windArrow = !windArrow;
         else if (key == "trail") trailMode = (trailMode + 1) % 3;
         else if (key == "trailselected") trailSelectedOnly = !trailSelectedOnly;
+        else if (key == "predictedtrack") predictedTrack = !predictedTrack;
         else if (key == "approach") approachLines = !approachLines;
         else if (key == "ils") ilsCones = !ilsCones;
         else if (key == "followatis") {
@@ -3409,7 +3412,7 @@ void App::handleAction(const std::string& id) {
             labelSize = 12; groundLabelSize = 12; groundLabelsNm = 5;
             fplCallsignOnRadar = true; showFixes = true; fixLabels = true; fixTypes = false; fixColorMode = 0;
             fixFontTenths = 96; fixSizePercent = 72; airspaceBounds = true; showGroundChart = true; speedVectors = true;
-            vectorMinutes = 1; windArrow = true; trailMode = 2; trailSelectedOnly = true;
+            vectorMinutes = 1; windArrow = true; trailMode = 2; trailSelectedOnly = true; predictedTrack = false;
             approachLines = true; ilsCones = true; followAtis = true;
             approachRunwayManual = false; atisApproachAllowed = true;
             approachRunways.clear(); approachRunwaysAuto.clear(); approachRunwaysManual.clear();
@@ -4039,6 +4042,13 @@ void App::handleKey(WPARAM key) {
             invalidate();
             return;
         }
+    }
+    if ((GetKeyState(VK_CONTROL) & 0x8000) != 0 && key == 'P') {
+        predictedTrack = !predictedTrack;
+        saveUiPrefs();
+        toastMessage(predictedTrack ? "Predicted track on (2 min)" : "Predicted track off");
+        invalidate();
+        return;
     }
     if (key == VK_F5) {
         postCommand("status");

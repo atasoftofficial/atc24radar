@@ -24,10 +24,22 @@ const ATASOFT_UPDATE_ROLE_ID = '1568879876486733855';
 /** Operator announcements / critical radar events ping role. */
 const ATASOFT_OPERATOR_ROLE_ID = '1568879781360181321';
 
-/** The operator-provided Discord webhooks. Keep these server-side only. */
-const ATASOFT_MAINTENANCE_WEBHOOK = 'https://discord.com/api/webhooks/1571266180495446097/UqYDV2q9EUIGg0vmeR6_oEhPlFRTHZetjeCIJW7UaKIyqtwFfAEJImK7keiTXPrybsU3';
-const ATASOFT_UPDATE_WEBHOOK = 'https://discord.com/api/webhooks/1571266759258808512/Yo0PpiS7xnGkkyd17eKWelChp7lT_TM2P3hlibST8egcAGLmYSLYIzln58ijMMK8Rvfr';
-const ATASOFT_OPERATOR_WEBHOOK = 'https://discord.com/api/webhooks/1571275289827483788/rMlLIOZ3xKzw2cOXH5L9X2W97y9GBOdGk9Zc1rjztSsabvXc_H-dgq4_ku_L9_pYelu5';
+/* The operator-provided Discord webhooks. The real URLs live in
+   inc/secrets/maintenance.php (gitignored) or in the environment, never in
+   tracked PHP. */
+$atasoftWebhookConfig = __DIR__ . '/secrets/maintenance.php';
+if (is_file($atasoftWebhookConfig)) {
+    require_once $atasoftWebhookConfig;
+}
+if (!defined('ATASOFT_MAINTENANCE_WEBHOOK')) {
+    define('ATASOFT_MAINTENANCE_WEBHOOK', (string) getenv('ATASOFT_MAINTENANCE_WEBHOOK'));
+}
+if (!defined('ATASOFT_UPDATE_WEBHOOK')) {
+    define('ATASOFT_UPDATE_WEBHOOK', (string) getenv('ATASOFT_UPDATE_WEBHOOK'));
+}
+if (!defined('ATASOFT_OPERATOR_WEBHOOK')) {
+    define('ATASOFT_OPERATOR_WEBHOOK', (string) getenv('ATASOFT_OPERATOR_WEBHOOK'));
+}
 /** How long the same callsign's emergency is kept out of the critical channel. */
 const ATASOFT_CRITICAL_DEDUPE_SECONDS = 900;
 
@@ -525,6 +537,9 @@ function atasoft_critical_emergency_payload(array $event): array
  */
 function atasoft_discord_webhook(string $url, array $payload): array
 {
+    if ($url === '') {
+        return ['ok' => false, 'status' => 0, 'error' => 'Discord webhook is not configured.'];
+    }
     // Test runs may capture the exact payload instead of posting it. This is
     // opt-in through the environment, so no live channel can be spammed by a
     // verification script.

@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.7.2';
+$version = $argv[1] ?? '8.7.3';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -99,7 +99,7 @@ $manifest = [
         'The updater opens its installer-style window for the app INSTALL button: it verifies the staged build, shows a large percentage and step detail, then restarts the app.',
         'The installer explains the Terms of Service and Privacy Policy and requires an explicit acceptance before INSTALL.',
         'Zoom eases at 0.32 instead of 0.22, and the updater and installer use the radar-black palette.',
-        'The version is 8.7.2. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
+        'The version is 8.7.3. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

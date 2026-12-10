@@ -202,10 +202,12 @@ $seoSchema = [
          (see main.js), so it cannot hold up or break the radar's bootstrap. -->
     <script>window.ATASOFT_REPLAY_PAGE = <?= defined('ATASOFT_REPLAY_PAGE') ? 'true' : 'false' ?>;</script>
     <script type="module" src="src/radarExtras.js?v=<?= @filemtime(__DIR__ . '/src/radarExtras.js') ?: time() ?>"></script>
+    <script type="module" src="src/opsPanel.js?v=<?= @filemtime(__DIR__ . '/src/opsPanel.js') ?: time() ?>"></script>
     <!-- Separate module on purpose: the intro owns its own state and must not
          be able to hold up (or be held up by) the radar's bootstrap. -->
     <script type="module" src="src/introSequence.js?v=<?= @filemtime(__DIR__ . '/src/introSequence.js') ?: time() ?>"></script>
     <script src="src/changelog.js?v=<?= htmlspecialchars(atasoft_asset_version()) ?>" defer></script>
+    <link rel="stylesheet" href="public/style-ops.css?v=<?= @filemtime(__DIR__ . '/public/style-ops.css') ?: time() ?>" />
 </head>
 
 <body<?= $atasoftGuest ? ' class="atasoft-guest"' : '' ?>>
@@ -364,11 +366,13 @@ $seoSchema = [
         <button id="strips-button" class="menu-button" title="Flight strip board">STRIPS</button>
         <button id="tracked-button" class="menu-button is-active" title="Most tracked aircraft - who is watching what right now">TRACKED</button>
         <button id="replay-button" class="menu-button" title="Replay a recorded flight: search a callsign, then scrub or play it">REPLAY</button>
+        <button id="ops-button" class="menu-button" title="Operations assistant - conflicts, sequence, shift handover and training">OPS</button>
         <!-- ATASOFT: the Flight Planner lives on its own page (a real file, no
              router) and shares this app's airport records, Fixes table, live
              feed and ATIS endpoint. Linked rather than rewritten in. -->
         <a id="flight-planner-button" class="menu-button" href="/flight-planner"
             title="Flight planner - build a route from the real Fixes table and generate the ATC24 Discord flight-plan command">FPL</a>
+        <a id="pilot-button" class="menu-button" href="/pilot" title="Public pilot board - departures, arrivals, ATIS and airport status">PILOT</a>
         <!-- ATASOFT: the Sky Art Maker. Same idea - a real file, no router - and
              it reads the same live feed; it draws a temporary route from your
              clicks and guides you direct, point to point, along it. -->

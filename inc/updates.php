@@ -24,6 +24,35 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.3',
+            'date' => '10 December 2026',
+            'title' => 'OPS DESK, PILOT BOARD AND PREDICTED TRACKS',
+            'summary' => 'v8.7.3 adds a working OPS desk for conflicts, arrival sequence, shift handover and training, a public pilot board that needs no sign-in, and 1-5 minute predicted tracks on the scope. The pure operations logic is shared by the web panel, the verification tools and the Windows client predicted-track overlay.',
+            'sections' => [
+                ['heading' => 'OPS desk', 'items' => [
+                    'CONFLICTS checks every pair of aircraft for a predicted loss of separation: 3 NM and 1000 ft inside a two-minute horizon, with current distance, closest approach and time to the event.',
+                    'SEQUENCE lists arrivals and departures for the selected airport by direct ETA, then distance, altitude and phase, so the order to build is visible without reading every label.',
+                    'HANDOVER builds a one-click shift brief from the live traffic, queue, ATIS, alerts and cleared levels. COPY BRIEF puts the same text on the clipboard for the next controller.',
+                    'TRAINING runs three synthetic scenarios - converging conflict, arrival sequence and mixed handover - through the same code without changing the live scope.',
+                ]],
+                ['heading' => 'Public pilot board', 'items' => [
+                    'The new /pilot page is read-only and needs no sign-in. It shows departures, arrivals, ATIS and airport status from the same public feeds the radar already uses.',
+                    'A QR code and a copy-link button share the current airport board. The page exposes no account data and cannot send a command back into the radar.',
+                    'PILOT in the top menu opens the board; the page renders on phones as well as on the scope.',
+                ]],
+                ['heading' => 'Predicted tracks', 'items' => [
+                    'The scope can draw a dashed 1, 2, 3 or 5 minute projection from each airborne aircraft current heading and ground speed. The layer follows pan and zoom and is off until it is enabled in OPS.',
+                    'The projection is an estimate, not a route: it does not know about turns, restrictions or weather, and it is labelled as a projected track.',
+                    'The Windows client gains the same toggle and Ctrl+P shortcut, saved with the existing per-user settings.',
+                ]],
+                ['heading' => 'Platform and configuration', 'items' => [
+                    'The OPS arithmetic lives in a pure src/opsCore.js module with its own 58-check verifier, so the panel, tools and native client can share the same rules.',
+                    'Discord maintenance and update webhooks now come from a gitignored server file or environment variables; no webhook URL ships in the tracked source. Rotate any URL that was ever committed.',
+                    'The public pilot feed strips account identifiers before rendering and rejects malformed airport codes at the endpoint.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.2',
             'date' => '10 December 2026',
             'title' => 'RADAR BLACK AND CLEARER UPDATES',

@@ -1,0 +1,398 @@
+/* =====================================================================
+   ATASOFT ATC24 Radar - OPS panel
+   The OPS window is a working panel, not a marketing card: dense rows, a
+   compact header, and the same gold/glass language as the rest of the app.
+   ===================================================================== */
+#ops-button.is-active {
+    border-color: var(--accent, #d9b96a);
+    color: var(--accent, #d9b96a);
+}
+
+.ops-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9400;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding: 18px;
+    pointer-events: none;
+    background: linear-gradient(180deg, transparent 0, rgba(0, 0, 0, 0.12) 100%);
+}
+
+.ops-overlay[hidden] {
+    display: none;
+}
+
+.ops-card {
+    pointer-events: auto;
+    width: min(780px, calc(100vw - 36px));
+    max-height: min(82vh, 760px);
+    display: flex;
+    flex-direction: column;
+    background: var(--panel, #0b0d12);
+    border: 1px solid var(--border, #2a2c33);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+    color: var(--text, #e8e2d2);
+    font-family: var(--font, "IBM Plex Sans", system-ui, sans-serif);
+    font-size: 12px;
+}
+
+.ops-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border, #2a2c33);
+    background: var(--panel-deep, #080a0e);
+}
+
+.ops-header strong {
+    display: block;
+    font-family: var(--font-data, "IBM Plex Mono", monospace);
+    letter-spacing: 0.16em;
+    font-size: 13px;
+    color: var(--accent, #d9b96a);
+}
+
+.ops-header span {
+    display: block;
+    margin-top: 2px;
+    color: var(--text-dim, #9a9486);
+    font-size: 10px;
+    letter-spacing: 0.04em;
+}
+
+.ops-close {
+    border: 1px solid var(--border, #2a2c33);
+    background: transparent;
+    color: var(--text-dim, #9a9486);
+    width: 26px;
+    height: 26px;
+    cursor: pointer;
+}
+
+.ops-close:hover {
+    color: var(--text, #e8e2d2);
+    border-color: var(--text-dim, #9a9486);
+}
+
+.ops-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border, #2a2c33);
+    color: var(--text-dim, #9a9486);
+    font-family: var(--font-data, "IBM Plex Mono", monospace);
+    font-size: 10px;
+    letter-spacing: 0.04em;
+}
+
+.ops-toggle,
+.ops-minutes {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.ops-minutes select {
+    background: var(--panel-deep, #080a0e);
+    color: var(--text, #e8e2d2);
+    border: 1px solid var(--border, #2a2c33);
+    padding: 2px 4px;
+    font: inherit;
+}
+
+.ops-status {
+    margin-left: auto;
+    color: var(--success, #6fbf8f);
+    border: 1px solid currentColor;
+    padding: 1px 6px;
+}
+
+.ops-status:not(:empty) {
+    letter-spacing: 0.1em;
+}
+
+.ops-updated {
+    color: var(--text-dim, #9a9486);
+    min-width: 64px;
+    text-align: right;
+}
+
+.ops-tabs {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid var(--border, #2a2c33);
+    background: var(--panel-deep, #080a0e);
+}
+
+.ops-tabs button {
+    appearance: none;
+    border: 0;
+    border-right: 1px solid var(--border, #2a2c33);
+    background: transparent;
+    color: var(--text-dim, #9a9486);
+    padding: 9px 13px;
+    font-family: var(--font-data, "IBM Plex Mono", monospace);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+}
+
+.ops-tabs button:hover {
+    color: var(--text, #e8e2d2);
+}
+
+.ops-tabs button.is-active {
+    color: var(--accent, #d9b96a);
+    box-shadow: inset 0 -2px 0 var(--accent, #d9b96a);
+}
+
+.ops-body {
+    overflow: auto;
+    padding: 12px 14px 16px;
+    min-height: 180px;
+}
+
+.ops-body section[hidden] {
+    display: none;
+}
+
+.ops-lead {
+    margin: 0 0 10px;
+    color: var(--text-dim, #9a9486);
+    line-height: 1.45;
+}
+
+.ops-empty {
+    margin: 6px 0;
+    padding: 12px;
+    border: 1px dashed var(--border, #2a2c33);
+    color: var(--text-dim, #9a9486);
+    font-family: var(--font-data, "IBM Plex Mono", monospace);
+    font-size: 10px;
+}
+
+.ops-table-wrap {
+    overflow-x: auto;
+    margin: 4px 0 12px;
+}
+
+.ops-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-data, "IBM Plex Mono", monospace);
+    font-size: 10px;
+}
+
+.ops-table th {
+    text-align: left;
+    color: var(--text-dim, #9a9486);
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    padding: 5px 7px;
+    border-bottom: 1px solid var(--border, #2a2c33);
+    white-space: nowrap;
+}
+
+.ops-table td {
+    padding: 5px 7px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+    white-space: nowrap;
+}
+
+.ops-table tr:hover td {
+    background: rgba(255, 255, 255, 0.035);
+}
+
+.ops-callsign {
+    color: var(--text, #e8e2d2);
+    font-weight: 600;
+}
+
+.ops-sequence-section {
+    margin-bottom: 14px;
+}
+
+.ops-sequence-section h4,
+.ops-handover-grid h4 {
+    margin: 0 0 6px;
+    color: var(--accent, #d9b96a);
+    font-family: var(--font-data, "IBM Plex Mono", monospace);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+}
+
+.ops-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 12px;
+}
+
+.ops-stat {
+    border: 1px solid var(--border, #2a2c33);
+    background: rgba(255, 255, 255, 0.02);
+    padding: 7px 8px;
+}
+
+.ops-stat-value {
+    display: block;
+    font-family: var(--font-data, "IBM Plex Mono", monospace);
+    font-size: 18px;
+    color: var(--text, #e8e2d2);
+}
+
+.ops-stat-label {
+    display: block;
+    margin-top: 2px;
+    color: var(--text-dim, #9a9486);
+    font-size: 9px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.ops-handover-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.ops-brief {
+    white-space: pre-wrap;
+    margin: 12px 0 10px;
+    padding: 10px;
+    background: var(--panel-deep, #080a0e);
+    border: 1px solid var(--border, #2a2c33);
+    color: var(--text, #e8e2d2);
+    font-family: var(--font-data, "IBM Plex Mono", monospace);
+    font-size: 10px;
+    line-height: 1.5;
+    max-height: 220px;
+    overflow: auto;
+}
+
+.ops-action {
+    appearance: none;
+    border: 1px solid var(--accent, #d9b96a);
+    background: transparent;
+    color: var(--accent, #d9b96a);
+    padding: 6px 10px;
+    font-family: var(--font-data, "IBM Plex Mono", monospace);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+}
+
+.ops-action:hover {
+    background: rgba(217, 185, 106, 0.12);
+}
+
+.ops-action--quiet {
+    border-color: var(--border, #2a2c33);
+    color: var(--text-dim, #9a9486);
+}
+
+.ops-scenarios {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.ops-scenario {
+    text-align: left;
+    border: 1px solid var(--border, #2a2c33);
+    background: rgba(255, 255, 255, 0.02);
+    color: var(--text, #e8e2d2);
+    padding: 10px;
+    cursor: pointer;
+}
+
+.ops-scenario:hover {
+    border-color: var(--accent, #d9b96a);
+}
+
+.ops-scenario strong {
+    display: block;
+    color: var(--accent, #d9b96a);
+    font-family: var(--font-data, "IBM Plex Mono", monospace);
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    margin-bottom: 5px;
+}
+
+.ops-scenario span {
+    display: block;
+    color: var(--text-dim, #9a9486);
+    line-height: 1.4;
+    font-size: 10px;
+}
+
+.ops-training-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.ops-training-head strong {
+    color: var(--accent, #d9b96a);
+    font-family: var(--font-data, "IBM Plex Mono", monospace);
+    letter-spacing: 0.08em;
+}
+
+.ops-notes {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    color: var(--text-dim, #9a9486);
+    line-height: 1.5;
+}
+
+.ops-notes li {
+    margin-bottom: 4px;
+}
+
+/* A projected track is a map annotation, not a second trail. */
+.predicted-track {
+    fill: none;
+    stroke: #ffd166;
+    stroke-width: 1.15;
+    stroke-dasharray: 4 5;
+    stroke-linecap: round;
+    opacity: 0.62;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+}
+
+@media (max-width: 720px) {
+    .ops-overlay {
+        padding: 0;
+        align-items: stretch;
+    }
+
+    .ops-card {
+        width: 100vw;
+        max-height: 100vh;
+        border-left: 0;
+        border-right: 0;
+        border-bottom: 0;
+    }
+
+    .ops-scenarios {
+        grid-template-columns: 1fr;
+    }
+
+    .ops-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .ops-handover-grid {
+        grid-template-columns: 1fr;
+    }
+}

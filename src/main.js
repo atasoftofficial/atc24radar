@@ -11813,3 +11813,125 @@ document.addEventListener('wheel', (e) => {
         }
     }
 }, { passive: true });
+
+
+// =====================================================================
+// ATASOFT 8.7.3 - OPS bridge and predicted tracks
+// ---------------------------------------------------------------------
+// The OPS panel is a separate module. It reads only this small bridge and
+// never reaches into the radar's render loop. The predicted-track overlay is
+// a layer of dashed lines in map coordinates, so pan/zoom move it with the
+// chart exactly like the existing scope marks.
+// =====================================================================
+let atasoftPredictedTrackVisible = false;
+let atasoftPredictedTrackMinutes = 2;
+const ATASOFT_PREDICTED_NM_TO_UNITS = 33.0714286;
+
+function atasoftDrawPredictedTracks() {
+    const svg = document.getElementById('map-svg');
+    if (!svg) return;
+    let layer = document.getElementById('predicted-tracks-layer');
+    if (!layer) {
+        layer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        layer.setAttribute('id', 'predicted-tracks-layer');
+        layer.setAttribute('pointer-events', 'none');
+        layer.setAttribute('aria-hidden', 'true');
+        svg.appendChild(layer);
+    }
+    layer.textContent = '';
+    if (!atasoftPredictedTrackVisible) return;
+
+    const minutes = atasoftPredictedTrackMinutes;
+    for (const ac of Object.values(aircraftData || {})) {
+        if (!ac || ac.isOnGround || ac.onGround || ac.isTaxiing) continue;
+        const p = ac.position;
+        const speed = Number(ac.groundSpeed);
+        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        if (!Number.isFinite(speed) || speed < 30) continue;
+
+        const heading = Number(ac.heading) || 0;
+        const radians = heading * Math.PI / 180;
+        const distance = speed * (minutes / 60) * ATASOFT_PREDICTED_NM_TO_UNITS;
+        const x = p.x / 100;
+        const y = p.y / 100;
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', String(x));
+        line.setAttribute('y1', String(y));
+        line.setAttribute('x2', String(x + Math.sin(radians) * distance));
+        line.setAttribute('y2', String(y - Math.cos(radians) * distance));
+        line.setAttribute('class', 'predicted-track');
+        layer.appendChild(line);
+    }
+}
+
+function atasoftOpsSnapshot() {
+    const levels = [];
+    try {
+        for (const id of Object.keys(aircraftData || {})) {
+            const key = flightKeyFor(id);
+            const level = getFlightField(key, 'fl');
+            if (level) levels.push({ callsign: id, level });
+        }
+    } catch (_) {}
+    const alerts = [];
+    const now = Date.now();
+    try {
+        for (const [id, mark] of scopeMarks) {
+            if (mark.until > now) alerts.push({ id, kind: mark.kind, text: mark.kind === 'in' ? 'AIRSPACE IN' : 'AIRSPACE OUT' });
+        }
+    } catch (_) {}
+    const airport = (airportSelector && airportSelector.value) || '';
+    let airportPosition = null;
+    try {
+        const offset = GroundOffsets[airport];
+        if (offset) airportPosition = { icao: airport, x: offset.x / NM_TO_UNITS, y: offset.y / NM_TO_UNITS };
+    } catch (_) {}
+    let atis = null;
+    try {
+        atis = getPublishedAtisFor(airport) || null;
+    } catch (_) {}
+    return {
+        aircraft: aircraftData || {},
+        selectedId: curentAircraftId,
+        airport,
+        airportInfo,
+        airportPosition,
+        atis,
+        queue: [],
+        alerts,
+        clearedLevels: levels,
+        now,
+    };
+}
+
+async function atasoftOpsControllers() {
+    try {
+        const response = await fetch('controllers.php', {
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+        });
+        if (!response.ok) return [];
+        const data = await response.json();
+        if (Array.isArray(data)) return data;
+        if (data && Array.isArray(data.controllers)) return data.controllers;
+        if (data && data.controllers && typeof data.controllers === 'object') return Object.values(data.controllers);
+        if (data && Array.isArray(data.queue)) return data.queue;
+        if (data && data.queue && typeof data.queue === 'object') return Object.values(data.queue);
+        return [];
+    } catch (_) {
+        return [];
+    }
+}
+
+window.ATASOFT_OPS = {
+    snapshot: atasoftOpsSnapshot,
+    getControllers: atasoftOpsControllers,
+    setPredictedTrack(enabled, minutes) {
+        atasoftPredictedTrackVisible = !!enabled;
+        atasoftPredictedTrackMinutes = [1, 2, 3, 5].includes(Number(minutes)) ? Number(minutes) : 2;
+        atasoftDrawPredictedTracks();
+    },
+};
+
+setInterval(atasoftDrawPredictedTracks, 800);
+window.dispatchEvent(new Event('atasoft:ops-ready'));

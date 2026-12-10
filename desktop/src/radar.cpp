@@ -864,6 +864,26 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
             }
         }
 
+        // Predicted track: a dashed 2-minute projection from the current
+        // heading and GROUND speed, in the same map units as the speed vector.
+        // It follows the trail's selected-only rule, so the default scope stays
+        // quiet until an aircraft is selected. Ground traffic is skipped.
+        if (app.predictedTrack && !ac.ground && !dim &&
+            (!app.trailSelectedOnly || selected)) {
+            const int gs = ac.groundspeed > 0 ? ac.groundspeed : ac.speed;
+            if (gs >= 30) {
+                const float length = ((float)gs / 60.0f) * 2.0f * NM * p.scale;
+                const float rad = (float)ac.heading * 3.14159265f / 180.0f;
+                const float ux = std::sin(rad), uy = -std::cos(rad);
+                const float ex = point.x + ux * length;
+                const float ey = point.y + uy * length;
+                Color trackColor(1.0f, 0.847f, 0.302f, selected ? 0.72f : 0.48f);
+                dashedLine(ui, point, D2D1::Point2F(ex, ey), trackColor,
+                           selected ? 1.4f : 1.0f);
+                ui.circle(ex, ey, 2.0f, trackColor);
+            }
+        }
+
         if (dim) continue;
 
         // Trend in ft/min, the website's ↥ / ↧ readout. Sampled once a second.

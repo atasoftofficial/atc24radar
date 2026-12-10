@@ -340,7 +340,7 @@ $seoSchema = [
                 <span class="auth-radar-sep auth-radar-hide-mobile" aria-hidden="true"></span>
                 <span class="auth-radar-hide-mobile">Discord SSO</span>
                 <span class="auth-radar-sep auth-radar-hide-mobile" aria-hidden="true"></span>
-                <span class="auth-radar-hide-mobile">v<?= htmlspecialchars(defined('ATASOFT_VERSION') ? ATASOFT_VERSION : '8.7.2', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
+                <span class="auth-radar-hide-mobile">v<?= htmlspecialchars(defined('ATASOFT_VERSION') ? ATASOFT_VERSION : '8.7.3', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
             </div>
         </header>
 
