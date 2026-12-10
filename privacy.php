@@ -26,6 +26,7 @@ function atasoft_privacy_e(string $value): string
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.2.0.1" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
     <link rel="stylesheet" href="public/style-status.css?v=<?= @filemtime(__DIR__ . '/public/style-status.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-legal-notice.css?v=<?= @filemtime(__DIR__ . '/public/style-legal-notice.css') ?: time() ?>" />
 </head>
 
 <body class="doc-body">
@@ -45,7 +46,7 @@ function atasoft_privacy_e(string $value): string
         <p class="doc-kicker">ATC24 Radar · Privacy Policy</p>
         <h1>Privacy Policy</h1>
         <p class="doc-meta">
-            Revision <code><?= atasoft_privacy_e($revision) ?></code> · Effective 6 December 2026 · Applies to
+            Revision <code><?= atasoft_privacy_e($revision) ?></code> · Effective 10 December 2026 · Applies to
             ATC24 Radar v<?= atasoft_privacy_e($version) ?>
         </p>
 
@@ -67,6 +68,28 @@ function atasoft_privacy_e(string $value): string
                 <strong>13+ and Discord's minimum</strong>
             </div>
         </div>
+
+
+        <aside class="doc-notice" aria-labelledby="roblox-linking-title">
+            <h2 id="roblox-linking-title">Roblox is linked through Discord for now</h2>
+            <p lang="tr">
+                Sayın kullanıcılar, özür dileriz. Roblox OAuth yerine Roblox hesabınızı Discord üzerinden
+                bağlamak zorundayız. Sunucularımız Türkiye'de ve Roblox Türkiye'de ülke genelinde erişime
+                engelli; sunucularımız Discord'a erişebiliyor. Roblox engeli ülke genelinde kalktığında
+                Roblox OAuth'u geri getireceğiz. Anlayışınız için teşekkür ederiz.
+            </p>
+            <p lang="en" class="notice-en">
+                Dear users, we are sorry. We must link your Roblox account through Discord instead of Roblox
+                OAuth. Our servers are in Türkiye, where Roblox is blocked nationwide; our servers can still
+                reach Discord. We will restore Roblox OAuth when the nationwide block is lifted. Thank you for
+                your understanding.
+            </p>
+            <p>
+                Discord and Bloxlink process the link. The radar receives the linked Roblox username and the
+                public profile fields needed to show it; it never receives a Roblox password or a Roblox OAuth
+                token. When Roblox OAuth returns, this page is updated before the change is enabled.
+            </p>
+        </aside>
 
         <div class="doc-summary">
             <strong>The short version</strong>

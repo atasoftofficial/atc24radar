@@ -1,0 +1,711 @@
+/* =========================================================================
+   ATASOFT ATC24 Radar - sign-in.
+   A single radar scope: black sea, phosphor rings, one clearance panel.
+   Only .auth-radar-* and .auth-scope-* are touched here.
+   ========================================================================= */
+
+.auth-radar-page {
+    --scope: #7cffb2;
+    --scope-deep: #2f7a55;
+    --scope-dim: #5f8a72;
+    --scope-pale: #e6fff0;
+    --scope-line: rgba(124, 255, 178, 0.18);
+    --scope-panel: rgba(0, 10, 6, 0.80);
+    --scope-amber: #ffce7a;
+    --scope-red: #ff7a84;
+    margin: 0;
+    min-height: 100vh;
+    overflow-x: hidden;
+    position: relative;
+    background: #000;
+    color: var(--scope-pale);
+    font-family: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+.auth-radar-page *,
+.auth-radar-page *::before,
+.auth-radar-page *::after {
+    box-sizing: border-box;
+}
+
+/* A faint chart grid behind the scope, not a cyberpunk backdrop. */
+.auth-radar-page::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+        linear-gradient(rgba(124, 255, 178, 0.028) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(124, 255, 178, 0.028) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse at 28% 52%, #000 0%, transparent 72%);
+    -webkit-mask-image: radial-gradient(ellipse at 28% 52%, #000 0%, transparent 72%);
+}
+
+/* -------------------------------------------------------------------------
+   Scope
+   ------------------------------------------------------------------------- */
+
+.auth-scope {
+    position: absolute;
+    left: -12vw;
+    top: 52%;
+    width: min(82vw, 1040px);
+    aspect-ratio: 1;
+    transform: translateY(-50%);
+    border-radius: 50%;
+    border: 1px solid rgba(124, 255, 178, 0.16);
+    background:
+        repeating-radial-gradient(circle at center,
+            transparent 0 96px,
+            rgba(124, 255, 178, 0.13) 96px 97px),
+        radial-gradient(circle at center,
+            rgba(124, 255, 178, 0.055) 0%,
+            rgba(124, 255, 178, 0.010) 48%,
+            transparent 70%);
+    opacity: 0.72;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.auth-scope::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background:
+        linear-gradient(90deg, transparent calc(50% - 0.5px), rgba(124, 255, 178, 0.18) 50%, transparent calc(50% + 0.5px)),
+        linear-gradient(0deg, transparent calc(50% - 0.5px), rgba(124, 255, 178, 0.18) 50%, transparent calc(50% + 0.5px));
+}
+
+.auth-scope::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 5px;
+    height: 5px;
+    margin: -2.5px 0 0 -2.5px;
+    border-radius: 50%;
+    background: var(--scope);
+    box-shadow: 0 0 18px rgba(124, 255, 178, 0.9);
+}
+
+.auth-scope-sweep {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg,
+        rgba(124, 255, 178, 0) 0deg,
+        rgba(124, 255, 178, 0) 292deg,
+        rgba(124, 255, 178, 0.055) 336deg,
+        rgba(124, 255, 178, 0.20) 357deg,
+        rgba(124, 255, 178, 0) 360deg);
+    animation: auth-scope-sweep 12s linear infinite;
+}
+
+.auth-scope-blip {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--scope);
+    box-shadow: 0 0 12px rgba(124, 255, 178, 0.85);
+}
+
+.auth-scope-blip::after {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    border: 1px solid rgba(124, 255, 178, 0.45);
+    border-radius: 50%;
+    animation: auth-scope-ping 4.6s ease-out infinite;
+}
+
+.auth-scope-blip.b1 { left: 63%; top: 33%; }
+.auth-scope-blip.b2 { left: 43%; top: 67%; }
+.auth-scope-blip.b3 { left: 72%; top: 60%; }
+.auth-scope-blip.b2::after { animation-delay: 1.5s; }
+.auth-scope-blip.b3::after { animation-delay: 2.7s; }
+
+.auth-scope-tag {
+    position: absolute;
+    color: rgba(124, 255, 178, 0.60);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.14em;
+    white-space: nowrap;
+}
+
+.auth-scope-tag.t1 { left: 57%; top: 27%; }
+.auth-scope-tag.t2 { left: 37%; top: 71%; }
+
+.auth-scope-approach {
+    position: absolute;
+    left: 58%;
+    top: 55%;
+    width: 24%;
+    height: 1px;
+    transform-origin: left center;
+    transform: rotate(-27deg);
+    background: repeating-linear-gradient(90deg,
+        rgba(124, 255, 178, 0.55) 0 5px,
+        transparent 5px 12px);
+    opacity: 0.65;
+}
+
+.auth-scope-approach::after {
+    content: "";
+    position: absolute;
+    right: -4px;
+    top: -3px;
+    width: 7px;
+    height: 7px;
+    border-top: 1px solid var(--scope);
+    border-right: 1px solid var(--scope);
+    transform: rotate(45deg);
+}
+
+@keyframes auth-scope-sweep {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes auth-scope-ping {
+    0% { opacity: 0.65; transform: scale(0.55); }
+    70%, 100% { opacity: 0; transform: scale(1.6); }
+}
+
+/* -------------------------------------------------------------------------
+   Shell
+   ------------------------------------------------------------------------- */
+
+.auth-radar-shell {
+    position: relative;
+    z-index: 2;
+    width: min(1320px, calc(100% - 64px));
+    min-height: 100vh;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+}
+
+.auth-radar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 28px 0;
+    border-bottom: 1px solid var(--scope-line);
+}
+
+.auth-radar-brand {
+    display: block;
+    line-height: 0;
+}
+
+.auth-radar-brand img {
+    display: block;
+    width: 188px;
+    height: auto;
+}
+
+.auth-radar-status {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--scope-dim);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.auth-radar-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--scope-pale);
+}
+
+.auth-radar-live i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--scope);
+    box-shadow: 0 0 0 3px rgba(124, 255, 178, 0.12);
+    animation: auth-live-pulse 2.6s ease-in-out infinite;
+}
+
+.auth-radar-sep {
+    width: 1px;
+    height: 12px;
+    background: rgba(124, 255, 178, 0.22);
+}
+
+@keyframes auth-live-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+}
+
+.auth-radar-main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 410px;
+    align-items: center;
+    gap: 72px;
+    padding: 56px 0 48px;
+}
+
+/* -------------------------------------------------------------------------
+   Left: the scope reads as the page, the copy sits on it
+   ------------------------------------------------------------------------- */
+
+.auth-radar-copy {
+    position: relative;
+    z-index: 1;
+    max-width: 700px;
+    padding: 24px 0;
+    text-shadow: 0 2px 22px rgba(0, 0, 0, 0.92);
+}
+
+.auth-radar-kicker {
+    margin: 0 0 18px;
+    color: var(--scope);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 10px;
+    letter-spacing: 0.22em;
+}
+
+.auth-radar-copy h1 {
+    max-width: 12ch;
+    margin: 0;
+    color: #f4fff8;
+    font-size: clamp(52px, 6.8vw, 102px);
+    font-weight: 600;
+    letter-spacing: -0.06em;
+    line-height: 0.92;
+}
+
+.auth-radar-sub {
+    max-width: 47ch;
+    margin: 26px 0 0;
+    color: #a9c9b6;
+    font-size: 15px;
+    line-height: 1.72;
+}
+
+.auth-radar-strip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 32px;
+    max-width: 520px;
+    margin: 38px 0 0;
+    border-top: 1px solid var(--scope-line);
+}
+
+.auth-radar-strip > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--scope-line);
+}
+
+.auth-radar-strip dt {
+    color: var(--scope-dim);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.auth-radar-strip dd {
+    margin: 0;
+    color: var(--scope-pale);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    text-align: right;
+}
+
+.auth-radar-footnote {
+    max-width: 52ch;
+    margin: 22px 0 0;
+    color: #6f8f7c;
+    font-size: 11.5px;
+    line-height: 1.65;
+}
+
+/* -------------------------------------------------------------------------
+   Right: clearance panel
+   ------------------------------------------------------------------------- */
+
+.auth-clearance {
+    position: relative;
+    padding: 26px;
+    border: 1px solid rgba(124, 255, 178, 0.26);
+    border-radius: 2px;
+    background:
+        linear-gradient(180deg, rgba(1, 16, 9, 0.94), rgba(0, 6, 3, 0.97));
+    box-shadow:
+        inset 0 0 0 1px rgba(0, 0, 0, 0.55),
+        0 34px 90px rgba(0, 0, 0, 0.62);
+    animation: auth-clearance-in 540ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.auth-clearance::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: -1px;
+    width: 46px;
+    height: 2px;
+    background: var(--scope);
+}
+
+.auth-clearance-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--scope-line);
+}
+
+.auth-clearance-label {
+    color: var(--scope);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+.auth-clearance-state {
+    color: var(--scope-amber);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+}
+
+.auth-clearance h2 {
+    margin: 20px 0 6px;
+    color: #f4fff8;
+    font-size: 27px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+}
+
+.auth-clearance-lede {
+    margin: 0 0 20px;
+    color: #9dbba9;
+    font-size: 12.5px;
+    line-height: 1.62;
+}
+
+.auth-clearance .auth-discord {
+    width: 100%;
+    padding: 13px 14px;
+    border: 1px solid #5865f2;
+    border-radius: 2px;
+    background: #5865f2;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    gap: 9px;
+}
+
+.auth-clearance .auth-discord:hover {
+    filter: brightness(1.08);
+    background: #5865f2;
+}
+
+.auth-clearance-discord .auth-cta-arrow {
+    margin-left: auto;
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+.auth-clearance-prereq {
+    margin: 10px 0 0;
+    color: #7fa38d;
+    font-size: 11px;
+    line-height: 1.55;
+}
+
+.auth-clearance-prereq code,
+.auth-clearance-notice code {
+    padding: 1px 4px;
+    border: 1px solid rgba(124, 255, 178, 0.18);
+    border-radius: 2px;
+    background: rgba(124, 255, 178, 0.07);
+    color: var(--scope);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 0.94em;
+}
+
+.auth-clearance-invite {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 10px 0;
+    border-top: 1px solid var(--scope-line);
+    border-bottom: 1px solid var(--scope-line);
+    color: var(--scope-pale);
+    font-size: 12px;
+    text-decoration: none;
+}
+
+.auth-clearance-invite:hover {
+    color: var(--scope);
+}
+
+.auth-clearance-invite span {
+    color: var(--scope);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+.auth-clearance-alert {
+    margin: 0 0 16px;
+    padding: 11px 12px;
+    border-left: 2px solid var(--scope-amber);
+    background: rgba(255, 206, 122, 0.06);
+    color: #f4dfb9;
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+.auth-clearance-alert strong {
+    display: block;
+    margin-bottom: 3px;
+    color: #fff;
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.auth-clearance-alert p {
+    margin: 0;
+}
+
+.auth-clearance-alert.is-ok {
+    border-left-color: var(--scope);
+    background: rgba(124, 255, 178, 0.06);
+    color: #c8f5dd;
+}
+
+.auth-clearance-alert.is-warn {
+    border-left-color: var(--scope-amber);
+}
+
+.auth-clearance-trace {
+    margin-top: 6px !important;
+    color: #ad9270;
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 10px;
+}
+
+.auth-clearance-trace a {
+    color: var(--scope);
+}
+
+.auth-clearance-notice {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--scope-line);
+    color: #86a794;
+    font-size: 11px;
+    line-height: 1.58;
+}
+
+.auth-clearance-notice + .auth-clearance-notice {
+    margin-top: 6px;
+    padding-top: 4px;
+    border-top: 0;
+}
+
+.auth-clearance-notice strong {
+    margin-right: 5px;
+    color: var(--scope-amber);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+}
+
+.auth-clearance-legal {
+    margin: 16px 0 0;
+    color: #6f8f7c;
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+.auth-clearance-legal a {
+    color: #b9edd2;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+@keyframes auth-clearance-in {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* -------------------------------------------------------------------------
+   Footer
+   ------------------------------------------------------------------------- */
+
+.auth-radar-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 18px 0 22px;
+    border-top: 1px solid var(--scope-line);
+    color: #5f8a72;
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.auth-radar-footer nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.auth-radar-footer a {
+    color: #8fbfa1;
+    text-decoration: none;
+}
+
+.auth-radar-footer a:hover {
+    color: var(--scope);
+}
+
+/* -------------------------------------------------------------------------
+   Focus, responsive, motion
+   ------------------------------------------------------------------------- */
+
+.auth-radar-page a:focus-visible,
+.auth-radar-page button:focus-visible {
+    outline: 2px solid var(--scope);
+    outline-offset: 3px;
+}
+
+@media (max-width: 1080px) {
+    .auth-radar-main {
+        grid-template-columns: minmax(0, 1fr) 380px;
+        gap: 44px;
+    }
+
+    .auth-scope {
+        left: -24vw;
+        width: 96vw;
+        opacity: 0.58;
+    }
+}
+
+@media (max-width: 900px) {
+    .auth-radar-shell {
+        width: calc(100% - 40px);
+    }
+
+    .auth-radar-main {
+        grid-template-columns: 1fr;
+        gap: 34px;
+        padding: 40px 0;
+    }
+
+    .auth-radar-copy {
+        max-width: 620px;
+        padding: 0;
+    }
+
+    .auth-radar-copy h1 {
+        max-width: 14ch;
+        font-size: clamp(46px, 9vw, 72px);
+    }
+
+    .auth-clearance {
+        width: min(100%, 540px);
+    }
+
+    .auth-scope {
+        left: -38vw;
+        top: 38%;
+        width: 118vw;
+        opacity: 0.46;
+    }
+}
+
+@media (max-width: 640px) {
+    .auth-radar-shell {
+        width: calc(100% - 32px);
+    }
+
+    .auth-radar-header {
+        padding: 18px 0;
+    }
+
+    .auth-radar-brand img {
+        width: 148px;
+    }
+
+    .auth-radar-status {
+        gap: 8px;
+    }
+
+    .auth-radar-status .auth-radar-hide-mobile {
+        display: none;
+    }
+
+    .auth-radar-main {
+        padding: 30px 0 34px;
+    }
+
+    .auth-radar-copy h1 {
+        font-size: clamp(42px, 12vw, 56px);
+    }
+
+    .auth-radar-sub {
+        font-size: 14px;
+    }
+
+    .auth-radar-strip {
+        grid-template-columns: 1fr;
+        margin-top: 28px;
+    }
+
+    .auth-radar-footnote {
+        display: none;
+    }
+
+    .auth-clearance {
+        padding: 20px;
+    }
+
+    .auth-radar-footer {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .auth-scope-sweep,
+    .auth-scope-blip::after,
+    .auth-radar-live i,
+    .auth-clearance {
+        animation: none;
+    }
+
+    .auth-clearance {
+        opacity: 1;
+        transform: none;
+    }
+}

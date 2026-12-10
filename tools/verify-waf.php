@@ -206,6 +206,21 @@ waf_check('extra AI tokens are configurable', waf_blocked([
 ], 'ai_crawler'));
 putenv('ATASOFT_WAF_AI_BOTS=');
 
+// --- search crawlers vs the sign-in budget --------------------------------
+// Every page is behind the login wall, so Googlebot follows each page's 302 to
+// /login. The 30/min auth budget (and Cloudflare's 20/min edge rule) then
+// answered a normal crawl with 403/429 and Search Console reported the site as
+// blocked. The exemption must widen that one budget, not bypass the gate.
+$googlebot = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
+$browser = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/141.0.0.0 Safari/537.36';
+waf_check('Googlebot is recognised as a search crawler', atasoft_waf_is_search_bot($googlebot));
+waf_check('an ordinary browser is not a search crawler', !atasoft_waf_is_search_bot($browser));
+$crawlerLogin = atasoft_waf_limits_for(waf_req(['path' => '/login', 'headers' => ['user-agent' => $googlebot]]));
+$browserLogin = atasoft_waf_limits_for(waf_req(['path' => '/login', 'headers' => ['user-agent' => $browser]]));
+waf_check('a search crawler gets a crawl-sized sign-in budget', (int) ($crawlerLogin['auth']['limit'] ?? 0) >= 600);
+waf_check('a browser keeps the tight sign-in budget', (int) ($browserLogin['auth']['limit'] ?? 0) === 30);
+waf_check('the flood ceiling still applies to a search crawler', isset($crawlerLogin['global']));
+
 waf_check('header override is blocked', waf_blocked([
     'headers' => ['x-original-url' => '/admin.php'],
 ], 'header_override'));

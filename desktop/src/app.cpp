@@ -424,7 +424,7 @@ void App::create(HWND window) {
     // startup (gold transparent is the suggested default for a new install).
     std::wstring savedTheme = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Theme");
     if (!savedTheme.empty()) {
-        try { theme = std::clamp(std::stoi(savedTheme), 0, 4); } catch (...) { theme = 4; }
+        try { theme = std::clamp(std::stoi(savedTheme), 0, 4); } catch (...) { theme = 1; }
     }
     std::wstring savedSplit = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Split");
     split = savedSplit == L"1";
@@ -505,13 +505,21 @@ void App::initNotifications() {
     trayIcon.cbSize = sizeof(trayIcon);
     trayIcon.hWnd = hwnd;
     trayIcon.uID = 1;
-    trayIcon.uFlags = NIF_ICON | NIF_TIP;
+    // A version-4 icon with a callback is the supported tray registration on
+    // Windows 10/11; without NIF_MESSAGE some shells silently drop the balloon.
+    trayIcon.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+    trayIcon.uCallbackMessage = WM_APP + 42;
     HINSTANCE instance = GetModuleHandleW(nullptr);
     trayIcon.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0,
                                        LR_DEFAULTSIZE | LR_SHARED);
     if (!trayIcon.hIcon) trayIcon.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     lstrcpynW(trayIcon.szTip, L"ATC24 Radar", ARRAYSIZE(trayIcon.szTip));
     trayReady = Shell_NotifyIconW(NIM_ADD, &trayIcon) != FALSE;
+    if (trayReady) {
+        NOTIFYICONDATAW version = trayIcon;
+        version.uVersion = NOTIFYICON_VERSION_4;
+        Shell_NotifyIconW(NIM_SETVERSION, &version);
+    }
 }
 
 void App::shutdownNotifications() {
@@ -1662,9 +1670,9 @@ void App::frame() {
     // Range easing. The world point captured at the wheel event stays under
     // the pointer while the radius changes, so a zoom never slides the chart.
     if (std::fabs(targetRange - range) > 0.002f) {
-        const float next = std::fabs(targetRange - range) < 0.09f
+        const float next = std::fabs(targetRange - range) < 0.06f
             ? targetRange
-            : range + (targetRange - range) * 0.22f;
+            : range + (targetRange - range) * 0.32f;
         if (zoomAnchorValid && radarRect.valid()) {
             const float radius = std::min(radarRect.w, radarRect.h) * 0.44f;
             const float oldScale = radius / (std::max(1.0f, range) * 33.0714286f);
@@ -3307,14 +3315,10 @@ void App::handleAction(const std::string& id) {
     if (id == "update:check") { postCommand("update:check"); toastMessage("Checking for updates…"); invalidate(); return; }
     if (id == "update:open") { page = 7; split = true; invalidate(); return; }
     if (id == "update:install") {
-        // A build that is already in the staging folder installs straight from
-        // that verified copy, without another download. Anything else opens
-        // the updater UI, where the user still has to press INSTALL.
-        auto snap = snapshot();
-        if ((snap->updateDownloaded || snap->update.available) && !snap->update.version.empty() &&
-            startUpdater(L"--install " + utf8ToWide(snap->update.version))) {
-            return;
-        }
+        // One window owns the progress. The updater checks, verifies and
+        // installs with a percentage, so the app never copies files silently.
+        // Opening the existing background updater is also safe: a second
+        // --install process would stop at its single-instance mutex.
         openUpdater();
         return;
     }
@@ -3425,8 +3429,8 @@ void App::handleAction(const std::string& id) {
             volumeEmergency = 50; masterVolume = 100;
             minimalToolbar = true;
             sentenceHelperEnabled = false;
-            theme = 4;
-            for (int& surface : themeSurfaces) surface = 4;
+            theme = 1;
+            for (int& surface : themeSurfaces) surface = 1;
             settingsAdvanced = false;
             settingsMenu.clear();
             palette::apply(surfaceMode(1));

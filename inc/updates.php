@@ -24,6 +24,35 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.2',
+            'date' => '10 December 2026',
+            'title' => 'RADAR BLACK AND CLEARER UPDATES',
+            'summary' => 'v8.7.2 makes Transparent the default and rebuilds it as a full-black phosphor radar on the website and in the Windows app. The aircraft panel now falls back to the aircraft family when the exact type has no reference photo, the planner chooses the aircraft from the known ICAO list, and the Windows installer and updater show the Terms/Privacy gate and real download progress. It also fixes the redirect that sent clean page URLs back to the dashboard after sign-in, verification or the release-notes gate.',
+            'sections' => [
+                ['heading' => 'Transparent is the radar-black default', 'items' => [
+                    'A fresh browser and a fresh Windows install now start in Transparent: a true black sea, a dark green landmass, a lit coastline, phosphor range rings and a slow sweep. The panels stay glass, so the scope remains visible behind them.',
+                    'The website adds the sweep, the centre reticle and the ring texture in CSS only, and stops the sweep when the operating system asks for reduced motion.',
+                    'An existing saved theme is never overwritten. Settings -> Suggested still applies one mode to all five surfaces, and that mode is now Transparent.',
+                ]],
+                ['heading' => 'Aircraft panel and planner', 'items' => [
+                    'A type with no exact Wikipedia article now uses its own family: A329 resolves through the A32x family, B738 through B73x, B789 through B78x. A family never crosses into another type, so A32x can never show an A350.',
+                    'When no exact or family photo exists, the panel draws a local top-view silhouette with the type code instead of leaving the block empty. An admin airline image and a manual override still win.',
+                    'The planner aircraft field is a select built from the project AcftTypeMap. A saved plan value that is not in the list keeps its own option, so no existing plan is rewritten or lost.',
+                ]],
+                ['heading' => 'Windows app and updates', 'items' => [
+                    'Zoom easing is faster (0.32 instead of 0.22 per frame), so a wheel step lands in about half the time while the chart still stays under the pointer.',
+                    'When the app opens the updater to install a downloaded build, the updater window is visible and shows the same percent bar and stage text as the installer. A background check stays quiet.',
+                    'The installer now shows a Terms of Service and Privacy Policy acceptance box with direct links. INSTALL is refused until the box is ticked.',
+                ]],
+                ['heading' => 'Access, redirects and the Roblox notice', 'items' => [
+                    'A page URL that still ends in .php is redirected once to its clean URL, so /atis.php opens /atis instead of passing through a stale link.',
+                    'The requested destination now survives sign-in, Bloxlink verification, email verification, the consent gate and the release-notes page. A controller who asked for /atis lands on /atis, not on the dashboard.',
+                    'The Terms of Service and Privacy Policy now carry the Turkish and English notice: Roblox OAuth is temporarily replaced by Discord linking because Roblox is blocked nationwide in Türkiye while the servers can reach Discord. Roblox OAuth returns when the block is lifted.',
+                    'The consent revision is 2026-12-10, so every account confirms the updated documents once. The version is 8.7.2.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.1',
             'date' => '6 December 2026',
             'title' => 'BROWSER NETWORK RECOVERY',

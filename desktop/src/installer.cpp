@@ -225,6 +225,7 @@ struct Installer {
     std::atomic<int> progress{0};
     std::atomic<bool> shortcutAnswered{false};
     std::atomic<bool> launchAfter{true};
+    bool tosAccepted = false;
     std::mutex mutex;
     Bootstrap boot;
     Theme fallbackTheme;
@@ -247,7 +248,7 @@ struct Installer {
             MessageBoxW(window, L"Direct2D could not be initialized.", L"ATC24 Radar Setup", MB_ICONERROR);
             return;
         }
-        palette::apply((int)palette::Theme::GoldTransparent);
+        palette::apply((int)palette::Theme::Transparent);
         SetTimer(window, TIMER_ANIMATE, 60, nullptr);
         startFetch();
     }
@@ -659,19 +660,38 @@ struct Installer {
                 t.dim, 9.5f, true, Align::Leading, true);
         ui.text({card.x + 18, card.y + 180, card.w - 36, 40}, installDir, t.text.withAlpha(0.86f), 10.5f,
                 false, Align::Leading, false, true);
-        ui.text({card.x + 18, card.y + 232, card.w - 36, 54},
-                utf8ToWide(t.s("legal", "")), t.dim.withAlpha(0.68f), 9.5f, false, Align::Leading, false, true);
+        Rect tosBox{card.x + 18, card.y + 232, 16, 16};
+        ui.fill(tosBox, tosAccepted ? t.accent.withAlpha(0.20f) : t.panelDeep, 4);
+        ui.stroke(tosBox, tosAccepted ? t.accent : t.border, tosAccepted ? 1.5f : 1, 4);
+        if (tosAccepted) {
+            ui.line(tosBox.x + 3, tosBox.y + 8, tosBox.x + 7, tosBox.y + 12, t.accent, 2);
+            ui.line(tosBox.x + 7, tosBox.y + 12, tosBox.x + 13, tosBox.y + 4, t.accent, 2);
+        }
+        hits.push_back({Rect{card.x + 12, card.y + 226, card.w - 24, 28}, "tos"});
+        ui.text({card.x + 42, card.y + 232, card.w - 58, 18},
+                L"I accept the Terms of Service and Privacy Policy", t.text.withAlpha(0.92f),
+                9.5f, false, Align::Leading, false, true);
+        ui.text({card.x + 18, card.y + 258, 108, 16}, L"TERMS OF SERVICE", t.accent2, 8.5f, true,
+                Align::Leading, true);
+        hits.push_back({Rect{card.x + 16, card.y + 254, 112, 20}, "tos:terms"});
+        ui.text({card.x + 138, card.y + 258, 104, 16}, L"PRIVACY POLICY", t.accent2, 8.5f, true,
+                Align::Leading, true);
+        hits.push_back({Rect{card.x + 136, card.y + 254, 108, 20}, "tos:privacy"});
+        ui.text({card.x + 18, card.y + 280, card.w - 36, 52},
+                utf8ToWide(t.s("legal", "")), t.dim.withAlpha(0.62f), 9.0f, false, Align::Leading, false, true);
         if (!boot.discordClientId.empty()) {
             ui.text({card.x + 18, card.bottom() - 40, card.w - 36, 20}, L"Discord Rich Presence ready",
                     t.success.withAlpha(0.85f), 9.5f, false, Align::Leading);
         }
 
         drawButton({left, (float)ui.height() - 76, 218, 42}, t.s("install", "INSTALL ATC24 RADAR"),
-                   "install", true);
+                   "install", true, !tosAccepted);
         drawButton({left + 234, (float)ui.height() - 76, 110, 42}, t.s("cancel", "CANCEL"),
                    "cancel", false);
         ui.text({left + 362, (float)ui.height() - 64, contentWidth - 340, 22},
-                utf8ToWide(t.s("sign_in_hint", "")), t.dim.withAlpha(0.65f), 9.5f, false,
+                tosAccepted ? utf8ToWide(t.s("sign_in_hint", ""))
+                            : L"Accept the Terms of Service and Privacy Policy to continue.",
+                tosAccepted ? t.dim.withAlpha(0.65f) : t.warning.withAlpha(0.85f), 9.5f, false,
                 Align::Leading, false, true);
     }
 
@@ -804,8 +824,15 @@ struct Installer {
         for (auto it = hits.rbegin(); it != hits.rend(); ++it) {
             if (!it->rect.contains(x, y)) continue;
             const std::string& id = it->id;
-            if (id == "install") {
-                startInstall();
+            if (id == "tos") {
+                tosAccepted = !tosAccepted;
+                post();
+            } else if (id == "tos:terms") {
+                ShellExecuteW(nullptr, L"open", L"https://atc24radar.atasoft.xyz/terms", nullptr, nullptr, SW_SHOWNORMAL);
+            } else if (id == "tos:privacy") {
+                ShellExecuteW(nullptr, L"open", L"https://atc24radar.atasoft.xyz/privacy", nullptr, nullptr, SW_SHOWNORMAL);
+            } else if (id == "install") {
+                if (tosAccepted) startInstall();
             } else if (id == "retry") {
                 if (boot.valid) startInstall();
                 else startFetch();

@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.7.1';
+$version = $argv[1] ?? '8.7.2';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -93,9 +93,16 @@ $manifest = [
         'A focused text field shows a visible blinking caret, so a click into the search box, chat, planner or notepad is obvious. The caret used to be a hairline that never blinked and disappeared into the text.',
         'The retired minimum-altitude sector data is gone from the client, not only from the drawing code: no sector polygons, no labels and no unused table ship in the executable.',
         'ATC24Browser now rebuilds the WebView2 environment and retries the address once when a page fails with a refused connection, instead of leaving YouTube on ERR_CONNECTION_REFUSED after a proxy or DNS change.',
-        'The version is 8.7.1. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
+        'Transparent is now the default and a true radar-black scope: black sea, phosphor rings, a slow sweep, a green coastline and 1% glass panels without the backdrop blur that stuttered on low-end GPUs.',
+        'Aircraft photos fall back only inside the same family (A329 -> A320/A322, never A350), and a local silhouette covers types with no article.',
+        'The flight planner aircraft field is a known-type selector instead of free text, so an ICAO type cannot be mistyped.',
+        'The updater opens its installer-style window for the app INSTALL button: it verifies the staged build, shows a large percentage and step detail, then restarts the app.',
+        'The installer explains the Terms of Service and Privacy Policy and requires an explicit acceptance before INSTALL.',
+        'Zoom eases at 0.32 instead of 0.22, and the updater and installer use the radar-black palette.',
+        'The version is 8.7.2. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
     ],
     'files' => $entries,
+    'total_bytes' => array_sum(array_column($entries, 'size')),
 ];
 
 $json = json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";

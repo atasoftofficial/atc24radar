@@ -1,0 +1,70 @@
+/* ATASOFT ATC24 Radar - shared legal notice.
+   The notice explains why Roblox OAuth is replaced by Discord linking while
+   Roblox is blocked in Türkiye. It is used on Terms, Privacy and Consent so
+   the wording lives in one place and the pages cannot drift apart. */
+
+.doc-notice,
+.legal-notice {
+    position: relative;
+    margin: 22px 0 26px;
+    padding: 20px 22px 20px 24px;
+    border: 1px solid rgba(255, 194, 75, 0.34);
+    border-left: 3px solid #ffc24b;
+    border-radius: 2px;
+    background: rgba(255, 194, 75, 0.055);
+    color: #e8eef7;
+}
+
+.doc-notice::before,
+.legal-notice::before {
+    content: "NOTICE";
+    display: block;
+    margin-bottom: 8px;
+    color: #ffc24b;
+    font: 600 0.66rem/1 "IBM Plex Mono", ui-monospace, monospace;
+    letter-spacing: 0.18em;
+}
+
+.doc-notice h2,
+.legal-notice h2 {
+    margin: 0 0 10px;
+    color: #fff6df;
+    font-size: 1.18rem;
+    line-height: 1.25;
+}
+
+.doc-notice p,
+.legal-notice p {
+    margin: 0 0 10px;
+    color: #cfdaea;
+    line-height: 1.65;
+}
+
+.doc-notice p:last-child,
+.legal-notice p:last-child {
+    margin-bottom: 0;
+}
+
+.doc-notice p[lang="tr"],
+.legal-notice p[lang="tr"] {
+    color: #f0e6cf;
+}
+
+.doc-notice .notice-en,
+.legal-notice .notice-en {
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 194, 75, 0.18);
+    color: #b9c6d9;
+}
+
+@media (max-width: 640px) {
+    .doc-notice,
+    .legal-notice {
+        padding: 16px 16px 16px 18px;
+    }
+
+    .doc-notice h2,
+    .legal-notice h2 {
+        font-size: 1.05rem;
+    }
+}

@@ -936,7 +936,7 @@ node tools/build-chart-from-published.mjs # (maintenance) rebuild a chart layer<
                     <li><strong>No install and no process.</strong> PHP on shared hosting is the target: upload
                         the files, the pages and endpoints work. With PHP locally,
                         <code>php -S localhost:8000</code> in the project root is enough (see
-                        <a href="DEPLOYMENT.md">DEPLOYMENT.md</a>).</li>
+                        <a href="https://github.com/atasoftofficial/atc24radar/blob/main/DEPLOYMENT.md" target="_blank" rel="noopener">DEPLOYMENT.md</a>).</li>
                     <li><strong>No build step.</strong> The browser loads <code>src/*.js</code> directly, so a
                         file edit is a deploy. Cache-busting uses file modification times.</li>
                     <li><strong><code>cache/</code> must be writable by PHP</strong> - it holds the upstream
@@ -957,7 +957,7 @@ node tools/build-chart-from-published.mjs # (maintenance) rebuild a chart layer<
                         <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">github.com/atasoftofficial/atc24radar</a>
                         under GPL-3.0 (plus the CC BY-SA 4.0 notice on the IPPH charts) - nothing is withheld
                         except the per-deployment admin password hash in <code>inc/admin-credentials.php</code>,
-                        whose template is committed. See <a href="ATTRIBUTION.md">ATTRIBUTION.md</a> for every
+                        whose template is committed. See <a href="https://github.com/atasoftofficial/atc24radar/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener">ATTRIBUTION.md</a> for every
                         upstream credit and the license of each asset.</li>
                 </ul>
 
@@ -1059,19 +1059,19 @@ node tools/build-chart-from-published.mjs # (maintenance) rebuild a chart layer<
                         <span class="dc-card-title">User guide</span>
                         <span class="dc-card-text">Every screen and control, explained in use.</span>
                     </a>
-                    <a class="dc-card" href="README.md">
+                    <a class="dc-card" href="https://github.com/atasoftofficial/atc24radar/blob/main/README.md" target="_blank" rel="noopener">
                         <span class="dc-card-title">README.md</span>
                         <span class="dc-card-text">Build-over-build change log and the reasoning behind each fix.</span>
                     </a>
-                    <a class="dc-card" href="FEATURE_MATRIX.md">
+                    <a class="dc-card" href="https://github.com/atasoftofficial/atc24radar/blob/main/FEATURE_MATRIX.md" target="_blank" rel="noopener">
                         <span class="dc-card-title">FEATURE_MATRIX.md</span>
                         <span class="dc-card-text">Every feature against its source: reused, refactored, fixed or new.</span>
                     </a>
-                    <a class="dc-card" href="DEPLOYMENT.md">
+                    <a class="dc-card" href="https://github.com/atasoftofficial/atc24radar/blob/main/DEPLOYMENT.md" target="_blank" rel="noopener">
                         <span class="dc-card-title">DEPLOYMENT.md</span>
                         <span class="dc-card-text">Hosting setup, caches and permissions.</span>
                     </a>
-                    <a class="dc-card" href="ATTRIBUTION.md">
+                    <a class="dc-card" href="https://github.com/atasoftofficial/atc24radar/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener">
                         <span class="dc-card-title">ATTRIBUTION.md</span>
                         <span class="dc-card-text">Upstream projects, licences and what came from where.</span>
                     </a>

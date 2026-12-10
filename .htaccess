@@ -18,6 +18,18 @@ Options -Indexes
 # the API's domain-ownership proof and ACME challenges live there.
 <IfModule mod_rewrite.c>
     RewriteEngine On
+
+    # ATASOFT: the documentation is Markdown, and this host refuses to serve
+    # .md files. Those addresses are still in search results, where they now
+    # answer 403 (Search Console: "Blocked due to access forbidden"). Send the
+    # old addresses to the public source: a crawler follows the 301 and drops
+    # the error instead of retrying a denied request forever.
+    RewriteRule ^(README|ATTRIBUTION|FEATURE_MATRIX|DEPLOYMENT)\.md$ https://github.com/atasoftofficial/atc24radar/blob/main/$1.md [R=301,L,NC]
+
+    # This host refuses .txt files, so /robots.txt is answered by PHP. The
+    # crawler still sees /robots.txt; robots.php reads the same static file.
+    RewriteRule ^robots\.txt$ robots.php [L]
+
     RewriteRule ^\.well-known(/|$) - [L]
     RewriteRule (^|/)\. - [F,L]
 
@@ -188,6 +200,16 @@ AddType application/json .json
     # direct PHP request should not fall into the generic no-.php rule below.
     RewriteCond %{THE_REQUEST} \s/+api/index\.php[?\s/] [NC]
     RewriteRule ^api/index\.php/?$ /api [R=301,L,QSA]
+    # ATASOFT v8.7.2: a page requested by its .php file gets one 301 to the
+    # clean URL. JSON endpoints, the admin fallback, replay, status and the
+    # OAuth callback keep their real file.
+    RewriteCond %{THE_REQUEST} \s/+(.+?)\.php[\s?] [NC]
+    RewriteCond %{REQUEST_URI} !^/api/ [NC]
+    RewriteCond %{REQUEST_URI} !^/(admin|replay)\.php$ [NC]
+    RewriteCond %{REQUEST_URI} !^/status/ [NC]
+    RewriteCond %{QUERY_STRING} !(^|&)code= [NC]
+    RewriteCond %{HTTP_ACCEPT} text/html [NC]
+    RewriteRule ^ /%1 [R=301,L,QSA]
 
     # --- ATASOFT v6.1.8: no .php in the address bar ---------------------
     # A page request (a browser asking for HTML) that still names a .php file

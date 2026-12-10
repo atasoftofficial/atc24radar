@@ -63,8 +63,8 @@ const storage = {
     setItem: (key, value) => store.set(key, String(value)),
 };
 const theme = loadRadarTheme(storage);
-ok('default is Gold transparent', theme.mode === 'gold-transparent');
-ok('every surface defaults to the primary mode', THEME_SURFACES.every((s) => theme.surfaces[s] === 'gold-transparent'));
+ok('default is transparent radar black', theme.mode === 'transparent');
+ok('every surface defaults to the primary mode', THEME_SURFACES.every((s) => theme.surfaces[s] === 'transparent'));
 saveRadarTheme({ mode: 'cyan', surfaces: { map: 'cyan', panel: 'transparent', chat: 'full', boards: 'transparent', toasts: 'cyan' } }, storage);
 const loaded = loadRadarTheme(storage);
 ok('primary mode round-trips', loaded.mode === 'cyan');
@@ -120,12 +120,12 @@ const transparentMapBlock = css.slice(
     css.indexOf('body[data-surface-map="transparent"]'),
     css.indexOf('body[data-surface-map="cyan"]'),
 );
-ok('Transparent keeps a pitch-black sea and grey land', /--map-sea: #000000;/.test(transparentMapBlock) && /--map-land: #3b3f45;/.test(transparentMapBlock));
+ok('Transparent keeps a pitch-black sea and grey land', /--map-sea: #000000;/.test(transparentMapBlock) && /--map-land: #0a1511;/.test(transparentMapBlock));
 const transparentPanelBlock = css.slice(
     css.indexOf('body[data-surface-panel="transparent"]'),
     css.indexOf('body[data-surface-panel="cyan"]'),
 );
-ok('Transparent panels are 1% glass', /background: rgba\(4, 8, 14, 0\.01\);/.test(transparentPanelBlock));
+ok('Transparent panels are 1% glass', /background: rgba\(2, 14, 9, 0\.01\);/.test(transparentPanelBlock));
 const chatCss = fs.readFileSync(path.join(root, 'public/style-auth.css'), 'utf8');
 ok('transparent chat theme is implemented', /data-surface-chat="transparent"/.test(chatCss));
 ok('transparent chat is 1% glass', /background: rgba\(4, 8, 14, 0\.01\);/.test(chatCss));

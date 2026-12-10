@@ -75,6 +75,45 @@ Not covered at the origin: JSON request bodies (the gate does not consume
 `php://input`, which would risk the body the endpoint expects), and
 volumetric floods. Cloudflare's managed rules and body inspection cover those.
 
+### Search crawlers and the sign-in rate limit
+
+Every page of the radar is behind the Discord login wall, so a crawler that
+follows a page's `302` lands on `/login`. A normal Googlebot crawl therefore
+looks exactly like a sign-in burst to a per-IP rate limit. The edge auth rule
+(20 requests / 60 s / IP) answers a block - 429 by default, 403 if the rule's
+response code was customised - and the origin auth budget (30/min) answers 429
+right behind it. **Changing `cloudflare-waf.json` alone does nothing if the rule
+is already deployed**; edit the live rule as described below.
+
+Both layers now keep verified search crawlers out of that one budget:
+
+- **Cloudflare** - the sign-in and dynamic-page rate-limit expressions end with
+  `and not cf.bot_management.verified_bot`. Cloudflare verifies Googlebot and
+  Bingbot by IP/rDNS, so a client that only copies the user-agent gets no
+  exemption. Verified AI crawlers (GPTBot, ClaudeBot, ...) are still blocked by
+  the AI custom rule, which runs before any rate limit.
+- **Origin** - `atasoft_waf_is_search_bot()` raises the auth budget from 30 to
+  `ATASOFT_WAF_AUTH_BOT_LIMIT` (default 600/min) for known search user agents.
+  The global flood ceiling, every signature rule and the ban escalation stay
+  unchanged; the budget is still a fixed window, never unlimited.
+
+A 403 can also come from Browser Integrity Check, Bot Fight Mode or a managed
+rule challenging the crawler. **Security → Events** names the feature that
+fired; fix that feature rather than allowing user agents by hand (Bot Fight
+Mode cannot be skipped with a WAF rule at all).
+
+Apply the edge fix in **Security → WAF → Rate limiting rules**: edit the
+"sign-in, consent and admin" rule and append
+`and not cf.bot_management.verified_bot` to its expression. If the plan's
+dashboard does not offer that field, append `and not cf.client.bot` instead.
+Repeat for the dynamic page ceiling rule, and append `and not cf.client.bot`
+to the high-threat-score challenge rule.
+
+Also upload `robots.txt`, `robots.php` and `sitemap.xml`: this host refuses
+`.txt` files, so `/robots.txt` is routed through `robots.php` (the URL stays the
+same) and the sitemap is static. Together they tell crawlers exactly which
+pages are public, so a crawl no longer spends its budget on signed-in URLs.
+
 ## Deploy the origin gate
 
 The integrations are already in the tree. Upload:

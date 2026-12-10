@@ -113,8 +113,7 @@ require_once __DIR__ . '/inc/update-guard.php';
                     </label>
                     <label class="fp-field">
                         <span>Aircraft <em>aircraft</em></span>
-                        <input id="fp-aircraft" type="text" list="fp-aircraft-list" autocomplete="off" spellcheck="false" placeholder="e.g. Airbus A320">
-                        <datalist id="fp-aircraft-list"></datalist>
+                        <select id="fp-aircraft"></select>
                     </label>
                     <label class="fp-field">
                         <span>Flight rules <em>flightrules</em></span>

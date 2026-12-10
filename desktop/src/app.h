@@ -127,7 +127,7 @@ struct App {
     // page only. `split` is kept as the second case so every existing draw
     // path keeps working; pageOnly is the third.
     bool pageOnly = false;
-    int theme = (int)palette::Theme::GoldTransparent; // Settings -> Appearance
+    int theme = (int)palette::Theme::Transparent; // Settings -> Appearance
     // Settings -> Sizes / Waypoints / Graphics / Radar Aids. The values are
     // the website's own; the scope reads them every frame.
     int labelSize = 12;
@@ -309,7 +309,7 @@ struct App {
     std::string scopePosition;
     // Web Graphics -> Advanced: five independent surfaces. 0 Full dark,
     // 1 Transparent, 2 Cyan black, 3 Gold, 4 Gold transparent.
-    int themeSurfaces[5] = {4, 4, 4, 4, 4};
+    int themeSurfaces[5] = {1, 1, 1, 1, 1};
     float scrollAircraftPanel = 0.0f;
     Rect aircraftPanelRect;
     float aircraftPanelContentH = 0.0f;

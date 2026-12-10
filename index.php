@@ -689,11 +689,11 @@ $seoSchema = [
             <div class="settings-row">
                 <label for="radar-mode-select">Radar Mode</label>
                 <select id="radar-mode-select" class="settings-input settings-select"
-                    title="Gold transparent is the suggested look: the gold accent and its script face over clear panels. Gold is the solid gold console; Full dark, Transparent and Cyan black keep the older looks.">
-                    <option value="gold-transparent" selected>Gold transparent (Suggested)</option>
+                    title="Transparent is the suggested look: a true-black radar with phosphor rings and clear glass panels. Gold transparent and Gold keep the warm console; Full dark and Cyan black are also available.">
+                    <option value="transparent" selected>Transparent - radar black (Suggested)</option>
+                    <option value="gold-transparent">Gold transparent</option>
                     <option value="gold">Gold</option>
                     <option value="full">Full dark</option>
-                    <option value="transparent">Transparent</option>
                     <option value="cyan">Cyan black</option>
                 </select>
             </div>

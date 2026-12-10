@@ -113,9 +113,8 @@ const AIRPORTS = airportEntries(airportInfo);
 // and the field still takes a validated free value.
 function aircraftSuggestions() {
     const out = new Set();
-    for (const [name, code] of Object.entries(AcftTypeMap || {})) {
+    for (const name of Object.keys(AcftTypeMap || {})) {
         if (name && name.trim()) out.add(name.trim());
-        if (code && String(code).trim()) out.add(String(code).trim());
     }
     return [...out].sort((a, b) => a.localeCompare(b));
 }
@@ -267,9 +266,18 @@ function buildAirportSelects() {
     if (levelList) {
         levelList.innerHTML = flightLevelValues().map(v => `<option value="${v}"></option>`).join('');
     }
-    const list = $('fp-aircraft-list');
-    if (list) {
-        list.innerHTML = aircraftSuggestions().map(name => `<option value="${escapeHtml(name)}"></option>`).join('');
+    const acSelect = $('fp-aircraft');
+    if (acSelect) {
+        const current = acSelect.value;
+        acSelect.innerHTML = '<option value="">— select aircraft —</option>'
+            + aircraftSuggestions().map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
+        if (current && !Array.from(acSelect.options).some(option => option.value === current)) {
+            const saved = document.createElement('option');
+            saved.value = current;
+            saved.textContent = current + ' (saved plan)';
+            acSelect.appendChild(saved);
+        }
+        acSelect.value = current;
     }
 }
 
@@ -305,6 +313,13 @@ function syncFormFromPlan() {
     set('fp-ingame-callsign', plan.ingameCallsign || '');
     set('fp-callsign', plan.callsign || '');
     set('fp-roblox-name', plan.robloxName || '');
+    const acSelect = $('fp-aircraft');
+    if (acSelect && plan.aircraft && !Array.from(acSelect.options).some(option => option.value === plan.aircraft)) {
+        const saved = document.createElement('option');
+        saved.value = plan.aircraft;
+        saved.textContent = plan.aircraft + ' (saved plan)';
+        acSelect.appendChild(saved);
+    }
     set('fp-aircraft', plan.aircraft || '');
     set('fp-rules', plan.flightRules || 'IFR');
     set('fp-flight-level', parseFlightLevel(plan.flightLevel) || plan.flightLevel || '');

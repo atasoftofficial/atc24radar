@@ -3136,6 +3136,58 @@ function renderAircraftPhoto(photoBox, result) {
     photoBox.classList.add('show');
 }
 
+// ATASOFT v8.7.2: the exact type article is best, but a feed model often
+// has no article of its own. A family is then used, never another family:
+// A329 -> A32x, A339 -> A33x, A359 -> A35x, B738 -> B73x, B789 -> B78x.
+// This is why an A329 can show an A320 and never an A350.
+const AIRCRAFT_PHOTO_FAMILIES = {
+    A32: ['A320', 'A321', 'A322', 'A20N', 'A21N'],
+    A33: ['A332', 'A333', 'A339'],
+    A35: ['A359', 'A35K'],
+    A38: ['A388'],
+    B73: ['B737', 'B738', 'B739', 'B38M', 'B39M'],
+    B74: ['B742', 'B744', 'B748'],
+    B75: ['B752', 'B753'],
+    B76: ['B762', 'B763', 'B764'],
+    B77: ['B772', 'B773', 'B77L', 'B77W'],
+    B78: ['B788', 'B789', 'B78X'],
+    E17: ['E170', 'E175'],
+    E19: ['E190', 'E195', 'E290'],
+    CRJ: ['CRJ2', 'CRJ7', 'CRJ9', 'CRJX'],
+    AT7: ['AT72', 'AT75', 'AT76'],
+    DH8: ['DH8A', 'DH8B', 'DH8C', 'DH8D'],
+};
+
+function aircraftPhotoFamilyCandidates(typeCode) {
+    const code = String(typeCode || '').trim().toUpperCase();
+    if (!code) return [];
+    const family = Object.keys(AIRCRAFT_PHOTO_FAMILIES).find(prefix => code.startsWith(prefix));
+    if (!family) return [];
+    return AIRCRAFT_PHOTO_FAMILIES[family]
+        .filter(candidate => candidate !== code && AircraftWikiMap[candidate]);
+}
+
+// A local, always-present visual for types with no article and no family
+// article. It is deliberately a drawing, not a fabricated photo.
+function renderAircraftSilhouette(photoBox, typeCode) {
+    if (!photoBox) return;
+    const safeType = String(typeCode || 'AIRCRAFT')
+        .replace(/[<>&"']/g, '')
+        .slice(0, 12)
+        .toUpperCase() || 'AIRCRAFT';
+    photoBox.innerHTML = `<div class="aircraft-photo-fallback" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:132px;padding:14px 10px;text-align:center">
+        <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false" style="width:62px;height:62px;display:block;opacity:.78">
+            <g fill="none" stroke="#7cffb2" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">
+                <path d="M60 12c3 0 5 4 5 10v20l34 20v7l-34-9v19l10 8v5l-15-4-15 4v-5l10-8V80L21 89v-7l34-20V22c0-6 2-10 5-10z"/>
+                <path d="M55 22h10M48 70h24"/>
+            </g>
+        </svg>
+        <span style="font:600 11px/1.1 'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.12em;color:#bdf7d4">${safeType}</span>
+        <span style="font:500 9px/1.3 'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.08em;color:#7fae93">REFERENCE PHOTO NOT AVAILABLE</span>
+    </div>`;
+    photoBox.classList.add('show');
+}
+
 async function loadAircraftReferencePhoto(id, typeCode, info) {
     const photoBox = document.getElementById('aircraft-photo-container');
     if (!photoBox) return;
@@ -3171,20 +3223,24 @@ async function loadAircraftReferencePhoto(id, typeCode, info) {
         return;
     }
 
-    const wikiTitle = typeCode ? AircraftWikiMap[typeCode] : null;
+    const exactTitle = typeCode ? AircraftWikiMap[typeCode] : null;
+    const familyCode = (!exactTitle && typeCode) ? (aircraftPhotoFamilyCandidates(typeCode)[0] || null) : null;
+    const wikiTitle = exactTitle || (familyCode ? AircraftWikiMap[familyCode] : null);
     if (!wikiTitle) {
-        renderAircraftPhoto(photoBox, null);
+        renderAircraftSilhouette(photoBox, typeCode);
         return;
     }
 
     if (aircraftPhotoCache.has(wikiTitle)) {
-        renderAircraftPhoto(photoBox, aircraftPhotoCache.get(wikiTitle));
+        const cached = aircraftPhotoCache.get(wikiTitle);
+        if (cached) renderAircraftPhoto(photoBox, cached);
+        else renderAircraftSilhouette(photoBox, typeCode);
         return;
     }
 
-    // Nothing shown while loading - the block only appears once a photo is
-    // actually ready, instead of flashing a placeholder for every selection.
-    renderAircraftPhoto(photoBox, null);
+    // Show the local drawing immediately; it is replaced by the photo when
+    // the article returns a usable image.
+    renderAircraftSilhouette(photoBox, typeCode);
     const myToken = ++aircraftPhotoRequestToken;
 
     let result = null;
@@ -3208,7 +3264,8 @@ async function loadAircraftReferencePhoto(id, typeCode, info) {
     // for the same type may already be in flight) while this was pending -
     // never paint a stale photo over whatever is selected now.
     if (myToken === aircraftPhotoRequestToken && curentAircraftId === id) {
-        renderAircraftPhoto(photoBox, result);
+        if (result) renderAircraftPhoto(photoBox, result);
+        else renderAircraftSilhouette(photoBox, typeCode);
     }
 }
 

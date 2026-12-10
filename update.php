@@ -9,6 +9,7 @@ $e = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES | E
 $latest = atasoft_latest_update();
 $releases = atasoft_update_releases();
 $latestVersion = $latest ? (string) ($latest['version'] ?? '') : '';
+$nextPath = atasoft_auth_safe_next((string) ($_GET['next'] ?? '/'));
 $userId = (int) ($atasoftUser['id'] ?? 0);
 $wasUnread = $latestVersion !== '' && !atasoft_update_is_read($userId, $latestVersion);
 $markedRead = $latestVersion !== '' && atasoft_update_mark_read($userId, $latestVersion);
@@ -88,7 +89,7 @@ $displayName = trim((string) ($atasoftUser['global_name'] ?? '')) ?: (string) ($
                         <?php endforeach; ?>
                     </div>
 
-                    <a class="auth-update-continue" href="/">
+                    <a class="auth-update-continue" href="<?= $e($nextPath) ?>">
                         <span>I've read this - take me to the radar</span>
                         <span aria-hidden="true">→</span>
                     </a>

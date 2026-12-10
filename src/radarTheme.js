@@ -1,8 +1,8 @@
 // =====================================================================
 // ATASOFT ATC24 Radar - radar display themes
 // ---------------------------------------------------------------------
-// One primary "Radar Mode" (Gold transparent by default, Full dark,
-// Transparent, Cyan black, Gold) and five independent surface overrides in
+// One primary "Radar Mode" (Transparent - radar black - by default, Full
+// dark, Cyan black, Gold, Gold transparent) and five independent surface overrides in
 // Settings -> Graphics -> Advanced.
 //
 // The controller asked for the whole scope to follow one theme, but also to
@@ -16,13 +16,13 @@
 // easy to test in Node with a tiny document stub.
 // =====================================================================
 
-export const DEFAULT_RADAR_MODE = 'gold-transparent';
+export const DEFAULT_RADAR_MODE = 'transparent';
 export const RADAR_MODES = ['gold-transparent', 'gold', 'full', 'transparent', 'cyan'];
 export const RADAR_MODE_LABELS = {
-    'gold-transparent': 'Gold transparent (Suggested)',
+    'gold-transparent': 'Gold transparent',
     gold: 'Gold',
     full: 'Full dark',
-    transparent: 'Transparent',
+    transparent: 'Transparent - radar black (Suggested)',
     cyan: 'Cyan black',
 };
 

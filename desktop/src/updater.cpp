@@ -6,6 +6,7 @@
 #include <shlobj.h>
 #include <windowsx.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <ctime>
@@ -278,6 +279,7 @@ struct Updater {
     float mouseX = -1, mouseY = -1;
     bool trayAdded = false;
     bool appWasRunning = false;
+    std::string stagedInstall;
 
     void loadManifest() {
         std::string raw;
@@ -409,6 +411,40 @@ struct Updater {
         post();
     }
 
+    // The app's INSTALL button passes --show --install <version>. The window
+    // opens at once, the staged build is verified and copied in the worker,
+    // and the same bar that downloads an update now shows the install.
+    void startStagedInstall() {
+        if (stagedInstall.empty() || busy.exchange(true)) return;
+        joinWorker();
+        if (!appWasRunning) appWasRunning = FindWindowW(APP_CLASS, nullptr) != nullptr;
+        phase = APPLYING;
+        progress = 1;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            error.clear();
+            detail = L"Verifying the downloaded update...";
+        }
+        showWindow();
+        post();
+        worker = std::thread([this] {
+            bool ok = installStaged(stagedInstall);
+            progress = 100;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                if (ok) {
+                    detail = L"Update complete. ATC24 Radar is restarting.";
+                    error.clear();
+                } else {
+                    error = "The downloaded update could not be installed. Open ATC24 Radar and try again.";
+                }
+            }
+            phase = ok ? DONE : FAILED;
+            busy = false;
+            post();
+        });
+    }
+
     void startApply() {
         if (busy.exchange(true)) return;
         joinWorker();
@@ -522,18 +558,25 @@ struct Updater {
             std::wstring from = joinPath(staging, utf8ToWide(path));
             if (!fileExists(from) || fileSize(from) != size || lower(sha256FileHex(from)) != sha) return false;
             files.push_back({from, joinPath(appDir(), utf8ToWide(path))});
+            progress = 2 + (int)((files.size() * 15) / std::max<size_t>(1, data["files"].items.size()));
+            if (hwnd) PostMessageW(hwnd, WM_UPDATER_PROGRESS, 0, 0);
         }
         if (files.empty()) return false;
         HWND other = FindWindowW(CLASS_NAME, nullptr);
-        if (other) {
+        if (other && other != hwnd) {
             PostMessageW(other, WM_CLOSE, 0, 0);
             for (int i = 0; i < 30 && FindWindowW(CLASS_NAME, nullptr); ++i) Sleep(100);
         }
         closeApp();
         bool scheduled = false;
+        int copied = 0;
         for (const auto& file : files) {
+            progress = 20 + (int)((copied * 75) / std::max<size_t>(1, files.size()));
+            if (hwnd) PostMessageW(hwnd, WM_UPDATER_PROGRESS, 0, 0);
             if (!replaceFile(file.from, file.to, scheduled)) return false;
+            ++copied;
         }
+        progress = 97;
         writeVersion(version);
         appWasRunning = true;
         launchApp();
@@ -719,14 +762,19 @@ struct Updater {
                     palette::DIM.withAlpha(0.6f), 9.5f);
         } else if (page == DOWNLOADING || page == APPLYING) {
             ui.text({left, top, width, 34}, page == DOWNLOADING ? L"Downloading update" : L"Installing update",
-                    palette::TEXT_COLOR, 25, true);
-            Rect bar{left, top + 64, width, 8};
-            ui.fill(bar, palette::DEEP, 4);
-            ui.fill({bar.x, bar.y, std::max(2.0f, bar.w * (float)pct / 100.0f), bar.h}, palette::ACCENT, 4);
-            ui.text({left, top + 84, 80, 20}, std::to_wstring(pct) + L"%", palette::CYAN, 12, true,
-                    Align::Leading, true);
-            ui.text({left, top + 112, width, 22}, detailCopy, palette::DIM, 11.5f);
-            ui.text({left, top + 146, width, 20}, L"ATC24 Radar may close briefly while files are replaced.",
+                    palette::TEXT_COLOR, 26, true);
+            ui.text({left, top + 38, width, 18},
+                    page == DOWNLOADING ? L"STEP 1 OF 2  /  DOWNLOAD AND VERIFY"
+                                        : L"STEP 2 OF 2  /  VERIFY AND REPLACE",
+                    palette::CYAN.withAlpha(0.8f), 9.5f, true, Align::Leading, true);
+            Rect bar{left, top + 96, width - 104, 10};
+            ui.fill(bar, palette::DEEP, 5);
+            ui.fill({bar.x, bar.y, std::max(3.0f, bar.w * (float)pct / 100.0f), bar.h}, palette::ACCENT, 5);
+            ui.text({bar.right() + 10, top + 76, 94, 40}, std::to_wstring(pct) + L"%", palette::ACCENT,
+                    24, true, Align::Trailing, true);
+            ui.text({left, top + 124, width, 22}, detailCopy, palette::DIM, 11.5f);
+            ui.text({left, top + 156, width, 20},
+                    L"Every file is checked against the signed manifest. The app restarts when the copy is done.",
                     palette::DIM.withAlpha(0.55f), 9.5f);
         } else if (page == DONE) {
             ui.text({left, top, width, 34}, L"Update complete", palette::TEXT_COLOR, 26, true);
@@ -1051,7 +1099,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         CoUninitialize();
         return result;
     }
-    if (!installVersion.empty()) {
+    if (!installVersion.empty() && !show) {
         Updater installer;
         installer.loadManifest();
         bool installed = installer.installStaged(installVersion);
@@ -1077,6 +1125,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     state.instance = instance;
     state.startHidden = background && !show;
     state.loadManifest();
+    state.stagedInstall = installVersion;
     state.icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
 
     WNDCLASSEXW wc{};
@@ -1087,7 +1136,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     wc.hIcon = state.icon;
     wc.hIconSm = state.icon;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = CreateSolidBrush(RGB(6, 8, 20));
+    wc.hbrBackground = CreateSolidBrush(RGB(0, 8, 5));
     wc.lpszClassName = CLASS_NAME;
     if (!RegisterClassExW(&wc)) return 1;
 
@@ -1100,7 +1149,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!hwnd) return 1;
     state.hwnd = hwnd;
     state.ui.init(hwnd);
-    palette::apply((int)palette::Theme::GoldTransparent);
+    palette::apply((int)palette::Theme::Transparent);
     state.ui.resize(660, 430);
     BOOL dark = TRUE;
     DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
@@ -1108,6 +1157,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     state.trayAdded = true;
     if (!state.startHidden) ShowWindow(hwnd, SW_SHOW);
     UpdateWindow(hwnd);
+    if (!state.stagedInstall.empty()) state.startStagedInstall();
 
     // 30 s: the website's manifest can be rebuilt at any time and the app now
     // offers every build as a delta; a minute left the desktop behind.

@@ -128,6 +128,45 @@ void apply(int value) {
         BOUNDARY_LABEL = theme == Theme::Gold ? Color(0.929f, 0.827f, 0.549f, 0.64f) : Color(0.953f, 0.859f, 0.565f, 0.68f);
         MINIMUM = Color(1.0f, 0.957f, 0.839f, 0.92f);
         HALO = theme == Theme::Gold ? Color(0.035f, 0.027f, 0.012f, 0.92f) : Color(0.031f, 0.024f, 0.012f, 0.86f);
+    } else if (transparent) {
+        // Transparent = true radar black. The sea is black, the land is a dark
+        // green plate, the coast and rings are phosphor, and the panels are 1%
+        // glass. This is the desktop twin of the website's transparent scope.
+        BG = Color(0.0f, 0.0f, 0.0f);
+        ELEVATED = Color(0.008f, 0.020f, 0.013f, 0.94f);
+        PANEL = Color(0.008f, 0.035f, 0.020f, 0.72f);
+        PANEL_ALT = Color(0.012f, 0.055f, 0.032f, 0.66f);
+        PANEL_SOFT = Color(0.006f, 0.028f, 0.017f, 0.70f);
+        HOVER = Color(0.020f, 0.080f, 0.044f, 0.66f);
+        DEEP = Color(0.004f, 0.016f, 0.010f, 0.92f);
+        TOPBAR = Color(0.004f, 0.018f, 0.011f, 0.88f);
+        TOOLBAR = Color(0.003f, 0.014f, 0.009f, 0.88f);
+        CONTROL = Color(0.012f, 0.050f, 0.028f, 0.82f);
+        FIELD = Color(0.006f, 0.026f, 0.016f, 0.82f);
+        CARD = Color(0.010f, 0.040f, 0.024f, 0.78f);
+        AVATAR = Color(0.020f, 0.080f, 0.046f);
+        TEXT_COLOR = Color(0.860f, 0.980f, 0.900f);
+        DIM = Color(0.720f, 0.920f, 0.780f, 0.66f);
+        FAINT = Color(0.620f, 0.820f, 0.680f, 0.40f);
+        BORDER = Color(0.486f, 1.0f, 0.698f, 0.18f);
+        BORDER_STRONG = Color(0.486f, 1.0f, 0.698f, 0.32f);
+        ACCENT = Color(0.486f, 1.0f, 0.698f);
+        ACCENT_HOVER = Color(0.600f, 1.0f, 0.780f);
+        CYAN = Color(0.600f, 1.0f, 0.820f);
+        SUCCESS = Color(0.490f, 0.950f, 0.660f);
+        WARNING = Color(1.0f, 0.780f, 0.380f);
+        DANGER = Color(1.0f, 0.420f, 0.420f);
+        MAP = Color(0.0f, 0.0f, 0.0f);
+        LAND = Color(0.039f, 0.082f, 0.063f);
+        LAND_EDGE = Color(0.310f, 0.478f, 0.388f);
+        COAST = LAND_EDGE;
+        RING = Color(0.486f, 1.0f, 0.698f, 0.10f);
+        RING_MAJOR = Color(0.486f, 1.0f, 0.698f, 0.20f);
+        RING_LABEL = Color(0.486f, 1.0f, 0.698f, 0.55f);
+        BOUNDARY = Color(0.176f, 0.290f, 0.239f);
+        BOUNDARY_LABEL = Color(0.615f, 0.839f, 0.710f, 0.72f);
+        MINIMUM = Color(0.900f, 1.0f, 0.940f, 0.92f);
+        HALO = Color(0.0f, 0.031f, 0.020f, 0.90f);
     } else {
         BG = Color(0.024f, 0.031f, 0.078f);
         ELEVATED = Color(0.043f, 0.055f, 0.118f);
@@ -179,9 +218,9 @@ void applySurface(int value, Surface surface) {
 
     if (surface == Surface::Chat) {
         if (transparent) {
-            PANEL = Color(0.0157f, 0.0314f, 0.0549f, 0.01f);
+            PANEL = Color(0.0078f, 0.0549f, 0.0353f, 0.01f);
             PANEL_ALT = clear;
-            DEEP = Color(0.0196f, 0.0353f, 0.0549f, 0.01f);
+            DEEP = Color(0.0118f, 0.0627f, 0.0392f, 0.01f);
             FIELD = DEEP;
             BORDER = Color(1.0f, 1.0f, 1.0f, 0.20f);
             BORDER_STRONG = Color(1.0f, 1.0f, 1.0f, 0.34f);
@@ -211,7 +250,7 @@ void applySurface(int value, Surface surface) {
         }
     } else if (surface == Surface::Boards) {
         if (transparent) {
-            PANEL = Color(0.0157f, 0.0314f, 0.0549f, 0.01f);
+            PANEL = Color(0.0078f, 0.0549f, 0.0353f, 0.01f);
             PANEL_ALT = clear;
             DEEP = clear;
             CARD = clear;
@@ -246,7 +285,7 @@ void applySurface(int value, Surface surface) {
             BORDER = Color(1.0f, 1.0f, 1.0f, 0.16f);
             BORDER_STRONG = BORDER;
         } else if (transparent) {
-            CARD = Color(0.0118f, 0.0275f, 0.0471f, 0.01f);
+            CARD = Color(0.0039f, 0.0471f, 0.0275f, 0.01f);
             BORDER = Color(1.0f, 1.0f, 1.0f, 0.24f);
             BORDER_STRONG = BORDER;
         } else if (cyan) {

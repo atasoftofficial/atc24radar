@@ -12,9 +12,11 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/inc/auth/bootstrap.php';
 
+$next = atasoft_auth_safe_next((string) ($_GET['next'] ?? '/'));
 $auth = atasoft_auth_current();
 if (!$auth) {
-    atasoft_auth_redirect('/login?next=' . rawurlencode('/verify-email'));
+    $resume = '/verify-email' . ($next !== '/' ? '?next=' . rawurlencode($next) : '');
+    atasoft_auth_redirect('/login?next=' . rawurlencode($resume));
 }
 $user = $auth['user'];
 if (!atasoft_auth_is_verified($user)) {
@@ -35,7 +37,7 @@ $email = trim((string) ($user['email'] ?? ''));
 $confirmed = atasoft_auth_email_verified($user);
 
 if ($confirmed && !$settingsMode) {
-    atasoft_auth_redirect('/');
+    atasoft_auth_redirect($next);
 }
 
 if (isset($_GET['saved'])) {
@@ -51,7 +53,7 @@ if (isset($_GET['sent'])) {
 if (!$confirmed && isset($_GET['send']) && $email !== '') {
     $result = atasoft_auth_email_issue_otp($user);
     if (!empty($result['ok'])) {
-        atasoft_auth_redirect('/verify-email?sent=1');
+        atasoft_auth_redirect('/verify-email?sent=1&next=' . rawurlencode($next));
     }
     $reason = (string) ($result['error'] ?? '');
     if ($reason === 'cooldown') {
@@ -92,7 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($error === '') {
                     $result = atasoft_auth_email_issue_otp($user);
                     if (!empty($result['ok'])) {
-                        atasoft_auth_redirect('/verify-email?sent=1');
+                        atasoft_auth_redirect('/verify-email?sent=1&next=' . rawurlencode($next));
                     }
                     $code = (string) ($result['error'] ?? 'mail_error');
                     $retry = (int) ($result['retry_after'] ?? 0);
@@ -112,7 +114,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $result = atasoft_auth_email_verify_otp($user, $code, isset($_POST['notifications']));
             if (!empty($result['ok'])) {
                 atasoft_auth_audit('email_gate_passed', (int) $user['id'], 'otp');
-                atasoft_auth_redirect('/');
+                atasoft_auth_redirect($next);
             }
             $reason = (string) ($result['error'] ?? 'invalid_code');
             $left = (int) ($result['attempts_left'] ?? 0);

@@ -25,5 +25,9 @@ if ($currentPath === '/update' || $currentPath === '/update.php') {
 }
 
 if (atasoft_update_needs_ack($atasoftUser)) {
-    atasoft_auth_redirect('/update');
+    $returnTo = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+    if ($returnTo === '' || $returnTo[0] !== '/' || str_starts_with($returnTo, '//')) {
+        $returnTo = '/';
+    }
+    atasoft_auth_redirect('/update?next=' . rawurlencode($returnTo));
 }

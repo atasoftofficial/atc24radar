@@ -1,0 +1,24 @@
+# ATC24 Radar - https://atc24radar.atasoft.xyz
+#
+# Public pages (login, terms, privacy, status, download) are crawlable. The
+# radar itself is a signed-in application: every other page answers with a
+# redirect to /login, so crawling it only wastes the crawler's budget. The
+# private directories are already refused by the server; they are listed here
+# so a crawler never spends a request discovering that.
+
+User-agent: *
+Allow: /
+
+Disallow: /api/
+Disallow: /inc/
+Disallow: /storage/
+Disallow: /tools/
+Disallow: /security/
+Disallow: /admin
+Disallow: /account
+Disallow: /consent
+Disallow: /logout
+Disallow: /verify
+Disallow: /oauth-diagnose
+
+Sitemap: https://atc24radar.atasoft.xyz/sitemap.xml

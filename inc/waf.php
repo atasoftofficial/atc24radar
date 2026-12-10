@@ -37,7 +37,7 @@ require_once __DIR__ . '/client-ip.php';
 // the version is also the key for ban state. A deploy that changes the engine
 // starts with clean counters and cannot inherit a stale ban written by an
 // older engine - which is what kept a rate-limited radar showing STALE.
-const ATASOFT_WAF_VERSION = '1.0.6';
+const ATASOFT_WAF_VERSION = '1.0.7';
 
 function atasoft_waf_env(string $name, ?string $default = null): ?string
 {
@@ -375,6 +375,35 @@ function atasoft_waf_is_ai_bot(string $ua): bool
         }
     }
     return false;
+}
+
+/**
+ * Search-engine crawlers that must never be rate-limited out of the public
+ * pages.
+ *
+ * Every page of this site is behind the Discord login wall, so a crawler that
+ * follows a page's 302 lands on /login. The sign-in budget is deliberately
+ * tight (30/min per address at the origin, 20/min at the Cloudflare edge), so
+ * a normal crawl of 20-30 URLs in one minute used to answer Googlebot with
+ * 403/429 and Search Console reported the site as blocked. This helper only
+ * widens the sign-in budget for a known crawler; the global flood ceiling and
+ * every injection/signature rule still run, and the caller still uses the
+ * same fixed-window counter, so nothing becomes unlimited.
+ *
+ * The token list mirrors security/cloudflare-waf.json. It is a user-agent
+ * match, exactly like the AI list above: a client that lies about its name is
+ * not caught by either, which is why the budget stays bounded.
+ */
+function atasoft_waf_is_search_bot(string $ua): bool
+{
+    $ua = strtolower(trim($ua));
+    if ($ua === '' || strlen($ua) > 512) {
+        return false;
+    }
+    return preg_match(
+        '/googlebot|google-inspectiontool|googleother|adsbot-google|mediapartners-google|feedfetcher-google|storebot-google|bingbot|bingpreview|duckduckbot|applebot|yandex(?:bot|images)|baiduspider|slurp|sogou|petalbot/',
+        $ua
+    ) === 1;
 }
 
 /** A high-confidence attack signature in one value, or null when it is clean. */
@@ -727,6 +756,8 @@ function atasoft_waf_limits_for(array $r): array
     $method = strtoupper((string) ($r['method'] ?? 'GET'));
     $ipKey = 'i:' . atasoft_waf_bucket_hash((string) ($r['ip'] ?? '0.0.0.0'));
     $identity = atasoft_waf_identity($r);
+    $headers = is_array($r['headers'] ?? null) ? $r['headers'] : [];
+    $searchBot = atasoft_waf_is_search_bot((string) ($headers['user-agent'] ?? ''));
     $limits = [
         'global' => [
             'key' => 'global|' . $ipKey,
@@ -758,7 +789,14 @@ function atasoft_waf_limits_for(array $r): array
     if (atasoft_waf_is_auth_path($path)) {
         $limits['auth'] = [
             'key' => 'auth|' . $ipKey,
-            'limit' => atasoft_waf_int_env('ATASOFT_WAF_AUTH_LIMIT', 30, 5, 300),
+            // A search crawler follows every login redirect, so the tight
+            // human budget (30/min) would answer it 429 within seconds. 600
+            // keeps a crawl out of the redirect wall while a spoofed user
+            // agent still gets a bounded, per-address budget - never a ban
+            // exception, never unlimited access.
+            'limit' => $searchBot
+                ? atasoft_waf_int_env('ATASOFT_WAF_AUTH_BOT_LIMIT', 600, 60, 3000)
+                : atasoft_waf_int_env('ATASOFT_WAF_AUTH_LIMIT', 30, 5, 300),
             'window' => 60,
         ];
     }

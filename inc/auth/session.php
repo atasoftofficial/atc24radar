@@ -360,21 +360,21 @@ function atasoft_auth_revoke_all_sessions(int $userId): int
 function atasoft_auth_require_page(bool $allowUnverified = false, bool $allowUnconsented = false, bool $allowUnverifiedEmail = false): array
 {
     $auth = atasoft_auth_current();
+    $next = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+    if ($next === '' || $next[0] !== '/' || str_starts_with($next, '//')) {
+        $next = '/';
+    }
     if (!$auth) {
-        $next = (string) ($_SERVER['REQUEST_URI'] ?? '/');
-        if ($next === '' || $next[0] !== '/' || str_starts_with($next, '//')) {
-            $next = '/';
-        }
         atasoft_auth_redirect('/login?next=' . rawurlencode($next));
     }
     if (!$allowUnverified && !atasoft_auth_is_verified($auth['user'])) {
-        atasoft_auth_redirect('/verify');
+        atasoft_auth_redirect('/verify?next=' . rawurlencode($next));
     }
     if (!$allowUnverifiedEmail && atasoft_auth_email_required($auth['user'])) {
-        atasoft_auth_redirect('/verify-email');
+        atasoft_auth_redirect('/verify-email?next=' . rawurlencode($next));
     }
     if (!$allowUnverified && !$allowUnconsented && atasoft_auth_consent_required($auth['user'])) {
-        atasoft_auth_redirect('/consent');
+        atasoft_auth_redirect('/consent?next=' . rawurlencode($next));
     }
     return $auth;
 }

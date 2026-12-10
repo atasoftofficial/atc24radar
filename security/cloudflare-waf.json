@@ -38,8 +38,8 @@
       {
         "action": "managed_challenge",
         "enabled": true,
-        "description": "ATASOFT WAF: high Cloudflare threat score, except ownership proofs",
-        "expression": "(cf.threat_score gt 40 and not http.request.uri.path contains \"/.well-known/\")"
+        "description": "ATASOFT WAF: high Cloudflare threat score, except ownership proofs and verified bots",
+        "expression": "(cf.threat_score gt 40 and not http.request.uri.path contains \"/.well-known/\" and not cf.client.bot)"
       }
     ]
   },
@@ -63,8 +63,8 @@
       {
         "action": "block",
         "enabled": true,
-        "description": "ATASOFT WAF: sign-in, consent and admin per IP",
-        "expression": "(http.request.uri.path in {\"/login\" \"/logout\" \"/consent\" \"/verify\" \"/admin\"} or starts_with(http.request.uri.path, \"/auth/\") or starts_with(http.request.uri.path, \"/api/register\") or starts_with(http.request.uri.path, \"/api/my-apps\") or starts_with(http.request.uri.path, \"/api/playground\"))",
+        "description": "ATASOFT WAF: sign-in, consent and admin per IP - verified search bots exempt (every page redirects to /login, so a normal crawl looks like a sign-in burst)",
+        "expression": "(http.request.uri.path in {\"/login\" \"/logout\" \"/consent\" \"/verify\" \"/admin\"} or starts_with(http.request.uri.path, \"/auth/\") or starts_with(http.request.uri.path, \"/api/register\") or starts_with(http.request.uri.path, \"/api/my-apps\") or starts_with(http.request.uri.path, \"/api/playground\")) and not cf.bot_management.verified_bot",
         "ratelimit": {
           "characteristics": ["ip.src"],
           "period": 60,
@@ -87,8 +87,8 @@
       {
         "action": "block",
         "enabled": true,
-        "description": "ATASOFT WAF: dynamic page and endpoint ceiling per IP (several tabs share one address)",
-        "expression": "(not starts_with(http.request.uri.path, \"/public/\") and not starts_with(http.request.uri.path, \"/src/\") and not starts_with(http.request.uri.path, \"/api/assets/\"))",
+        "description": "ATASOFT WAF: dynamic page and endpoint ceiling per IP (several tabs share one address), verified search bots exempt",
+        "expression": "(not starts_with(http.request.uri.path, \"/public/\") and not starts_with(http.request.uri.path, \"/src/\") and not starts_with(http.request.uri.path, \"/api/assets/\")) and not cf.bot_management.verified_bot",
         "ratelimit": {
           "characteristics": ["ip.src"],
           "period": 60,

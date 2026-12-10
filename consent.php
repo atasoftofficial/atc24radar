@@ -16,15 +16,16 @@ require_once __DIR__ . '/inc/version.php';
 
 $auth = atasoft_auth_require_page(true, true, true);
 $user = $auth['user'];
+$nextPath = atasoft_auth_safe_next((string) ($_POST['next'] ?? $_GET['next'] ?? '/'));
 
 if (!atasoft_auth_is_verified($user)) {
-    atasoft_auth_redirect('/verify');
+    atasoft_auth_redirect('/verify?next=' . rawurlencode($nextPath));
 }
 if (!atasoft_auth_email_verified($user)) {
-    atasoft_auth_redirect('/verify-email');
+    atasoft_auth_redirect('/verify-email?next=' . rawurlencode($nextPath));
 }
 if (!atasoft_auth_consent_required($user)) {
-    atasoft_auth_redirect('/');
+    atasoft_auth_redirect($nextPath);
 }
 
 $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -47,10 +48,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'The acceptance could not be saved. Check that storage/ is writable, then try again.';
     } else {
         atasoft_auth_audit('consent_accepted', (int) $user['id'], 'version=' . atasoft_auth_consent_version());
-        // The receipt is written; send the account straight into the radar. The
-        // update gate and the release notes page take over from here if this
-        // build has not been read yet.
-        atasoft_auth_redirect('/');
+        // The receipt is written; return to the page the controller asked for.
+        atasoft_auth_redirect($nextPath);
     }
 }
 
@@ -72,6 +71,7 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
     <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.2.0.1" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
     <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-legal-notice.css?v=<?= @filemtime(__DIR__ . '/public/style-legal-notice.css') ?: time() ?>" />
     <link rel="stylesheet" href="public/style-status.css?v=<?= @filemtime(__DIR__ . '/public/style-status.css') ?: time() ?>" />
 </head>
 
@@ -101,8 +101,25 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
                 </div>
             <?php endif; ?>
 
+            <aside class="legal-notice" aria-labelledby="roblox-linking-title">
+                <h2 id="roblox-linking-title">Roblox is linked through Discord for now</h2>
+                <p lang="tr">
+                    Sayın kullanıcılar, özür dileriz. Roblox OAuth yerine Roblox hesabınızı Discord üzerinden
+                    bağlamak zorundayız. Sunucularımız Türkiye'de ve Roblox Türkiye'de ülke genelinde erişime
+                    engelli; sunucularımız Discord'a erişebiliyor. Roblox engeli ülke genelinde kalktığında
+                    Roblox OAuth'u geri getireceğiz. Anlayışınız için teşekkür ederiz.
+                </p>
+                <p lang="en" class="notice-en">
+                    Dear users, we are sorry. We must link your Roblox account through Discord instead of
+                    Roblox OAuth. Our servers are in Türkiye, where Roblox is blocked nationwide; our servers
+                    can still reach Discord. We will restore Roblox OAuth when the nationwide block is lifted.
+                    Thank you for your understanding.
+                </p>
+            </aside>
+
             <form method="post" class="legal-form" novalidate>
                     <input type="hidden" name="csrf" value="<?= $e(atasoft_auth_csrf($auth)) ?>" />
+                    <input type="hidden" name="next" value="<?= $e($nextPath) ?>" />
 
                     <label class="legal-check">
                         <input type="checkbox" name="accept_terms" value="1" required />

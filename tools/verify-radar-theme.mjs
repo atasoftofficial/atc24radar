@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const modulePath = join(here, '..', 'src', 'radarTheme.js');
 const theme = await import(pathToFileURL(modulePath).href);
 
-assert.equal(theme.DEFAULT_RADAR_MODE, 'gold-transparent', 'Suggested mode must be gold-transparent');
+assert.equal(theme.DEFAULT_RADAR_MODE, 'transparent', 'Suggested mode must be transparent');
 assert.deepEqual(
     theme.RADAR_MODES,
     ['gold-transparent', 'gold', 'full', 'transparent', 'cyan'],
@@ -43,15 +43,15 @@ const storage = {
 };
 
 const fresh = theme.loadRadarTheme(storage);
-assert.equal(fresh.mode, 'gold-transparent', 'a new browser gets the Suggested mode');
+assert.equal(fresh.mode, 'transparent', 'a new browser gets the Suggested mode');
 for (const surface of ['map', 'panel', 'chat', 'boards', 'toasts']) {
-    assert.equal(fresh.surfaces[surface], 'gold-transparent', `${surface} starts gold-transparent`);
+    assert.equal(fresh.surfaces[surface], 'transparent', `${surface} starts transparent`);
 }
 
 theme.applyRadarTheme(fresh, fakeDocument);
-assert.equal(attributes['data-radar-mode'], 'gold-transparent');
+assert.equal(attributes['data-radar-mode'], 'transparent');
 for (const surface of ['map', 'panel', 'chat', 'boards', 'toasts']) {
-    assert.equal(attributes[`data-surface-${surface}`], 'gold-transparent');
+    assert.equal(attributes[`data-surface-${surface}`], 'transparent');
 }
 
 const gold = theme.setRadarMode('gold', fakeDocument);
@@ -73,7 +73,7 @@ const fallback = theme.loadRadarTheme({
         return null;
     },
 });
-assert.equal(fallback.mode, 'gold-transparent', 'an unknown saved mode falls back to Suggested');
+assert.equal(fallback.mode, 'transparent', 'an unknown saved mode falls back to Suggested');
 assert.equal(fallback.surfaces.map, 'cyan', 'a valid per-surface value survives the fallback');
 
 console.log('verify-radar-theme: PASS');

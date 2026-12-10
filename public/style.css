@@ -5915,26 +5915,65 @@ html.intro-skip #intro-sequence {
    by radarTheme.js; no aircraft or panel logic knows about colour. */
 
 body[data-surface-map="transparent"] {
-    /* Transparency is a PANEL treatment. The chart itself stays a radar
-       chart: pitch-black sea, flat grey land, lit grey coastline. */
+    /* Transparent is a radar-black scope: a true black sea, a dark green
+       landmass, a lit coastline and phosphor rings. The panels are glass; the
+       chart is not. */
     --map-sea: #000000;
-    --map-land: #3b3f45;
-    --map-land-edge: #8b9199;
-    --map-boundary: #6b7682;
-    --map-boundary-label: rgba(225, 232, 240, 0.72);
-    --map-ring: rgba(225, 234, 245, 0.11);
-    --map-ring-major: rgba(225, 234, 245, 0.21);
-    --map-ring-label: rgba(232, 239, 247, 0.5);
-    --map-reticle: rgba(235, 242, 250, 0.22);
-    --label-halo: rgba(12, 16, 22, 0.86);
+    --map-land: #0a1511;
+    --map-land-edge: #4f7a63;
+    --map-boundary: #2d4a3d;
+    --map-boundary-label: rgba(157, 214, 181, 0.72);
+    --map-ring: rgba(124, 255, 178, 0.10);
+    --map-ring-major: rgba(124, 255, 178, 0.20);
+    --map-ring-label: rgba(124, 255, 178, 0.55);
+    --map-reticle: rgba(124, 255, 178, 0.20);
+    --label-halo: rgba(0, 8, 5, 0.88);
 }
 
 body[data-surface-map="transparent"] #svg-container {
+    position: relative;
     background-color: #000000;
     background-image:
-        linear-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px);
-    background-size: 64px 64px;
+        radial-gradient(circle at 50% 50%, rgba(124, 255, 178, 0.045), transparent 62%),
+        linear-gradient(rgba(124, 255, 178, 0.022) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(124, 255, 178, 0.022) 1px, transparent 1px);
+    background-size: 100% 100%, 64px 64px, 64px 64px;
+}
+
+/* A slow sweep and a centre reticle: the two details that make a black map
+   read as a radar instead of a dark chart. The sweep is a screen-blended
+   overlay, so it never changes the chart colours or the label contrast. */
+body[data-surface-map="transparent"] #svg-container::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 200vmax;
+    height: 200vmax;
+    margin: -100vmax 0 0 -100vmax;
+    pointer-events: none;
+    z-index: 3;
+    background: conic-gradient(
+        from 0deg,
+        rgba(124, 255, 178, 0) 0deg,
+        rgba(124, 255, 178, 0) 298deg,
+        rgba(124, 255, 178, 0.10) 344deg,
+        rgba(124, 255, 178, 0.22) 358deg,
+        rgba(124, 255, 178, 0) 360deg
+    );
+    opacity: 0.6;
+    animation: atasoft-radar-sweep 9s linear infinite;
+}
+
+@keyframes atasoft-radar-sweep {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body[data-surface-map="transparent"] #svg-container::after {
+        animation: none;
+        opacity: 0.35;
+    }
 }
 
 body[data-surface-map="cyan"] {
@@ -5962,11 +6001,11 @@ body[data-surface-map="cyan"] #svg-container {
 body[data-surface-panel="transparent"] #info-overlay {
     /* 99% transparent glass: just enough tint to separate the pane from the
        scope, with the map clearly readable through it. */
-    background: rgba(4, 8, 14, 0.01);
+    background: rgba(2, 14, 9, 0.01);
     border-color: rgba(255, 255, 255, 0.34);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.025);
-    backdrop-filter: blur(2px);
-    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
 }
 
 body[data-surface-panel="transparent"] #info-overlay .ac-data-cell,
@@ -5976,7 +6015,7 @@ body[data-surface-panel="transparent"] #info-overlay .briefing-card,
 body[data-surface-panel="transparent"] #info-overlay .centre-route-shell,
 body[data-surface-panel="transparent"] #info-overlay .fp-card,
 body[data-surface-panel="transparent"] #info-overlay .flight-ops-card {
-    background: rgba(4, 8, 14, 0.01);
+    background: rgba(2, 14, 9, 0.01);
     border-color: rgba(255, 255, 255, 0.22);
 }
 
@@ -6007,11 +6046,11 @@ body[data-surface-panel="cyan"] #info-overlay .briefing-check summary {
 /* ARR / DEP boards ----------------------------------------------------- */
 body[data-surface-boards="transparent"] #departures-overlay,
 body[data-surface-boards="transparent"] #arrivals-overlay {
-    background: rgba(4, 8, 14, 0.01);
+    background: rgba(2, 14, 9, 0.01);
     border-color: rgba(255, 255, 255, 0.34);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.025);
-    backdrop-filter: blur(2px);
-    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
 }
 
 body[data-surface-boards="transparent"] #departures-table,
@@ -6054,21 +6093,21 @@ body[data-surface-boards="cyan"] .board-auto-squawk {
 
 /* Notifications -------------------------------------------------------- */
 body[data-surface-toasts="transparent"] .scope-toast {
-    background: rgba(3, 7, 12, 0.01);
+    background: rgba(2, 14, 9, 0.01);
     border-color: rgba(255, 255, 255, 0.24);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.025);
-    backdrop-filter: blur(2px);
-    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
 body[data-surface-toasts="transparent"] .scope-toast--siren,
 body[data-surface-toasts="transparent"] .scope-toast--emergency {
-    background: rgba(46, 8, 10, 0.02);
+    background: rgba(24, 8, 8, 0.02);
 }
 
 body[data-surface-toasts="transparent"] .scope-toast--lost {
-    background: rgba(34, 22, 8, 0.02);
+    background: rgba(24, 16, 6, 0.02);
 }
 
 body[data-surface-toasts="cyan"] .scope-toast {

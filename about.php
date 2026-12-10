@@ -199,10 +199,10 @@
     <h2>More</h2>
     <p>
         Source code: <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">github.com/atasoftofficial/atc24radar</a>
-        — that repository holds <a href="ATTRIBUTION.md">ATTRIBUTION.md</a>,
-        <a href="FEATURE_MATRIX.md">FEATURE_MATRIX.md</a> and <a href="DEPLOYMENT.md">DEPLOYMENT.md</a> as
-        well. In this deployment the same files are served here: <a href="ATTRIBUTION.md">ATTRIBUTION.md</a>,
-        <a href="FEATURE_MATRIX.md">FEATURE_MATRIX.md</a>, <a href="DEPLOYMENT.md">DEPLOYMENT.md</a>,
+        — that repository holds <a href="https://github.com/atasoftofficial/atc24radar/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener">ATTRIBUTION.md</a>,
+        <a href="https://github.com/atasoftofficial/atc24radar/blob/main/FEATURE_MATRIX.md" target="_blank" rel="noopener">FEATURE_MATRIX.md</a> and <a href="https://github.com/atasoftofficial/atc24radar/blob/main/DEPLOYMENT.md" target="_blank" rel="noopener">DEPLOYMENT.md</a> as
+        well. This host does not serve Markdown files, so those three links open on GitHub; the HTML documentation is here: <a href="https://github.com/atasoftofficial/atc24radar/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener">ATTRIBUTION.md</a>,
+        <a href="https://github.com/atasoftofficial/atc24radar/blob/main/FEATURE_MATRIX.md" target="_blank" rel="noopener">FEATURE_MATRIX.md</a>, <a href="https://github.com/atasoftofficial/atc24radar/blob/main/DEPLOYMENT.md" target="_blank" rel="noopener">DEPLOYMENT.md</a>,
         <a href="docs.php">technical docs</a> and the <a href="guide.php">user guide</a>.
     </p>
 </div>

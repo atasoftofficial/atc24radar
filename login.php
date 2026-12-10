@@ -142,13 +142,14 @@ if ($loginError === '' && ($code !== '' || $state !== '')) {
                             'session_expires' => (int) $session['expires_at'],
                         ], $loginTrace);
                         atasoft_auth_prune();
+                        $resumePath = atasoft_auth_safe_next((string) ($stateRow['next_path'] ?? '/'));
                         if ($verification['ok']) {
                             if (!atasoft_auth_email_verified($user)) {
-                                atasoft_auth_redirect('/verify-email?send=1');
+                                atasoft_auth_redirect('/verify-email?send=1&next=' . rawurlencode($resumePath));
                             }
-                            atasoft_auth_redirect(atasoft_auth_safe_next((string) ($stateRow['next_path'] ?? '/')));
+                            atasoft_auth_redirect($resumePath);
                         }
-                        atasoft_auth_redirect('/verify?welcome=1');
+                        atasoft_auth_redirect('/verify?welcome=1&next=' . rawurlencode($resumePath));
                     } catch (Throwable $e) {
                         $loginError = 'account_store';
                         atasoft_auth_oauth_log('account_store_failed', [
@@ -168,13 +169,14 @@ if ($loginError === '' && ($code !== '' || $state !== '')) {
 if ($loginError === '') {
     $auth = atasoft_auth_current();
     if ($auth) {
+        $resumePath = atasoft_auth_safe_next((string) ($_GET['next'] ?? '/'));
         if (!atasoft_auth_is_verified($auth['user'])) {
-            atasoft_auth_redirect('/verify');
+            atasoft_auth_redirect('/verify?next=' . rawurlencode($resumePath));
         }
         if (!atasoft_auth_email_verified($auth['user'])) {
-            atasoft_auth_redirect('/verify-email?send=1');
+            atasoft_auth_redirect('/verify-email?send=1&next=' . rawurlencode($resumePath));
         }
-        atasoft_auth_redirect(atasoft_auth_safe_next((string) ($_GET['next'] ?? '/')));
+        atasoft_auth_redirect($resumePath);
     }
 }
 
@@ -287,7 +289,7 @@ $seoSchema = [
     <meta name="description" content="<?= htmlspecialchars($seoDescription, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <meta name="author" content="ATASOFT" />
     <meta name="application-name" content="ATC24 Radar" />
-    <meta name="theme-color" content="#0a0803" />
+    <meta name="theme-color" content="#000000" />
     <link rel="canonical" href="<?= htmlspecialchars($seoCanonical, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
 
     <meta property="og:type" content="website" />
@@ -314,219 +316,115 @@ $seoSchema = [
     <?php require __DIR__ . '/inc/fonts.php'; ?>
     <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" />
     <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-login.css?v=<?= @filemtime(__DIR__ . '/public/style-login.css') ?: time() ?>" />
 </head>
 
-<body class="auth-body auth-body-landing" data-radar-mode="gold-transparent">
-    <div class="auth-landing">
-        <header class="auth-nav">
-            <span class="auth-nav-wordmark">ATASOFT</span>
-            <div class="auth-nav-meta">
-                <span class="auth-live-dot" aria-hidden="true"></span>
-                <span>Live network</span>
-                <span class="auth-nav-divider" aria-hidden="true"></span>
-                <span>Discord SSO</span>
+<body class="auth-radar-page" data-radar-mode="transparent">
+    <div class="auth-scope" aria-hidden="true">
+        <span class="auth-scope-sweep"></span>
+        <span class="auth-scope-approach"></span>
+        <span class="auth-scope-blip b1"></span>
+        <span class="auth-scope-blip b2"></span>
+        <span class="auth-scope-blip b3"></span>
+        <span class="auth-scope-tag t1">ATSOFT 01</span>
+        <span class="auth-scope-tag t2">SECTOR 01</span>
+    </div>
+
+    <div class="auth-radar-shell">
+        <header class="auth-radar-header">
+            <a class="auth-radar-brand" href="/login" aria-label="ATASOFT ATC24 Radar">
+                <img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" width="2172" height="724" />
+            </a>
+            <div class="auth-radar-status">
+                <span class="auth-radar-live"><i aria-hidden="true"></i> Live network</span>
+                <span class="auth-radar-sep auth-radar-hide-mobile" aria-hidden="true"></span>
+                <span class="auth-radar-hide-mobile">Discord SSO</span>
+                <span class="auth-radar-sep auth-radar-hide-mobile" aria-hidden="true"></span>
+                <span class="auth-radar-hide-mobile">v<?= htmlspecialchars(defined('ATASOFT_VERSION') ? ATASOFT_VERSION : '8.7.2', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
             </div>
         </header>
 
-        <!-- ATASOFT v6.1.8: the brand mark sits on its own band, dead centre and
-             larger, instead of being squeezed into the header's left corner. -->
-        <div class="auth-logo-band">
-            <a href="/login" aria-label="ATASOFT ATC24 Radar home">
-                <img class="atasoft-logo" src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" width="2172" height="724" />
-            </a>
-        </div>
+        <main class="auth-radar-main">
+            <section class="auth-radar-copy" aria-labelledby="scope-title">
+                <p class="auth-radar-kicker">ATASOFT / ATC24 RADAR</p>
+                <h1 id="scope-title">The scope is open.</h1>
+                <p class="auth-radar-sub">Sign in with Discord to claim a position, follow live traffic and keep your sector in sync with the network.</p>
 
-        <main>
-            <section class="auth-hero" aria-labelledby="login-title">
-                <div class="auth-hero-copy">
-                    <p class="auth-eyebrow"><span class="auth-eyebrow-line"></span> Tactical access · ATASOFT network</p>
-                    <h1 id="login-title">Welcome to <span class="auth-gradient-text">ATASOFT ATC24 Radar</span></h1>
-                    <p class="auth-hero-sub">
-                        Your live Roblox aviation telemetry, automated ATC positioning, and flight traffic
-                        synchronized seamlessly in one single tactical display.
-                    </p>
+                <dl class="auth-radar-strip">
+                    <div><dt>Network</dt><dd>ATASOFT</dd></div>
+                    <div><dt>Identity</dt><dd>Discord</dd></div>
+                    <div><dt>Roblox link</dt><dd>Bloxlink</dd></div>
+                    <div><dt>Session</dt><dd>15 days</dd></div>
+                </dl>
 
-                    <?php if ($errorMessage !== '' && !$accessRequired): ?>
-                        <div class="auth-inline-alert" role="alert">
-                            <span class="auth-alert-icon" aria-hidden="true">!</span>
-                            <div>
-                                <strong>Sign-in interrupted</strong>
-                                <p><?= atasoft_login_e($errorMessage) ?></p>
-                                <?php if ($loginTrace !== ''): ?>
-                                    <p class="auth-trace">
-                                        Reference: <code><?= atasoft_login_e($loginTrace) ?></code>
-                                        <span aria-hidden="true">·</span>
-                                        <a href="/oauth-diagnose?ref=<?= atasoft_login_e($loginTrace) ?>&amp;sig=<?= atasoft_login_e(atasoft_auth_oauth_diagnostic_signature($loginTrace)) ?>">Open diagnostic details</a>
-                                    </p>
-                                <?php endif; ?>
-                            </div>
-                        </div>
-                    <?php endif; ?>
-
-                    <?php if ($accessRequired): ?>
-                        <div class="auth-inline-alert auth-inline-alert-warn" role="alert">
-                            <span class="auth-alert-icon" aria-hidden="true">!</span>
-                            <div>
-                                <strong>Bloxlink verification required</strong>
-                                <p>We could not find your Roblox username or Bloxlink account. You must join the ATASOFT Discord server and complete Bloxlink verification before the radar unlocks.</p>
-                            </div>
-                        </div>
-                    <?php endif; ?>
-
-                    <?php if ($notice !== ''): ?>
-                        <div class="auth-inline-alert auth-inline-alert-ok" role="status">
-                            <span class="auth-alert-icon" aria-hidden="true">✓</span>
-                            <div>
-                                <strong>Session ended</strong>
-                                <p><?= atasoft_login_e($notice) ?></p>
-                            </div>
-                        </div>
-                    <?php endif; ?>
-
-                    <div class="auth-cta-wrap">
-                        <a class="auth-discord auth-discord-hero" href="<?= atasoft_login_e($oauthHref) ?>">
-                            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                                <path fill="currentColor" d="M20.32 4.37a19.79 19.79 0 0 0-4.93-1.52.07.07 0 0 0-.08.04c-.21.38-.45.87-.61 1.25a18.27 18.27 0 0 0-5.4 0 12.6 12.6 0 0 0-.62-1.25.08.08 0 0 0-.08-.04 19.74 19.74 0 0 0-4.93 1.52.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.05 19.9 19.9 0 0 0 6.05 3.03.08.08 0 0 0 .08-.03c.47-.64.88-1.31 1.24-2.02a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.9-.9.08.08 0 0 1-.01-.13c.13-.1.26-.2.38-.3a.07.07 0 0 1 .08-.01c3.99 1.82 8.3 1.82 12.25 0a.07.07 0 0 1 .08.01c.12.1.25.2.38.3a.08.08 0 0 1-.01.13c-.6.35-1.24.65-1.9.9a.08.08 0 0 0-.04.11c.36.71.78 1.38 1.24 2.02a.08.08 0 0 0 .08.03 19.84 19.84 0 0 0 6.06-3.03.08.08 0 0 0 .03-.05c.5-5.18-.84-9.68-3.55-13.66a.06.06 0 0 0-.03-.03ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.16-1.08-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42Z" />
-                            </svg>
-                            <span>Continue with Discord</span>
-                            <span class="auth-cta-arrow" aria-hidden="true">→</span>
-                        </a>
-                        <p class="auth-cta-prereq">Before signing in, join the ATASOFT Discord server and run <code>/verify</code>.</p>
-                        <p class="auth-cta-note"><span class="auth-live-dot" aria-hidden="true"></span> 15-day secure session · No password stored</p>
-                        <a class="auth-server-link is-mandatory<?= ($errorMessage !== '' || $accessRequired) ? ' is-priority' : '' ?>" href="<?= atasoft_login_e((string) $config['discord_invite']) ?>" target="_blank" rel="noopener" aria-label="Join the ATASOFT Discord server in a new tab">
-                            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.32 4.37a19.79 19.79 0 0 0-4.93-1.52.07.07 0 0 0-.08.04c-.21.38-.45.87-.61 1.25a18.27 18.27 0 0 0-5.4 0 12.6 12.6 0 0 0-.62-1.25.08.08 0 0 0-.08-.04 19.74 19.74 0 0 0-4.93 1.52.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.05 19.9 19.9 0 0 0 6.05 3.03.08.08 0 0 0 .08-.03c.47-.64.88-1.31 1.24-2.02a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.9-.9.08.08 0 0 1-.01-.13c.13-.1.26-.2.38-.3a.07.07 0 0 1 .08-.01c3.99 1.82 8.3 1.82 12.25 0a.07.07 0 0 1 .08.01c.12.1.25.2.38.3a.08.08 0 0 1-.01.13c-.6.35-1.24.65-1.9.9a.08.08 0 0 0-.04.11c.36.71.78 1.38 1.24 2.02a.08.08 0 0 0 .08.03 19.84 19.84 0 0 0 6.06-3.03.08.08 0 0 0 .03-.05c.5-5.18-.84-9.68-3.55-13.66a.06.06 0 0 0-.03-.03ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.16-1.08-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42Z"/></svg>
-                            <span class="auth-server-link-copy"><strong>Join the ATASOFT Discord server</strong><small>Required &middot; verify with Bloxlink, then sign in again</small></span>
-                            <span class="auth-server-link-arrow" aria-hidden="true">↗</span>
-                        </a>
-                        <p class="auth-access-note"><strong>Access requirement:</strong> your Roblox username must be linked to your Discord account through Bloxlink in the ATASOFT Discord server. If your Roblox name or Bloxlink username is not found, join the server, open Bloxlink, run <code>/verify</code>, then continue.</p>
-                    </div>
-
-                    <ul class="auth-hero-points" aria-label="Access guarantees">
-                        <li><span aria-hidden="true">✓</span> Discord identity verification</li>
-                        <li><span aria-hidden="true">✓</span> Bloxlink Roblox matching</li>
-                        <li><span aria-hidden="true">✓</span> Live position synchronization</li>
-                    </ul>
-                </div>
-
-                <div class="auth-visual" aria-label="Tactical radar access preview">
-                    <div class="auth-visual-grid" aria-hidden="true"></div>
-                    <div class="auth-visual-topline">
-                        <span class="auth-live-pill"><span class="auth-live-dot" aria-hidden="true"></span> Live</span>
-                        <span class="auth-mono">ATC24 / SECTOR 01</span>
-                    </div>
-                    <div class="auth-radar-wrap" aria-hidden="true">
-                        <div class="auth-radar">
-                            <span class="auth-radar-sweep"></span>
-                            <span class="auth-radar-axis auth-radar-axis-x"></span>
-                            <span class="auth-radar-axis auth-radar-axis-y"></span>
-                            <span class="auth-radar-ring auth-radar-ring-1"></span>
-                            <span class="auth-radar-ring auth-radar-ring-2"></span>
-                            <span class="auth-radar-blip auth-radar-blip-1"></span>
-                            <span class="auth-radar-blip auth-radar-blip-2"></span>
-                            <span class="auth-radar-blip auth-radar-blip-3"></span>
-                        </div>
-                        <span class="auth-radar-label auth-radar-label-1">ATSOFT 01</span>
-                        <span class="auth-radar-label auth-radar-label-2">SECTOR 01</span>
-                    </div>
-                    <div class="auth-visual-bottom">
-                        <div class="auth-visual-stat">
-                            <span class="auth-mono">SESSION</span>
-                            <strong>15 days</strong>
-                        </div>
-                        <div class="auth-visual-stat">
-                            <span class="auth-mono">IDENTITY</span>
-                            <strong>Bloxlink</strong>
-                        </div>
-                        <div class="auth-visual-stat">
-                            <span class="auth-mono">STATUS</span>
-                            <strong class="auth-status-live">Ready</strong>
-                        </div>
-                    </div>
-                </div>
+                <p class="auth-radar-footnote">Roblox is linked through Discord while Roblox OAuth is unavailable in Türkiye. Read the full notice in the clearance panel.</p>
             </section>
 
-            <section class="auth-section" id="how-it-works" aria-labelledby="how-title">
-                <div class="auth-section-head">
-                    <div>
-                        <p class="auth-eyebrow"><span class="auth-eyebrow-line"></span> Access flow</p>
-                        <h2 id="how-title">How it works</h2>
-                    </div>
-                    <p class="auth-section-note">Three connected layers. One continuous operational identity.</p>
+            <aside class="auth-clearance" aria-labelledby="login-title">
+                <div class="auth-clearance-head">
+                    <span class="auth-clearance-label">Network clearance</span>
+                    <span class="auth-clearance-state">Required</span>
                 </div>
-                <div class="auth-how-grid">
-                    <article class="auth-how-card">
-                        <div class="auth-card-top">
-                            <span class="auth-card-icon" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v2"/></svg>
-                            </span>
-                            <span class="auth-card-number">01</span>
-                        </div>
-                        <h3>1. Secure Integration</h3>
-                        <p>Authenticate via Discord. One HttpOnly cookie keeps you active for a 15-day session. We never store your password.</p>
-                    </article>
-                    <article class="auth-how-card">
-                        <div class="auth-card-top">
-                            <span class="auth-card-icon" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/><path d="m18 16 1.5 1.5L22 15"/></svg>
-                            </span>
-                            <span class="auth-card-number">02</span>
-                        </div>
-                        <h3>2. Identity Verification</h3>
-                        <p>Bloxlink reads your linked Roblox account instantly. No manual typing, no guessing which position or tail number is yours.</p>
-                    </article>
-                    <article class="auth-how-card">
-                        <div class="auth-card-top">
-                            <span class="auth-card-icon" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 17.5 10.5 11l3 3L20 7.5"/><path d="M15 7.5h5v5"/><path d="M4 21h16"/></svg>
-                            </span>
-                            <span class="auth-card-number">03</span>
-                        </div>
-                        <h3>3. Auto-Claim Telemetry</h3>
-                        <p>The moment you control or fly in-game, the radar claims your sector, handles active boundaries, and locks your identity.</p>
-                    </article>
-                </div>
-            </section>
+                <h2 id="login-title">Sign in</h2>
+                <p class="auth-clearance-lede">One Discord account covers your session, your position and your linked Roblox identity.</p>
 
-            <section class="auth-section auth-section-features" aria-labelledby="features-title">
-                <div class="auth-section-head">
-                    <div>
-                        <p class="auth-eyebrow"><span class="auth-eyebrow-line"></span> Systems online</p>
-                        <h2 id="features-title">Built for live operations</h2>
+                <?php if ($errorMessage !== '' && !$accessRequired): ?>
+                    <div class="auth-clearance-alert" role="alert">
+                        <strong>Sign-in interrupted</strong>
+                        <p><?= atasoft_login_e($errorMessage) ?></p>
+                        <?php if ($loginTrace !== ''): ?>
+                            <p class="auth-clearance-trace">
+                                Reference <code><?= atasoft_login_e($loginTrace) ?></code>
+                                <a href="/oauth-diagnose?ref=<?= atasoft_login_e($loginTrace) ?>&amp;sig=<?= atasoft_login_e(atasoft_auth_oauth_diagnostic_signature($loginTrace)) ?>">Diagnostic details</a>
+                            </p>
+                        <?php endif; ?>
                     </div>
-                    <p class="auth-section-note">Designed around the rhythm of an active controlling session.</p>
+                <?php endif; ?>
+
+                <?php if ($accessRequired): ?>
+                    <div class="auth-clearance-alert is-warn" role="alert">
+                        <strong>Bloxlink verification required</strong>
+                        <p>We could not find a Roblox username linked to this Discord account. Join the ATASOFT Discord, complete Bloxlink verification, then sign in again.</p>
+                    </div>
+                <?php endif; ?>
+
+                <?php if ($notice !== ''): ?>
+                    <div class="auth-clearance-alert is-ok" role="status">
+                        <strong>Session ended</strong>
+                        <p><?= atasoft_login_e($notice) ?></p>
+                    </div>
+                <?php endif; ?>
+
+                <a class="auth-discord auth-clearance-discord" href="<?= atasoft_login_e($oauthHref) ?>">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <path fill="currentColor" d="M20.32 4.37a19.79 19.79 0 0 0-4.93-1.52.07.07 0 0 0-.08.04c-.21.38-.45.87-.61 1.25a18.27 18.27 0 0 0-5.4 0 12.6 12.6 0 0 0-.62-1.25.08.08 0 0 0-.08-.04 19.74 19.74 0 0 0-4.93 1.52.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.05 19.9 19.9 0 0 0 6.05 3.03.08.08 0 0 0 .08-.03c.47-.64.88-1.31 1.24-2.02a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.9-.9.08.08 0 0 1-.01-.13c.13-.1.26-.2.38-.3a.07.07 0 0 1 .08-.01c3.99 1.82 8.3 1.82 12.25 0a.07.07 0 0 1 .08.01c.12.1.25.2.38.3a.08.08 0 0 1-.01.13c-.6.35-1.24.65-1.9.9a.08.08 0 0 0-.04.11c.36.71.78 1.38 1.24 2.02a.08.08 0 0 0 .08.03 19.84 19.84 0 0 0 6.06-3.03.08.08 0 0 0 .03-.05c.5-5.18-.84-9.68-3.55-13.66a.06.06 0 0 0-.03-.03ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.16-1.08-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42Z" />
+                    </svg>
+                    <span>Continue with Discord</span>
+                    <span class="auth-cta-arrow" aria-hidden="true">→</span>
+                </a>
+                <p class="auth-clearance-prereq">Before signing in, join the ATASOFT Discord and run <code>/verify</code>.</p>
+                <a class="auth-clearance-invite" href="<?= atasoft_login_e((string) $config['discord_invite']) ?>" target="_blank" rel="noopener">
+                    <span>Join the ATASOFT Discord server</span>
+                    <span aria-hidden="true">↗</span>
+                </a>
+
+                <div class="auth-clearance-notice" lang="tr">
+                    <strong>TR</strong>Roblox OAuth yerine Discord ile Roblox bağlıyoruz. Sunucularımız Türkiye'de; Roblox Türkiye'de erişime engelli, Discord erişilebilir. Ülke geneli engel kalkınca Roblox OAuth'u geri getireceğiz. Anlayışınız için teşekkürler.
                 </div>
-                <div class="auth-feature-grid">
-                    <article class="auth-feature">
-                        <span class="auth-feature-icon" aria-hidden="true">↻</span>
-                        <div>
-                            <h3>Auto Sector &amp; Position Claiming</h3>
-                            <p>Claiming an ATC position in-game automatically syncs and highlights your active boundary on the live tactical radar.</p>
-                        </div>
-                    </article>
-                    <article class="auth-feature">
-                        <span class="auth-feature-icon" aria-hidden="true">◷</span>
-                        <div>
-                            <h3>Dynamic Queue Management</h3>
-                            <p>If a position is occupied, you are placed in a live queue. The system displays a “We will notify you when the sector opens” tracker and updates you instantly when it’s your turn.</p>
-                        </div>
-                    </article>
-                    <article class="auth-feature">
-                        <span class="auth-feature-icon" aria-hidden="true">⌁</span>
-                        <div>
-                            <h3>15-Day HttpOnly Sessions</h3>
-                            <p>Stay signed in across browser reloads securely without being continuously prompted for OAuth validation.</p>
-                        </div>
-                    </article>
+                <div class="auth-clearance-notice" lang="en">
+                    <strong>EN</strong>We link Roblox through Discord instead of Roblox OAuth. Our servers are in Türkiye, where Roblox is blocked; Discord is reachable. Roblox OAuth returns when the nationwide block is lifted. Thank you for your understanding.
                 </div>
-            </section>
+
+                <p class="auth-clearance-legal">By continuing you accept the <a href="/terms">Terms of Service</a> and the <a href="/privacy">Privacy Policy</a>.</p>
+            </aside>
         </main>
 
-        <footer class="auth-footer auth-footer-landing">
-            <p>ATASOFT ATC24 Radar <span aria-hidden="true">·</span> Built for the ATASOFT community.</p>
+        <footer class="auth-radar-footer">
+            <p>ATASOFT / ATC24 Radar · 2026</p>
             <nav aria-label="Legal and community links">
-                <a href="/terms">Terms of Service</a>
-                <a href="/privacy">Privacy Policy</a>
-                <a href="<?= atasoft_login_e((string) $config['discord_invite']) ?>" target="_blank" rel="noopener">Discord Server</a>
+                <a href="/terms">Terms</a>
+                <a href="/privacy">Privacy</a>
+                <a href="<?= atasoft_login_e((string) $config['discord_invite']) ?>" target="_blank" rel="noopener">Discord</a>
                 <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">Source</a>
             </nav>
         </footer>

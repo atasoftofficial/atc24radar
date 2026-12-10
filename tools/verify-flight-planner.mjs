@@ -860,7 +860,7 @@ for (const id of ['fp-ingame-callsign', 'fp-callsign', 'fp-roblox-name', 'fp-air
     'fp-fix-selected', 'fp-route-tokens', 'fp-plan-view', 'fp-copy-command', 'fp-copy-feedback', 'fp-errors',
     'fp-start-flight', 'fp-pause-flight', 'fp-end-flight', 'fp-session-state', 'fp-session-detail', 'fp-nav',
     'fp-nav-route', 'fp-instruction', 'fp-instruction-tick', 'fp-traffic', 'fp-traffic-meta', 'fp-dep-atis',
-    'fp-arr-atis', 'fp-aircraft-list']) {
+    'fp-arr-atis', 'fp-aircraft']) {
     ok(new RegExp(`id="${id}"`).test(pageSrc), `src/flightPlanner.js wires #${id}, which the page does not have`);
     ok(plannerSrc.includes(`'${id}'`) || plannerSrc.includes(`"${id}"`), `#${id} exists on the page but is never wired`);
 }

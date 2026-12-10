@@ -5,10 +5,11 @@ require_once __DIR__ . '/inc/auth/bootstrap.php';
 
 $auth = atasoft_auth_require_page(true, false, true);
 $user = $auth['user'];
+$next = atasoft_auth_safe_next((string) ($_GET['next'] ?? '/'));
 // This page always verifies the authenticated account's stored Discord id.
 // The Bloxlink test fixture id belongs to the CLI doctor only.
 if (atasoft_auth_is_verified($user)) {
-    atasoft_auth_redirect(atasoft_auth_email_verified($user) ? '/' : '/verify-email');
+    atasoft_auth_redirect(atasoft_auth_email_verified($user) ? $next : '/verify-email?next=' . rawurlencode($next));
 }
 
 $isWelcome = isset($_GET['welcome']);
@@ -40,7 +41,7 @@ if ((int) ($user['last_verify_at'] ?? 0) > 0) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (time() < (int) ($user['last_verify_at'] ?? 0) + 25) {
-        atasoft_auth_redirect('/verify?error=cooldown');
+        atasoft_auth_redirect('/verify?error=cooldown&next=' . rawurlencode($next));
     }
 
     $sentCsrf = (string) ($_POST['csrf'] ?? '');
@@ -54,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $result = atasoft_auth_verify_roblox((int) $user['id'], false);
         if ($result['ok']) {
             $fresh = atasoft_auth_email_refresh((int) $user['id']);
-            atasoft_auth_redirect($fresh && atasoft_auth_email_verified($fresh) ? '/' : '/verify-email?send=1');
+            atasoft_auth_redirect($fresh && atasoft_auth_email_verified($fresh) ? $next : '/verify-email?send=1&next=' . rawurlencode($next));
         }
 
         $errorCode = (string) ($result['message'] ?? 'verification_failed');
