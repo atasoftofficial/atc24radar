@@ -73,6 +73,7 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
+        'All 47 airline logos are now local PNG files on atc24radar.atasoft.xyz and are embedded in the Windows client. The aircraft panel converts the feed carrier name (AirFrans, Speedbird, Turkey) to its ICAO code (AFR, BAW, THY) before lookup, so the logo badge appears for the first time; an old or corrupt logo cache is ignored and refreshed from the server.',
         'ATC24Browser adds a Chromium/WebView2 pane to the split workspace for YouTube and the open web. The radar origin and every subdomain are blocked in the address bar, redirects, popups and the embedded NavigationStarting event, and the BROWSER page explains how to install the WebView2 runtime when it is missing.',
         'Queue moves and ATC position claims now raise a Windows tray balloon and flash the taskbar in addition to the in-app toast and voice, so they stay visible while the split pane is showing YouTube.',
         'The status register no longer creates a second auto maintenance record when the switch is on: an open window can be marked Monitoring, and its Resolved action is replaced by "Closes with the maintenance switch" until the switch is turned off.',

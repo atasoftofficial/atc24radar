@@ -684,8 +684,10 @@ const apiBase = (typeof window !== 'undefined' && window.ATASOFT_API_HOST && win
 
 // ATASOFT: airline logos, managed through /admin.php (backend-only,
 // password protected - see README/ATTRIBUTION). The JSON file it writes is
-// just a plain ICAO -> logo URL map; this radar never bundles or hosts any
-// third-party airline logo itself, only links to what an admin has entered.
+// just a plain ICAO -> logo URL map. The bundled defaults point at our own
+// /public/assets/airline-logos copies; tools/sync-airline-logos.php fills any
+// missing copy from its original Imgur source once, and C++ embeds the same
+// PNG files so the desktop panel never depends on Imgur.
 const DEFAULT_AIRLINE_LOGOS = {
     "EIN": "/public/assets/airline-logos/EIN.png",
     "ACA": "/public/assets/airline-logos/ACA.png",

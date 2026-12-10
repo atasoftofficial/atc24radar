@@ -17,7 +17,7 @@ Source: <https://github.com/atasoftofficial/atc24radar>. Live site: <https://atc
 - **[RexKramer1 / AircraftShapesSVG](https://github.com/RexKramer1/AircraftShapesSVG)** — GPL-3.0. Top-view aircraft drawings in `public/assets/aircraft-shapes/`, baked into `src/data/AircraftShapes.js`. Types without an exact drawing use a same-class drawing or a category fallback.
 - **[Treelon / ptfs-charts](https://github.com/Treelon/ptfs-charts)** — **[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)**, copyright the ptfs-charts authors. Source for the rebuilt IPPH charts (`GROUND.svg`, `RWY_NW.svg`, `RWY_SE.svg`). Changes: vector layers only, cropped, rotated and scaled to the game runway, runway layer split. Those files stay CC BY-SA 4.0; each SVG carries the notice in its header. CC BY-SA 4.0 is one-way compatible with GPL-3.0.
 - The other chart files, `coast.svg`, `boundaries.svg`, `rings.svg`, the icon and the plane icons come from the upstream atc24radar project (GPL-3.0).
-- Airline logos are not shipped. `public/assets/airline-logos.json` stores remote URLs; each logo remains the trademark of its airline.
+- Airline logos are shipped as the 47 local PNG files under `public/assets/airline-logos/`; `public/assets/airline-logos.json` points at those local files. The Imgur sources are used only once by `tools/sync-airline-logos.php` to restore a missing or invalid local copy. Each logo remains the trademark of its airline.
 
 ## Fonts and runtime
 

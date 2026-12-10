@@ -94,58 +94,77 @@ bool MediaCache::logoKnown(const std::string& icao) const {
 std::wstring MediaCache::logo(const std::string& icao) {
     const char* configured = airlinedata::logoUrl(icao);
     if (!configured || !*configured) return {};
-    // The site-hosted library replaces the old Imgur hot-link, so the cache
-    // name is versioned too: an existing Imgur image (or a failed decode) must
-    // not stop the new server copy from being fetched once. The same published
-    // PNG also ships inside the executable; it is extracted here so the panel
-    // has a logo even before the website upload has happened or while offline.
+    // The site-hosted library replaces the old Imgur hot-link. A cached
+    // -site.img may be an old Imgur copy or a truncated download, so validate
+    // both the header and the actual file before trusting it; if it is bad,
+    // delete it and fall through to the embedded PNG. A valid cache still gets
+    // a background refresh from the server (retried after a failure), so a new
+    // server logo is never blocked by the cache.
     const std::wstring siteFile = joinPath(joinPath(root_, L"logos"), safeName(icao) + L"-site.img");
     const std::wstring bundledFile = joinPath(joinPath(root_, L"logos"), safeName(icao) + L"-bundled.img");
 
     bool start = false;
+    std::wstring readyPath;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         auto& entry = logos_[icao];
         entry.started = true;
-        if (entry.ready && !entry.path.empty() && fileExists(entry.path)) return entry.path;
-        entry.ready = false;
-
-        if (fileExists(siteFile)) {
-            entry.path = siteFile;
-            entry.ready = true;
-            return siteFile;
-        }
-        if (!entry.bundledChecked) {
-            entry.bundledChecked = true;
-            if (fileExists(bundledFile)) {
-                entry.path = bundledFile;
-                entry.ready = true;
-            } else if (const airlinedata::LogoBlob* blob = airlinedata::logoBlob(icao)) {
-                std::string bytes;
-                if (decodeBase64(blob->base64, bytes) && writeFileAtomic(bundledFile, bytes) &&
-                    fileExists(bundledFile)) {
-                    entry.path = bundledFile;
-                    entry.ready = true;
-                }
-            }
-        }
-        if (entry.ready) {
-            // Show the embedded copy now. One background request still checks
-            // the site; a successful copy is preferred from the next launch.
-            if (!entry.serverStarted) {
+        if (entry.ready && !entry.path.empty() && fileExists(entry.path)) {
+            readyPath = entry.path;
+            if (entry.retryAt != 0 && GetTickCount() >= entry.retryAt) {
                 entry.serverStarted = true;
+                entry.retryAt = GetTickCount() + 60000;
                 start = true;
             }
-            return entry.path;
-        }
-        if (!entry.serverStarted || GetTickCount() >= entry.retryAt) {
-            entry.serverStarted = true;
-            entry.retryAt = GetTickCount() + 60000;
-            start = true;
+        } else {
+            entry.ready = false;
+
+            if (fileExists(siteFile)) {
+                std::string cached;
+                if (readFile(siteFile, cached) && mediaImageBytes(cached)) {
+                    entry.path = siteFile;
+                    entry.ready = true;
+                } else {
+                    // WIC cannot decode a corrupt file, so retaining it would
+                    // keep a blank badge forever. Remove it and use the bundled
+                    // copy now.
+                    DeleteFileW(siteFile.c_str());
+                }
+            }
+            if (!entry.ready && fileExists(bundledFile)) {
+                entry.path = bundledFile;
+                entry.ready = true;
+            }
+            if (!entry.ready && !entry.bundledChecked) {
+                entry.bundledChecked = true;
+                if (const airlinedata::LogoBlob* blob = airlinedata::logoBlob(icao)) {
+                    std::string bytes;
+                    if (decodeBase64(blob->base64, bytes) && writeFileAtomic(bundledFile, bytes) &&
+                        fileExists(bundledFile)) {
+                        entry.path = bundledFile;
+                        entry.ready = true;
+                    }
+                }
+            }
+            if (entry.ready) {
+                readyPath = entry.path;
+                // Show the local copy now. One background request still checks
+                // the site; a successful copy is preferred from the next launch.
+                if (!entry.serverStarted ||
+                    (entry.retryAt != 0 && GetTickCount() >= entry.retryAt)) {
+                    entry.serverStarted = true;
+                    entry.retryAt = GetTickCount() + 60000;
+                    start = true;
+                }
+            } else if (!entry.serverStarted || GetTickCount() >= entry.retryAt) {
+                entry.serverStarted = true;
+                entry.retryAt = GetTickCount() + 60000;
+                start = true;
+            }
         }
     }
     if (start) startLogo(icao, configured);
-    return {};
+    return readyPath;
 }
 
 void MediaCache::startLogo(const std::string& icao, const std::string& url) {

@@ -145,16 +145,53 @@ void dashedScreenLine(Ui& ui, float x1, float y1, float x2, float y2, Color colo
 // the game nickname map turns Carrier into its ICAO code, and the number is
 // kept. Native used to print the raw hyphenated key, which is never what the
 // website shows when a flight has no filed callsign.
-std::string carrierOf(const std::string& key) {
+struct ParsedAircraftKey {
+    std::string carrier;
+    std::string number;
+};
+
+ParsedAircraftKey parseAircraftKey(const std::string& key) {
+    ParsedAircraftKey parsed;
+    parsed.carrier = key;
     const size_t dash = key.find('-');
-    return dash == std::string::npos ? key : key.substr(0, dash);
+    if (dash != std::string::npos) {
+        parsed.carrier = key.substr(0, dash);
+        parsed.number = key.substr(dash + 1);
+        return parsed;
+    }
+    // Some feed keys use "Carrier 1234" instead of "Carrier-1234". Strip
+    // only a numeric flight-number suffix, so multi-word names stay intact.
+    const size_t space = key.rfind(' ');
+    if (space != std::string::npos && space + 1 < key.size()) {
+        bool numeric = true;
+        for (size_t i = space + 1; i < key.size(); ++i) {
+            if (key[i] < '0' || key[i] > '9') { numeric = false; break; }
+        }
+        if (numeric) {
+            parsed.carrier = key.substr(0, space);
+            parsed.number = key.substr(space + 1);
+        }
+    }
+    return parsed;
+}
+
+std::string carrierOf(const std::string& key) {
+    return parseAircraftKey(key).carrier;
+}
+
+// The feed key carries the game carrier name ("AirFrans-4754"), while the
+// logo tables are indexed by ICAO (AFR). The old panel passed the raw name to
+// logoKnown(), so the 47 bundled logos were never found. Convert first, then
+// fall back to the raw carrier for keys that already contain an ICAO.
+std::string logoIcaoFor(const std::string& key) {
+    const std::string carrier = carrierOf(key);
+    const char* icao = airlinedata::icaoFor(carrier.c_str());
+    return icao && *icao ? icao : carrier;
 }
 
 std::string icaoStyleCallsign(const Aircraft& ac) {
-    const std::string carrier = carrierOf(ac.key);
-    const size_t dash = ac.key.find('-');
-    const std::string number = dash == std::string::npos ? std::string() : ac.key.substr(dash + 1);
-    return std::string(airlinedata::icaoFor(carrier.c_str())) + number;
+    const ParsedAircraftKey parsed = parseAircraftKey(ac.key);
+    return std::string(airlinedata::icaoFor(parsed.carrier.c_str())) + parsed.number;
 }
 
 bool matchesSearch(const Aircraft& ac, const std::string& query) {
@@ -1383,8 +1420,9 @@ void App::drawAircraftPanel(Rect rect, const Aircraft& ac) {
     const bool filed = !ac.filedCallsign.empty() || !ac.route.empty() ||
                        !ac.dep.empty() || !ac.arr.empty();
     const std::string carrier = carrierOf(ac.key);
-    const bool logoExpected = media->logoKnown(carrier);
-    const std::wstring logoPath = logoExpected ? media->logo(carrier) : std::wstring();
+    const std::string logoCarrier = logoIcaoFor(ac.key);
+    const bool logoExpected = media->logoKnown(logoCarrier);
+    const std::wstring logoPath = logoExpected ? media->logo(logoCarrier) : std::wstring();
     const std::string airline = upper(airlinedata::nameFor(carrier.c_str()));
     std::string normalCallsign = !ac.filedCallsign.empty() ? ac.filedCallsign : ac.callsign;
     if (normalCallsign.empty()) normalCallsign = ac.key;

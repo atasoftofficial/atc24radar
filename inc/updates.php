@@ -27,13 +27,18 @@ function atasoft_update_releases(): array
             'version' => '8.7.3.1',
             'date' => '10 December 2026',
             'title' => 'AUTOMATIC SUGGESTED SETTINGS',
-            'summary' => 'v8.7.3.1 applies the complete Suggested preset automatically once on the website and in the Windows client. No trip to Settings and no SUGGESTED click is needed after this update. This one-time migration replaces existing custom values once. Every value remains editable, and later launches keep the changes the controller makes.',
+            'summary' => 'v8.7.3.1 applies the complete Suggested preset automatically once on the website and in the Windows client, and makes the local airline-logo library visible in the Windows aircraft panel. No trip to Settings and no SUGGESTED click is needed after this update. This one-time migration replaces existing custom values once. Every value remains editable, and later launches keep the changes the controller makes.',
             'sections' => [
                 ['heading' => 'Suggested without a click', 'items' => [
                     'After this update loads, the website applies the same reference setup as Settings -> SUGGESTED: radar aids, sizes, Centre Mode, alerts, notification volumes, position, and the Transparent radar mode.',
                     'The Windows client applies the same full preset on its first 8.7.3.1 launch and saves it. The desktop SUGGESTED button remains for a manual reapply.',
                     'This is a one-time migration: custom values are replaced once. Change any setting afterwards and it is saved normally; the next launch will not overwrite it.',
                     'The automatic pass is recorded per version. A fresh install and an existing install both receive it once.',
+                ]],
+                ['heading' => 'Airline logos', 'items' => [
+                    'All 47 website airline logos are stored as local PNG files under public/assets/airline-logos. tools/sync-airline-logos.php downloads any missing file from its original Imgur source and rewrites the JSON map to the local URL.',
+                    'The Windows aircraft panel now converts the feed carrier name (AirFrans, Speedbird, Turkey) to its ICAO code (AFR, BAW, THY) before looking up the embedded logo. The 47 logos ship inside the executable; the site copy is still checked in the background for an updated image.',
+                    'tools/verify-airline-logos.mjs checks the PNG files, JSON map, the 47 C++ URL entries, and decodes all 47 embedded blobs to compare them byte-for-byte with the local PNGs.',
                 ]],
                 ['heading' => 'Theme and wording', 'items' => [
                     'The suggested theme is Transparent on both surfaces. The old Gold transparent wording in the desktop appearance panel is corrected.',
