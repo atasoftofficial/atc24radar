@@ -662,6 +662,20 @@ void drawHdgTool(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
                     true, true);
 }
 
+// 8.7.5 data-block layout limits. Named here so the one report that matters
+// ("the tag moves too fast to read") can be tuned in one place instead of
+// hunting constants inside the placement loop.
+constexpr float LABEL_EDGE_PAD_PX = 2.0f;
+constexpr float LABEL_MARGIN_PX = 3.0f;
+constexpr float LABEL_TOUCH_GAP_PX = 0.5f;
+constexpr float LABEL_HOME_CLEARANCE_PX = 6.0f;
+constexpr float LABEL_HOLD_MS = 800.0f;
+constexpr float LABEL_MAX_OFFSET_PX = 96.0f;
+constexpr float LABEL_MIN_STEP_PX = 18.0f;
+// A tag changes slot only when the other slot is at least this much less
+// covered. A few pixels of drift must never flip two tags back and forth.
+constexpr float LABEL_IMPROVE_FRACTION = 0.20f;
+
 void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
     D2D1_POINT_2F mouse = D2D1::Point2F(app.mouseX, app.mouseY);
     app.hoverCallsign.clear();
@@ -1011,16 +1025,38 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
     struct Box {
         float left = 0, top = 0, right = 0, bottom = 0;
     };
-    // Stable placement memory: a block that found a free slot keeps it instead
-    // of hopping between candidates while the aircraft barely move.
-    static std::unordered_map<std::string, std::pair<float, bool>> placements;
+    // Placement memory lives on App (autoLabelPlacements), so it survives a
+    // redraw and follows the aircraft's own key.
     std::vector<Box> placed;
-    const float edge = 2.0f;
-    const float margin = 3.0f;
+    const float edge = LABEL_EDGE_PAD_PX;
+    const float margin = LABEL_MARGIN_PX;
 
-    std::stable_sort(labels.begin(), labels.end(), [](const LabelEntry& a, const LabelEntry& b) {
-        const int pa = a.selected ? 0 : (a.emergency ? 1 : 2);
-        const int pb = b.selected ? 0 : (b.emergency ? 1 : 2);
+    // Forget labels for aircraft that are no longer in the feed, so a reused
+    // key never inherits another target's drag or automatic step.
+    {
+        std::unordered_set<std::string> liveKeys;
+        for (const auto& ac : snap.aircraft) liveKeys.insert(ac.key.empty() ? ac.callsign : ac.key);
+        for (auto it = app.userLabelOffsets.begin(); it != app.userLabelOffsets.end();) {
+            if (liveKeys.count(it->first) == 0) it = app.userLabelOffsets.erase(it);
+            else ++it;
+        }
+        for (auto it = app.autoLabelPlacements.begin(); it != app.autoLabelPlacements.end();) {
+            if (liveKeys.count(it->first) == 0) it = app.autoLabelPlacements.erase(it);
+            else ++it;
+        }
+    }
+
+    std::stable_sort(labels.begin(), labels.end(), [&](const LabelEntry& a, const LabelEntry& b) {
+        auto rank = [&](const LabelEntry& entry) {
+            if (entry.selected) return 0;
+            const std::string key = entry.ac->key.empty() ? entry.ac->callsign : entry.ac->key;
+            // A tag the controller placed by hand is laid out first, so the
+            // automatic tags are the ones that move around it.
+            if (app.userLabelOffsets.count(key) != 0) return 1;
+            return entry.emergency ? 2 : 3;
+        };
+        const int pa = rank(a);
+        const int pb = rank(b);
         if (pa != pb) return pa < pb;
         return a.ac->key < b.ac->key;
     });
@@ -1040,58 +1076,153 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
             return box.left >= p.rect.x + edge && box.right <= p.rect.right() - edge
                 && box.top >= p.rect.y + edge && box.bottom <= p.rect.bottom() - edge;
         };
-        auto overlap = [&](const Box& box) {
+        auto overlap = [&](const Box& box, float gap = LABEL_MARGIN_PX) {
             float area = 0.0f;
             for (const auto& other : placed) {
-                const float w = std::min(box.right, other.right + margin) - std::max(box.left, other.left - margin);
-                const float h = std::min(box.bottom, other.bottom + margin) - std::max(box.top, other.top - margin);
+                const float w = std::min(box.right, other.right + gap) - std::max(box.left, other.left - gap);
+                const float h = std::min(box.bottom, other.bottom + gap) - std::max(box.top, other.top - gap);
                 if (w > 0.0f && h > 0.0f) area += w * h;
             }
             return area;
         };
 
         const std::string key = entry.ac->key.empty() ? entry.ac->callsign : entry.ac->key;
-        auto prior = placements.find(key);
-        const float priorOffset = prior == placements.end() ? 0.0f : prior->second.first;
-        const float step = std::max(18.0f, entry.lineH * 3.0f + entry.badgeOffset + margin);
-        struct Candidate { float dy; bool right; };
-        std::vector<Candidate> candidates;
-        auto addCandidate = [&](float dy, bool right) {
-            if (std::abs(dy) <= 96.0f) candidates.push_back({dy, right});
-        };
-        addCandidate(0.0f, entry.baseRight);
-        addCandidate(priorOffset, entry.baseRight);
-        addCandidate(0.0f, !entry.baseRight);
-        addCandidate(priorOffset, !entry.baseRight);
-        for (int i = 1; i <= 6; ++i) {
-            const float dy = step * (float)i;
-            addCandidate(dy, entry.baseRight);
-            addCandidate(dy, !entry.baseRight);
-            addCandidate(-dy, entry.baseRight);
-            addCandidate(-dy, !entry.baseRight);
-        }
-
+        const float blockH = entry.lineH * 3.0f + entry.badgeOffset;
+        float chosenDY = 0.0f;
+        bool rightSide = entry.baseRight;
         Box chosen = boxFor(0.0f, entry.baseRight);
-        float leastOverlap = 1e30f;
-        bool found = false;
-        for (const auto& candidate : candidates) {
-            const Box box = boxFor(candidate.dy, candidate.right);
-            if (!inside(box)) continue;
-            const float area = overlap(box);
-            if (area <= 0.001f) {
-                chosen = box;
-                found = true;
-                break;
-            }
-            if (area < leastOverlap) {
-                leastOverlap = area;
-                chosen = box;
-            }
-        }
-        if (!found && leastOverlap >= 1e30f) chosen = boxFor(0.0f, entry.baseRight);
 
-        const bool rightSide = chosen.left >= entry.point.x;
-        placements[key] = {chosen.top - entry.baseY, rightSide};
+        auto user = app.userLabelOffsets.find(key);
+        if (user != app.userLabelOffsets.end()) {
+            // The controller moved this tag. It stays where he put it, in
+            // screen pixels from its own aircraft (src/main.js userOffset=1),
+            // and the automatic pass never touches it again.
+            chosen.left = entry.point.x + user->second.dx;
+            chosen.top = entry.point.y + user->second.dy;
+            chosen.right = chosen.left + entry.blockW;
+            chosen.bottom = chosen.top + blockH;
+            const float minLeft = p.rect.x + edge;
+            const float minTop = p.rect.y + edge;
+            chosen.left = std::clamp(chosen.left, minLeft, std::max(minLeft, p.rect.right() - edge - entry.blockW));
+            chosen.top = std::clamp(chosen.top, minTop, std::max(minTop, p.rect.bottom() - edge - blockH));
+            chosen.right = chosen.left + entry.blockW;
+            chosen.bottom = chosen.top + blockH;
+            user->second.dx = chosen.left - entry.point.x;
+            user->second.dy = chosen.top - entry.point.y;
+            rightSide = chosen.left >= entry.point.x;
+        } else if (!app.autoLabelLayout) {
+            // Automatic layout off: every tag sits beside its symbol. This is
+            // the quiet, fixed scope some controllers prefer.
+            chosenDY = 0.0f;
+            rightSide = entry.baseRight;
+            chosen = boxFor(chosenDY, rightSide);
+        } else {
+            auto& prior = app.autoLabelPlacements[key];
+            if (!prior.seen) {
+                prior.seen = true;
+                prior.dy = 0.0f;
+                prior.right = entry.baseRight;
+            }
+            const Box priorBox = boxFor(prior.dy, prior.right);
+            const bool priorInside = inside(priorBox);
+            const bool priorClear = priorInside && overlap(priorBox, LABEL_TOUCH_GAP_PX) <= 0.001f;
+            const Box homeBox = boxFor(0.0f, entry.baseRight);
+            // Extra clearance for the move home: a block that is one pixel
+            // clear must not send the tag home and back every frame.
+            const bool homeClear = inside(homeBox) && overlap(homeBox, LABEL_HOME_CLEARANCE_PX) <= 0.001f;
+            const bool held = priorInside && prior.changedAt != 0 &&
+                (DWORD)(now - prior.changedAt) < (DWORD)LABEL_HOLD_MS;
+
+            const bool displaced = prior.dy != 0.0f || prior.right != entry.baseRight;
+            if (!held && displaced && homeClear) {
+                // Its own line is clearly free again: one move home, then the
+                // 500 ms hold keeps it there. The extra clearance is what stops
+                // a tag hopping between its line and a step at a boundary.
+                chosen = homeBox;
+                chosenDY = 0.0f;
+                rightSide = entry.baseRight;
+                prior.changedAt = now;
+            } else if (priorClear || held) {
+                // A clear block is left exactly where it is. This is the rule
+                // that makes the tag readable: the old loop re-derived the
+                // place every frame and stored a box coordinate, so a tag with
+                // an airline badge crept up 19 px per frame and snapped back.
+                chosen = priorBox;
+                chosenDY = prior.dy;
+                rightSide = prior.right;
+            } else {
+                // The website's order: its own line, the place it already has,
+                // the other side of its symbol, then whole-block steps down
+                // and up. A block never travels sideways on its own.
+                const float step = std::max(LABEL_MIN_STEP_PX, blockH + margin);
+                const float overlapGain = std::max(8.0f, entry.blockW * blockH * LABEL_IMPROVE_FRACTION);
+                struct Candidate { float dy; bool right; };
+                std::vector<Candidate> candidates;
+                auto addCandidate = [&](float dy, bool right) {
+                    if (std::abs(dy) <= LABEL_MAX_OFFSET_PX) candidates.push_back({dy, right});
+                };
+                addCandidate(0.0f, entry.baseRight);
+                addCandidate(prior.dy, prior.right);
+                addCandidate(0.0f, !entry.baseRight);
+                addCandidate(prior.dy, !entry.baseRight);
+                for (int i = 1; i <= 6; ++i) {
+                    const float dy = step * (float)i;
+                    addCandidate(dy, entry.baseRight);
+                    addCandidate(dy, !entry.baseRight);
+                    addCandidate(-dy, entry.baseRight);
+                    addCandidate(-dy, !entry.baseRight);
+                }
+                Box best = priorBox;
+                float bestDY = prior.dy;
+                bool bestRight = prior.right;
+                float bestArea = priorInside ? overlap(priorBox, margin) : 1e30f;
+                bool found = false;
+                for (const auto& candidate : candidates) {
+                    const Box box = boxFor(candidate.dy, candidate.right);
+                    if (!inside(box)) continue;
+                    const float area = overlap(box, margin);
+                    if (area <= 0.001f) {
+                        chosen = box;
+                        chosenDY = candidate.dy;
+                        rightSide = candidate.right;
+                        found = true;
+                        break;
+                    }
+                    // Only a clearly better slot wins: a tag that wobbles by
+                    // a few square pixels must not jump between slots.
+                    if (area + overlapGain < bestArea) {
+                        bestArea = area;
+                        best = box;
+                        bestDY = candidate.dy;
+                        bestRight = candidate.right;
+                    }
+                }
+                if (!found) {
+                    // No free slot. Stay on the current place unless another
+                    // slot is clearly less covered: this is the readable
+                    // fallback, and the 500 ms hold stops it running around.
+                    const float priorArea = priorInside ? overlap(priorBox, margin) : 1e30f;
+                    if (bestArea < 1e30f && bestArea + overlapGain < priorArea) {
+                        chosen = best;
+                        chosenDY = bestDY;
+                        rightSide = bestRight;
+                    } else {
+                        chosen = priorBox;
+                        chosenDY = prior.dy;
+                        rightSide = prior.right;
+                    }
+                }
+                if (chosenDY != prior.dy || rightSide != prior.right) prior.changedAt = now;
+            }
+            prior.dy = chosenDY;
+            prior.right = rightSide;
+        }
+        auto placement = app.autoLabelPlacements.find(key);
+        if (placement == app.autoLabelPlacements.end()) {
+            placement = app.autoLabelPlacements.emplace(key, App::AutoLabelPlacement{}).first;
+        }
+        placement->second.drawDX = chosen.left - entry.point.x;
+        placement->second.drawDY = chosen.top - entry.point.y;
         placed.push_back(chosen);
 
         const float connectX = rightSide ? chosen.left : chosen.left + entry.blockW;
@@ -1133,13 +1264,13 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         // aircraft panel (the website's tag is part of the hit target). The
         // block was previously dead space, which is why clicking a tag looked
         // like the panel was broken.
-        app.hit(Rect(entry.point.x - 7, entry.point.y - 7, 14, 14), "ac:" + entry.ac->key);
+        app.hit(Rect(entry.point.x - 7, entry.point.y - 7, 14, 14), "ac:" + key);
         app.hit(Rect(chosen.left - 2, chosen.top - 2, entry.blockW + 4,
-                     entry.lineH * 3.0f + entry.badgeOffset + 4), "ac:" + entry.ac->key);
+                     entry.lineH * 3.0f + entry.badgeOffset + 4), "label:" + key);
         // Middle click on the data block toggles the website's pin star. The
         // rectangle is the same one the left click opens the panel with.
         app.pinHits.push_back({Rect(chosen.left - 2, chosen.top - 2, entry.blockW + 4,
-                                    entry.lineH * 3.0f + entry.badgeOffset + 4), "pin:" + entry.ac->key});
+                                    entry.lineH * 3.0f + entry.badgeOffset + 4), "pin:" + key});
     }
 }
 void drawScopeMarks(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {

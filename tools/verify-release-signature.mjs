@@ -1,7 +1,10 @@
 // =============================================================================
 // ATASOFT ATC24 Radar - release signature gate.
 //
-//   node tools/verify-release-signature.mjs [storage/desktop/8.6.0/manifest.json]
+//   node tools/verify-release-signature.mjs [storage/desktop/<version>/manifest.json]
+//
+// With no argument it checks the newest packaged version, so a release gate
+// never verifies an old folder while the app has moved on.
 //
 // Rebuilds the canonical payload from the packaged manifest, verifies it with
 // the public key pinned in desktop/src/release_key.h, checks every file exists
@@ -17,7 +20,28 @@ import { fileURLToPath } from 'node:url';
 import { manifestPayload } from './manifest-payload.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const manifestPath = process.argv[2] || path.join(root, 'storage', 'desktop', '8.6.0', 'manifest.json');
+function newestManifest() {
+    const dir = path.join(root, 'storage', 'desktop');
+    if (!fs.existsSync(dir)) return null;
+    const versions = fs.readdirSync(dir)
+        .filter((name) => /^\d+(?:\.\d+){2,3}$/.test(name)
+            && fs.existsSync(path.join(dir, name, 'manifest.json')))
+        .map((name) => ({ name, parts: name.split('.').map(Number) }))
+        .sort((a, b) => {
+            const length = Math.max(a.parts.length, b.parts.length);
+            for (let i = 0; i < length; i += 1) {
+                const diff = (a.parts[i] || 0) - (b.parts[i] || 0);
+                if (diff !== 0) return diff;
+            }
+            return 0;
+        });
+    return versions.length
+        ? path.join(dir, versions[versions.length - 1].name, 'manifest.json')
+        : null;
+}
+
+const manifestPath = process.argv[2] || newestManifest()
+    || path.join(root, 'storage', 'desktop', '8.6.0', 'manifest.json');
 
 let checks = 0;
 let failed = 0;

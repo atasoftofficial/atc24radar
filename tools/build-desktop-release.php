@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.7.4';
+$version = $argv[1] ?? '8.7.5';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -88,13 +88,13 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
-        'The aircraft panel shows ALT, HDG, SPD, GS, V/S and WIND directly under the callsign and player header, so the live values are visible as soon as the panel opens.',
-        'Radar tags carry the website airline logo above the callsign in the same fixed 26 x 17 pixel box.',
-        'Airspace exits name the outbound field and published frequency; Tower, Ground and Centre handoffs include their frequencies.',
-        'The PC speaker beeps are replaced by the website chime tones, and one FAA-style male SAPI voice is locked for every announcement.',
-        '8.7.4 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        'Radar data blocks no longer move on their own. A tag with an airline logo was re-placed every frame and crept upward until it snapped back; the app now stores the real vertical step and side, and leaves a clear tag where it is.',
+        'A tag moves only when another tag covers it, and one change holds for 800 ms. Dense pairs no longer flicker between left, right, up and down.',
+        'Press and drag any tag on the radar to move it. It stays inside the scope and keeps its place relative to its own aircraft; the automatic layout never moves it again.',
+        'Settings -> Sizes adds Auto Label Layout and Reset Positions. Automatic layout is on by default and can be turned off.',
+        '8.7.5 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
         'The Windows zip installs from its own signed manifest and files when the live feed is unreachable. Run the bundled installer once to recover an older updater.',
-        'Version 8.7.4.',
+        'Version 8.7.5.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

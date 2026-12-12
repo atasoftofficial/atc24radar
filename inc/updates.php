@@ -24,6 +24,29 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.5',
+            'date' => '12 December 2026',
+            'title' => 'STABLE DATA BLOCKS, DRAGGABLE TAGS AND AUTO LABEL LAYOUT',
+            'summary' => 'v8.7.5 fixes radar data blocks that moved on their own on some aircraft: a tag with an airline logo was re-placed every frame and crept upward until it snapped back. The block now keeps a clear place, moves only when another tag actually covers it, and holds a change for 0.8 seconds. Every tag can be dragged with the mouse and stays where you put it; Settings -> Sizes adds Auto Label Layout and Reset Positions.',
+            'sections' => [
+                ['heading' => 'Readable data blocks', 'items' => [
+                    'The native placement pass now stores the vertical step and the side of the symbol it gave each tag, not a screen box. That was the cause of the creep: a tag with an airline badge was saved 19 pixels too high and moved again on the next frame.',
+                    'A tag that already has a clear place is left there. A new slot is chosen only when another tag covers it, and a tag that changed cannot change again for 800 ms. A tight pair no longer flickers between left, right, up and down.',
+                    'Returning a tag to its own line needs 6 pixels of clear air, so a drifting neighbour at a boundary cannot send it home and back every frame.',
+                ]],
+                ['heading' => 'Move a tag yourself', 'items' => [
+                    'Press and drag any data block on the radar. It follows the pointer, stays inside the scope, and keeps its place relative to its own aircraft after release.',
+                    'A tag you moved is locked: the automatic layout never moves it, and the other tags are placed around it, exactly like the website\'s userOffset rule.',
+                    'Settings -> Sizes adds Auto Label Layout (on by default) and Reset Positions. Turning automatic layout off stops the automatic placement and a hand-placed tag keeps its offset; Reset clears every hand-placed offset.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    '8.7.5 is a full package: the app, updater, installer and uninstaller are rebuilt together.',
+                    'Existing settings, sign-in, account data and saved preferences stay in place after the update.',
+                    'Version 8.7.5.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.4',
             'date' => '12 December 2026',
             'title' => 'LIVE VALUES FIRST, WEB-MATCHED ALERTS AND WEB CHIMES',

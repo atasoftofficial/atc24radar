@@ -41,7 +41,7 @@ check('login drops the old auth stylesheets',
     !login.includes('style-auth.css') && !login.includes('style-gold.css') && !login.includes('style-login.css'));
 
 check('about credits AWDEV', read('about.php').includes('AWDEV'));
-check('version is 8.7.4', read('inc/version.php').includes("'8.7.4'"));
+check('version is 8.7.5', read('inc/version.php').includes("'8.7.5'"));
 
 if (failed) {
     console.error(`\nFAILED ${failed} check(s)`);

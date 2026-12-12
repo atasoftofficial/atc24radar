@@ -1493,6 +1493,10 @@ void App::toggleBackgroundUpdates() {
 
 void App::applySuggestedSettings() {
     labelSize = 12; groundLabelSize = 12; groundLabelsNm = 5;
+    autoLabelLayout = true;
+    userLabelOffsets.clear();
+    autoLabelPlacements.clear();
+    labelDrag = LabelDragState{};
     fplCallsignOnRadar = true; showFixes = true; fixLabels = true; fixTypes = false; fixColorMode = 0;
     fixFontTenths = 104; fixSizePercent = 90; airspaceBounds = true; showGroundChart = true; speedVectors = true;
     vectorMinutes = 1; windArrow = true; trailMode = 2; trailSelectedOnly = true; predictedTrack = false;
@@ -1564,6 +1568,7 @@ void App::saveUiPrefs() {
     number(L"LabelSize", labelSize);
     number(L"GroundLabelSize", groundLabelSize);
     number(L"GroundLabelsNm", groundLabelsNm);
+    toggle(L"AutoLabelLayout", autoLabelLayout);
     number(L"FixColorMode", fixColorMode);
     number(L"FixFontSizeTenths", fixFontTenths);
     number(L"FixSizePercent", fixSizePercent);
@@ -1656,6 +1661,7 @@ void App::loadUiPrefs() {
     number(L"LabelSize", labelSize, 12, 9, 16);
     number(L"GroundLabelSize", groundLabelSize, 12, 9, 16);
     number(L"GroundLabelsNm", groundLabelsNm, 5, 0, 500);
+    toggle(L"AutoLabelLayout", autoLabelLayout, true);
     number(L"SurfaceMap", themeSurfaces[0], theme, 0, 4);
     number(L"SurfacePanel", themeSurfaces[1], theme, 0, 4);
     number(L"SurfaceChat", themeSurfaces[2], theme, 0, 4);
@@ -4063,6 +4069,13 @@ void App::handleAction(const std::string& id) {
             else if (name == "emergency") target = &volumeEmergency;
             if (target) *target = std::clamp(*target + (up ? 5 : -5), 0, 100);
         }
+        else if (key == "autolabel") {
+            autoLabelLayout = !autoLabelLayout;
+            // Start the first automatic pass from a clean memory, so the tag
+            // positions are re-derived for the new mode at once.
+            autoLabelPlacements.clear();
+        }
+        else if (key == "labelreset") resetLabelLayout();
         else if (key == "centre") centreMode = !centreMode;
         else if (key == "centredebug") centreDebug = !centreDebug;
         else if (key == "scopeauto") scopePosition.clear();
@@ -4156,6 +4169,12 @@ void App::handleAction(const std::string& id) {
         signOut();
         toastMessage("Signing out…");
         invalidate();
+        return;
+    }
+    // A data-block click that does not start a drag is the same target as the
+    // symbol, so both routes select the aircraft.
+    if (id.rfind("label:", 0) == 0) {
+        handleAction("ac:" + id.substr(6));
         return;
     }
     if (id == "ac:close") { selected.clear(); boardSelection.reset(); hdgAim = false; focusField = 0; invalidate(); return; }
@@ -4862,6 +4881,59 @@ void App::togglePinnedAt(float x, float y) {
     }
 }
 
+// 8.7.5: data-block dragging. The block is kept as a screen-pixel offset from
+// its own aircraft, so it follows the target while the scope is panned or
+// zoomed, and the automatic layout treats it as locked (the website's
+// dataset.userOffset rule).
+void App::beginLabelDrag(const std::string& key, float x, float y) {
+    if (key.empty()) return;
+    auto placement = autoLabelPlacements.find(key);
+    if (placement == autoLabelPlacements.end()) return;
+    labelDrag.active = true;
+    labelDrag.key = key;
+    labelDrag.startMouseX = x;
+    labelDrag.startMouseY = y;
+    labelDrag.startDX = placement->second.drawDX;
+    labelDrag.startDY = placement->second.drawDY;
+    labelDrag.moved = false;
+}
+
+void App::dragLabelTo(float x, float y) {
+    if (!labelDrag.active) return;
+    // A press that stays within a few pixels is a click, not a drag. Moving the
+    // offset only after the threshold means a shaky click cannot lock the tag
+    // away from its automatic place.
+    // The same 5 px the window uses to tell a click from a scope drag.
+    if (std::abs(x - labelDrag.startMouseX) + std::abs(y - labelDrag.startMouseY) <= 5.0f) return;
+    labelDrag.moved = true;
+    userLabelOffsets[labelDrag.key] = {
+        labelDrag.startDX + (x - labelDrag.startMouseX),
+        labelDrag.startDY + (y - labelDrag.startMouseY),
+    };
+    invalidate();
+}
+
+void App::finishLabelDrag() {
+    if (!labelDrag.active) return;
+    const bool moved = labelDrag.moved;
+    const std::string key = labelDrag.key;
+    labelDrag = LabelDragState{};
+    if (!moved) {
+        // A press that never moved the tag is the website's tag click: open
+        // the aircraft panel, exactly as clicking the symbol does.
+        handleAction("ac:" + key);
+        return;
+    }
+    invalidate();
+}
+
+void App::resetLabelLayout() {
+    userLabelOffsets.clear();
+    autoLabelPlacements.clear();
+    labelDrag = LabelDragState{};
+    invalidate();
+}
+
 void App::regenerateAtis() {
     auto snap = snapshot();
     std::string letter;
@@ -5202,6 +5274,10 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             const float s = app->ui.scale() > 0.0f ? app->ui.scale() : 1.0f;
             app->mouseX = (float)GET_X_LPARAM(lParam) / s;
             app->mouseY = (float)GET_Y_LPARAM(lParam) / s;
+            if (app->labelDrag.active && app->mouseDown) {
+                app->dragLabelTo(app->mouseX, app->mouseY);
+                return 0;
+            }
             if (app->draggingSettingsScroll) {
                 const float maxScroll = std::max(0.0f, app->settingsContentH - app->settingsPanelRect.h + 28.0f);
                 const float t = std::clamp((app->mouseY - app->settingsScrollTrack.y) / std::max(1.0f, app->settingsScrollTrack.h), 0.0f, 1.0f);
@@ -5241,7 +5317,11 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             const float y = (float)GET_Y_LPARAM(lParam) / s;
             bool onAircraft = false;
             for (const auto& hit : app->hits) {
-                if (hit.rect.contains(x, y) && hit.id.rfind("ac:", 0) == 0) { onAircraft = true; break; }
+                if (hit.rect.contains(x, y) &&
+                    (hit.id.rfind("ac:", 0) == 0 || hit.id.rfind("label:", 0) == 0)) {
+                    onAircraft = true;
+                    break;
+                }
             }
             if (!onAircraft && app->radarRect.contains(x, y)) {
                 // Website behaviour: two clicks on the scope close the aircraft
@@ -5300,6 +5380,21 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     return 0;
                 }
             }
+            // A press on a data block starts a tag drag, not a scope pan.
+            // With an overlay open the block underneath is not a target.
+            if (!app->settingsOpen && !app->notepadOpen &&
+                !app->chatPanelRect.contains(app->mouseX, app->mouseY) &&
+                !app->chatToggleRect.contains(app->mouseX, app->mouseY)) {
+                for (auto it = app->hits.rbegin(); it != app->hits.rend(); ++it) {
+                    if (!it->rect.contains(app->mouseX, app->mouseY) || it->id.rfind("label:", 0) != 0) continue;
+                    app->beginLabelDrag(it->id.substr(6), app->mouseX, app->mouseY);
+                    if (app->labelDrag.active) {
+                        SetCapture(hwnd);
+                        app->invalidate();
+                        return 0;
+                    }
+                }
+            }
             bool control = false;
             for (const auto& hit : app->hits) {
                 if (hit.rect.contains(app->mouseX, app->mouseY) &&
@@ -5332,6 +5427,13 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             float x = (float)GET_X_LPARAM(lParam) / s;
             float y = (float)GET_Y_LPARAM(lParam) / s;
             bool moved = std::abs(x - app->downX) + std::abs(y - app->downY) > 5;
+            if (app->labelDrag.active) {
+                app->finishLabelDrag();
+                app->mouseDown = false;
+                ReleaseCapture();
+                app->invalidate();
+                return 0;
+            }
             bool wasGear = app->settingsGearPressed;
             app->settingsGearPressed = false;
             bool wasSplit = app->draggingSplit;
@@ -5396,6 +5498,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             if (app->splitterRect.contains(mx, my)) {
                 SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
                 return TRUE;
+            }
+            for (const auto& hit : app->hits) {
+                if (hit.rect.contains(mx, my) && hit.id.rfind("label:", 0) == 0) {
+                    SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+                    return TRUE;
+                }
             }
             for (const auto& hit : app->hits) {
                 if (hit.rect.contains(mx, my)) {

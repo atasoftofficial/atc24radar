@@ -10,6 +10,7 @@ const pages = read('desktop/src/pages.cpp');
 const radar = read('desktop/src/radar.cpp');
 const theme = read('src/radarTheme.js');
 const release = read('tools/build-desktop-release.php');
+const updates = read('inc/updates.php');
 
 let failed = 0;
 function check(label, ok) {
@@ -44,7 +45,9 @@ check('PAGE mode has a RADAR button', pages.includes('"nav:mode:radar"'));
 check('colour-safe covers every VFR tag', radar.includes('const bool vfr = upper(ac.rules) == "VFR";'));
 check('compact tables reach ATIS', pages.includes('const float atisCardH = compactRows ? 92.0f : 108.0f;'));
 check('theme default note matches the code', theme.includes("DEFAULT_RADAR_MODE = 'transparent'") && theme.includes('Transparent - radar black - by default') && !theme.includes('Gold transparent by default'));
-check('release notes describe the updater recovery', release.includes('The Windows update check now retries'));
+check('release notes describe the updater recovery',
+  updates.includes('retries the same HTTPS request without a proxy')
+  && updates.includes('Windows zip can install from its own signed manifest'));
 
 if (failed) {
   console.error(`\nFAILED ${failed} check(s)`);

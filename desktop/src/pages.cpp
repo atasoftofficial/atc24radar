@@ -2427,6 +2427,10 @@ void App::drawSettingsOverlay() {
     numberRow(L"Label Font Size (Radar)", std::to_wstring(labelSize * 10), "settings:label-", "settings:label+");
     numberRow(L"Label Font Size (Ground)", std::to_wstring(groundLabelSize * 10), "settings:ground-", "settings:ground+");
     numberRow(L"Ground Labels Within (NM)", std::to_wstring(groundLabelsNm), "settings:groundnm-", "settings:groundnm+");
+    toggleRow(L"Auto Label Layout", autoLabelLayout, "settings:autolabel");
+    note("Keeps tags apart automatically, like the website. Off: automatic placement stops.");
+    linkRow(L"Dragged Tags", L"Reset positions", "settings:labelreset");
+    note("Drag a tag on the radar to move it. The app keeps it there, and Reset puts every tag back.");
 
     section(L"WAYPOINTS / FIXES");
     note("Navigation fixes, their colours and optional type tags.");

@@ -140,6 +140,27 @@ struct App {
     int labelSize = 12;
     int groundLabelSize = 12;
     int groundLabelsNm = 5;
+    // 8.7.5: keep tags apart automatically (the website's labelDeconflict.js).
+    // A tag the controller drags is stored below and is never moved by this.
+    bool autoLabelLayout = true;
+    struct UserLabelOffset { float dx = 0.0f, dy = 0.0f; };
+    struct AutoLabelPlacement {
+        float dy = 0.0f;
+        bool right = true;
+        DWORD changedAt = 0;
+        bool seen = false;
+        float drawDX = 0.0f, drawDY = 0.0f;
+    };
+    struct LabelDragState {
+        bool active = false;
+        std::string key;
+        float startMouseX = 0.0f, startMouseY = 0.0f;
+        float startDX = 0.0f, startDY = 0.0f;
+        bool moved = false;
+    };
+    LabelDragState labelDrag;
+    std::unordered_map<std::string, UserLabelOffset> userLabelOffsets;
+    std::unordered_map<std::string, AutoLabelPlacement> autoLabelPlacements;
     bool fplCallsignOnRadar = true;
     bool showFixes = true;
     int fixColorMode = 0; // 0 by type, 1 classic white, 2 high contrast
@@ -583,6 +604,12 @@ struct App {
     void drawReplayOverlay(Rect rect);
     void drawAircraftPanel(Rect rect, const Aircraft& ac);
     void togglePinnedAt(float x, float y);
+    // 8.7.5 data-block dragging: a tag the controller moved is kept in screen
+    // pixels from its own symbol and is never moved by the automatic layout.
+    void beginLabelDrag(const std::string& key, float x, float y);
+    void dragLabelTo(float x, float y);
+    void finishLabelDrag();
+    void resetLabelLayout();
     std::vector<std::string> panelPhrases(const Aircraft& ac);
     void copyPanelPhrase(int index);
     void savePanelOps();

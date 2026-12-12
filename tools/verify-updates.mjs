@@ -47,6 +47,7 @@ $after = atasoft_update_needs_ack($user);
 echo json_encode([
     'version' => atasoft_version(),
     'latest' => $latest,
+    'releases' => atasoft_update_releases(),
     'key' => atasoft_latest_update_key(),
     'before' => $before,
     'marked' => $marked,
@@ -78,7 +79,13 @@ if (result) {
     check('an unread release needs acknowledgement', result.before === true);
     check('opening the notes marks it read', result.marked === true && result.read === true);
     check('a read release no longer redirects', result.after === false);
-    const notes = JSON.stringify(result.latest);
+    // The historical checks below belong to the 8.2.0 entry (the release that
+    // introduced the gold modes, split view and browser verification), not to
+    // whatever release is newest today. Checking the latest against them made
+    // the gate red for every later release, even when the notes were complete.
+    const releases = Array.isArray(result.releases) ? result.releases : [];
+    const legacy = releases.find((release) => release.version === '8.2.0');
+    const notes = JSON.stringify(legacy || {});
     check('the notes are in English', notes.includes('release') && notes.includes('radar') &&
         notes.includes('theme'));
     check('the notes cover the gold and gold-transparent modes', notes.includes('Gold transparent') &&
@@ -89,7 +96,7 @@ if (result) {
         notes.includes('COPY LINK') && notes.includes('Chrome'));
     check('the notes cover native data parity', notes.includes('airspeed') && notes.includes('wind') &&
         notes.includes('filed level'));
-    check('the notes name the build', notes.includes('v' + result.version));
+    check('the notes name the build', JSON.stringify(result.latest || {}).includes('v' + result.version));
 }
 
 const updatePhp = fs.readFileSync(path.join(root, 'update.php'), 'utf8');
@@ -105,7 +112,7 @@ check('the update page has the return-to-radar button',
 check('the update page shows previous releases', updatePhp.includes('Previous release notes'));
 check('the radar includes the update guard', indexPhp.includes('inc/update-guard.php'));
 check('the guard redirects to the clean /update URL',
-    guardPhp.includes("atasoft_auth_redirect('/update')"));
+    guardPhp.includes("atasoft_auth_redirect('/update?next='"));
 check('Apache maps /update to update.php', /\^update\/\?\$\s+update\.php/.test(htaccess));
 check('the dev router maps /update to update.php', /\$map\s*=|['"]update['"]\s*=>\s*['"]update\.php['"]/.test(router));
 
