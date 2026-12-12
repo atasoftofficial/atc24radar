@@ -91,6 +91,13 @@ struct AirportPoint {
     const char* name;
     float x;
     float y;
+    // Published VHF frequencies from src/data/AirportInfo.js, in MHz. A
+    // negative value means the field publishes no such position. The exit and
+    // surface cards name these exactly like the website does.
+    float twr = -1.0f;
+    float gnd = -1.0f;
+    float app = -1.0f;
+    float ctr = -1.0f;
 };
 
 const AirportPoint* airportTable(size_t& count);

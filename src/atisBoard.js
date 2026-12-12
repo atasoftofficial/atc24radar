@@ -23,7 +23,7 @@
 
 import { parsePublishedAtis } from './atisPanel.js?v=3';
 import { SAMPLE_ATIS_TEXT } from './arrivalBriefing.js?v=8';
-import { announceAtisChange, speakAtisSample } from './voice.js?v=12';
+import { announceAtisChange, speakAtisSample } from './voice.js?v=13';
 
 const apiBase = (typeof window !== 'undefined' && window.ATASOFT_API_HOST && window.ATASOFT_API_HOST.trim())
     ? `${window.location.protocol}//${window.ATASOFT_API_HOST.trim()}`

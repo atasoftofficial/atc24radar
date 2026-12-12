@@ -41,22 +41,22 @@ while the Windows client moves to the new one.
 
    ```bash
    ATC24_RELEASE_KEY=/path/to/release-ed25519.pem \
-     php tools/build-desktop-release.php 8.7.3.3
+     php tools/build-desktop-release.php 8.7.4
    ```
 
    The key can live outside the repository; only the public key in
    `desktop/src/release_key.h` ships. The script now verifies the signature
    before it exits, so a wrong key cannot be uploaded.
-3. Upload the whole `storage/desktop/8.7.3.3/` folder to the web host. Keep
+3. Upload the whole `storage/desktop/8.7.4/` folder to the web host. Keep
    the permissions so PHP can read it.
 4. Check the live feed:
 
    ```bash
    curl -s 'https://atc24radar.atasoft.xyz/api/v24/update.php?version=8.7.2' \
-     | grep -o '"version":"8.7.3.3"'
+     | grep -o '"version":"8.7.4"'
    ```
 
-   An installed 8.7.2 client then offers 8.7.3.3 within 30 seconds. If the
+   An installed 8.7.3.3 client then offers 8.7.4 within 30 seconds. If the
    feed still names the old version, the folder is not on the host or its
    `manifest.json` is unreadable.
 

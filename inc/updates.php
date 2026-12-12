@@ -24,6 +24,34 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.4',
+            'date' => '12 December 2026',
+            'title' => 'LIVE VALUES FIRST, WEB-MATCHED ALERTS AND WEB CHIMES',
+            'summary' => 'v8.7.4 moves the aircraft panel\'s ALT / HDG / SPD / GS / V/S / WIND block directly under the callsign and player header, so it is visible the moment the panel opens. Aircraft tags now carry the website\'s airline logo above the callsign. Airspace exits name the field and published contact frequency, surface and approach handoffs name Tower, Ground or Centre with its frequency, and the Windows app uses the website\'s own chime tones and one locked FAA-style robotic voice.',
+            'sections' => [
+                ['heading' => 'Aircraft panel and tags', 'items' => [
+                    'The live ALT, HDG, SPD, GS, V/S and WIND grid sits immediately below the callsign, airline and player line, before the photo and flight-plan cards. No scrolling is needed to see the values after a click.',
+                    'The radar data block reserves 26 x 17 pixels above the callsign for the airline logo, at the same fixed screen size and 2 px gap as the website, and takes part in label deconfliction so it cannot overlap another block.',
+                    'Airport names and published VHF frequencies are the same table the website uses, so a frequency printed by the app is the one the chart publishes.',
+                ]],
+                ['heading' => 'Notifications match the website', 'items' => [
+                    'An airspace exit now groups the callsigns by the contact they are leaving for and prints it, for example "contact Perth Control 135.250". The field just left and fields of the same station group are never named as a handoff.',
+                    'The holding-point, vacated-runway and departure handoffs name Tower, Ground or Centre with its published frequency, and the approach cards use the website\'s ILS cone, established, last-approach and touchdown wording.',
+                    'Entering, exiting and emergency aircraft are still grouped into one card and one readback per polling cycle, so a wave of arrivals does not stack duplicate cards.',
+                ]],
+                ['heading' => 'Sound', 'items' => [
+                    'The PC speaker Beep calls are replaced by the website\'s CHIME_SPECS: the same two- or three-note sequences, frequencies, note lengths, gaps, sine / triangle / square waveforms and envelopes, rendered as 44.1 kHz audio.',
+                    'One desktop SAPI voice is selected once and kept for the life of the process. Cloud, Online, Natural and Neural voices and known female voices are excluded, so every announcement keeps the flat FAA-style male delivery.',
+                    'The website voice picker now excludes Natural, Online, Neural and Google voices as well, so a notification cannot switch from David to an AI voice between sentences.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    '8.7.4 is a full package: the app, updater, installer and uninstaller are rebuilt together.',
+                    'Existing settings, sign-in and account data stay in place after the update.',
+                    'Version 8.7.4.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.3.3',
             'date' => '12 December 2026',
             'title' => 'WINDOWS UPDATE CHECK RECOVERY',

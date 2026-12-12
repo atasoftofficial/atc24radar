@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 //
 // The TUTORIALS page is data, not an image: six lessons, three steps each, a
 // saved completion mask and four actions. This tool checks the source contract
-// and, when the build and the 8.7.3.3 payload exist, proves the shipped EXE
+// and, when the build and the 8.7.4 payload exist, proves the shipped EXE
 // carries the same lessons and is the exact file the signed manifest names.
 // =============================================================================
 
@@ -98,17 +98,17 @@ if (fs.existsSync(exe)) {
     check('the built EXE carries the TUTORIALS tab', binary.includes(Buffer.from('TUTORIALS')));
 }
 
-const manifestPath = path.join(root, 'storage', 'desktop', '8.7.3.3', 'manifest.json');
+const manifestPath = path.join(root, 'storage', 'desktop', '8.7.4', 'manifest.json');
 if (fs.existsSync(manifestPath) && fs.existsSync(exe)) {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     const entry = (manifest.files || []).find((file) => file.path === 'ATC24Radar.exe');
     const sha = crypto.createHash('sha256').update(fs.readFileSync(exe)).digest('hex');
-    check('the signed 8.7.3.3 manifest names this exact EXE',
+    check('the signed 8.7.4 manifest names this exact EXE',
         Boolean(entry) && entry.sha256 === sha && entry.size === fs.statSync(exe).size,
         entry ? `manifest ${entry.sha256.slice(0, 12)} / exe ${sha.slice(0, 12)}` : 'no entry');
 } else {
-    check('the signed 8.7.3.3 manifest names this exact EXE', false,
-        'storage/desktop/8.7.3.3/manifest.json or desktop/build/ATC24Radar.exe is missing');
+    check('the signed 8.7.4 manifest names this exact EXE', false,
+        'storage/desktop/8.7.4/manifest.json or desktop/build/ATC24Radar.exe is missing');
 }
 
 console.log(`\n  ${checks} checks, ${failed} failed`);

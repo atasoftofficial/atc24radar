@@ -169,25 +169,42 @@ function availableVoices() {
 let selectedVoice = null;
 let voiceListBound = false;
 
-/** Picks the most machine-like English male voice the platform offers. */
+/**
+ * Picks the most machine-like English male voice the platform offers.
+ *
+ * Cloud "Natural"/"Online" voices are never eligible. They are the ones that
+ * made the same notification sound like David one minute and a neural AI voice
+ * the next; the scope must always use the flat, desktop FAA-style delivery.
+ */
 function pickVoice(voices) {
-    const us = voices.filter(voice => /^en[-_]US$/i.test(String(voice.lang || '')));
-    const english = voices.filter(voice => /^en([-_]|$)/i.test(String(voice.lang || '')));
-    const pool = us.length ? us : (english.length ? english : voices);
-    // US male voices first; Microsoft David is the usual Windows en-US voice
-    // and is the closest to the flat, synthesized FAA ATIS delivery.
+    const all = Array.isArray(voices) ? voices : [];
+    const robotic = all.filter(voice => {
+        const name = String(voice.name || '');
+        return !/natural|online|neural|google|premium|enhanced/i.test(name);
+    });
+    // If the platform offers only Natural/Google voices, use none. Falling
+    // back to the full list is exactly how an AI voice got selected before.
+    if (!robotic.length) return null;
+    const us = robotic.filter(voice => /^en[-_]US$/i.test(String(voice.lang || '')));
+    const english = robotic.filter(voice => /^en([-_]|$)/i.test(String(voice.lang || '')));
+    const pool = us.length ? us : (english.length ? english : robotic);
+    // US male desktop voices first; Microsoft David is the usual Windows en-US
+    // voice and is the closest to the flat, synthesized FAA ATIS delivery.
     const preferredNames = [
         'Microsoft David', 'Microsoft Guy', 'Microsoft Mark',
-        'Microsoft Christopher', 'Microsoft Eric', 'Google US English',
-        'Alex', 'Fred', 'Daniel',
+        'Microsoft Christopher', 'Microsoft Eric', 'Microsoft Steffan',
+        'Microsoft Ryan', 'Microsoft George',
     ];
     for (const wanted of preferredNames) {
         const found = pool.find(voice => String(voice.name || '').toLowerCase().includes(wanted.toLowerCase()));
         if (found) return found;
     }
-    const byLang = pool.find(voice => /^en[-_]US$/i.test(String(voice.lang || '')))
-        || pool.find(voice => /^en/i.test(String(voice.lang || '')));
-    return byLang || pool[0] || null;
+    const female = /zira|hazel|aria|jenny|sonia|libby|michelle|eva|susan|linda|heera|samantha|victoria|karen|moira|tessa|fiona/i;
+    const byLang = pool.find(voice => /^en[-_]US$/i.test(String(voice.lang || ''))
+        && !female.test(String(voice.name || '')))
+        || pool.find(voice => /^en/i.test(String(voice.lang || ''))
+            && !female.test(String(voice.name || '')));
+    return byLang || null;
 }
 
 /**
@@ -324,7 +341,11 @@ export function speak(text, options = {}) {
         pendingTimers.add(timer);
         return true;
     }
-    preferredVoice();
+    const selected = preferredVoice();
+    // No robotic desktop voice means no announcement. The browser default can
+    // be a Natural/Google/AI voice, and the user asked for one FAA-style male
+    // delivery, never a different model between sentences.
+    if (!selected) return false;
 
     const key = options.key ? String(options.key) : '';
     const now = Date.now();
@@ -345,10 +366,7 @@ export function speak(text, options = {}) {
     }
 
     const utterance = new window.SpeechSynthesisUtterance(sentence);
-    const voice = preferredVoice();
-    if (voice) {
-        utterance.voice = voice;
-    }
+    utterance.voice = selected;
     // The requested ATIS accent is US English for every announcement, even when
     // the only installed voice is a fallback.
     try { utterance.lang = 'en-US'; } catch (_) {}

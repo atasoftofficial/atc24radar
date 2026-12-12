@@ -9,12 +9,14 @@
 
 #include <dwmapi.h>
 #include <windowsx.h>
+#include <mmsystem.h>
 #include <sapi.h>
 
 #include "spoken_text.h"
 
 #include <cmath>
 #include <condition_variable>
+#include <cstring>
 #include <ctime>
 #include <mutex>
 #include <random>
@@ -23,6 +25,7 @@
 #include <vector>
 
 #pragma comment(lib, "dwmapi.lib")
+#pragma comment(lib, "winmm.lib")
 
 namespace atc {
 
@@ -74,12 +77,46 @@ ISpObjectToken* pickRobotVoice() {
                 }
                 const bool english = wcsstr(description, L"English") != nullptr ||
                                      wcsstr(description, L"en-US") != nullptr;
-                if (!selected && english) {
+                // NEVER let Windows' cloud/natural voices in. They are the
+                // "AI" delivery the website sometimes switched to: one
+                // sentence in David, the next in Aria Online (Natural). The
+                // native voice must stay one flat, desktop SAPI male voice.
+                const bool natural = wcsstr(description, L"Natural") != nullptr ||
+                                     wcsstr(description, L"Online") != nullptr ||
+                                     wcsstr(description, L"Neural") != nullptr;
+                const bool female = wcsstr(description, L"Zira") != nullptr ||
+                                    wcsstr(description, L"Hazel") != nullptr ||
+                                    wcsstr(description, L"Aria") != nullptr ||
+                                    wcsstr(description, L"Jenny") != nullptr ||
+                                    wcsstr(description, L"Sonia") != nullptr ||
+                                    wcsstr(description, L"Libby") != nullptr ||
+                                    wcsstr(description, L"Michelle") != nullptr ||
+                                    wcsstr(description, L"Eva") != nullptr ||
+                                    wcsstr(description, L"Susan") != nullptr ||
+                                    wcsstr(description, L"Linda") != nullptr ||
+                                    wcsstr(description, L"Heera") != nullptr;
+                LPWSTR gender = nullptr;
+                const bool male = SUCCEEDED(token->GetStringValue(L"Gender", &gender)) &&
+                                  gender && wcsstr(gender, L"Male");
+                if (gender) CoTaskMemFree(gender);
+                if (!english || natural || female) {
+                    CoTaskMemFree(description);
+                    token->Release();
+                    continue;
+                }
+                if (!selected) {
                     for (const wchar_t* name : preferred) {
                         if (wcsstr(description, name)) { selected = token; break; }
                     }
                 }
-                if (!fallback && english) fallback = token;
+                // Hold an OWN reference for the fallback. Storing the raw
+                // pointer and releasing the token below left `fallback`
+                // dangling, which could hand SAPI a freed token or release it
+                // twice on the first non-preferred voice.
+                if (!fallback && selected != token && male) {
+                    fallback = token;
+                    fallback->AddRef();
+                }
                 CoTaskMemFree(description);
                 if (selected == token) break;
                 token->Release();
@@ -305,6 +342,216 @@ std::string fieldForCentre(const std::string& code, const std::string& currentSt
         if (best.empty() || field < best) best = field;
     }
     return best;
+}
+
+// ---------------------------------------------------------------------------
+// Published contacts, ported from src/main.js (stationGroupFor,
+// frequencyFor, fieldLabelFor, contactForField, outboundContactsFor).
+// The exit and surface cards used to say only "left the airspace" or "contact
+// Tower"; the website names the field, the position and the VHF frequency.
+// ---------------------------------------------------------------------------
+std::string stationGroupFor(const std::string& code) {
+    static const std::pair<const char*, const char*> groups[] = {
+        {"IMLR", "IRFD"}, {"IGAR", "IRFD"}, {"IBLT", "IRFD"}, {"ITRC", "IRFD"},
+        {"IPAP", "ILAR"}, {"IIAB", "ILAR"}, {"IHEN", "ILAR"},
+        {"IJAF", "IZOL"}, {"ISCM", "IZOL"},
+        {"IDCS", "ITKO"},
+        {"ILKL", "IPPH"},
+        {"ISKP", "UNICOM"},
+    };
+    const std::string field = upper(code);
+    for (const auto& group : groups) if (field == group.first) return group.second;
+    return field;
+}
+
+std::string frequencyText(float value) {
+    if (value <= 0.0f) return {};
+    char buffer[16];
+    std::snprintf(buffer, sizeof buffer, "%.3f", value);
+    return buffer;
+}
+
+std::string fieldLabel(const std::string& code) {
+    if (const AirportPoint* field = findAirport(upper(code))) {
+        if (field->name && *field->name) return field->name;
+    }
+    return upper(code);
+}
+
+// "Perth Control 135.250", or the field name when nothing is published. The
+// frequency belongs to the STATION that works the field, the same lookup the
+// website uses (ILKL -> IPPH Control, not Lukla Tower).
+std::string contactForField(const std::string& icao) {
+    const std::string code = upper(icao);
+    if (code.empty()) return {};
+    const std::string station = stationGroupFor(code);
+    if (const AirportPoint* hub = findAirport(station)) {
+        const std::string ctr = frequencyText(hub->ctr);
+        if (!ctr.empty()) return fieldLabel(station) + " Control " + ctr;
+        const std::string app = frequencyText(hub->app);
+        if (!app.empty()) return fieldLabel(station) + " Approach " + app;
+    }
+    if (const AirportPoint* field = findAirport(code)) {
+        const std::string twr = frequencyText(field->twr);
+        if (!twr.empty()) return fieldLabel(code) + " Tower " + twr;
+    }
+    return fieldLabel(code);
+}
+
+// "Tower 118.100" / "Ground 120.400" / "Centre 124.850" for the surface and
+// approach cards. An unpublished frequency leaves the position word alone.
+std::string positionContact(const std::string& icao, const std::string& role) {
+    const std::string code = upper(icao);
+    const AirportPoint* field = findAirport(code);
+    std::string frequency;
+    std::string word = role == "GND" ? "Ground" : role == "CTR" ? "Centre" : "Tower";
+    if (role == "CTR") {
+        if (const AirportPoint* hub = findAirport(stationGroupFor(code))) frequency = frequencyText(hub->ctr);
+    } else if (field) {
+        frequency = frequencyText(role == "GND" ? field->gnd : field->twr);
+    }
+    return frequency.empty() ? word : word + " " + frequency;
+}
+
+// The same ray-cast sector src/airspace.js builds, so an exit can test the
+// DRAWN boundary of every neighbouring field, not just a radius. Cached per
+// field and cap: the build runs once, on the first exit that needs that field.
+using AirspacePolygon = std::vector<std::pair<float, float>>;
+const AirspacePolygon& airspacePolygonFor(const AirportPoint& field, int capNm) {
+    static std::map<std::string, AirspacePolygon> zones;
+    const std::string key = std::string(field.code) + "#" + std::to_string(capNm);
+    auto found = zones.find(key);
+    if (found != zones.end()) return found->second;
+    const float cap = std::max(5, capNm) * 33.0714286f;
+    const float search = cap * 4.0f;
+    const int rays = 120;
+    std::vector<float> reach((size_t)rays, -1.0f);
+    int bounded = 0;
+    for (int r = 0; r < rays; ++r) {
+        const float angle = (float)r * 3.14159265f / 180.0f * 3.0f;
+        const float dx = std::sin(angle), dy = -std::cos(angle);
+        float nearest = search;
+        for (int b = 0; b < mapdata::BOUNDARY_COUNT; ++b) {
+            const auto& shape = mapdata::BOUNDARIES[b];
+            for (int i = 1; i < shape.count; ++i) {
+                const float ax = shape.points[i - 1].x;
+                const float ay = shape.points[i - 1].y;
+                const float sx = shape.points[i].x - ax;
+                const float sy = shape.points[i].y - ay;
+                const float den = dx * sy - dy * sx;
+                if (std::fabs(den) < 1e-7f) continue;
+                const float qx = ax - field.x;
+                const float qy = ay - field.y;
+                const float t = (qx * sy - qy * sx) / den;
+                const float u = (qx * dy - qy * dx) / den;
+                if (t > 0.5f && t < nearest && u >= 0.0f && u <= 1.0f) nearest = t;
+            }
+        }
+        if (nearest < search - 1e-3f) { reach[(size_t)r] = nearest; ++bounded; }
+    }
+    const bool chartDerived = bounded >= std::max(3, (int)std::ceil(rays * 0.25f));
+    if (!chartDerived) {
+        for (int r = 0; r < rays; ++r) reach[(size_t)r] = cap;
+    } else {
+        for (int r = 0; r < rays; ++r) {
+            if (reach[(size_t)r] >= 0.0f) continue;
+            int back = 0, ahead = 0;
+            while (back < rays && reach[(size_t)((r - back + rays) % rays)] < 0.0f) ++back;
+            while (ahead < rays && reach[(size_t)((r + ahead) % rays)] < 0.0f) ++ahead;
+            const float prev = reach[(size_t)((r - back + rays) % rays)];
+            const float next = reach[(size_t)((r + ahead) % rays)];
+            reach[(size_t)r] = (back < rays && ahead < rays)
+                ? prev + (next - prev) * ((float)back / (float)(back + ahead))
+                : cap;
+        }
+    }
+    AirspacePolygon polygon;
+    polygon.reserve((size_t)rays);
+    for (int r = 0; r < rays; ++r) {
+        const float angle = (float)r * 3.14159265f / 180.0f * 3.0f;
+        const float dx = std::sin(angle), dy = -std::cos(angle);
+        polygon.push_back({field.x + dx * reach[(size_t)r], field.y + dy * reach[(size_t)r]});
+    }
+    return zones.emplace(key, std::move(polygon)).first->second;
+}
+
+bool airspaceContains(const AirspacePolygon& polygon, double x, double y) {
+    bool inside = false;
+    for (size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+        const double xi = polygon[i].first, yi = polygon[i].second;
+        const double xj = polygon[j].first, yj = polygon[j].second;
+        if (((yi > y) != (yj > y)) &&
+            (x < (xj - xi) * (y - yi) / ((yj - yi) == 0.0 ? 1e-6 : (yj - yi)) + xi)) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
+float airspaceEdgeDistance(const AirspacePolygon& polygon, double x, double y) {
+    float best = 1e18f;
+    for (size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+        const double ax = polygon[j].first, ay = polygon[j].second;
+        const double bx = polygon[i].first, by = polygon[i].second;
+        const double dx = bx - ax, dy = by - ay;
+        const double length2 = dx * dx + dy * dy;
+        const double t = length2 > 0.0
+            ? std::clamp(((x - ax) * dx + (y - ay) * dy) / length2, 0.0, 1.0)
+            : 0.0;
+        const double px = ax + dx * t, py = ay + dy * t;
+        best = std::min(best, (float)std::hypot(x - px, y - py));
+    }
+    return best;
+}
+
+// The field whose airspace an aircraft is flying into, using the website's own
+// rules: never the field just left, never another field of the same station
+// group, a field whose DRAWN sector contains the aircraft wins (closest
+// boundary first), otherwise the nearest field ahead and within range.
+std::string outboundContactFor(const Aircraft& ac, const std::string& ownField, float limitNm) {
+    const std::string own = upper(ownField);
+    const std::string ownGroup = stationGroupFor(own);
+    struct Candidate {
+        const AirportPoint* field = nullptr;
+        double distance = 0;
+        bool inside = false;
+        float edge = 1e18f;
+    };
+    std::vector<Candidate> candidates;
+    size_t count = 0;
+    const AirportPoint* fields = airportTable(count);
+    for (size_t i = 0; i < count; ++i) {
+        const AirportPoint& field = fields[i];
+        const std::string code = upper(field.code);
+        if (code.empty() || code == own || stationGroupFor(code) == ownGroup) continue;
+        if (!findAirport(stationGroupFor(code))) continue;
+        const double dx = field.x - ac.x;
+        const double dy = field.y - ac.y;
+        const double distance = std::sqrt(dx * dx + dy * dy) / 33.0714286;
+        if (distance > limitNm) continue;
+        int bearing = (int)std::lround(std::atan2(dx, -dy) * 180.0 / 3.14159265358979323846);
+        bearing = (bearing + 360) % 360;
+        const int off = std::abs(((bearing - ac.heading + 540) % 360) - 180);
+        if (off > 100) continue;
+        Candidate candidate{&field, distance, false, 1e18f};
+        const AirspacePolygon& polygon = airspacePolygonFor(field, (int)std::lround(limitNm));
+        if (polygon.size() >= 3) {
+            candidate.inside = airspaceContains(polygon, ac.x, ac.y);
+            if (candidate.inside) candidate.edge = airspaceEdgeDistance(polygon, ac.x, ac.y);
+        }
+        candidates.push_back(candidate);
+    }
+    const Candidate* best = nullptr;
+    for (const auto& candidate : candidates) {
+        if (!candidate.inside) continue;
+        if (!best || candidate.edge < best->edge) best = &candidate;
+    }
+    if (!best) {
+        for (const auto& candidate : candidates) {
+            if (!best || candidate.distance < best->distance) best = &candidate;
+        }
+    }
+    return best ? contactForField(best->field->code) : std::string();
 }
 
 // Port of src/approachAtis.js. The browser reads the published ARR/DEP runway
@@ -1873,6 +2120,9 @@ void App::speak(const std::string& text, int volume, bool force) {
     g_voiceCv.notify_one();
 }
 
+void playScopeTone(const std::vector<double>& frequencies, double noteSeconds,
+                   double gapSeconds, double gain, int waveform);
+
 void App::scanChatNotifications(const Snapshot& snap) {
     if (!snap.signedIn) {
         chatPrimedGlobal = chatPrimedLocal = false;
@@ -1888,8 +2138,10 @@ void App::scanChatNotifications(const Snapshot& snap) {
                                 (message.name.empty() ? std::string() : " " + message.name);
         pushToast(scope == "local" ? "LOCAL CHAT" : "GLOBAL CHAT", who + ": " + message.body, 0);
         if (!chatMuted && !soundMuted) {
-            if (scope == "local") { Beep(784, 90); Beep(988, 110); }
-            else { Beep(880, 90); Beep(1175, 110); }
+            // The chat's own two-note bell, rendered with the same oscillator
+            // path as the scope chimes instead of the PC buzzer.
+            if (scope == "local") playScopeTone({784.0, 988.0}, 0.11, 0.02, 0.14, 0);
+            else playScopeTone({880.0, 1175.0}, 0.11, 0.02, 0.14, 0);
         }
     };
 
@@ -1923,26 +2175,100 @@ void App::scanChatNotifications(const Snapshot& snap) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Web Audio chimes, rendered as PCM and played by winmm.
+//
+// The old Beep() calls used the motherboard buzzer: on most machines they are
+// a harsh click, on some they are silent, and they cannot carry the website's
+// waveform or envelope. This renders the exact CHIME_SPECS from
+// src/scopeAlerts.js - same frequencies, note lengths, gaps, waveform (sine /
+// triangle / square) and gain - into a short 44.1 kHz mono WAV and plays it.
+// The exponential attack/decay is the web envelope, so a scope chime sounds
+// like the browser instead of a PC speaker beep.
+// ---------------------------------------------------------------------------
+void playScopeTone(const std::vector<double>& frequencies, double noteSeconds,
+                   double gapSeconds, double gain, int waveform) {
+    constexpr int sampleRate = 44100;
+    constexpr double twoPi = 6.28318530717958647692;
+    const double note = std::max(0.02, noteSeconds);
+    const double gap = std::max(0.0, gapSeconds);
+    const size_t noteSamples = (size_t)std::lround(note * sampleRate);
+    const size_t gapSamples = (size_t)std::lround(gap * sampleRate);
+    const size_t total = std::max<size_t>(1, (noteSamples + gapSamples) * frequencies.size());
+    std::vector<short> pcm(total, 0);
+    size_t cursor = 0;
+    for (double frequency : frequencies) {
+        for (size_t i = 0; i < noteSamples; ++i) {
+            const double t = (double)i / sampleRate;
+            const double phase = twoPi * frequency * t;
+            double sample = std::sin(phase);
+            if (waveform == 1) sample = (2.0 / 3.14159265358979323846) * std::asin(sample);
+            else if (waveform == 2) sample = sample >= 0.0 ? 1.0 : -1.0;
+            // Exponential ramp to 1/10000, plus a 20 ms attack: the web
+            // envelope, and a square-edged start would click.
+            double envelope = gain * std::pow(0.0001 / std::max(0.0002, gain), t / note);
+            if (t < 0.02) envelope *= t / 0.02;
+            if (cursor < pcm.size()) pcm[cursor++] = (short)std::clamp(sample * envelope * 32767.0, -32767.0, 32767.0);
+        }
+        cursor += gapSamples;
+    }
+
+    const size_t dataBytes = pcm.size() * sizeof(short);
+    std::vector<unsigned char> wav(44 + dataBytes, 0);
+    auto put32 = [&](size_t at, std::uint32_t value) {
+        wav[at] = (unsigned char)(value & 0xFF);
+        wav[at + 1] = (unsigned char)((value >> 8) & 0xFF);
+        wav[at + 2] = (unsigned char)((value >> 16) & 0xFF);
+        wav[at + 3] = (unsigned char)((value >> 24) & 0xFF);
+    };
+    auto put16 = [&](size_t at, std::uint16_t value) {
+        wav[at] = (unsigned char)(value & 0xFF);
+        wav[at + 1] = (unsigned char)((value >> 8) & 0xFF);
+    };
+    std::memcpy(wav.data(), "RIFF", 4);
+    put32(4, (std::uint32_t)(36 + dataBytes));
+    std::memcpy(wav.data() + 8, "WAVEfmt ", 8);
+    put32(16, 16);
+    put16(20, 1);
+    put16(22, 1);
+    put32(24, sampleRate);
+    put32(28, sampleRate * 2);
+    put16(32, 2);
+    put16(34, 16);
+    std::memcpy(wav.data() + 36, "data", 4);
+    put32(40, (std::uint32_t)dataBytes);
+    std::memcpy(wav.data() + 44, pcm.data(), dataBytes);
+
+    static std::mutex audioMutex;
+    std::thread([wav = std::move(wav)]() mutable {
+        std::lock_guard<std::mutex> lock(audioMutex);
+        PlaySoundW(reinterpret_cast<LPCWSTR>(wav.data()), nullptr,
+                   SND_MEMORY | SND_SYNC | SND_NODEFAULT);
+    }).detach();
+}
+
 void App::alertTone(int kind) {
     if (soundMuted) return;
     DWORD now = GetTickCount();
     if (now - lastAlertSound < 900) return;
     lastAlertSound = now;
-    std::thread([kind] {
-        if (kind == 3) {
-            Beep(988, 90); Beep(1319, 130);
-        } else if (kind == 1) {
-            Beep(740, 90); Beep(988, 110);
-        } else if (kind == 2) {
-            Beep(988, 90); Beep(740, 110);
-        } else if (kind == 4) {
-            // Emergency: the website's urgent klaxon, distinct from every
-            // ordinary chime.
-            Beep(1245, 120); Beep(660, 120); Beep(1245, 120); Beep(660, 120);
-        } else {
-            Beep(880, 80); Beep(1180, 110);
-        }
-    }).detach();
+    // src/scopeAlerts.js CHIME_SPECS. 0 claim, 1 enter, 2 exit, 3 atis,
+    // 4 emergency, 5 cone, 6 approach, 7 handoff, 8 landed, 9 lost,
+    // 10 traffic nudge, 11 flight plan filed.
+    switch (kind) {
+        case 3: playScopeTone({880.0, 1174.7}, 0.17, 0.0, 0.14, 0); break;
+        case 1: playScopeTone({587.3, 880.0}, 0.13, 0.0, 0.17, 1); break;
+        case 2: playScopeTone({880.0, 587.3}, 0.13, 0.0, 0.17, 1); break;
+        case 4: playScopeTone({1046.5, 784.0, 1046.5, 784.0, 1046.5, 784.0}, 0.075, 0.0, 0.13, 2); break;
+        case 5: playScopeTone({523.25, 698.46}, 0.10, 0.02, 0.13, 1); break;
+        case 6: playScopeTone({880.0, 880.0}, 0.09, 0.10, 0.12, 0); break;
+        case 7: playScopeTone({1046.5, 880.0}, 0.19, 0.02, 0.14, 0); break;
+        case 8: playScopeTone({440.0, 392.0}, 0.16, 0.02, 0.11, 0); break;
+        case 9: playScopeTone({659.25, 349.23}, 0.20, 0.02, 0.15, 0); break;
+        case 10: playScopeTone({680.0, 680.0}, 0.075, 0.075, 0.11, 2); break;
+        case 11: playScopeTone({659.25, 659.25, 880.0}, 0.07, 0.07, 0.12, 1); break;
+        default: playScopeTone({523.25, 659.25, 783.99}, 0.14, 0.01, 0.12, 0); break;
+    }
 }
 
 void App::refreshAirspaceZone() {
@@ -2125,7 +2451,7 @@ void App::checkApproachAlerts(const Snapshot& snap) {
                 pushToast("GO AROUND", ac.callsign + " climbing away from runway " + runway +
                           " - go around.", 2);
             }
-            if (airspaceChime) alertTone(2);
+            if (airspaceChime) alertTone(10);
             if (voiceAlerts) speak(spokenCallsign(ac) + ", going around.", volumeAirspace);
         };
         auto previous = approachWatches.find(ac.key);
@@ -2180,22 +2506,22 @@ void App::checkApproachAlerts(const Snapshot& snap) {
         if (stage == 1) {
             if (scopeToasts) pushToast("ILS CONE", prefix + "entered the " + best.runway + " ILS cone, " +
                                        std::to_string((int)std::lround(best.distanceNm)) + " NM.", 1);
-            if (airspaceChime) alertTone(1);
+            if (airspaceChime) alertTone(5);
             if (voiceAlerts) speak(spokenCallsign(ac) + ", entering the " + best.runway + " ILS cone.", volumeAirspace);
         } else if (stage == 2) {
             if (scopeToasts) pushToast("ESTABLISHED", prefix + "established on the " + best.runway +
                                        " approach.", 1);
-            if (airspaceChime) alertTone(1);
+            if (airspaceChime) alertTone(6);
             if (voiceAlerts) speak(spokenCallsign(ac) + ", established on the " + best.runway + " approach.", volumeAirspace);
         } else if (stage == 3) {
             if (scopeToasts) pushToast("HANDOFF TO TOWER", prefix + "on last approach, " +
                                        std::to_string((int)std::lround(best.distanceNm)) +
-                                       " NM - advise contact Tower.", 2);
-            if (airspaceChime) alertTone(2);
-            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact Tower.", volumeAirspace);
+                                       " NM - advise contact " + positionContact(airport, "TWR") + ".", 2);
+            if (airspaceChime) alertTone(7);
+            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact " + positionContact(airport, "TWR") + ".", volumeSurface);
         } else if (stage == 4) {
             if (scopeToasts) pushToast("LANDED", prefix + "down runway " + best.runway + ".", 1);
-            if (airspaceChime) alertTone(1);
+            if (airspaceChime) alertTone(8);
             if (voiceAlerts) speak(spokenCallsign(ac) + ", landed runway " + best.runway + ".", volumeAirspace);
         }
     }
@@ -2305,25 +2631,26 @@ void App::checkSurfaceAlerts(const Snapshot& snap) {
             nearest.thresholdNm <= 0.9 && groundSeat) {
             row.stopped = true;
             pushToast("HANDOFF TO TOWER", ac.callsign + " stopped at the " + nearest.threshold->runway +
-                      " holding point - advise contact Tower.", 2);
-            alertTone(2);
-            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact Tower.", volumeSurface);
+                      " holding point - advise contact " + positionContact(airport, "TWR") + ".", 2);
+            alertTone(7);
+            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact " + positionContact(airport, "TWR") + ".", volumeSurface);
         }
         row.wasRolling = rolling;
         if (!seed && ac.ground && wasOnRunway && !onRunway && !row.vacated && towerSeat) {
             row.vacated = true;
             pushToast("HANDOFF TO GROUND", ac.callsign + " vacated runway " + nearest.threshold->runway +
-                      " - advise contact Ground.", 2);
-            alertTone(2);
-            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact Ground.", volumeSurface);
+                      " - advise contact " + positionContact(airport, "GND") + ".", 2);
+            alertTone(7);
+            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact " + positionContact(airport, "GND") + ".", volumeSurface);
         }
         if (ac.ground) { row.seenOnGround = true; row.departed = false; }
         if (!seed && !ac.ground && row.seenOnGround && !row.departed && towerSeat &&
             ac.altitude >= 1500 && nearest.thresholdNm <= 15.0) {
             row.departed = true;
-            pushToast("HANDOFF TO CENTRE", ac.callsign + " airborne through 1,500 ft - advise contact Centre.", 2);
-            alertTone(2);
-            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact Centre.", volumeSurface);
+            pushToast("HANDOFF TO CENTRE", ac.callsign + " airborne through 1,500 ft - advise contact " +
+                      positionContact(airport, "CTR") + ".", 2);
+            alertTone(7);
+            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact " + positionContact(airport, "CTR") + ".", volumeSurface);
         }
     }
     for (auto it = surfaceWatches.begin(); it != surfaceWatches.end();) {
@@ -2411,6 +2738,7 @@ void App::checkLiveNotifications(const Snapshot& snap) {
         const std::string route = (ac.dep.empty() ? "----" : ac.dep) + " to " +
                                   (ac.arr.empty() ? "----" : ac.arr);
         pushToast("FLIGHT PLAN FILED", callsign + " · " + route, 1);
+        if (airspaceChime) alertTone(11);
         if (notifyFpl)
             speak("Flight plan filed. " + spokenCallsign(ac) + ", " +
                   spokenField(ac.dep) + " to " + spokenField(ac.arr) + ".", volumeFpl);
@@ -2527,6 +2855,8 @@ void App::checkLiveNotifications(const Snapshot& snap) {
                 const std::string detail = a.callsign + " and " + b.callsign + " · " + nmBuffer +
                                            " NM · " + std::to_string(std::abs(a.altitude - b.altitude)) + " ft apart";
                 if (scopeToasts) pushToast("TRAFFIC ADVISORY", detail, 0);
+                // The website's traffic nudge is two identical square beeps.
+                if (airspaceChime) alertTone(10);
                 if (voiceAlerts && notifyTraffic) {
                     const std::string spoken = "Traffic advisory. " + spokenCallsign(a) + " and " +
                                                spokenCallsign(b) + ", " + std::to_string((int)std::lround(nm)) +
@@ -2638,12 +2968,13 @@ void App::checkLiveNotifications(const Snapshot& snap) {
         // AIRSPACE cards and a burst of tones.
         const bool showCard = scopeToasts || airspaceChime || notifyAirspace || notifyEmergency;
         std::vector<std::string> entered, exited, emergencyEntered;
+        std::vector<const Aircraft*> exitedAircraft;
         for (const auto& change : changes) {
             const std::string callsign = change.aircraft->callsign.empty()
                 ? change.aircraft->key
                 : change.aircraft->callsign;
             int kind = 0;
-            if (!change.inside) { exited.push_back(callsign); kind = 1; }
+            if (!change.inside) { exited.push_back(callsign); exitedAircraft.push_back(change.aircraft); kind = 1; }
             else if (change.aircraft->emergency) { emergencyEntered.push_back(callsign); kind = 2; }
             else entered.push_back(callsign);
             if (showCard) {
@@ -2675,12 +3006,34 @@ void App::checkLiveNotifications(const Snapshot& snap) {
                       volumeEmergency);
         }
         if (!exited.empty()) {
-            const std::string names = summariseCallsigns(exited);
+            // The website groups the exiting callsigns by the contact they are
+            // going to and prints the published frequency on the card. That is
+            // the half of an exit a controller cannot work out from the scope:
+            // "left ITKO" says nothing about whether the next call is Tokyo
+            // Control, Approach or a neighbouring Tower.
+            const float limitNm = (float)std::max(30, airspaceCapNm);
+            std::map<std::string, std::vector<std::string>> groups;
+            for (const Aircraft* ac : exitedAircraft) {
+                groups[outboundContactFor(*ac, airport, limitNm)].push_back(
+                    ac->callsign.empty() ? ac->key : ac->callsign);
+            }
+            std::string detail;
+            std::string spoken = "Airspace exit " + spokenField(airport) + ". ";
+            for (const auto& group : groups) {
+                if (!detail.empty()) detail += "\n";
+                const std::string names = summariseCallsigns(group.second);
+                if (!group.first.empty()) {
+                    detail += names + " - contact " + group.first;
+                    spoken += names + " contact " + group.first + ". ";
+                } else {
+                    detail += names;
+                    spoken += names + ". ";
+                }
+            }
             if (showCard)
-                pushToast("Airspace exit - " + airport, names, 2);
+                pushToast("Airspace exit - " + airport, detail, 2);
             if (airspaceChime) alertTone(2);
-            if (notifyAirspace)
-                speak("Airspace exit " + spokenField(airport) + ". " + names + ".", volumeAirspace);
+            if (notifyAirspace) speak(spoken, volumeAirspace);
         }
     }
 }

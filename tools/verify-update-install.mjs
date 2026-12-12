@@ -107,7 +107,7 @@ check('the installer verifies every bundled file before staging',
     && installer.includes('copyReplace(source, destination)'));
 check('the installer exposes a local payload verifier', installer.includes('--verify-local'));
 check('the packaged release carries a local manifest',
-    fs.existsSync(path.join(root, 'storage', 'desktop', '8.7.3.3', 'manifest.json')));
+    fs.existsSync(path.join(root, 'storage', 'desktop', '8.7.4', 'manifest.json')));
 
 const exe = path.join(root, 'desktop', 'build', 'ATC24RadarUpdater.exe');
 check('the updater EXE exists', fs.existsSync(exe));
@@ -115,23 +115,23 @@ if (fs.existsSync(exe)) {
     const binary = fs.readFileSync(exe);
     check('the updater EXE carries the install switch',
         binary.includes(Buffer.from('--install')) || binary.includes(Buffer.from('--install', 'utf16le')));
-    const manifestPath = path.join(root, 'storage', 'desktop', '8.7.3.3', 'manifest.json');
+    const manifestPath = path.join(root, 'storage', 'desktop', '8.7.4', 'manifest.json');
     if (fs.existsSync(manifestPath)) {
         const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
         const entry = (manifest.files || []).find((file) => file.path === 'ATC24RadarUpdater.exe');
         const sha = crypto.createHash('sha256').update(binary).digest('hex');
-        check('the signed 8.7.3.3 manifest names this exact updater',
+        check('the signed 8.7.4 manifest names this exact updater',
             Boolean(entry) && entry.sha256 === sha && entry.size === fs.statSync(exe).size,
             entry ? `manifest ${entry.sha256.slice(0, 12)} / exe ${sha.slice(0, 12)}` : 'no entry');
     } else {
-        check('the signed 8.7.3.3 manifest names this exact updater', false, 'manifest missing');
+        check('the signed 8.7.4 manifest names this exact updater', false, 'manifest missing');
     }
 }
 
 // Prove the real binary accepts the full update response and rejects the old
 // changed-files subset. ready.json now stores the whole signed response, so a
 // delta that stages only the changed files still verifies at install time.
-const manifestPath = path.join(root, 'storage', 'desktop', '8.7.3.3', 'manifest.json');
+const manifestPath = path.join(root, 'storage', 'desktop', '8.7.4', 'manifest.json');
 if (fs.existsSync(exe) && fs.existsSync(manifestPath)) {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'atc24-manifest-'));

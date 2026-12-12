@@ -104,7 +104,7 @@ import { initFlightBoard, onFlightBoardChange, flightKeyFor, getFlightField, get
 import { initAtisPanel, parsePublishedAtis, getPublishedAtisFor } from './atisPanel.js?v=4';
 // ATASOFT: the robot voice for ATIS readback, queue/claim/online calls and the
 // quieter airspace in/out readback (see src/voice.js).
-import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, ordinal } from './voice.js?v=12';
+import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, ordinal } from './voice.js?v=13';
 // ATASOFT: the ATC Sentence Helper. The templates and the variable filling are
 // in src/atcPhrases.js (pure, and tested by tools/verify-sentence-helper.mjs);
 // src/sentenceHelper.js only draws them into the existing aircraft panel. It

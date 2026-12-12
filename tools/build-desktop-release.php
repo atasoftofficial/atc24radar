@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.7.3.3';
+$version = $argv[1] ?? '8.7.4';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -88,12 +88,13 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
-        'The Windows update check now retries a failed automatic proxy over a direct TLS 1.2 connection, so a proxy or WPAD failure no longer hides a new build.',
-        'A 429 or 5xx feed response is retried once. DNS, socket and proxy failures now show the failing WinHTTP stage in desktop.log instead of only a generic message.',
-        'File downloads use the direct fallback on their second attempt. The three-attempt limit and the signed-manifest plus SHA-256 checks are unchanged.',
-        '8.7.3.3 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        'The aircraft panel shows ALT, HDG, SPD, GS, V/S and WIND directly under the callsign and player header, so the live values are visible as soon as the panel opens.',
+        'Radar tags carry the website airline logo above the callsign in the same fixed 26 x 17 pixel box.',
+        'Airspace exits name the outbound field and published frequency; Tower, Ground and Centre handoffs include their frequencies.',
+        'The PC speaker beeps are replaced by the website chime tones, and one FAA-style male SAPI voice is locked for every announcement.',
+        '8.7.4 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
         'The Windows zip installs from its own signed manifest and files when the live feed is unreachable. Run the bundled installer once to recover an older updater.',
-        'Version 8.7.3.3.',
+        'Version 8.7.4.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

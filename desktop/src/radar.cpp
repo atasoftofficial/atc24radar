@@ -16,26 +16,28 @@ namespace atc {
 namespace {
 constexpr float NM = 33.0714286f;
 
+// Names and frequencies are the website's own (src/data/AirportInfo.js), so a
+// card that says "contact Perth Control 135.250" names the same place as web.
 const AirportPoint AIRPORTS[] = {
-    {"IRFD", "Rockford", -40.284f, 192.385f},
-    {"IPPH", "Perth", 149.800f, -188.145f},
-    {"ITKO", "Tokyo", -102.527f, -347.135f},
-    {"IBTH", "Saint Barthelemy", 53.037f, -49.047f},
-    {"IBLT", "Belltown", -116.757f, 171.214f},
-    {"IGAR", "Garry", -172.201f, 228.842f},
-    {"IGRV", "Grindavik", -439.279f, -35.305f},
-    {"ISAU", "Sauthamptona", -467.809f, 270.469f},
-    {"IMLR", "Mellor", -203.568f, 139.236f},
-    {"ILAR", "Larson", 202.706f, 316.396f},
-    {"IPAP", "Paphos", 305.925f, 332.054f},
-    {"IIAB", "IAB", 215.125f, 387.844f},
-    {"IHEN", "Henry", 167.116f, 408.350f},
-    {"IZOL", "Zol", 432.147f, 23.684f},
-    {"IJAF", "Jaf", 454.502f, -4.410f},
-    {"ISCM", "Scam", 354.007f, -56.652f},
-    {"IDCS", "DCS", -51.602f, -451.768f},
-    {"ILKL", "Lakeland", 221.503f, -169.288f},
-    {"ISKP", "Skip", 252.873f, 130.219f},
+    {"IRFD", "Rockford", -40.284f, 192.385f, 118.100f, 120.400f, 119.300f, 124.850f},
+    {"IPPH", "Perth", 149.800f, -188.145f, 127.400f, 121.700f, 118.700f, 135.250f},
+    {"ITKO", "Tokyo", -102.527f, -347.135f, 118.800f, 118.225f, 119.100f, 132.300f},
+    {"IBTH", "Saint Barthelemy", 53.037f, -49.047f, 118.700f, -1.0f, -1.0f, 128.600f},
+    {"IBLT", "Boltic", -116.757f, 171.214f, 120.250f},
+    {"IGAR", "Garry", -172.201f, 228.842f, 125.600f},
+    {"IGRV", "Grindavik", -439.279f, -35.305f, 118.300f, 121.900f, -1.0f, 126.750f},
+    {"ISAU", "Sauthamptona", -467.809f, 270.469f, 118.200f, 130.880f, 122.730f, 127.825f},
+    {"IMLR", "Mellor", -203.568f, 139.236f, 133.850f, -1.0f, 125.650f},
+    {"ILAR", "Larnaca", 202.706f, 316.396f, 121.200f, 119.400f, 130.200f, 126.300f},
+    {"IPAP", "Paphos", 305.925f, 332.054f, 119.900f, 120.800f, 130.625f},
+    {"IIAB", "McConnell", 215.125f, 387.844f, 127.250f, 118.000f, 130.200f},
+    {"IHEN", "Henstridge", 167.116f, 408.350f, 130.250f},
+    {"IZOL", "Izolirani", 432.147f, 23.684f, 118.700f, 121.900f, 124.300f, 124.650f},
+    {"IJAF", "Al Najaf", 454.502f, -4.410f, 119.100f, 121.700f, 120.200f},
+    {"ISCM", "RAF Scampton", 354.007f, -56.652f, 121.300f},
+    {"IDCS", "Saba", -51.602f, -451.768f, 118.250f},
+    {"ILKL", "Lukla", 221.503f, -169.288f, 120.150f},
+    {"ISKP", "Skopelos", 252.873f, 130.219f, 123.250f},
     {"ITRC", "Trac", -24.186f, 299.137f},
 };
 
@@ -745,6 +747,9 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         float lineH = 14.0f;
         float blockW = 0.0f;
         float baseY = 0.0f;
+        float badgeOffset = 0.0f;
+        bool badge = false;
+        std::wstring badgePath;
         bool emergency = false;
         bool selected = false;
         bool pinned = false;
@@ -954,6 +959,16 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         entry.pinned = app.pinned.count(ac.key) != 0;
         entry.hover = hoveredAc;
         entry.fpm = fpm;
+        // Web tag badge: the airline logo sits above the callsign on the same
+        // side as the block, at a fixed 26x17 screen pixels (LABEL_BADGE_W_PX /
+        // LABEL_BADGE_H_PX) with a 2 px gap. The block reserves the space even
+        // while the PNG is still being cached, so it does not jump on arrival.
+        const std::string badgeCarrier = logoIcaoFor(ac.key);
+        entry.badge = app.media && app.media->logoKnown(badgeCarrier);
+        if (entry.badge) {
+            entry.badgePath = app.media->logo(badgeCarrier);
+            entry.badgeOffset = 17.0f + 2.0f;
+        }
         const bool useFiled = app.fplCallsignOnRadar && !ac.filedCallsign.empty();
         entry.line1 = utf8ToWide(useFiled ? ac.filedCallsign : icaoStyleCallsign(ac));
         if (ac.emergency) entry.line1 = L"EM " + entry.line1;
@@ -985,6 +1000,7 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         const float width2 = ui.textWidth(entry.line2, entry.size, false, true);
         const float width3 = ui.textWidth(entry.line3, entry.size, false, true);
         entry.blockW = std::max({width1, width2, width3});
+        if (entry.badge) entry.blockW = std::max(entry.blockW, 26.0f);
         // src/main.js: LABEL_OFFSET_PX 10, LABEL_DROP_PX 4, first line raised
         // by LABEL_CALLSIGN_ASCENT_EM 0.78. Fixed screen pixels at every zoom.
         entry.baseRight = point.x + 10.0f + entry.blockW <= p.rect.right() - 6.0f;
@@ -1014,8 +1030,10 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
             Box box;
             box.left = right ? entry.point.x + 10.0f : entry.point.x - 10.0f - entry.blockW;
             box.right = box.left + entry.blockW;
-            box.top = entry.baseY + dy;
-            box.bottom = box.top + entry.lineH * 3.0f;
+            // The badge belongs to the block: its 19 px sit above the callsign
+            // and take part in deconfliction, exactly like the web tag.
+            box.top = entry.baseY + dy - entry.badgeOffset;
+            box.bottom = box.top + entry.lineH * 3.0f + entry.badgeOffset;
             return box;
         };
         auto inside = [&](const Box& box) {
@@ -1035,7 +1053,7 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         const std::string key = entry.ac->key.empty() ? entry.ac->callsign : entry.ac->key;
         auto prior = placements.find(key);
         const float priorOffset = prior == placements.end() ? 0.0f : prior->second.first;
-        const float step = std::max(18.0f, entry.lineH * 3.0f + margin);
+        const float step = std::max(18.0f, entry.lineH * 3.0f + entry.badgeOffset + margin);
         struct Candidate { float dy; bool right; };
         std::vector<Candidate> candidates;
         auto addCandidate = [&](float dy, bool right) {
@@ -1077,7 +1095,7 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         placed.push_back(chosen);
 
         const float connectX = rightSide ? chosen.left : chosen.left + entry.blockW;
-        const float connectY = chosen.top + entry.lineH * 1.5f;
+        const float connectY = chosen.top + (entry.lineH * 3.0f + entry.badgeOffset) * 0.5f;
         // CSS .label-connector: stroke-opacity 0.6; hover is a readable lift.
         ui.line(connectX, connectY, entry.point.x, entry.point.y,
                 entry.tone.withAlpha(entry.hover ? 0.9f : 0.6f), entry.hover ? 1.1f : 0.8f);
@@ -1087,16 +1105,27 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         }
 
         const Color halo = palette::HALO;
-        ui.textOutlined(Rect(chosen.left, chosen.top, entry.blockW + 2, entry.lineH), entry.line1,
+        const float textTop = chosen.top + entry.badgeOffset;
+        if (entry.badge) {
+            // Inboard corner, like the web: on a left-hand block the badge's
+            // right edge is the block's right edge (the side nearest the
+            // aircraft), not the far outboard edge.
+            const float badgeX = rightSide ? chosen.left : chosen.left + entry.blockW - 26.0f;
+            Rect badgeBox(badgeX, chosen.top, 26.0f, 17.0f);
+            ui.fill(badgeBox, Color(0.043f, 0.055f, 0.110f, 0.94f), 3.0f);
+            ui.stroke(badgeBox, entry.tone.withAlpha(0.38f), 1.0f, 3.0f);
+            if (!entry.badgePath.empty()) ui.imageFit(entry.badgePath, badgeBox.inset(1.5f), ImageFit::Contain);
+        }
+        ui.textOutlined(Rect(chosen.left, textTop, entry.blockW + 2, entry.lineH), entry.line1,
                         entry.tone, entry.size, halo, entry.emergency, true);
-        ui.textOutlined(Rect(chosen.left, chosen.top + entry.lineH, entry.blockW + 2, entry.lineH),
+        ui.textOutlined(Rect(chosen.left, textTop + entry.lineH, entry.blockW + 2, entry.lineH),
                         entry.line2, entry.tone, entry.size, halo, true, true);
-        ui.textOutlined(Rect(chosen.left, chosen.top + entry.lineH * 2, entry.blockW + 2, entry.lineH),
+        ui.textOutlined(Rect(chosen.left, textTop + entry.lineH * 2, entry.blockW + 2, entry.lineH),
                         entry.line3, entry.tone.withAlpha(0.92f), entry.size, halo, true, true);
         // The arrow keeps the website's green / red, painted over the white line.
         if (!entry.arrow.empty()) {
             const float prefixW = ui.textWidth(entry.alt, entry.size, false, true);
-            ui.textOutlined(Rect(chosen.left + prefixW, chosen.top + entry.lineH, entry.blockW, entry.lineH),
+            ui.textOutlined(Rect(chosen.left + prefixW, textTop + entry.lineH, entry.blockW, entry.lineH),
                             entry.arrow, entry.fpm >= 0 ? Color(0.310f, 0.902f, 0.702f) : Color(1.0f, 0.373f, 0.427f),
                             entry.size, halo, true, true);
         }
@@ -1106,11 +1135,11 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         // like the panel was broken.
         app.hit(Rect(entry.point.x - 7, entry.point.y - 7, 14, 14), "ac:" + entry.ac->key);
         app.hit(Rect(chosen.left - 2, chosen.top - 2, entry.blockW + 4,
-                     entry.lineH * 3.0f + 4), "ac:" + entry.ac->key);
+                     entry.lineH * 3.0f + entry.badgeOffset + 4), "ac:" + entry.ac->key);
         // Middle click on the data block toggles the website's pin star. The
         // rectangle is the same one the left click opens the panel with.
         app.pinHits.push_back({Rect(chosen.left - 2, chosen.top - 2, entry.blockW + 4,
-                                    entry.lineH * 3.0f + 4), "pin:" + entry.ac->key});
+                                    entry.lineH * 3.0f + entry.badgeOffset + 4), "pin:" + entry.ac->key});
     }
 }
 void drawScopeMarks(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
@@ -1468,6 +1497,65 @@ void App::drawAircraftPanel(Rect rect, const Aircraft& ac) {
     text(Rect(rect.x + padX, y, cw, 15), utf8ToWide(ac.player), palette::TEXT_COLOR.withAlpha(0.85f),
          9.6f, false, Align::Leading, true, false, Align::Center);
     y += 19.0f;
+
+    // DETAILED INFO: the live values sit directly under the callsign/player
+    // header, before the photo and the filed-plan cards. On the website the
+    // ALT/HDG/SPD/GS/V/S/WIND grid is the first block a click reveals; keeping
+    // it at the bottom made a controller scroll before seeing the numbers.
+    y += 6.0f;
+    const float gap = 4.0f;
+    const float cellW = (cw - gap * 3.0f) / 4.0f;
+    auto dataCell = [&](Rect cell, const wchar_t* label, const std::wstring& value,
+                        const wchar_t* unit, Color valueColor) {
+        ui.fill(cell, plate.cell, 4.0f);
+        ui.stroke(cell, plate.cellBorder, 1.0f, 4.0f);
+        text(Rect(cell.x + 5, cell.y + 3, cell.w - 10, 9), label, palette::DIM, 8.5f, true, Align::Leading, true);
+        text(Rect(cell.x + 5, cell.y + 12, cell.w - 10, 16), value, valueColor,
+             14.5f, true, Align::Leading, true);
+        if (unit && *unit) {
+            const float valueW = ui.textWidth(value, 14.5f, true, true);
+            text(Rect(cell.x + 7 + valueW, cell.y + 17, cell.w - valueW - 9, 10), unit,
+                 palette::DIM, 7.6f, false, Align::Leading, true);
+        }
+    };
+    wchar_t headingText[16];
+    swprintf(headingText, 16, L"%03d", ac.heading);
+    dataCell(Rect(rect.x + padX, y, cellW, 31), L"ALT", std::to_wstring(ac.altitude), L"ft", palette::TEXT_COLOR);
+    dataCell(Rect(rect.x + padX + (cellW + gap), y, cellW, 31), L"HDG", headingText, L"°", palette::TEXT_COLOR);
+    dataCell(Rect(rect.x + padX + (cellW + gap) * 2, y, cellW, 31), L"SPD", std::to_wstring(ac.speed), L"kt", palette::TEXT_COLOR);
+    dataCell(Rect(rect.x + padX + (cellW + gap) * 3, y, cellW, 31), L"GS", std::to_wstring(ac.groundspeed), L"kt", palette::TEXT_COLOR);
+    y += 35.0f;
+    int fpm = 0;
+    auto fpmEntry = altTrack.find(ac.key);
+    if (fpmEntry != altTrack.end()) fpm = fpmEntry->second.fpm;
+    Rect vsCell(rect.x + padX, y, cellW, 31);
+    ui.fill(vsCell, plate.cell, 4.0f);
+    ui.stroke(vsCell, plate.cellBorder, 1.0f, 4.0f);
+    text(Rect(vsCell.x + 5, vsCell.y + 3, vsCell.w - 10, 9), L"V/S", palette::DIM, 8.5f, true, Align::Leading, true);
+    std::wstring fpmValue = fpm > 0 ? L"+" + std::to_wstring(fpm) : std::to_wstring(fpm);
+    text(Rect(vsCell.x + 5, vsCell.y + 12, vsCell.w - 10, 16), fpmValue,
+         fpm > 0 ? palette::SUCCESS : (fpm < 0 ? palette::DANGER : palette::TEXT_COLOR),
+         14.5f, true, Align::Leading, true);
+    Rect windCell(rect.x + padX + cellW + gap, y, cw - cellW - gap, 31);
+    ui.fill(windCell, plate.cell, 4.0f);
+    ui.stroke(windCell, plate.cellBorder, 1.0f, 4.0f);
+    const AirportPoint* currentField = findAirport(airport);
+    const AirportWind panelWind = airportWind(*snap, currentField);
+    std::string windText = "—";
+    std::wstring windLabel = L"WIND";
+    if (panelWind.ok) {
+        wchar_t wind[32];
+        swprintf(wind, 32, L"%03d°/%02dkt", panelWind.dir, panelWind.spd);
+        windText = wideToUtf8(wind);
+        windLabel = L"WIND · FIELD";
+    } else if (!ac.wind.empty()) {
+        windText = ac.wind;
+        windLabel = L"WIND · ACFT";
+    }
+    text(Rect(windCell.x + 5, windCell.y + 3, windCell.w - 10, 9), windLabel, palette::DIM, 8.5f, true, Align::Leading, true);
+    text(Rect(windCell.x + 5, windCell.y + 12, windCell.w - 10, 16), utf8ToWide(windText), palette::TEXT_COLOR,
+         13.2f, true, Align::Leading, true);
+    y += 39.0f;
 
     // Reference photo of the type, only once it is really on disk. The website
     // hides the block while loading or when AircraftWikiMap has no entry.
@@ -1869,62 +1957,6 @@ void App::drawAircraftPanel(Rect rect, const Aircraft& ac) {
              8.2f, false, Align::Leading, false);
         y += centreH + 5.0f;
     }
-
-    // DETAILED INFO: the four-column instrument grid plus V/S and wind.
-    y += 6.0f;
-    const float gap = 4.0f;
-    const float cellW = (cw - gap * 3.0f) / 4.0f;
-    auto dataCell = [&](Rect cell, const wchar_t* label, const std::wstring& value,
-                        const wchar_t* unit, Color valueColor) {
-        ui.fill(cell, plate.cell, 4.0f);
-        ui.stroke(cell, plate.cellBorder, 1.0f, 4.0f);
-        text(Rect(cell.x + 5, cell.y + 3, cell.w - 10, 9), label, palette::DIM, 8.5f, true, Align::Leading, true);
-        text(Rect(cell.x + 5, cell.y + 12, cell.w - 10, 16), value, valueColor,
-             14.5f, true, Align::Leading, true);
-        if (unit && *unit) {
-            const float valueW = ui.textWidth(value, 14.5f, true, true);
-            text(Rect(cell.x + 7 + valueW, cell.y + 17, cell.w - valueW - 9, 10), unit,
-                 palette::DIM, 7.6f, false, Align::Leading, true);
-        }
-    };
-    wchar_t headingText[16];
-    swprintf(headingText, 16, L"%03d", ac.heading);
-    dataCell(Rect(rect.x + padX, y, cellW, 31), L"ALT", std::to_wstring(ac.altitude), L"ft", palette::TEXT_COLOR);
-    dataCell(Rect(rect.x + padX + (cellW + gap), y, cellW, 31), L"HDG", headingText, L"°", palette::TEXT_COLOR);
-    dataCell(Rect(rect.x + padX + (cellW + gap) * 2, y, cellW, 31), L"SPD", std::to_wstring(ac.speed), L"kt", palette::TEXT_COLOR);
-    dataCell(Rect(rect.x + padX + (cellW + gap) * 3, y, cellW, 31), L"GS", std::to_wstring(ac.groundspeed), L"kt", palette::TEXT_COLOR);
-    y += 35.0f;
-    int fpm = 0;
-    auto fpmEntry = altTrack.find(ac.key);
-    if (fpmEntry != altTrack.end()) fpm = fpmEntry->second.fpm;
-    Rect vsCell(rect.x + padX, y, cellW, 31);
-    ui.fill(vsCell, plate.cell, 4.0f);
-    ui.stroke(vsCell, plate.cellBorder, 1.0f, 4.0f);
-    text(Rect(vsCell.x + 5, vsCell.y + 3, vsCell.w - 10, 9), L"V/S", palette::DIM, 8.5f, true, Align::Leading, true);
-    std::wstring fpmValue = fpm > 0 ? L"+" + std::to_wstring(fpm) : std::to_wstring(fpm);
-    text(Rect(vsCell.x + 5, vsCell.y + 12, vsCell.w - 10, 16), fpmValue,
-         fpm > 0 ? palette::SUCCESS : (fpm < 0 ? palette::DANGER : palette::TEXT_COLOR),
-         14.5f, true, Align::Leading, true);
-    Rect windCell(rect.x + padX + cellW + gap, y, cw - cellW - gap, 31);
-    ui.fill(windCell, plate.cell, 4.0f);
-    ui.stroke(windCell, plate.cellBorder, 1.0f, 4.0f);
-    const AirportPoint* currentField = findAirport(airport);
-    const AirportWind panelWind = airportWind(*snap, currentField);
-    std::string windText = "—";
-    std::wstring windLabel = L"WIND";
-    if (panelWind.ok) {
-        wchar_t wind[32];
-        swprintf(wind, 32, L"%03d°/%02dkt", panelWind.dir, panelWind.spd);
-        windText = wideToUtf8(wind);
-        windLabel = L"WIND · FIELD";
-    } else if (!ac.wind.empty()) {
-        windText = ac.wind;
-        windLabel = L"WIND · ACFT";
-    }
-    text(Rect(windCell.x + 5, windCell.y + 3, windCell.w - 10, 9), windLabel, palette::DIM, 8.5f, true, Align::Leading, true);
-    text(Rect(windCell.x + 5, windCell.y + 12, windCell.w - 10, 16), utf8ToWide(windText), palette::TEXT_COLOR,
-         13.2f, true, Align::Leading, true);
-    y += 39.0f;
 
     std::vector<int> altitudes;
     for (const auto& point : ac.trail) {

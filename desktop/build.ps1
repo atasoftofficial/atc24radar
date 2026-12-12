@@ -54,7 +54,7 @@ $commonFlags = @(
 $libs = @(
     '-ld2d1', '-ldwrite', '-lwindowscodecs', '-ldwmapi', '-lwinhttp', '-lcrypt32', '-lbcrypt',
     '-lole32', '-loleaut32', '-luuid', '-lshell32', '-lshlwapi', '-luser32', '-lgdi32',
-    '-ladvapi32', '-lpsapi', '-lcomdlg32', '-lws2_32', '-lsapi', '-static-libgcc', '-static-libstdc++'
+    '-ladvapi32', '-lpsapi', '-lcomdlg32', '-lws2_32', '-lsapi', '-lwinmm', '-static-libgcc', '-static-libstdc++'
 )
 
 function Compile([string]$source, [string]$name) {
