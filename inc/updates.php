@@ -34,7 +34,7 @@ function atasoft_update_releases(): array
                     'The signed-in radar keeps its noindex rule and its own canonical address. The radar page and its account data stay out of search results.',
                     'Every public page (front page, sign-in, ATIS, pilot board, guide, docs, API portal, about, download and status) now prints one canonical address, one robots rule, Open Graph and Twitter tags, and a WebPage record.',
                     'robots.txt allows the front page, the ATIS board, the pilot board, the guide, the docs and the API portal. It blocks only the account pages, the JSON endpoints and the private directories.',
-                    'sitemap.xml now lists all 13 public pages, including the new front page and the API documentation.',
+                    'sitemap.xml now lists every public page, including the front page, the API documentation and each airport pilot board.',
                     'The sign-in page names ATC24 Radar in its title and its H1, so the brand and the action are in the same result.',
                 ]],
                 ['heading' => 'The API looks like the radar', 'items' => [

@@ -135,6 +135,7 @@ function atasoft_api_landing(): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#060814">
 <title>ATC24Radar API · ATASOFT</title>
+<?php atasoft_public_meta('/api', 'ATC24 Radar API - Live aircraft, ATC, ATIS and flight plans', 'The public ATC24 Radar API: live aircraft, active ATC positions, ATIS reports and flight plans for approved domains, with JSON endpoints and one SSE stream.'); ?>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/api/assets/dashboard.css"><link rel="stylesheet" href="/public/style-api.css?v=<?= rawurlencode(ATASOFT_VERSION) ?>">
 </head>
 <body class="api-body public-body public-api">

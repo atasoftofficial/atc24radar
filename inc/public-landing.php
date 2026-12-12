@@ -17,6 +17,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/public-shell.php';
+require_once __DIR__ . '/version.php';
 
 $landingOrigin = atasoft_public_origin();
 $landingTitle = 'ATC24 Radar | Live ATC Radar & Flight Tracking for Roblox PTFS';
@@ -159,9 +160,9 @@ $landingSchema = [
     <meta name="twitter:image:alt" content="ATASOFT ATC24 Radar icon" />
     <script type="application/ld+json"><?= json_encode($landingSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 
-    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.7.5.1" />
-    <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.7.5.1" />
-    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.7.5.1" />
+    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=<?= rawurlencode(ATASOFT_VERSION) ?>" />
+    <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=<?= rawurlencode(ATASOFT_VERSION) ?>" />
+    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=<?= rawurlencode(ATASOFT_VERSION) ?>" />
     <?php require __DIR__ . '/fonts.php'; ?>
     <link rel="stylesheet" href="public/style-public.css?v=<?= @filemtime(__DIR__ . '/../public/style-public.css') ?: time() ?>">
 </head>

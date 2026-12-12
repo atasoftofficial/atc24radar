@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/inc/auth/bootstrap.php';
 require_once __DIR__ . '/inc/version.php';
+require_once __DIR__ . '/inc/public-shell.php';
 
 $config = atasoft_auth_config();
 $revision = atasoft_auth_consent_version();
@@ -19,8 +20,8 @@ function atasoft_privacy_e(string $value): string
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="robots" content="index, follow" />
     <meta name="description" content="How ATC24 Radar collects, uses, shares and retains Discord account data, Roblox links, session security data, chat, replay samples and developer API records." />
+    <?php atasoft_public_meta('/privacy', 'Privacy Policy - ATC24 Radar', 'How ATC24 Radar collects, uses, shares and retains Discord account data, Roblox links, session security data, chat, replay samples and developer API records.'); ?>
     <title>Privacy Policy · ATC24 Radar</title>
     <meta name="theme-color" content="#0a0803" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.2.0.1" />

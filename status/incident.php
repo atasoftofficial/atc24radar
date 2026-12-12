@@ -40,6 +40,9 @@ $updates = $event !== null && is_array($event['updates'] ?? null) ? array_revers
     <meta name="robots" content="<?= $event !== null ? 'index, follow' : 'noindex, nofollow' ?>" />
     <title><?= $event !== null ? $e((string) $event['title']) . ' · ATC24 Radar Status' : 'Status record not found · ATC24 Radar' ?></title>
     <meta name="theme-color" content="#0a0803" />
+    <?php if ($event !== null): ?>
+    <link rel="canonical" href="https://atc24radar.atasoft.xyz/status/<?= rawurlencode($id) ?>/" />
+    <?php endif; ?>
     <link rel="icon" type="image/svg+xml" href="../public/assets/favicon.svg?v=8.1.0" />
     <link rel="apple-touch-icon" href="../public/assets/apple-touch-icon.png?v=8.1.0" />
     <?php require __DIR__ . '/../inc/fonts.php'; ?>

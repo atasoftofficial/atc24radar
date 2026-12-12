@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/inc/auth/bootstrap.php';
 require_once __DIR__ . '/inc/version.php';
+require_once __DIR__ . '/inc/public-shell.php';
 
 $config = atasoft_auth_config();
 $revision = atasoft_auth_consent_version();
@@ -19,8 +20,8 @@ function atasoft_terms_e(string $value): string
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="robots" content="index, follow" />
     <meta name="description" content="The terms that govern ATC24 Radar: eligibility, acceptable use, chat and moderation, simulator-only limits, replay, emergency marks and the developer API." />
+    <?php atasoft_public_meta('/terms', 'Terms of Service - ATC24 Radar', 'The terms that govern ATC24 Radar: eligibility, acceptable use, chat and moderation, simulator-only limits, replay, emergency marks and the developer API.'); ?>
     <title>Terms of Service · ATC24 Radar</title>
     <meta name="theme-color" content="#0a0803" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.2.0.1" />

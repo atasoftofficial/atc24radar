@@ -70,9 +70,11 @@ check('robots.txt keeps the API portal crawlable', !/^Disallow: \/api\/$/m.test(
 check('robots.txt does not block the guide or the docs',
     !/^Disallow: \/(guide|docs|about|atis|pilot)$/m.test(publicRobots));
 const sitemap = read('sitemap.xml');
-for (const url of ['https://atc24radar.atasoft.xyz/', '/login', '/atis', '/pilot', '/guide', '/docs', '/api', '/api/docs']) {
-    check(`sitemap lists ${url}`, sitemap.includes(`<loc>https://atc24radar.atasoft.xyz${url === 'https://atc24radar.atasoft.xyz/' ? '/' : url}</loc>`));
+for (const path of ['/', '/login', '/atis', '/pilot?airport=IRFD', '/pilot?airport=ITKO', '/guide', '/docs', '/api', '/api/docs', '/terms', '/privacy']) {
+    const url = 'https://atc24radar.atasoft.xyz' + path;
+    check(`sitemap lists ${path}`, sitemap.includes(`<loc>${url}</loc>`));
 }
+check('the sitemap names no non-canonical /pilot URL', !sitemap.includes('<loc>https://atc24radar.atasoft.xyz/pilot</loc>'));
 
 if (failed) {
     console.error(`\nFAILED ${failed} check(s)`);
