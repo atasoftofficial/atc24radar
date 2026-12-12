@@ -29,6 +29,10 @@ function atasoft_update_releases(): array
             'title' => 'A SEARCH-READY FRONT PAGE, RADAR-MATCHED API AND A DIRECT ATIS BOARD',
             'summary' => 'v8.7.5.1 is a hotfix. The root address now serves a public front page instead of a redirect to the sign-in form, every public page carries a canonical address, robots rules and structured data, and the sitemap lists all of them. The sign-in page stays indexable and the signed-in radar stays out of the index. The hotfix also carries the radar-matched /api portal, the direct /atis.php board and the Windows live feed work.',
             'sections' => [
+                ['heading' => 'The entry pages use the radar skin', 'items' => [
+                    'The front page and the sign-in page now use the radar\'s own dark palette: the #060814 sea, the violet and cyan accents, IBM Plex Sans and Mono, and a fixed scope grid with range rings.',
+                    'One shared console header carries the radar logo, the LIVE lamp and the public navigation. The light paper sheet stays on the document pages.',
+                ]],
                 ['heading' => 'Search engines can index the front page', 'items' => [
                     'The root address answered 302 to /login for a visitor without a session, so no search engine ever saw a front page. It now answers 200 with the public landing page: one H1, the live network description, every public link and structured data.',
                     'The signed-in radar keeps its noindex rule and its own canonical address. The radar page and its account data stay out of search results.',

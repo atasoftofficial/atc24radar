@@ -207,8 +207,13 @@ if (!function_exists('atasoft_console_header')) {
         <div class="console-actions">
             <span class="console-live"><i aria-hidden="true"></i>LIVE</span>
             <?php if ($note !== ''): ?><span class="console-note"><?= atasoft_public_e($note) ?></span><?php endif; ?>
-            <?php if ($active !== 'login'): ?><a class="console-signin" href="/login">SIGN IN</a><?php endif; ?>
-            <a class="console-open" href="/">OPEN RADAR <span aria-hidden="true">&rarr;</span></a>
+            <?php if ($active !== 'login'): ?>
+                <a class="console-signin" href="/login">SIGN IN</a>
+                <a class="console-open" href="/login?next=%2F">OPEN RADAR <span aria-hidden="true">&rarr;</span></a>
+            <?php endif; ?>
+            <?php if ($active === 'login'): ?>
+                <span class="console-note">NETWORK ACCESS</span>
+            <?php endif; ?>
         </div>
     </div>
 </header>

@@ -137,7 +137,7 @@ $landingSchema = [
     <meta name="description" content="<?= htmlspecialchars($landingDescription, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <meta name="author" content="ATASOFT" />
     <meta name="application-name" content="ATC24 Radar" />
-    <meta name="theme-color" content="#070604" />
+    <meta name="theme-color" content="#060814" />
     <link rel="canonical" href="<?= htmlspecialchars($landingCanonical, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <link rel="alternate" hreflang="en" href="<?= htmlspecialchars($landingCanonical, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <link rel="alternate" hreflang="x-default" href="<?= htmlspecialchars($landingCanonical, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />

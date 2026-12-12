@@ -61,8 +61,8 @@ check('the front page uses the same dark radar console skin',
 check('the console header is one owner and carries the radar logo',
     read('inc/public-shell.php').includes('function atasoft_console_header')
     && read('inc/public-shell.php').includes('src="/logo.png'));
-check('the console skin defines the gold radar palette',
-    read('public/style-console.css').includes('--c-gold: #d4af37') && read('public/style-console.css').includes('--c-bg: #070604'));
+check('the console skin defines the radar palette',
+    read('public/style-console.css').includes('--c-accent: #8b7dff') && read('public/style-console.css').includes('--c-bg: #060814'));
 check('about credits AWDEV', read('about.php').includes('AWDEV'));
 check('version is 8.7.5.1', read('inc/version.php').includes("'8.7.5.1'"));
 

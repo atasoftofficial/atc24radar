@@ -1,37 +1,38 @@
 /* ==========================================================================
    ATASOFT ATC24 Radar - the console entry skin.
    --------------------------------------------------------------------------
-   The front page ("/") and the sign-in page (/login) use the same gold radar
-   palette as index.php: near-black ground, old gold #d4af37, pale gold #f0d78c,
-   the Cormorant Garamond display face, IBM Plex Mono readouts and a fixed scope
-   grid behind the content. The document pages (guide, docs, about, terms) keep
-   the light paper stylesheet; this file is loaded only by the two entry pages.
+   The front page ("/") and the sign-in page (/login) use the radar's own dark
+   palette, the default "Transparent - radar black" mode of index.php: the
+   #060814 sea, violet #8b7dff and cyan #4fd6ff accents, IBM Plex Sans for prose
+   and IBM Plex Mono for readouts, with a fixed scope grid and range rings behind
+   the content. The document pages (guide, docs, about, terms) keep the light
+   paper stylesheet; this file is loaded only by the two entry pages.
    ========================================================================== */
 
 :root,
 body.console-body {
-    --c-bg: #070604;
-    --c-bg-deep: #040302;
-    --c-panel: #100c06;
-    --c-panel-2: #161007;
-    --c-panel-3: #1d1509;
-    --c-line: rgba(212, 175, 55, .20);
-    --c-line-soft: rgba(212, 175, 55, .12);
-    --c-line-strong: rgba(243, 219, 144, .44);
-    --c-text: #f6eddc;
-    --c-dim: rgba(246, 237, 220, .64);
-    --c-muted: rgba(246, 237, 220, .44);
-    --c-gold: #d4af37;
-    --c-gold-2: #f0d78c;
-    --c-gold-deep: #a98622;
-    --c-green: #93d9a0;
-    --c-amber: #f2c66b;
-    --c-red: #ff8877;
+    --c-bg: #060814;
+    --c-bg-deep: #04060f;
+    --c-panel: #11142a;
+    --c-panel-2: #171b36;
+    --c-panel-3: #1d2242;
+    --c-line: rgba(150, 160, 255, .14);
+    --c-line-soft: rgba(150, 160, 255, .08);
+    --c-line-strong: rgba(180, 188, 255, .34);
+    --c-text: #f2f2fb;
+    --c-dim: rgba(242, 242, 251, .64);
+    --c-muted: rgba(242, 242, 251, .56);
+    --c-accent: #8b7dff;
+    --c-accent-2: #4fd6ff;
+    --c-accent-deep: #6f63d8;
+    --c-green: #4fe6b3;
+    --c-amber: #ffb454;
+    --c-red: #ff5f6d;
 
-    --c-ui: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+    --c-ui: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
     --c-data: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
     --c-body: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
-    --c-radius: 3px;
+    --c-radius: 10px;
 }
 
 body.console-body,
@@ -52,8 +53,9 @@ body.console-body {
     -webkit-font-smoothing: antialiased;
 }
 
-/* The static scope: one grid, one set of range rings, a warm top glow. It is
-   fixed behind the content and never scrolls, so the page reads as a console. */
+/* The static scope: one grid, one set of range rings, the same cool blue rings
+   the map draws. It is fixed behind the content and never scrolls, so the page
+   reads as a console. */
 body.console-body::before {
     content: "";
     position: fixed;
@@ -61,12 +63,13 @@ body.console-body::before {
     z-index: 0;
     pointer-events: none;
     background:
-        radial-gradient(1100px 620px at 50% -10%, rgba(212, 175, 55, .10), transparent 62%),
-        repeating-radial-gradient(circle at 50% 46%, rgba(212, 175, 55, .085) 0 1px, transparent 1px 118px),
-        linear-gradient(rgba(212, 175, 55, .035) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(212, 175, 55, .035) 1px, transparent 1px),
+        radial-gradient(1000px 520px at 18% -12%, rgba(139, 125, 255, .12), transparent 62%),
+        radial-gradient(760px 380px at 96% 0%, rgba(79, 214, 255, .07), transparent 58%),
+        repeating-radial-gradient(circle at 50% 46%, rgba(120, 190, 255, .10) 0 1px, transparent 1px 118px),
+        linear-gradient(rgba(120, 190, 255, .035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(120, 190, 255, .035) 1px, transparent 1px),
         radial-gradient(900px 900px at 50% 46%, transparent 30%, rgba(0, 0, 0, .55) 100%);
-    background-size: auto, auto, 56px 56px, 56px 56px, auto;
+    background-size: auto, auto, auto, 56px 56px, 56px 56px, auto;
 }
 
 body.console-body::after {
@@ -79,8 +82,13 @@ body.console-body::after {
     margin: -240px 0 0 -240px;
     z-index: 0;
     pointer-events: none;
-    border: 1px solid rgba(212, 175, 55, .10);
+    border: 1px solid rgba(130, 200, 255, .14);
     border-radius: 50%;
+}
+
+body.console-body :focus-visible {
+    outline: 2px solid var(--c-accent-2);
+    outline-offset: 3px;
 }
 
 body.console-body > * {
@@ -89,11 +97,11 @@ body.console-body > * {
 }
 
 body.console-body a {
-    color: var(--c-gold-2);
+    color: var(--c-accent-2);
 }
 
 body.console-body ::selection {
-    background: rgba(212, 175, 55, .30);
+    background: rgba(150, 160, 255, .30);
     color: #fff;
 }
 
@@ -103,8 +111,8 @@ body.console-body ::selection {
     left: 18px;
     z-index: 60;
     padding: 10px 16px;
-    background: var(--c-gold);
-    color: #0a0803 !important;
+    background: var(--c-accent);
+    color: #05060f !important;
     font-family: var(--c-data);
     font-size: .7rem;
     font-weight: 600;
@@ -193,13 +201,13 @@ body.console-body ::selection {
 }
 
 .console-nav a:hover {
-    color: var(--c-gold-2) !important;
-    border-bottom-color: rgba(212, 175, 55, .5);
+    color: var(--c-accent-2) !important;
+    border-bottom-color: rgba(150, 160, 255, .5);
 }
 
 .console-nav a.is-active {
-    color: var(--c-gold-2) !important;
-    border-bottom-color: var(--c-gold);
+    color: var(--c-accent-2) !important;
+    border-bottom-color: var(--c-accent);
 }
 
 .console-actions {
@@ -227,7 +235,7 @@ body.console-body ::selection {
     height: 6px;
     border-radius: 50%;
     background: var(--c-green);
-    box-shadow: 0 0 0 3px rgba(147, 217, 160, .12);
+    box-shadow: 0 0 0 3px rgba(79, 230, 179, .12);
 }
 
 .console-note {
@@ -249,7 +257,7 @@ body.console-body ::selection {
 }
 
 .console-signin:hover {
-    color: var(--c-gold-2) !important;
+    color: var(--c-accent-2) !important;
 }
 
 .console-open {
@@ -257,10 +265,10 @@ body.console-body ::selection {
     align-items: center;
     gap: 8px;
     padding: 9px 14px;
-    border: 1px solid var(--c-gold);
+    border: 1px solid var(--c-accent);
     border-radius: var(--c-radius);
-    background: var(--c-gold);
-    color: #0a0803 !important;
+    background: var(--c-accent);
+    color: #05060f !important;
     font-family: var(--c-data);
     font-size: .61rem;
     font-weight: 600;
@@ -271,8 +279,8 @@ body.console-body ::selection {
 }
 
 .console-open:hover {
-    background: var(--c-gold-2);
-    border-color: var(--c-gold-2);
+    background: var(--c-accent-2);
+    border-color: var(--c-accent-2);
 }
 
 .console-open span {
@@ -289,7 +297,7 @@ body.console-body ::selection {
     align-items: center;
     gap: 10px;
     margin: 0 0 18px;
-    color: var(--c-gold);
+    color: var(--c-accent);
     font-family: var(--c-data);
     font-size: .62rem;
     font-weight: 600;
@@ -311,8 +319,8 @@ body.console-body ::selection {
 }
 
 .console-body h1 em {
-    color: var(--c-gold-2);
-    font-style: italic;
+    color: var(--c-accent-2);
+    font-style: normal;
 }
 
 /* -------------------------------------------------------------------------
@@ -337,10 +345,10 @@ body.console-body ::selection {
     max-width: 15ch;
     margin: 0;
     font-family: var(--c-ui);
-    font-size: clamp(2.6rem, 5vw, 4.3rem);
-    font-weight: 500;
-    letter-spacing: -.035em;
-    line-height: .98;
+    font-size: clamp(2.4rem, 4.6vw, 3.9rem);
+    font-weight: 600;
+    letter-spacing: -.03em;
+    line-height: 1.02;
 }
 
 .public-login__lede {
@@ -372,7 +380,7 @@ body.console-body ::selection {
 
 .public-login__steps li::before {
     content: "0" counter(step);
-    color: var(--c-gold);
+    color: var(--c-accent);
     font-family: var(--c-data);
     font-size: .68rem;
     font-weight: 600;
@@ -430,7 +438,7 @@ body.console-body ::selection {
 }
 
 .public-login__public a:hover {
-    color: var(--c-gold-2) !important;
+    color: var(--c-accent-2) !important;
 }
 
 /* The clearance card */
@@ -440,7 +448,7 @@ body.console-body ::selection {
     border: 1px solid var(--c-line-strong);
     border-radius: var(--c-radius);
     background:
-        linear-gradient(180deg, rgba(29, 21, 9, .72), rgba(9, 7, 3, .94)),
+        linear-gradient(180deg, rgba(23, 27, 54, .72), rgba(8, 9, 26, .94)),
         var(--c-panel);
     box-shadow: 0 30px 90px rgba(0, 0, 0, .65);
 }
@@ -449,7 +457,7 @@ body.console-body ::selection {
     content: "";
     position: absolute;
     inset: 6px;
-    border: 1px solid rgba(212, 175, 55, .10);
+    border: 1px solid rgba(150, 160, 255, .10);
     pointer-events: none;
 }
 
@@ -460,7 +468,7 @@ body.console-body ::selection {
     gap: 12px;
     padding-bottom: 14px;
     border-bottom: 1px solid var(--c-line);
-    color: var(--c-gold);
+    color: var(--c-accent);
     font-family: var(--c-data);
     font-size: .58rem;
     font-weight: 600;
@@ -484,7 +492,7 @@ body.console-body ::selection {
     height: 6px;
     border-radius: 50%;
     background: var(--c-green);
-    box-shadow: 0 0 0 3px rgba(147, 217, 160, .12);
+    box-shadow: 0 0 0 3px rgba(79, 230, 179, .12);
 }
 
 .public-login__card h2 {
@@ -518,9 +526,9 @@ body.console-body ::selection {
 }
 
 .public-login__alert.is-ok {
-    border-color: rgba(147, 217, 160, .40);
+    border-color: rgba(79, 230, 179, .40);
     border-left-color: var(--c-green);
-    background: rgba(147, 217, 160, .06);
+    background: rgba(79, 230, 179, .06);
 }
 
 .public-login__alert strong {
@@ -540,13 +548,13 @@ body.console-body ::selection {
 }
 
 .public-login__alert code {
-    color: var(--c-gold-2);
+    color: var(--c-accent-2);
     font-family: var(--c-data);
     font-size: .74rem;
 }
 
 .public-login__alert a {
-    color: var(--c-gold-2);
+    color: var(--c-accent-2);
 }
 
 .public-login__discord {
@@ -555,10 +563,10 @@ body.console-body ::selection {
     gap: 10px;
     margin-top: 6px;
     padding: 14px 16px;
-    border: 1px solid var(--c-gold);
+    border: 1px solid var(--c-accent);
     border-radius: var(--c-radius);
-    background: linear-gradient(120deg, var(--c-gold), var(--c-gold-deep));
-    color: #0a0803 !important;
+    background: linear-gradient(120deg, var(--c-accent), var(--c-accent-deep));
+    color: #05060f !important;
     font-family: var(--c-data);
     font-size: .78rem;
     font-weight: 600;
@@ -592,7 +600,7 @@ body.console-body ::selection {
 }
 
 .public-login__prereq code {
-    color: var(--c-gold-2);
+    color: var(--c-accent-2);
     font-family: var(--c-data);
     font-size: .74rem;
 }
@@ -606,7 +614,7 @@ body.console-body ::selection {
     padding: 11px 14px;
     border: 1px solid var(--c-line);
     border-radius: var(--c-radius);
-    background: rgba(212, 175, 55, .04);
+    background: rgba(150, 160, 255, .04);
     color: var(--c-dim) !important;
     font-family: var(--c-data);
     font-size: .68rem;
@@ -617,7 +625,7 @@ body.console-body ::selection {
 
 .public-login__invite:hover {
     border-color: var(--c-line-strong);
-    color: var(--c-gold-2) !important;
+    color: var(--c-accent-2) !important;
 }
 
 .public-login__why {
@@ -628,7 +636,7 @@ body.console-body ::selection {
 
 .public-login__why summary {
     cursor: pointer;
-    color: var(--c-gold-2);
+    color: var(--c-accent-2);
     font-family: var(--c-data);
     font-size: .68rem;
     letter-spacing: .05em;
@@ -678,10 +686,10 @@ body.console-body ::selection {
     max-width: 17ch;
     margin: 0;
     font-family: var(--c-ui);
-    font-size: clamp(2.7rem, 5.6vw, 4.9rem);
-    font-weight: 500;
-    letter-spacing: -.04em;
-    line-height: .98;
+    font-size: clamp(2.5rem, 5.2vw, 4.4rem);
+    font-weight: 600;
+    letter-spacing: -.035em;
+    line-height: 1.02;
 }
 
 .console-body .public-hero__lede {
@@ -705,10 +713,10 @@ body.console-body ::selection {
     align-items: center;
     gap: 9px;
     padding: 12px 18px;
-    border: 1px solid var(--c-gold);
+    border: 1px solid var(--c-accent);
     border-radius: var(--c-radius);
-    background: linear-gradient(120deg, var(--c-gold), var(--c-gold-deep));
-    color: #0a0803 !important;
+    background: linear-gradient(120deg, var(--c-accent), var(--c-accent-deep));
+    color: #05060f !important;
     font-family: var(--c-data);
     font-size: .66rem;
     font-weight: 600;
@@ -723,13 +731,13 @@ body.console-body ::selection {
 }
 
 .console-body .public-button--quiet {
-    background: rgba(212, 175, 55, .04);
+    background: rgba(150, 160, 255, .04);
     border-color: var(--c-line-strong);
-    color: var(--c-gold-2) !important;
+    color: var(--c-accent-2) !important;
 }
 
 .console-body .public-button--quiet:hover {
-    background: rgba(212, 175, 55, .10);
+    background: rgba(150, 160, 255, .10);
     filter: none;
 }
 
@@ -738,7 +746,7 @@ body.console-body ::selection {
     border: 1px solid var(--c-line-strong);
     border-radius: var(--c-radius);
     background:
-        linear-gradient(180deg, rgba(29, 21, 9, .55), rgba(9, 7, 3, .90)),
+        linear-gradient(180deg, rgba(23, 27, 54, .55), rgba(8, 9, 26, .90)),
         var(--c-panel);
     box-shadow: 0 24px 70px rgba(0, 0, 0, .55);
 }
@@ -747,7 +755,7 @@ body.console-body ::selection {
     margin: 0 0 14px;
     padding-bottom: 10px;
     border-bottom: 1px solid var(--c-line);
-    color: var(--c-gold);
+    color: var(--c-accent);
     font-family: var(--c-data);
     font-size: .58rem;
     font-weight: 600;
@@ -812,7 +820,7 @@ body.console-body ::selection {
 
 .console-body .public-section__index {
     display: block;
-    color: var(--c-gold);
+    color: var(--c-accent);
     font-family: var(--c-data);
     font-size: .6rem;
     font-weight: 600;
@@ -846,7 +854,7 @@ body.console-body ::selection {
 
 .console-body .public-section__content h3 {
     margin: 26px 0 6px;
-    color: var(--c-gold-2);
+    color: var(--c-accent-2);
     font-family: var(--c-ui);
     font-size: 1.25rem;
     font-weight: 600;
@@ -877,7 +885,7 @@ body.console-body ::selection {
 }
 
 .console-body .public-section__content li::marker {
-    color: var(--c-gold);
+    color: var(--c-accent);
     font-family: var(--c-data);
     font-size: .82em;
 }
@@ -887,13 +895,13 @@ body.console-body ::selection {
 }
 
 .console-body .public-section__content a {
-    color: var(--c-gold-2);
+    color: var(--c-accent-2);
 }
 
 .console-body .public-note {
     padding: 14px 16px;
-    border-left: 3px solid var(--c-gold);
-    background: rgba(212, 175, 55, .05);
+    border-left: 3px solid var(--c-accent);
+    background: rgba(150, 160, 255, .05);
     color: var(--c-dim);
     font-size: .88rem;
 }
@@ -909,13 +917,13 @@ body.console-body ::selection {
     padding: 18px 20px;
     border: 1px solid var(--c-line);
     border-radius: var(--c-radius);
-    background: linear-gradient(180deg, rgba(22, 16, 7, .70), rgba(9, 7, 3, .80));
+    background: linear-gradient(180deg, rgba(17, 20, 42, .70), rgba(8, 9, 26, .80));
     transition: border-color .16s ease, background .16s ease;
 }
 
 .console-body .public-card:hover {
     border-color: var(--c-line-strong);
-    background: linear-gradient(180deg, rgba(29, 21, 9, .80), rgba(9, 7, 3, .85));
+    background: linear-gradient(180deg, rgba(23, 27, 54, .80), rgba(8, 9, 26, .85));
 }
 
 .console-body .public-card h3 {
@@ -928,7 +936,7 @@ body.console-body ::selection {
 }
 
 .console-body .public-card h3 a {
-    color: var(--c-gold-2) !important;
+    color: var(--c-accent-2) !important;
     text-decoration: none !important;
 }
 
@@ -954,7 +962,7 @@ body.console-body ::selection {
     border: 1px solid var(--c-line-strong);
     border-radius: var(--c-radius);
     background:
-        linear-gradient(120deg, rgba(212, 175, 55, .10), transparent 55%),
+        linear-gradient(120deg, rgba(150, 160, 255, .10), transparent 55%),
         var(--c-panel);
 }
 
@@ -980,7 +988,7 @@ body.console-body ::selection {
 .console-body .public-footer {
     margin-top: 40px;
     border-top: 1px solid var(--c-line);
-    background: rgba(4, 3, 2, .86);
+    background: rgba(4, 6, 15, .86);
 }
 
 .console-body .public-footer__inner {
@@ -1005,17 +1013,17 @@ body.console-body ::selection {
 }
 
 .console-body .public-brand--footer .public-brand__mark {
-    border-color: var(--c-gold);
+    border-color: var(--c-accent);
 }
 
 .console-body .public-brand--footer .public-brand__mark::before,
 .console-body .public-brand--footer .public-brand__mark::after {
-    background: var(--c-gold);
+    background: var(--c-accent);
 }
 
 .console-body .public-brand--footer .public-brand__mark i {
-    background: var(--c-gold-2);
-    box-shadow: 0 0 0 3px #040302;
+    background: var(--c-accent-2);
+    box-shadow: 0 0 0 3px #04060f;
 }
 
 .console-body .public-brand__name {
@@ -1027,7 +1035,7 @@ body.console-body ::selection {
 }
 
 .console-body .public-brand__name b {
-    color: var(--c-gold-2);
+    color: var(--c-accent-2);
     font-weight: 600;
 }
 
@@ -1048,7 +1056,7 @@ body.console-body ::selection {
 
 .console-body .public-footer__col > span {
     margin-bottom: 4px;
-    color: var(--c-gold);
+    color: var(--c-accent);
     font-family: var(--c-data);
     font-size: .56rem;
     font-weight: 600;
@@ -1063,7 +1071,7 @@ body.console-body ::selection {
 }
 
 .console-body .public-footer__col a:hover {
-    color: var(--c-gold-2) !important;
+    color: var(--c-accent-2) !important;
 }
 
 .console-body .public-footer__meta {
@@ -1080,7 +1088,7 @@ body.console-body ::selection {
 .console-body .public-stamp {
     padding: 5px 8px;
     border: 1px solid var(--c-line);
-    color: var(--c-gold);
+    color: var(--c-accent);
     font-family: var(--c-data);
     font-size: .52rem;
     font-weight: 600;
@@ -1119,7 +1127,7 @@ body.console-body ::selection {
     width: 4px;
     height: 4px;
     border-radius: 50%;
-    background: var(--c-gold-2);
+    background: var(--c-accent-2);
     z-index: 1;
 }
 

@@ -289,7 +289,7 @@ $seoSchema = [
     <meta name="description" content="<?= htmlspecialchars($seoDescription, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <meta name="author" content="ATASOFT" />
     <meta name="application-name" content="ATC24 Radar" />
-    <meta name="theme-color" content="#070604" />
+    <meta name="theme-color" content="#060814" />
     <link rel="canonical" href="<?= htmlspecialchars($seoCanonical, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
 
     <meta property="og:type" content="website" />
