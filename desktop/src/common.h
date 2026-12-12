@@ -141,6 +141,9 @@ bool httpDownload(const std::wstring& url, const std::wstring& filePath,
 // staging directory name, so a slash, dot segment or space must never reach
 // the filesystem.
 bool validReleaseVersion(const std::string& version);
+// Dotted release versions compare numerically, component by component.
+// Missing components count as zero: 8.7.3.1 > 8.7.3 and 8.7.0 == 8.7.
+int compareReleaseVersions(const std::string& a, const std::string& b);
 
 // ---------------------------------------------------------------------------
 // Crypto and storage

@@ -119,7 +119,7 @@ struct App {
     std::mutex commandMutex;
     std::deque<std::string> commands;
 
-    // 0 ATIS, 1 BOARD, 2 APPROACHES, 3 PLANNER, 4 REPLAY, 5 STATUS, 6 GUIDE,
+    // 0 ATIS, 1 BOARD, 2 APPROACHES, 3 PLANNER, 4 REPLAY, 5 STATUS, 6 TUTORIALS,
     // 7 UPDATES, 8 ACCOUNT, 9 SETTINGS, 10 CHAT, 11 CENTRE, 12 TRACKED,
     // 13 ONLINE ATCS, 14 APP SETTINGS, 15 ATC24BROWSER
     int page = 0;
@@ -359,6 +359,30 @@ struct App {
     float scrollStatus = 0;
     float scrollReplay = 0;
     float scrollGuide = 0;
+    // Step-by-step desktop tutorials. tutorialProgress is a bitmask of the six
+    // lessons; a finished lesson sets its bit and saves the mask in the registry.
+    int tutorialLesson = 0;
+    int tutorialStep = 0;
+    int tutorialProgress = 0;
+    // User-experience surfaces: first-run cards, command search, keyboard
+    // help, safe traffic symbols and compact tables. They are local UI state;
+    // every choice is saved with the rest of the preferences.
+    bool introDismissed = false;
+    bool resumeDismissed = false;
+    int resumePage = 0;
+    bool whatsNewPending = false;
+    bool uxCardShown = false;
+    bool themeOfferPending = false;
+    bool searchOpen = false;
+    std::string searchQuery;
+    int searchIndex = 0;
+    std::vector<std::string> searchLabels;
+    std::vector<std::string> searchActions;
+    bool shortcutsOpen = false;
+    bool colorSafeTraffic = false;
+    bool compactRows = false;
+    bool soundMuted = false;
+    bool introSuppressed = false;
     float scrollUpdates = 0;
     float scrollSettings = 0;
     float scrollSettingsTarget = 0;
@@ -533,7 +557,11 @@ struct App {
     void drawSettingsOverlay();
     void drawNotepadOverlay();
     void drawAtisReportOverlay();
-    void scanChatNotifications(const Snapshot& snap);
+    void drawUxCards(Rect rect);
+    void drawSearchOverlay();
+    void drawShortcutsOverlay();
+    void buildSearchResults();
+    void runSearchResult(int index);    void scanChatNotifications(const Snapshot& snap);
     void drawOnlineAtcs(Rect rect);
     void drawCentre(Rect rect);
     void drawTracked(Rect rect);
@@ -580,7 +608,7 @@ struct App {
     // already-copied frame snapshot so drawing does not clone the whole feed a
     // second time.
     bool autoSquawkAllowed(const Snapshot& snap);
-    void openUpdater();
+    void openUpdater(const std::string& version = {});
     void signIn();
     void signOut();
     void deepLink(const std::string& url);
@@ -610,6 +638,8 @@ struct App {
 
     void button(Rect rect, const std::string& label, const std::string& id, bool primary = false,
                 bool small = false, bool disabled = false);
+    // Lesson navigation, completion bits and reset for the Tutorials page.
+    void handleTutorialAction(const std::string& id);
     void hit(Rect rect, const std::string& id);
     void sectionTitle(Rect rect, const std::string& kicker, const std::string& title);
     void field(Rect rect, const std::string& value, const std::string& placeholder,

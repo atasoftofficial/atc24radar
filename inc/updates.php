@@ -26,14 +26,25 @@ function atasoft_update_releases(): array
         [
             'version' => '8.7.3.1',
             'date' => '10 December 2026',
-            'title' => 'AUTOMATIC SUGGESTED SETTINGS',
-            'summary' => 'v8.7.3.1 applies the complete Suggested preset automatically once on the website and in the Windows client, and makes the local airline-logo library visible in the Windows aircraft panel. No trip to Settings and no SUGGESTED click is needed after this update. This one-time migration replaces existing custom values once. Every value remains editable, and later launches keep the changes the controller makes.',
+            'title' => 'DESKTOP TUTORIALS AND FASTER UX',
+            'summary' => 'v8.7.3.1 turns the desktop guide into six step-by-step tutorials and makes the Windows client easier to start and use: a first-run card, Ctrl+K search, a keyboard card, last-page restore, colour-safe traffic symbols, compact tables and a quick mute. The Windows client now offers the Suggested theme instead of replacing settings silently. The local airline-logo library is visible in the Windows aircraft panel.',
             'sections' => [
                 ['heading' => 'Suggested without a click', 'items' => [
-                    'After this update loads, the website applies the same reference setup as Settings -> SUGGESTED: radar aids, sizes, Centre Mode, alerts, notification volumes, position, and the Transparent radar mode.',
-                    'The Windows client applies the same full preset on its first 8.7.3.1 launch and saves it. The desktop SUGGESTED button remains for a manual reapply.',
-                    'This is a one-time migration: custom values are replaced once. Change any setting afterwards and it is saved normally; the next launch will not overwrite it.',
-                    'The automatic pass is recorded per version. A fresh install and an existing install both receive it once.',
+                    'On the website, the reference setup still applies once as Settings -> SUGGESTED: radar aids, sizes, Centre Mode, alerts, notification volumes, position, and the Transparent radar mode.',
+                    'The Windows client no longer replaces settings silently. It offers the Transparent theme once and keeps every current value until the controller chooses. The desktop SUGGESTED button remains for a manual reapply.',
+                    'On the website, this is a one-time migration: custom values are replaced once. Change any setting afterwards and it is saved normally; the next launch will not overwrite it.',
+                    'The website records the automatic pass per version; a fresh install and an existing install both receive it once.',
+                ]],
+                ['heading' => 'Desktop experience', 'items' => [
+                    'A first-run card points a new controller to the first three steps. TUTORIALS shows a completion count in the navigation.',
+                    'Ctrl+K opens a command search for pages, airports and actions; ? opens a keyboard card. The last page and scroll position return on the next launch.',
+                    'Traffic tags can add a shape for departure, arrival, VFR and emergency. Compact tables fit more rows, and a top-bar mute turns voice alerts off.',
+                    'An update no longer changes the theme. It offers the Transparent theme once; Keep leaves every current value in place.',
+                ]],
+                ['heading' => 'Desktop tutorials', 'items' => [
+                    'The Windows GUIDE tab is now TUTORIALS: six lessons - sign in, the scope, traffic tags, the split workspace, ATIS and boards, and updates - with three steps each.',
+                    'Each step has a short explanation and a tip. PREV, NEXT, FINISH and DONE move through a lesson; a finished lesson gets a check mark and the six-bit progress mask is saved for that Windows account. RESET clears it.',
+                    'The first lesson explains the browser sign-in and the one-time code, so a new controller can start without leaving the app. FULL WEB GUIDE still opens the long reference manual.',
                 ]],
                 ['heading' => 'Airline logos', 'items' => [
                     'All 47 website airline logos are stored as local PNG files under public/assets/airline-logos. tools/sync-airline-logos.php downloads any missing file from its original Imgur source and rewrites the JSON map to the local URL.',

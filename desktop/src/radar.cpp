@@ -958,6 +958,14 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         entry.line1 = utf8ToWide(useFiled ? ac.filedCallsign : icaoStyleCallsign(ac));
         if (ac.emergency) entry.line1 = L"EM " + entry.line1;
         if (entry.pinned) entry.line1 = L"★ " + entry.line1;
+        if (app.colorSafeTraffic && !ac.emergency) {
+            const bool dep = !ac.dep.empty() && ac.dep == app.airport;
+            const bool arr = !ac.arr.empty() && ac.arr == app.airport;
+            const bool vfr = upper(ac.rules) == "VFR";
+            if (vfr) entry.line1 = L"■ " + entry.line1;
+            else if (arr) entry.line1 = L"● " + entry.line1;
+            else if (dep) entry.line1 = L"▲ " + entry.line1;
+        }
         wchar_t alt[64];
         swprintf(alt, 64, L"%dft", ac.altitude);
         entry.alt = alt;

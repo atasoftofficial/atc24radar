@@ -49,6 +49,21 @@ bool validReleaseVersion(const std::string& version) {
     return true;
 }
 
+int compareReleaseVersions(const std::string& a, const std::string& b) {
+    size_t i = 0;
+    size_t j = 0;
+    while (i < a.size() || j < b.size()) {
+        unsigned long long left = 0;
+        unsigned long long right = 0;
+        while (i < a.size() && a[i] != '.') left = left * 10 + (unsigned long long)(a[i++] - '0');
+        while (j < b.size() && b[j] != '.') right = right * 10 + (unsigned long long)(b[j++] - '0');
+        if (left != right) return left < right ? -1 : 1;
+        if (i < a.size()) ++i;
+        if (j < b.size()) ++j;
+    }
+    return 0;
+}
+
 std::string lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
                    [](unsigned char c) { return (char)std::tolower(c); });

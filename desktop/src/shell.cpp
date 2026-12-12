@@ -15,7 +15,7 @@ std::string navLabel(int page) {
         case 3: return "PLANNER";
         case 4: return "REPLAY";
         case 5: return "STATUS";
-        case 6: return "GUIDE";
+        case 6: return "TUTORIALS";
         case 7: return "UPDATES";
         case 8: return "ACCOUNT";
         case 9: return "SETTINGS";
@@ -466,6 +466,7 @@ void App::draw() {
         splitterRect = {};
     }
 
+    drawUxCards(contentRect);
     drawStatusBar();
     palette::applySurface(surfaceMode(2), palette::Surface::Chat);
     drawChatOverlay();
@@ -477,6 +478,8 @@ void App::draw() {
     drawToasts();
     palette::apply(theme);
     drawAirportMenu(contentRect);
+    drawSearchOverlay();
+    drawShortcutsOverlay();
     drawTooltip();
     syncBrowser();
 }
@@ -487,7 +490,7 @@ void App::syncBrowser() {
     // hidden behind it, so the child is made invisible while any of them is
     // open. The page keeps its scroll position and history while hidden.
     const bool overlay = settingsOpen || notepadOpen || chatOpen || airportMenu ||
-                         !atisReportAirport.empty();
+                         searchOpen || shortcutsOpen || !atisReportAirport.empty();
     const bool show = browser.ready() && browserViewRect.valid() && !overlay;
     browser.setBounds(browserViewRect, ui.scale());
     browser.setVisible(show);
@@ -613,6 +616,14 @@ void App::drawTopBar() {
                     palette::FAINT, 8.5f, false, Align::Leading, false);
         }
         hit(userBox, "nav:account");
+        Rect audio(userBox.x - 38, 12, 32, 30);
+        const bool audioHover = hovered(audio);
+        ui.fill(audio, audioHover ? palette::PANEL_ALT : palette::CONTROL, 5.0f);
+        ui.stroke(audio, soundMuted ? palette::WARNING.withAlpha(0.65f) : palette::BORDER, 1.0f, 5.0f);
+        ui.text(audio, soundMuted ? L"MUTE" : L"VOL",
+                soundMuted ? palette::WARNING : palette::DIM, 6.6f, true,
+                Align::Center, false, false, Align::Center);
+        hit(audio, "alerts:mute");
         right -= userW + 12.0f;
     } else {
         Rect signin(right - 120, 12, 112, 30);
@@ -664,7 +675,15 @@ void App::drawNav() {
         // SETTINGS is the docked overlay opened by the website's bottom-right
         // gear, not a workspace page, so it has no nav tab.
         if (i == 9) continue;
-        tab(navLabel(i), !pageOnly && split && page == i, "nav:page:" + std::to_string(i));
+        std::string label = navLabel(i);
+        if (i == 6 && tutorialProgress != 0) {
+            int done = 0;
+            for (int bit = 0; bit < 6; ++bit) {
+                if ((tutorialProgress & (1 << bit)) != 0) ++done;
+            }
+            label += " " + std::to_string(done) + "/6";
+        }
+        tab(label, !pageOnly && split && page == i, "nav:page:" + std::to_string(i));
     }
     // ATC24Browser is a workspace page, not a website section: it gets its own
     // tab after CHAT so SPLIT -> BROWSER is a single click.
@@ -1008,6 +1027,7 @@ const wchar_t* tooltipFor(const std::string& id) {
     if (id == "nav:page:3") return L"Flight planner";
     if (id == "nav:page:4") return L"Replay archive";
     if (id == "nav:page:5") return L"System status";
+    if (id == "nav:page:6") return L"Step-by-step desktop tutorials";
     if (id == "nav:page:11") return L"Centre mode";
     if (id == "nav:page:12") return L"Most tracked traffic";
     if (id == "nav:page:13") return L"Online ATCs";
@@ -1059,7 +1079,7 @@ const wchar_t* tooltipFor(const std::string& id) {
 } // namespace
 
 void App::drawTooltip() {
-    if (draggingSplit || hdgAim) return;
+    if (draggingSplit || hdgAim || searchOpen || shortcutsOpen) return;
     for (auto it = hits.rbegin(); it != hits.rend(); ++it) {
         if (!it->rect.contains(mouseX, mouseY)) continue;
         const wchar_t* tip = tooltipFor(it->id);
@@ -1297,6 +1317,15 @@ void App::drawLogin(Rect rect) {
         button(Rect(card.cx() - 63, buttonY, 126, 34), "COPY LINK", "signin:copy", false, true);
         button(Rect(card.cx() + 73, buttonY, 126, 34), "CANCEL", "signin:cancel", false, true);
     } else {
+        if (!snap->sessionError.empty()) {
+            ui.text(Rect(card.x + 40, card.y + 206, card.w - 80, 26),
+                    utf8ToWide(snap->sessionError + " Your workspace is still here."),
+                    palette::WARNING, 9.2f, false, Align::Center, false, true);
+        } else {
+            ui.text(Rect(card.x + 40, card.y + 206, card.w - 80, 26),
+                    L"Your workspace is still here. Sign in with the same account to continue.",
+                    palette::FAINT, 9.2f, false, Align::Center, false, true);
+        }
         button(Rect(card.cx() - 130, card.y + 238, 260, 42), "SIGN IN WITH DISCORD", "signin", true, false);
         ui.text(Rect(card.x + 44, card.y + 292, card.w - 88, 34),
                 snap->loginError.empty() ? L"Your browser handles the account. Only a one-time code comes back." : utf8ToWide(snap->loginError),
@@ -1313,4 +1342,174 @@ void App::drawLogin(Rect rect) {
     hit(privacy, "open:web");
 }
 
+
+void App::drawUxCards(Rect rect) {
+    auto snap = snapshot();
+    if (!snap->signedIn || pageOnly || settingsOpen || chatOpen || notepadOpen ||
+        searchOpen || shortcutsOpen || uxCardShown) return;
+
+    enum class Card { None, Intro, Theme, WhatsNew, Resume };
+    Card card = Card::None;
+    if (!introDismissed && !introSuppressed && tutorialProgress == 0) card = Card::Intro;
+    else if (whatsNewPending) card = Card::WhatsNew;
+    else if (themeOfferPending) card = Card::Theme;
+    else if (!resumeDismissed && resumePage > 0 && resumePage != page) card = Card::Resume;
+    if (card == Card::None) return;
+    uxCardShown = true;
+
+    const float width = std::min(390.0f, std::max(300.0f, rect.w - 40.0f));
+    float height = 154.0f;
+    if (card == Card::Theme) height = 172.0f;
+    if (card == Card::WhatsNew) height = 206.0f;
+    Rect box(rect.x + 18.0f, rect.y + 18.0f, width, height);
+    ui.fill({box.x - 2, box.y - 2, box.w + 4, box.h + 4}, palette::ACCENT.withAlpha(0.10f), 12.0f);
+    ui.fill(box, palette::CARD.withAlpha(0.98f), 11.0f);
+    ui.stroke(box, palette::BORDER_STRONG, 1.0f, 11.0f);
+    ui.fill({box.x, box.y + 10.0f, 3.0f, box.h - 20.0f}, palette::ACCENT, 1.5f);
+    hit(box, "ux:block");
+
+    const float x = box.x + 18.0f;
+    const float cw = box.w - 36.0f;
+    std::wstring kicker;
+    std::wstring title;
+    std::wstring body;
+    if (card == Card::Intro) {
+        kicker = L"NEW HERE?";
+        title = L"Start in three short steps";
+        body = L"Pick a station, open the scope, then take one two-minute lesson. The TUTORIALS tab keeps your progress.";
+    } else if (card == Card::Theme) {
+        kicker = L"NEW LOOK";
+        title = L"Try the Suggested theme?";
+        body = L"The Transparent look is the suggested theme. Use it now, or keep your current theme.";
+    } else if (card == Card::WhatsNew) {
+        kicker = L"WHAT'S NEW IN 8.7.3.1";
+        title = L"Three things to know";
+    } else {
+        kicker = L"WELCOME BACK";
+        title = L"Continue where you left off";
+        body = utf8ToWide("Your last workspace: " + navLabel(resumePage) + " at " + airport + ".");
+    }
+    ui.text(Rect(x, box.y + 14, cw, 12), kicker, palette::CYAN, 7.8f, true, Align::Leading, true);
+    ui.text(Rect(x, box.y + 28, cw, 22), title, palette::TEXT_COLOR, 16.0f, true, Align::Leading);
+    if (card != Card::WhatsNew) {
+        ui.text(Rect(x, box.y + 54, cw, 54), body, palette::DIM, 9.5f, false,
+                Align::Leading, false, true);
+    } else {
+        std::vector<std::string> lines;
+        for (const auto& line : atc::split(snap->update.notes, '\n')) {
+            if (!trim(line).empty()) lines.push_back(trim(line));
+        }
+        if (lines.empty()) {
+            lines = {"First-run card, Ctrl+K search and keyboard help",
+                     "Colour-safe symbols, compact tables and a quick mute",
+                     "Desktop tutorials and one-click updates"};
+        }
+        float ly = box.y + 56;
+        for (int i = 0; i < 3 && i < (int)lines.size(); ++i) {
+            ui.circle(x + 3, ly + 7, 2.0f, palette::ACCENT);
+            ui.text(Rect(x + 11, ly, cw - 11, 20),
+                    ui.ellipsis(utf8ToWide(lines[(size_t)i]), cw - 11.0f, 9.2f, false, false),
+                    palette::DIM, 9.2f, false, Align::Leading, true);
+            ly += 20.0f;
+        }
+    }
+
+    const float by = box.bottom() - 44.0f;
+    if (card == Card::Intro) {
+        button(Rect(x, by, 128, 28), "START", "intro:start", true, true);
+        button(Rect(x + 136, by, 96, 28), "LATER", "intro:later", false, true);
+    } else if (card == Card::Theme) {
+        button(Rect(x, by, 118, 28), "USE", "theme:preview", true, true);
+        button(Rect(x + 126, by, 96, 28), "KEEP", "theme:keep", false, true);
+    } else if (card == Card::WhatsNew) {
+        button(Rect(x, by, 118, 28), "DETAILS", "whatsnew:details", true, true);
+        button(Rect(x + 126, by, 96, 28), "CLOSE", "whatsnew:close", false, true);
+    } else {
+        button(Rect(x, by, 118, 28), "RESUME", "resume:open", true, true);
+        button(Rect(x + 126, by, 96, 28), "RADAR", "resume:dismiss", false, true);
+    }
+}
+
+void App::drawSearchOverlay() {
+    if (!searchOpen) return;
+    palette::apply(theme);
+    const int count = std::min(8, (int)searchActions.size());
+    const float width = std::min(620.0f, (float)ui.width() - 32.0f);
+    const float height = 104.0f + (float)std::max(1, count) * 33.0f + 22.0f;
+    Rect panel(((float)ui.width() - width) * 0.5f, 104.0f, width, height);
+    hit({0, 0, (float)ui.width(), (float)ui.height()}, "search:close");
+    ui.fill(panel, palette::CARD.withAlpha(0.985f), 12.0f);
+    ui.stroke(panel, palette::BORDER_STRONG, 1.0f, 12.0f);
+    hit(panel, "search:block");
+    const float x = panel.x + 18.0f;
+    const float cw = panel.w - 36.0f;
+    ui.text(Rect(x, panel.y + 12, cw, 12), L"COMMAND SEARCH", palette::CYAN, 8.0f, true,
+            Align::Leading, true);
+    Rect field(x, panel.y + 30, cw, 36);
+    ui.fill(field, palette::FIELD, 6.0f);
+    ui.stroke(field, palette::ACCENT, 1.2f, 6.0f);
+    ui.text(Rect(field.x + 10, field.y, field.w - 20, field.h),
+            searchQuery.empty() ? L"Type a page, airport or action..." : utf8ToWide(searchQuery) + L"|",
+            searchQuery.empty() ? palette::FAINT : palette::TEXT_COLOR, 11.0f, false,
+            Align::Leading, true, false, Align::Center);
+    float y = panel.y + 76.0f;
+    for (int i = 0; i < count; ++i) {
+        Rect row(x, y, cw, 30.0f);
+        const bool active = i == searchIndex;
+        if (active) {
+            ui.fill(row, palette::ACCENT.withAlpha(0.16f), 5.0f);
+            ui.stroke(row, palette::ACCENT.withAlpha(0.45f), 1.0f, 5.0f);
+        } else if (hovered(row)) {
+            ui.fill(row, palette::PANEL_ALT, 5.0f);
+        }
+        ui.text(Rect(row.x + 9, row.y, row.w - 18, row.h),
+                ui.ellipsis(utf8ToWide(searchLabels[(size_t)i]), row.w - 18.0f, 9.8f, false, false),
+                active ? palette::TEXT_COLOR : palette::DIM, 9.8f, active, Align::Leading, true,
+                false, Align::Center);
+        hit(row, "search:result:" + std::to_string(i));
+        y += 33.0f;
+    }
+    if (count == 0) {
+        ui.text(Rect(x, y, cw, 24), L"No result.", palette::DIM, 9.5f, false, Align::Leading, true);
+    }
+    ui.text(Rect(x, panel.bottom() - 28, cw, 14),
+            L"UP / DOWN select  -  ENTER open  -  ESC close", palette::FAINT, 8.0f, false,
+            Align::Leading, true);
+}
+
+void App::drawShortcutsOverlay() {
+    if (!shortcutsOpen) return;
+    palette::apply(theme);
+    const float width = std::min(520.0f, (float)ui.width() - 32.0f);
+    const float height = 360.0f;
+    Rect panel(((float)ui.width() - width) * 0.5f, 120.0f, width, height);
+    hit({0, 0, (float)ui.width(), (float)ui.height()}, "shortcuts:close");
+    ui.fill(panel, palette::CARD.withAlpha(0.985f), 12.0f);
+    ui.stroke(panel, palette::BORDER_STRONG, 1.0f, 12.0f);
+    hit(panel, "shortcuts:block");
+    const float x = panel.x + 20.0f;
+    const float cw = panel.w - 40.0f;
+    ui.text(Rect(x, panel.y + 16, cw, 14), L"KEYBOARD", palette::CYAN, 8.5f, true, Align::Leading, true);
+    ui.text(Rect(x, panel.y + 32, cw, 26), L"Work faster", palette::TEXT_COLOR, 18.0f, true, Align::Leading);
+    const struct { const wchar_t* keys; const wchar_t* what; } rows[] = {
+        {L"Ctrl+K", L"Search pages, airports and actions"},
+        {L"Ctrl+F", L"Search callsigns on the scope"},
+        {L"F9", L"Open or close Settings"},
+        {L"Ctrl+N", L"Open the notepad"},
+        {L"+ / -", L"Zoom the scope in or out"},
+        {L"Arrow keys", L"Pan the scope"},
+        {L"R", L"Back to the radar from PAGE mode"},
+        {L"Esc", L"Close the topmost panel"},
+        {L"?", L"Show this card"},
+    };
+    float y = panel.y + 70.0f;
+    for (const auto& row : rows) {
+        ui.text(Rect(x, y, 104, 20), row.keys, palette::ACCENT, 9.8f, true, Align::Leading, true);
+        ui.text(Rect(x + 112, y, cw - 112, 20), row.what, palette::DIM, 9.8f, false,
+                Align::Leading, true);
+        y += 24.0f;
+    }
+    button(Rect(panel.right() - 110, panel.bottom() - 42, 90, 28), "CLOSE",
+           "shortcuts:close", true, true);
+}
 } // namespace atc

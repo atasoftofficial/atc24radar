@@ -280,6 +280,7 @@ struct Updater {
     bool trayAdded = false;
     bool appWasRunning = false;
     std::string stagedInstall;
+    bool installPending = false;
 
     void loadManifest() {
         std::string raw;
@@ -300,6 +301,11 @@ struct Updater {
         }
         phase = FAILED;
         busy = false;
+        if (installPending && !stagedInstall.empty()) {
+            installPending = false;
+            startStagedInstall();
+            return;
+        }
         if (!startHidden.load()) showWindow();
         post();
     }
@@ -404,6 +410,11 @@ struct Updater {
         }
         phase = next.available ? AVAILABLE : IDLE;
         busy = false;
+        if (installPending && !stagedInstall.empty()) {
+            installPending = false;
+            startStagedInstall();
+            return;
+        }
         // A background check never pops the window, not even when a build is
         // waiting: the app surfaces it, and installing is always a separate
         // user click. Manual opens (--show / tray) still show the result.
@@ -417,6 +428,7 @@ struct Updater {
     void startStagedInstall() {
         if (stagedInstall.empty() || busy.exchange(true)) return;
         joinWorker();
+        installPending = false;
         if (!appWasRunning) appWasRunning = FindWindowW(APP_CLASS, nullptr) != nullptr;
         phase = APPLYING;
         progress = 1;
@@ -427,8 +439,9 @@ struct Updater {
         }
         showWindow();
         post();
-        worker = std::thread([this] {
-            bool ok = installStaged(stagedInstall);
+        const std::string version = stagedInstall;
+        worker = std::thread([this, version] {
+            bool ok = installStaged(version);
             progress = 100;
             {
                 std::lock_guard<std::mutex> lock(mutex);
@@ -443,6 +456,17 @@ struct Updater {
             busy = false;
             post();
         });
+    }
+
+    // Called on the UI thread from WM_COPYDATA. If a check is running, keep
+    // the request and start the install when checkFlow releases busy.
+    void queueInstall(const std::string& version) {
+        stagedInstall = version;
+        installPending = true;
+        if (!busy.load()) {
+            installPending = false;
+            startStagedInstall();
+        }
     }
 
     void startApply() {
@@ -528,25 +552,41 @@ struct Updater {
     // fetched here, so the install works even if the network is down.
     bool installStaged(const std::string& version) {
         if (!validReleaseVersion(version)) return false;
+        // Never install the same or an older build. A locally written ready.json
+        // for an old signed release must not downgrade a newer installation.
+        const std::string installed = wideToUtf8(currentVersion);
+        if (validReleaseVersion(installed) && compareReleaseVersions(version, installed) <= 0) return false;
         if (!canWriteAppDir()) {
             // Relaunch with a UAC prompt; the elevated copy does the actual
             // file replacement. The app stays open until that copy closes it.
             return launchProcess(exePath(), L"--install " + utf8ToWide(version), true);
         }
         std::wstring staging = joinPath(joinPath(dataDir(), L"updates"), utf8ToWide(version));
+        std::wstring readyPath = joinPath(staging, L"ready.json");
         std::string raw;
-        if (!readFile(joinPath(staging, L"ready.json"), raw)) {
+        if (!readFile(readyPath, raw)) {
             // Install pressed before the download finished (or with background
             // downloads off): fetch the changed files first, then verify.
             if (runDownloadOnly() != 0) return false;
-            if (!readFile(joinPath(staging, L"ready.json"), raw)) return false;
+            if (!readFile(readyPath, raw)) return false;
         }
         J data = J::parse(raw);
         if (data["version"].str() != version) return false;
         std::string signatureError;
         if (!verifyManifestSignature(data, &signatureError)) {
             debugLog("updater: " + signatureError);
-            return false;
+            // An older updater wrote only the changed files into ready.json.
+            // The signature covers the whole manifest, so that file can never
+            // verify. Delete it and fetch the full signed response once more.
+            DeleteFileW(readyPath.c_str());
+            if (runDownloadOnly() != 0) return false;
+            if (!readFile(readyPath, raw)) return false;
+            data = J::parse(raw);
+            if (data["version"].str() != version) return false;
+            if (!verifyManifestSignature(data, &signatureError)) {
+                debugLog("updater: " + signatureError);
+                return false;
+            }
         }
         struct Staged { std::wstring from; std::wstring to; };
         std::vector<Staged> files;
@@ -556,12 +596,23 @@ struct Updater {
             uint64_t size = (uint64_t)file["size"].num(0);
             if (!safeFilename(path) || sha.size() != 64 || size == 0) return false;
             std::wstring from = joinPath(staging, utf8ToWide(path));
-            if (!fileExists(from) || fileSize(from) != size || lower(sha256FileHex(from)) != sha) return false;
-            files.push_back({from, joinPath(appDir(), utf8ToWide(path))});
+            std::wstring to = joinPath(appDir(), utf8ToWide(path));
+            if (fileExists(from)) {
+                if (fileSize(from) != size || lower(sha256FileHex(from)) != sha) return false;
+                files.push_back({from, to});
+            } else {
+                // --download stages only files whose local hash differs. A file
+                // this build did not need to download must already match the
+                // signed manifest, or the install would leave a partial build.
+                if (!fileExists(to) || fileSize(to) != size || lower(sha256FileHex(to)) != sha) return false;
+            }
             progress = 2 + (int)((files.size() * 15) / std::max<size_t>(1, data["files"].items.size()));
             if (hwnd) PostMessageW(hwnd, WM_UPDATER_PROGRESS, 0, 0);
         }
-        if (files.empty()) return false;
+        if (files.empty()) {
+            writeVersion(version);
+            return true;
+        }
         HWND other = FindWindowW(CLASS_NAME, nullptr);
         if (other && other != hwnd) {
             PostMessageW(other, WM_CLOSE, 0, 0);
@@ -895,6 +946,19 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_UPDATER_PROGRESS:
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
+    case WM_COPYDATA: {
+        if (!state) return 0;
+        auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lParam);
+        if (data && data->dwData == 1 && data->lpData && data->cbData > 0 && data->cbData < 64) {
+            std::string version(static_cast<const char*>(data->lpData), data->cbData);
+            while (!version.empty() &&
+                   (version.back() == '\0' || version.back() == '\r' || version.back() == '\n')) {
+                version.pop_back();
+            }
+            if (validReleaseVersion(version)) state->queueInstall(version);
+        }
+        return TRUE;
+    }
     case WM_UPDATER_SHOW:
         if (state) state->showWindow();
         return 0;
@@ -962,13 +1026,27 @@ int downloadOnlyImpl() {
     if (!validReleaseVersion(version) || version == wideToUtf8(currentVersionFromManifest(meta))) return 0;
     std::wstring stagingRoot = joinPath(dataDir(), L"updates");
     std::wstring staging = joinPath(stagingRoot, utf8ToWide(version));
-    if (fileExists(joinPath(staging, L"ready.json"))) return 0;
+    std::wstring readyPath = joinPath(staging, L"ready.json");
+    if (fileExists(readyPath)) {
+        // Only reuse a complete, signed manifest. An older updater wrote a
+        // changed-files subset with the whole-manifest signature, which can
+        // never verify; re-download that instead of failing forever.
+        std::string existing;
+        bool valid = readFile(readyPath, existing);
+        J ready = J::parse(existing);
+        std::string readyError;
+        if (valid && ready["version"].str() == version && verifyManifestSignature(ready, &readyError)) {
+            return 0;
+        }
+        DeleteFileW(readyPath.c_str());
+    }
     std::vector<RemoteFile> changed;
     for (const auto& file : root["files"].items) {
         RemoteFile entry;
         entry.path = file["path"].str();
         entry.url = file["url"].str();
         entry.sha256 = lower(file["sha256"].str());
+        entry.size = (uint64_t)file["size"].num(0);
         if (!safeFilename(entry.path) || entry.url.empty() || entry.sha256.size() != 64) continue;
         if (entry.path == "install.json" || entry.path == "uninstall.cmd") continue;
         if (lower(sha256FileHex(joinPath(appDir(), utf8ToWide(entry.path)))) != entry.sha256) {
@@ -987,26 +1065,11 @@ int downloadOnlyImpl() {
             return 1;
         }
     }
-    std::string json = "{\n";
-    json += "  \"version\": " + jsonString(version) + ",\n";
-    json += "  \"channel\": " + jsonString(root["channel"].str("stable")) + ",\n";
-    json += "  \"released_at\": " + jsonString(root["released_at"].str()) + ",\n";
-    json += "  \"minimum_version\": " + jsonString(root["minimum_version"].str("8.0.0")) + ",\n";
-    json += "  \"mandatory\": " + std::string(root["mandatory"].flag() ? "true" : "false") + ",\n";
-    json += "  \"signature\": " + signatureJson(root["signature"]) + ",\n";
-    json += "  \"downloaded_at\": " + std::to_string((long long)time(nullptr)) + ",\n";
-    json += "  \"files\": [\n";
-    for (size_t i = 0; i < changed.size(); ++i) {
-        json += "    {\"path\": " + jsonString(changed[i].path) + ", \"size\": " +
-                std::to_string(changed[i].size) + ", \"sha256\": " +
-                jsonString(changed[i].sha256) + "}";
-        if (i + 1 < changed.size()) json += ",";
-        json += "\n";
-    }
-    json += "  ]\n}\n";
-    return writeFileAtomic(joinPath(staging, L"ready.json"), json) ? 0 : 1;
+    // The update response is the signed manifest itself. Keep every file in
+    // it, including the assets this delta did not download, so the Ed25519
+    // signature verifies before a single file is replaced.
+    return writeFileAtomic(readyPath, response.body) ? 0 : 1;
 }
-
 int runDownloadOnly() {
     // Wait out a background download instead of writing the same staging
     // files twice. An abandoned mutex means the other process crashed.
@@ -1116,7 +1179,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     bool existing = GetLastError() == ERROR_ALREADY_EXISTS;
     if (existing) {
         HWND other = FindWindowW(CLASS_NAME, nullptr);
-        if (other && show) PostMessageW(other, WM_UPDATER_SHOW, 0, 0);
+        if (other && show) {
+            PostMessageW(other, WM_UPDATER_SHOW, 0, 0);
+            if (!installVersion.empty()) {
+                COPYDATASTRUCT data{};
+                data.dwData = 1;
+                data.cbData = (DWORD)installVersion.size();
+                data.lpData = (void*)installVersion.data();
+                SendMessageW(other, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data));
+            }
+        }
         if (mutex) CloseHandle(mutex);
         return 0;
     }

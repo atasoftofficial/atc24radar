@@ -24,7 +24,39 @@ node tools/verify-release-signature.mjs           # verifies the packaged file
 ```
 
 Packaging fails if the key is missing: an unsigned manifest is rejected by
-every 8.6.0+ client, so it must never be published. Back up the private key
+every 8.6.0+ client, so it must never be published.
+
+### Publishing the payload
+
+The desktop update feed reads `storage/desktop/<version>/` directly. It does
+not wait for `inc/version.php`, so the website can stay on an older build
+while the Windows client moves to the new one.
+
+1. Build the app and the three helper EXEs with the version in
+   `desktop/src/common.h` set to the release version.
+2. Package and sign:
+
+   ```bash
+   ATC24_RELEASE_KEY=/path/to/release-ed25519.pem \
+     php tools/build-desktop-release.php 8.7.3.1
+   ```
+
+   The key can live outside the repository; only the public key in
+   `desktop/src/release_key.h` ships. The script now verifies the signature
+   before it exits, so a wrong key cannot be uploaded.
+3. Upload the whole `storage/desktop/8.7.3.1/` folder to the web host. Keep
+   the permissions so PHP can read it.
+4. Check the live feed:
+
+   ```bash
+   curl -s 'https://atc24radar.atasoft.xyz/api/v24/update.php?version=8.7.2' \
+     | grep -o '"version":"8.7.3.1"'
+   ```
+
+   An installed 8.7.2 client then offers 8.7.3.1 within 30 seconds. If the
+   feed still names the old version, the folder is not on the host or its
+   `manifest.json` is unreadable.
+ Back up the private key
 somewhere safe; losing it means the next build can only be trusted after every
 installed client already knows the replacement key.
 

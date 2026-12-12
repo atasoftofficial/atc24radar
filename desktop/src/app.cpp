@@ -421,8 +421,8 @@ void App::create(HWND window) {
         return;
     }
     // Appearance is a user setting, not a build-time choice: read it once at
-    // startup. The full Suggested preset is applied automatically once on the
-    // first launch of 8.7.3.1; later launches keep the controller's choices.
+    // startup. The Suggested theme is offered once; nothing changes by itself.
+    // A choice is saved only when the controller picks Use or Keep.
     std::wstring savedTheme = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Theme");
     if (!savedTheme.empty()) {
         try { theme = std::clamp(std::stoi(savedTheme), 0, 4); } catch (...) { theme = 1; }
@@ -436,14 +436,25 @@ void App::create(HWND window) {
         try { splitRatio = std::clamp(std::stof(savedRatio), 0.22f, 0.68f); } catch (...) {}
     }
     backgroundUpdates = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"BackgroundUpdates") == L"1";
-    loadUiPrefs();
-    // 8.7.3.1: the Suggested preset is a one-time migration, not a reset on
-    // every start. The marker is written after the preset is saved.
-    if (regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"SuggestedAutoVersion") != SUGGESTED_AUTO_VERSION) {
-        applySuggestedSettings();
-        regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"SuggestedAutoVersion", SUGGESTED_AUTO_VERSION);
-        saveUiPrefs();
+    std::wstring savedTutorial = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"TutorialProgress");
+    if (!savedTutorial.empty()) {
+        try { tutorialProgress = std::max(0, std::stoi(savedTutorial)); } catch (...) { tutorialProgress = 0; }
     }
+    loadUiPrefs();
+    introSuppressed = !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Page").empty() ||
+                      !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"TutorialProgress").empty() ||
+                      !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Station").empty() ||
+                      !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Theme").empty();
+    {
+        // A first launch and a version change both get the short "what's new"
+        // card once. The key is written only when the card is closed, so a crash
+        // does not hide the notes forever; a close without an answer keeps it.
+        const std::wstring seen = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"UxWhatsNewSeen");
+        whatsNewPending = seen != APP_VERSION;
+    }
+    // An update must never change the controller's look on its own. Offer the
+    // Suggested theme once and keep every current value until the user chooses.
+    themeOfferPending = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"UxThemeOfferSeen") != APP_VERSION;
     // ATC24Browser is optional at runtime: if WebView2 is missing, this records
     // an error that the BROWSER page shows instead of blocking the radar.
     browser.init(window, joinPath(dataDir(), L"WebView2"));
@@ -1285,6 +1296,22 @@ void App::saveUiPrefs() {
     auto toggle = [&](const wchar_t* name, bool value) {
         regSetString(HKEY_CURRENT_USER, PREFS_KEY, name, value ? L"1" : L"0");
     };
+    number(L"Page", page);
+    number(L"ScrollAtis", (int)std::lround(scrollAtis));
+    number(L"ScrollBoard", (int)std::lround(scrollBoard));
+    number(L"ScrollBoardX", (int)std::lround(scrollBoardX));
+    number(L"ScrollStatus", (int)std::lround(scrollStatus));
+    number(L"ScrollReplay", (int)std::lround(scrollReplay));
+    number(L"ScrollUpdates", (int)std::lround(scrollUpdates));
+    number(L"ScrollGuide", (int)std::lround(scrollGuide));
+    number(L"ScrollPlanner", (int)std::lround(scrollPlanner));
+    number(L"TutorialLesson", tutorialLesson);
+    number(L"TutorialStep", tutorialStep);
+    toggle(L"IntroDismissed", introDismissed);
+    toggle(L"ResumeDismissed", resumeDismissed);
+    toggle(L"ColorSafeTraffic", colorSafeTraffic);
+    toggle(L"CompactRows", compactRows);
+    toggle(L"SoundMuted", soundMuted);
     number(L"CentreRadius", centreRadius);
     toggle(L"CentreAutoRoute", centreAutoRoute);
     number(L"LabelSize", labelSize);
@@ -1358,6 +1385,27 @@ void App::loadUiPrefs() {
         std::wstring raw = regGetString(HKEY_CURRENT_USER, PREFS_KEY, name);
         target = raw.empty() ? fallback : raw == L"1";
     };
+    auto fnumber = [&](const wchar_t* name, float& target) {
+        std::wstring raw = regGetString(HKEY_CURRENT_USER, PREFS_KEY, name);
+        if (raw.empty()) return;
+        try { target = std::max(0.0f, std::stof(raw)); } catch (...) {}
+    };
+    number(L"Page", resumePage, 0, 0, 15);
+    number(L"TutorialLesson", tutorialLesson, 0, 0, 5);
+    number(L"TutorialStep", tutorialStep, 0, 0, 2);
+    toggle(L"IntroDismissed", introDismissed, false);
+    toggle(L"ResumeDismissed", resumeDismissed, false);
+    toggle(L"ColorSafeTraffic", colorSafeTraffic, false);
+    toggle(L"CompactRows", compactRows, false);
+    toggle(L"SoundMuted", soundMuted, false);
+    fnumber(L"ScrollAtis", scrollAtis);
+    fnumber(L"ScrollBoard", scrollBoard);
+    fnumber(L"ScrollBoardX", scrollBoardX);
+    fnumber(L"ScrollStatus", scrollStatus);
+    fnumber(L"ScrollReplay", scrollReplay);
+    fnumber(L"ScrollUpdates", scrollUpdates);
+    fnumber(L"ScrollGuide", scrollGuide);
+    fnumber(L"ScrollPlanner", scrollPlanner);
     number(L"LabelSize", labelSize, 12, 9, 16);
     number(L"GroundLabelSize", groundLabelSize, 12, 9, 16);
     number(L"GroundLabelsNm", groundLabelsNm, 5, 0, 500);
@@ -1454,16 +1502,36 @@ void App::loadUiPrefs() {
         notepadText = wideToUtf8(savedNote);
         if (notepadText.size() > 4000) notepadText.resize(4000);
     }
+    if (pageOnly && resumePage > 0 && resumePage != 10) page = resumePage;
+    if (resumePage == 10) resumePage = 0;
+    if (tutorialProgress > 0 && tutorialLesson >= 0 && tutorialLesson < 6 &&
+        (tutorialProgress & (1 << tutorialLesson)) != 0) {
+        for (int i = 0; i < 6; ++i) {
+            if ((tutorialProgress & (1 << i)) == 0) {
+                tutorialLesson = i;
+                tutorialStep = 0;
+                break;
+            }
+        }
+    }
     if (chatOpen) focusField = 20;
 }
 
-void App::openUpdater() {
+void App::openUpdater(const std::string& version) {
     std::wstring updater = joinPath(appDir(), L"ATC24RadarUpdater.exe");
-    if (fileExists(updater)) {
-        launchProcess(updater, L"--show", false);
-    } else {
+    if (!fileExists(updater)) {
         openUrl(client.origin + L"/download");
+        return;
     }
+    // --install carries the version the app offered. The updater opens its
+    // window, verifies the signed manifest and the staged files, closes the
+    // app and replaces only the changed files. Without the version INSTALL
+    // used to open a second window and wait for another click.
+    std::wstring args = L"--show";
+    if (!version.empty() && validReleaseVersion(version)) {
+        args += L" --install " + utf8ToWide(version);
+    }
+    launchProcess(updater, args, false);
 }
 
 void App::deepLink(const std::string& url) {
@@ -1776,6 +1844,7 @@ void App::frame() {
 
 void App::speak(const std::string& text, int volume, bool force) {
     if (text.empty()) return;
+    if (soundMuted && !force) return;
     // Web Alerts & Audio -> Robotic Voice is the master switch for every
     // spoken notification; Voice Alerts only gates emergency/traffic channels.
     // TEST VOICE is the documented exception and still speaks with the master
@@ -1818,7 +1887,7 @@ void App::scanChatNotifications(const Snapshot& snap) {
         const std::string who = (message.label.empty() ? std::string("ATC") : message.label) +
                                 (message.name.empty() ? std::string() : " " + message.name);
         pushToast(scope == "local" ? "LOCAL CHAT" : "GLOBAL CHAT", who + ": " + message.body, 0);
-        if (!chatMuted) {
+        if (!chatMuted && !soundMuted) {
             if (scope == "local") { Beep(784, 90); Beep(988, 110); }
             else { Beep(880, 90); Beep(1175, 110); }
         }
@@ -1855,6 +1924,7 @@ void App::scanChatNotifications(const Snapshot& snap) {
 }
 
 void App::alertTone(int kind) {
+    if (soundMuted) return;
     DWORD now = GetTickCount();
     if (now - lastAlertSound < 900) return;
     lastAlertSound = now;
@@ -2615,6 +2685,69 @@ void App::checkLiveNotifications(const Snapshot& snap) {
     }
 }
 
+void App::buildSearchResults() {
+    searchLabels.clear();
+    searchActions.clear();
+    const std::string query = lower(trim(searchQuery));
+    auto add = [&](const std::string& label, const std::string& action, const std::string& keywords) {
+        if (searchActions.size() >= 8) return;
+        if (!query.empty() && lower(label + " " + keywords).find(query) == std::string::npos) return;
+        searchLabels.push_back(label);
+        searchActions.push_back(action);
+    };
+    add("TUTORIALS - Start here", "nav:page:6", "tutorial help learn guide start");
+    add("BOARD - Arrivals and departures", "nav:page:1", "board flights arrivals departures strips");
+    add("ATIS - Published reports", "nav:page:0", "atis weather report information");
+    add("APPROACHES - Runways and charts", "nav:page:2", "approach runway charts ils ground");
+    add("PLANNER - Build a flight plan", "nav:page:3", "planner route flight plan fpl");
+    add("REPLAY - Watch a flight", "nav:page:4", "replay archive history");
+    add("STATUS - System health", "nav:page:5", "status incidents maintenance issues");
+    add("UPDATES - Version and notes", "nav:page:7", "update version whats new release");
+    add("ACCOUNT - This PC's session", "nav:page:8", "account sign out session discord");
+    add("CHAT - Community radio", "nav:page:10", "chat messages radio community");
+    add("CENTRE - En-route view", "nav:page:11", "centre center enroute airspace");
+    add("TRACKED - Most tracked", "nav:page:12", "tracked traffic aircraft");
+    add("ONLINE ATCS - Controllers", "nav:page:13", "online atc controllers roster");
+    add("BROWSER - Web in the split pane", "nav:page:15", "browser youtube web");
+    add("SETTINGS - Radar and app", "settings:open", "settings preferences options audio");
+    add("SHORTCUTS - Keyboard help", "help:shortcuts", "shortcuts keyboard keys help");
+    add("MUTE ALERTS - Sound on or off", "alerts:mute", "mute sound audio alerts volume");
+    if (!query.empty()) {
+        size_t count = 0;
+        const AirportPoint* airports = airportTable(count);
+        for (size_t i = 0; i < count && searchActions.size() < 8; ++i) {
+            const std::string code = airports[i].code;
+            const std::string name = airports[i].name ? airports[i].name : "";
+            if (lower(code + " " + name).find(query) == std::string::npos) continue;
+            searchLabels.push_back(code + " - " + name);
+            searchActions.push_back("airport:" + code);
+        }
+    }
+    if (searchActions.empty()) {
+        searchLabels.push_back("No match. Try a page, a callsign or an airport.");
+        searchActions.push_back("");
+    }
+    searchIndex = std::clamp(searchIndex, 0, (int)searchActions.size() - 1);
+}
+
+void App::runSearchResult(int index) {
+    if (index < 0 || index >= (int)searchActions.size()) return;
+    const std::string action = searchActions[index];
+    const std::string label = searchLabels[index];
+    searchOpen = false;
+    searchQuery.clear();
+    focusField = 0;
+    if (action.empty()) {
+        invalidate();
+        return;
+    }
+    handleAction(action);
+    if (action.rfind("airport:", 0) == 0 && findAirport(action.substr(8))) {
+        toastMessage(label + " selected.");
+    }
+    invalidate();
+}
+
 void App::handleAction(const std::string& id) {
     // Settings is the website's docked overlay. The status-bar gear toggles
     // it without moving the radar into a split workspace.
@@ -2659,7 +2792,141 @@ void App::handleAction(const std::string& id) {
         invalidate();
         return;
     }
-    if (id == "settings:block") return;
+    if (id == "settings:block" || id == "ux:block" || id == "search:block" ||
+        id == "shortcuts:block") return;
+    if (id == "search:open") {
+        if (!snapshot()->signedIn) return;
+        searchOpen = true;
+        searchQuery.clear();
+        searchIndex = 0;
+        focusField = 0;
+        buildSearchResults();
+        invalidate();
+        return;
+    }
+    if (id == "search:close") {
+        searchOpen = false;
+        focusField = 0;
+        invalidate();
+        return;
+    }
+    if (id.rfind("search:result:", 0) == 0) {
+        int index = 0;
+        try { index = std::stoi(id.substr(14)); } catch (...) { index = 0; }
+        runSearchResult(index);
+        return;
+    }
+    if (id == "help:shortcuts") {
+        if (!snapshot()->signedIn) return;
+        shortcutsOpen = true;
+        searchOpen = false;
+        focusField = 0;
+        invalidate();
+        return;
+    }
+    if (id == "shortcuts:close") {
+        shortcutsOpen = false;
+        invalidate();
+        return;
+    }
+    if (id == "intro:start") {
+        introDismissed = true;
+        tutorialLesson = 0;
+        tutorialStep = 0;
+        scrollGuide = 0;
+        page = 6;
+        split = true;
+        pageOnly = false;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "intro:later") {
+        introDismissed = true;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "resume:open") {
+        if (resumePage >= 0 && resumePage <= 15) {
+            page = resumePage;
+            split = true;
+            pageOnly = false;
+        }
+        resumeDismissed = true;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "resume:dismiss") {
+        resumeDismissed = true;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "theme:preview") {
+        setTheme(1);
+        themeOfferPending = false;
+        regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"UxThemeOfferSeen", APP_VERSION);
+        saveUiPrefs();
+        toastMessage("Transparent theme applied.");
+        invalidate();
+        return;
+    }
+    if (id == "theme:keep") {
+        themeOfferPending = false;
+        regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"UxThemeOfferSeen", APP_VERSION);
+        saveUiPrefs();
+        toastMessage("Your current theme is kept.");
+        invalidate();
+        return;
+    }
+    if (id == "whatsnew:details") {
+        whatsNewPending = false;
+        regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"UxWhatsNewSeen", APP_VERSION);
+        page = 7;
+        split = true;
+        pageOnly = false;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "whatsnew:close") {
+        whatsNewPending = false;
+        regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"UxWhatsNewSeen", APP_VERSION);
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "alerts:mute") {
+        if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+            handleAction("settings:open");
+            return;
+        }
+        soundMuted = !soundMuted;
+        if (soundMuted) {
+            std::lock_guard<std::mutex> lock(g_voiceMutex);
+            g_voiceQueue.clear();
+        }
+        saveUiPrefs();
+        toastMessage(soundMuted ? "New alerts are muted." : "Alerts are on.");
+        invalidate();
+        return;
+    }
+    if (id == "settings:colorsafe") {
+        colorSafeTraffic = !colorSafeTraffic;
+        saveUiPrefs();
+        toastMessage(colorSafeTraffic ? "Colour-safe traffic symbols are on." : "Colour-safe traffic symbols are off.");
+        invalidate();
+        return;
+    }
+    if (id == "settings:compact") {
+        compactRows = !compactRows;
+        saveUiPrefs();
+        toastMessage(compactRows ? "Compact tables are on." : "Comfortable tables are on.");
+        invalidate();
+        return;
+    }
     if (id == "settings:close") {
         settingsOpen = false;
         settingsMenu.clear();
@@ -2771,6 +3038,7 @@ void App::handleAction(const std::string& id) {
         if (page == 4) replayListRequested = false;
         if (page == 1) lastBoardRequest.clear();
         if (page == 10) { chatPollAt = 0; focusField = 20; }
+        introDismissed = true;
         saveUiPrefs();
         invalidate();
         return;
@@ -2822,7 +3090,7 @@ void App::handleAction(const std::string& id) {
         invalidate();
         return;
     }
-    if (id == "nav:mode:radar") { split = false; pageOnly = false; saveUiPrefs(); invalidate(); return; }
+    if (id == "nav:mode:radar") { split = false; pageOnly = false; focusField = 0; airportMenu = false; saveUiPrefs(); invalidate(); return; }
     if (id == "nav:mode:split") { split = true; pageOnly = false; saveUiPrefs(); invalidate(); return; }
     if (id == "nav:mode:page") { split = true; pageOnly = true; saveUiPrefs(); invalidate(); return; }
     if (id == "nav:split") {
@@ -2913,6 +3181,7 @@ void App::handleAction(const std::string& id) {
         invalidate();
         return;
     }
+    if (id == "atis:clear") { atisSearch.clear(); focusField = 0; invalidate(); return; }
     if (id == "atis:refresh") { postCommand("atis:refresh"); toastMessage("Fetching the published ATIS now."); return; }
     if (id == "atisgen:copy") {
         regenerateAtis();
@@ -3360,7 +3629,7 @@ void App::handleAction(const std::string& id) {
         // installs with a percentage, so the app never copies files silently.
         // Opening the existing background updater is also safe: a second
         // --install process would stop at its single-instance mutex.
-        openUpdater();
+        openUpdater(snapshot()->update.version);
         return;
     }
     if (id == "update:download") {
@@ -3370,6 +3639,7 @@ void App::handleAction(const std::string& id) {
         return;
     }
     if (id == "settings:background") { toggleBackgroundUpdates(); return; }
+    if (id.rfind("tutorial:", 0) == 0) { handleTutorialAction(id); return; }
     if (id.rfind("settings:", 0) == 0) {
         const std::string key = id.substr(9);
         if (key == "label+") labelSize = std::min(16, labelSize + 1);
@@ -3404,7 +3674,7 @@ void App::handleAction(const std::string& id) {
             followAtis = !followAtis;
             atisSeen.clear();
         }
-        else if (key == "voice") voiceAlerts = !voiceAlerts;
+        else if (key == "voice") soundMuted = !soundMuted;
         else if (key == "voiceatis") voiceAtis = !voiceAtis;
         else if (key == "toasts") scopeToasts = !scopeToasts;
         else if (key == "atischime") atisChime = !atisChime;
@@ -3836,7 +4106,35 @@ void App::handleAction(const std::string& id) {
 }
 
 void App::handleChar(wchar_t character) {
-    if (focusField == 0) return;
+    if (searchOpen) {
+        if (character == 8) {
+            while (!searchQuery.empty() && ((unsigned char)searchQuery.back() & 0xC0) == 0x80) searchQuery.pop_back();
+            if (!searchQuery.empty()) searchQuery.pop_back();
+            searchIndex = 0;
+            buildSearchResults();
+        } else if (character == 27) {
+            searchOpen = false;
+        } else if (character >= 32 && character != 127 && searchQuery.size() < 64) {
+            const std::string encoded = wideToUtf8(std::wstring(1, character));
+            if (searchQuery.size() + encoded.size() <= 64) searchQuery += encoded;
+            searchIndex = 0;
+            buildSearchResults();
+        }
+        invalidate();
+        return;
+    }
+    if (shortcutsOpen) {
+        if (character == 27) shortcutsOpen = false;
+        invalidate();
+        return;
+    }
+    if (focusField == 0) {
+        if (character == '?') {
+            shortcutsOpen = true;
+            invalidate();
+        }
+        return;
+    }
     if (focusField == 24) {
         if (character == 8) {
             while (!notepadText.empty() && ((unsigned char)notepadText.back() & 0xC0) == 0x80) notepadText.pop_back();
@@ -3952,6 +4250,27 @@ void App::handleChar(wchar_t character) {
 }
 
 void App::handleKey(WPARAM key) {
+    if (searchOpen) {
+        if (key == VK_ESCAPE) { searchOpen = false; focusField = 0; invalidate(); }
+        else if (key == VK_RETURN) { runSearchResult(searchIndex); }
+        else if (key == VK_UP) {
+            searchIndex = std::max(0, searchIndex - 1);
+            invalidate();
+        } else if (key == VK_DOWN) {
+            searchIndex = std::min((int)searchActions.size() - 1, searchIndex + 1);
+            if (searchIndex < 0) searchIndex = 0;
+            invalidate();
+        }
+        return;
+    }
+    if (shortcutsOpen) {
+        if (key == VK_ESCAPE) { shortcutsOpen = false; invalidate(); }
+        return;
+    }
+    if ((GetKeyState(VK_CONTROL) & 0x8000) != 0 && key == 'K') {
+        handleAction("search:open");
+        return;
+    }
     // Reliable settings entry even if the bottom-right pill is covered.
     if (key == VK_F9) { handleAction("settings:open"); return; }
     if (focusField == 40) {
@@ -3981,6 +4300,10 @@ void App::handleKey(WPARAM key) {
             invalidate();
             return;
         }
+    }
+    if (focusField == 0 && pageOnly && key == 'R') {
+        handleAction("nav:mode:radar");
+        return;
     }
     if (focusField == 0) {
         if (key == VK_OEM_PLUS || key == VK_ADD) { zoomTo(targetRange - 2.0f); return; }

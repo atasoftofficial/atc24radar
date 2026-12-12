@@ -19,8 +19,23 @@ if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
 }
 
 $build = $root . '/desktop/build';
-$dest = $root . '/storage/desktop/' . $version;
-if (!is_dir($dest) && !mkdir($dest, 0775, true) && !is_dir($dest)) {
+$storage = $root . '/storage/desktop';
+$final = $storage . '/' . $version;
+// Package into a hidden staging directory and sign it there. A failed key or
+// signature check must never leave a partial version that the update feed can
+// advertise, because every signed client would reject that manifest.
+$dest = $storage . '/.staging-' . $version . '-' . getmypid();
+if (!is_dir($storage) && !mkdir($storage, 0775, true) && !is_dir($storage)) {
+    fwrite(STDERR, "Cannot create $storage\n");
+    exit(1);
+}
+if (is_dir($dest)) {
+    foreach (glob($dest . '/*') ?: [] as $stale) {
+        @unlink($stale);
+    }
+    @rmdir($dest);
+}
+if (!mkdir($dest, 0775, true) && !is_dir($dest)) {
     fwrite(STDERR, "Cannot create $dest\n");
     exit(1);
 }
@@ -73,6 +88,8 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
+        'The desktop experience is easier to start: a first-run card, Ctrl+K command search, a ? keyboard card, last-page restore, colour-safe traffic symbols, compact tables, a one-click mute and a theme offer. An update no longer changes the theme by itself.',
+        'The desktop GUIDE tab is now TUTORIALS: six short lessons (sign in, the scope, traffic tags, the split workspace, ATIS and boards, updates), three steps each, with a tip and a saved completion mark. PREV, NEXT, FINISH, DONE and RESET work without the website, and FULL WEB GUIDE still opens the long manual.',
         'All 47 airline logos are now local PNG files on atc24radar.atasoft.xyz and are embedded in the Windows client. The aircraft panel converts the feed carrier name (AirFrans, Speedbird, Turkey) to its ICAO code (AFR, BAW, THY) before lookup, so the logo badge appears for the first time; an old or corrupt logo cache is ignored and refreshed from the server.',
         'ATC24Browser adds a Chromium/WebView2 pane to the split workspace for YouTube and the open web. The radar origin and every subdomain are blocked in the address bar, redirects, popups and the embedded NavigationStarting event, and the BROWSER page explains how to install the WebView2 runtime when it is missing.',
         'Queue moves and ATC position claims now raise a Windows tray balloon and flash the taskbar in addition to the in-app toast and voice, so they stay visible while the split pane is showing YouTube.',
@@ -136,6 +153,41 @@ $signed = json_decode((string) file_get_contents($dest . '/manifest.json'), true
 if (!is_array($signed['signature'] ?? null) || ($signed['signature']['alg'] ?? '') !== 'ed25519') {
     fwrite(STDERR, "Signed manifest has no Ed25519 signature\n");
     exit(1);
+}
+// A signature object is not enough: it must verify with the public key that
+// every 8.7 client pins, or the release is published and rejected by every
+// updater. Fail the package here, before upload, when the key is wrong.
+$verify = 'node ' . escapeshellarg($root . '/tools/verify-release-signature.mjs')
+    . ' ' . escapeshellarg($dest . '/manifest.json');
+$verifyOutput = [];
+$verifyCode = 0;
+exec($verify, $verifyOutput, $verifyCode);
+if ($verifyCode !== 0) {
+    fwrite(STDERR, "Signed manifest failed verification; the release was not published.\n");
+    exit(1);
+}
+echo "Signature verified with the pinned public key.\n";
+
+// Swap the verified staging directory into the served path. The old release
+// stays in place if the rename fails, so the feed never points at a half-built
+// or unsigned directory.
+$backup = $storage . '/.old-' . $version . '-' . getmypid();
+if (is_dir($final) && !rename($final, $backup)) {
+    fwrite(STDERR, "Cannot move the previous release aside\n");
+    exit(1);
+}
+if (!rename($dest, $final)) {
+    if (is_dir($backup)) {
+        @rename($backup, $final);
+    }
+    fwrite(STDERR, "Cannot publish the packaged release\n");
+    exit(1);
+}
+if (is_dir($backup)) {
+    foreach (glob($backup . '/*') ?: [] as $stale) {
+        @unlink($stale);
+    }
+    @rmdir($backup);
 }
 
 printf("Packaged %s (%d files, %.1f MB), signed with %s\n", $version, count($entries),

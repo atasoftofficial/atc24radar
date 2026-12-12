@@ -184,7 +184,7 @@ void App::drawPane(Rect rect) {
         case 3: title = "FLIGHT PLANNER"; break;
         case 4: title = "REPLAY ARCHIVE"; break;
         case 5: title = "SYSTEM STATUS"; break;
-        case 6: title = "DESKTOP GUIDE"; break;
+        case 6: title = "DESKTOP TUTORIALS"; break;
         case 7: title = "UPDATES"; break;
         case 8: title = "ACCOUNT"; break;
         case 9: title = "SETTINGS"; break;
@@ -199,6 +199,10 @@ void App::drawPane(Rect rect) {
     ui.text(Rect(rect.x + 20, rect.y + 14, rect.w - 40, 13), utf8ToWide(kicker), palette::CYAN, 8.5f, true, Align::Leading, true);
     ui.text(Rect(rect.x + 20, rect.y + 29, rect.w - 40, 26), utf8ToWide(title), palette::TEXT_COLOR, 22.0f,
             false, Align::Leading, false, false, Align::Leading, palette::headingFont());
+    if (pageOnly) {
+        button(Rect(rect.right() - 86, rect.y + 14, 66, 24), "RADAR",
+               "nav:mode:radar", false, true);
+    }
 
     Rect body(rect.x + 20, rect.y + 70, rect.w - 40, rect.h - 86);
     if (body.w < 40 || body.h < 40) { ui.clipPop(); return; }
@@ -305,7 +309,8 @@ void App::drawPane(Rect rect) {
         for (const auto& report : snap->atis) {
             std::string haystack = lower(report.airport + " " + report.letter + " " + report.content);
             if (!atisSearch.empty() && haystack.find(lower(atisSearch)) == std::string::npos) continue;
-            Rect card(body.x, y, body.w, 108);
+            const float atisCardH = compactRows ? 92.0f : 108.0f;
+        Rect card(body.x, y, body.w, atisCardH);
             if (card.bottom() > listTop && card.y < body.bottom()) {
                 bool current = report.airport == airport;
                 panel(card, 9.0f);
@@ -324,7 +329,7 @@ void App::drawPane(Rect rect) {
                 ui.text(Rect(card.x + 12, card.y + 56, card.w - 24, 16),
                         ui.ellipsis(utf8ToWide(weather), card.w - 24.0f, 9.5f, false, false),
                         palette::TEXT_COLOR, 9.5f, false, Align::Leading, true);
-                if (report.lines.size() > 1) {
+                if (!compactRows && report.lines.size() > 1) {
                     std::string more;
                     for (size_t i = 1; i < std::min<size_t>(report.lines.size(), 4); ++i) {
                         if (!more.empty()) more += "  ·  ";
@@ -334,7 +339,7 @@ void App::drawPane(Rect rect) {
                             ui.ellipsis(utf8ToWide(more), card.w - 24.0f, 8.5f, false, false),
                             palette::FAINT, 8.5f, false, Align::Leading, true);
                 }
-                ui.text(Rect(card.x + 12, card.y + 91, card.w - 24, 12),
+                if (!compactRows) ui.text(Rect(card.x + 12, card.y + 91, card.w - 24, 12),
                         ui.ellipsis(utf8ToWide("ISSUED BY " + (report.editor.empty() ? std::string("ATC24") : report.editor)),
                                     card.w - 24.0f, 8.0f, false, false),
                         palette::FAINT, 8.0f, false, Align::Leading, true);
@@ -344,14 +349,18 @@ void App::drawPane(Rect rect) {
                 button(Rect(card.right() - 76, card.y + 38, 62, 16), "VIEW",
                        "atis:view:" + report.airport, false, true);
             }
-            y += 116;
+            y += compactRows ? 100.0f : 116.0f;
             ++shown;
         }
-        float maxScroll = std::max(0.0f, shown * 116.0f - (body.bottom() - listTop));
+        float maxScroll = std::max(0.0f, shown * (compactRows ? 100.0f : 116.0f) - (body.bottom() - listTop));
         scrollAtis = std::clamp(scrollAtis, 0.0f, maxScroll);
-        if (snap->atis.empty()) {
-            ui.text(Rect(body.x, listTop + 26, body.w, 24), L"No ATIS reports are published right now.",
+        if (snap->atis.empty() || shown == 0) {
+            const bool filtered = !snap->atis.empty();
+            ui.text(Rect(body.x, listTop + 26, body.w, 24),
+                    filtered ? L"No ATIS report matches this search." : L"No ATIS reports are published right now.",
                     palette::DIM, 10.5f, false, Align::Center, false);
+            button(Rect(body.cx() - 60, listTop + 54, 120, 26), filtered ? "CLEAR" : "REFRESH",
+                   filtered ? "atis:clear" : "atis:refresh", false, true);
         }
     } else if (page == 1) {
         Rect airportChip(body.x, body.y, 92, 30);
@@ -380,7 +389,7 @@ void App::drawPane(Rect rect) {
         const float unit = 1.0f;
         float y = body.y + 42 - scrollBoard;
         const float headerH = 20.0f;
-        const float rowH = 34.0f;
+        const float rowH = compactRows ? 28.0f : 34.0f;
         const float csW = departureBoard ? 140.0f : 120.0f;
         const float typeW = 96.0f;
         const float viaW = departureBoard ? 50.0f : 54.0f;
@@ -448,7 +457,8 @@ void App::drawPane(Rect rect) {
         const float listTop = y;
         auto textCell = [&](float x, float width, const std::string& value, Color color,
                             bool strong = false, float size = 9.2f) {
-            Rect cell(x, y + 5, std::max(18.0f, width - 3.0f), 22);
+            Rect cell(x, y + (compactRows ? 4.0f : 5.0f),
+                      std::max(18.0f, width - 3.0f), compactRows ? 18.0f : 22.0f);
             ui.fill(cell, palette::PANEL.withAlpha(0.30f), 2.0f);
             ui.stroke(cell, palette::BORDER.withAlpha(0.45f), 0.8f, 2.0f);
             // The table cell is a fixed column, so a long value uses CSS's
@@ -481,10 +491,12 @@ void App::drawPane(Rect rect) {
                 ui.text(Rect(x, y + 4, csW - 5, 15),
                         ui.ellipsis(utf8ToWide(row.callsign), csW - 5.0f, 9.6f * unit, true, true),
                         palette::TEXT_COLOR, 9.6f * unit, true, Align::Leading, true);
-                ui.text(Rect(x, y + 19, csW - 5, 12),
-                        ui.ellipsis(utf8ToWide((hasRecord ? record->second.by : std::string()).empty() ? "" : "by " + record->second.by),
-                                    csW - 5.0f, 6.9f, false, true),
-                        palette::FAINT, 6.9f, false, Align::Leading, true);
+                if (!compactRows) {
+                    ui.text(Rect(x, y + 19, csW - 5, 12),
+                            ui.ellipsis(utf8ToWide((hasRecord ? record->second.by : std::string()).empty() ? "" : "by " + record->second.by),
+                                        csW - 5.0f, 6.9f, false, true),
+                            palette::FAINT, 6.9f, false, Align::Leading, true);
+                }
                 x += csW;
                 textCell(x, typeW, row.aircraft.empty() && live ? live->type : row.aircraft,
                          palette::DIM, true, 8.5f * unit);
@@ -500,7 +512,7 @@ void App::drawPane(Rect rect) {
                 if (departureBoard) {
                     textCell(x, sidW, sid, palette::TEXT_COLOR, false, 8.2f * unit);
                     x += sidW;
-                    Rect flCell(x, y + 5, std::max(18.0f, flW - 3.0f), 22);
+                    Rect flCell(x, y + (compactRows ? 4.0f : 5.0f), std::max(18.0f, flW - 3.0f), compactRows ? 18.0f : 22.0f);
                     ui.fill(flCell, onLevel ? palette::SUCCESS.withAlpha(0.16f) : palette::FIELD.withAlpha(0.55f), 4.0f);
                     ui.stroke(flCell, onLevel ? palette::SUCCESS : palette::BORDER.withAlpha(0.55f),
                               onLevel ? 1.2f : 0.8f, 4.0f);
@@ -510,14 +522,14 @@ void App::drawPane(Rect rect) {
                     x += flW;
                     textCell(x, sqkW, squawk, palette::WARNING, true, 8.5f * unit);
                     x += sqkW;
-                    Rect tick(x, y + 7, std::max(16.0f, cW - 4.0f), 20);
+                    Rect tick(x, y + (compactRows ? 4.0f : 7.0f), std::max(16.0f, cW - 4.0f), compactRows ? 16.0f : 20.0f);
                     ui.fill(tick, cleared ? palette::SUCCESS.withAlpha(0.18f) : palette::FIELD.withAlpha(0.55f), 4.0f);
                     ui.stroke(tick, cleared ? palette::SUCCESS : palette::BORDER.withAlpha(0.55f), 1.0f, 4.0f);
                     ui.text(tick, cleared ? L"✓" : L"", cleared ? palette::SUCCESS : palette::FAINT,
                             10.0f, true, Align::Center, true, false, Align::Center);
                     x += cW;
                 } else {
-                    Rect flCell(x, y + 5, std::max(18.0f, flW - 3.0f), 22);
+                    Rect flCell(x, y + (compactRows ? 4.0f : 5.0f), std::max(18.0f, flW - 3.0f), compactRows ? 18.0f : 22.0f);
                     ui.fill(flCell, onLevel ? palette::SUCCESS.withAlpha(0.16f) : palette::FIELD.withAlpha(0.55f), 4.0f);
                     ui.stroke(flCell, onLevel ? palette::SUCCESS : palette::BORDER.withAlpha(0.55f),
                               onLevel ? 1.2f : 0.8f, 4.0f);
@@ -542,6 +554,8 @@ void App::drawPane(Rect rect) {
         if (snap->board.empty()) {
             ui.text(Rect(body.x, listTop + 26, body.w, 24), L"No filed flights for this airport yet.",
                     palette::DIM, 10.5f, false, Align::Center, false);
+            button(Rect(body.cx() - 60, listTop + 54, 120, 26), "REFRESH",
+                   "board:refresh", false, true);
         }
         const bool shared = snap->flightBoardShared;
         ui.text(Rect(body.x, body.bottom() - 18, body.w, 12),
@@ -825,7 +839,7 @@ void App::drawPane(Rect rect) {
                 palette::DIM, 9.0f, false, Align::Leading, true);
         float y = body.y + 106 - scrollStatus;
         for (const auto& incident : snap->status.open) {
-            Rect row(body.x, y, body.w, 86);
+            Rect row(body.x, y, body.w, compactRows ? 78.0f : 86.0f);
             if (row.bottom() > body.y && row.y < body.bottom()) {
                 panel(row, 8.0f);
                 ui.fill({row.x, row.y, 3, row.h}, severityColor(incident.severity), 2.0f);
@@ -837,45 +851,172 @@ void App::drawPane(Rect rect) {
                         palette::DIM, 9.0f, false, Align::Leading, false, true);
                 hit(row, "open:status");
             }
-            y += 94;
+            y += compactRows ? 84.0f : 94.0f;
         }
         if (snap->status.open.empty()) {
             ui.text(Rect(body.x, body.y + 112, body.w, 24), L"No open incidents. All systems operational.",
                     palette::SUCCESS.withAlpha(0.8f), 10.0f, false, Align::Center, false);
         }
-        float maxScroll = std::max(0.0f, 106.0f + snap->status.open.size() * 94.0f - body.h);
+        float maxScroll = std::max(0.0f, 106.0f + snap->status.open.size() * (compactRows ? 84.0f : 94.0f) - body.h);
         scrollStatus = std::clamp(scrollStatus, 0.0f, maxScroll);
         button(Rect(body.x, body.bottom() - 34, 132, 30), "REFRESH STATUS", "status:refresh", false, true);
         button(Rect(body.x + 142, body.bottom() - 34, 150, 30), "OPEN STATUS PAGE", "open:status", false, true);
     } else if (page == 6) {
+        struct TutorialStep {
+            const char* title;
+            const char* body;
+            const char* tip;
+        };
+        struct TutorialLesson {
+            const char* label;
+            const char* title;
+            TutorialStep steps[3];
+        };
+        static const TutorialLesson lessons[6] = {
+            {"SIGN IN", "Sign in with Discord", {
+                {"Open the browser link",
+                 "Click SIGN IN at the top right. ATC24 Radar opens atc24radar.atasoft.xyz in your default browser. Your password is typed on the website, never in the app.",
+                 "The app stays on the sign-in screen until a session is approved."},
+                {"Approve this PC",
+                 "Sign in with Discord in the browser. When the page asks, approve ATC24 Radar for Windows. Approval is a separate step, so a stolen link cannot add a device.",
+                 "If you close the browser too early, press SIGN IN again to make a new link."},
+                {"Return with a one-time code",
+                 "The browser sends a one-time code back to the app. The app exchanges it for a 15-day session encrypted with Windows DPAPI. The code is useless after one use.",
+                 "Open ACCOUNT to sign this PC out and revoke its session at any time."},
+            }},
+            {"SCOPE", "Read the radar", {
+                {"What the scope draws",
+                 "The scope draws the coast, sector boundaries, fixes, runways and every live aircraft from the same data as the website. The rings are range rings around your selected field.",
+                 "The range readout sits at the bottom of the scope."},
+                {"Move and zoom",
+                 "Use the mouse wheel over the scope to zoom in and out. Drag the map to move the view. One wheel notch is a 10% step, and the closest view is a one-NM window.",
+                 "The view is clamped to the fitted whole map, so the scope cannot scroll into empty space."},
+                {"Pick an aircraft",
+                 "Click an aircraft to select it. The aircraft panel opens with its photo, route, altitude and airline logo. Drag the top bar to move the whole window.",
+                 "Use the search box for a callsign, an airport code or an airport name."},
+            }},
+            {"TRAFFIC", "Read a data block", {
+                {"The three lines",
+                 "Line one is the callsign, line two is the altitude with a climb or descent arrow and the ground speed, and line three is the heading and the aircraft type.",
+                 "A filed callsign can replace the ICAO code on the tag. The panel always shows both."},
+                {"Colours have meaning",
+                 "Departures, arrivals, VFR traffic and emergencies each have their own colour. A flashing block marks an emergency squawk.",
+                 "The same colours and thresholds are used on the website."},
+                {"Open the panel",
+                 "Click the tag to open the panel. The route, the airline logo and the airport photos come from the same public sources as the website.",
+                 "Photos fall back only inside the same aircraft family."},
+            }},
+            {"WORKSPACE", "Use the split screen", {
+                {"Three layouts",
+                 "RADAR shows only the scope. SPLIT shows the scope and one page side by side. PAGE shows only the page. The switch is at the top right.",
+                 "The app remembers the layout and the split ratio on the next launch."},
+                {"Choose the page",
+                 "The nav bar opens ATIS, BOARD, APPROACHES, PLANNER, REPLAY, STATUS, TUTORIALS, UPDATES, ACCOUNT, CHAT, CENTRE, TRACKED and ONLINE ATCS. BROWSER opens YouTube in the same pane.",
+                 "The page keeps updating while you work the scope."},
+                {"Resize the halves",
+                 "Drag the divider between the scope and the page. A narrow pane is useful on a laptop, and a wide pane fits the planner and the boards.",
+                 "ATC24Browser blocks the radar origin, so the site cannot open inside its own pane."},
+            }},
+            {"ATIS", "Read ATIS and the boards", {
+                {"The ATIS board",
+                 "ATIS lists every published report on the network. The letter, the runway and the approach cue are read from the report text, not guessed.",
+                 "A field with no published ATIS shows NONE instead of every runway."},
+                {"Generate a report",
+                 "The ATIS window builds a station report from the live weather and your selected runway. USE PUBLISHED copies the official text, and COPY COMMAND puts it on the clipboard.",
+                 "Follow ATIS moves the ILS cones when the report changes."},
+                {"The flight board",
+                 "BOARD shows departures and arrivals with the strip actions. Type in a cell to set a value; the same change reaches the website's board.",
+                 "A level check compares the filed level with the live strip."},
+            }},
+            {"UPDATES", "Keep the app current", {
+                {"Automatic checks",
+                 "ATC24RadarUpdater runs beside the app and checks the release feed every 30 seconds. It compares SHA-256 hashes, so only changed files are downloaded.",
+                 "The UPDATES page shows the installed version and the published version."},
+                {"Signed releases",
+                 "Every update manifest is signed with Ed25519 and checked before a single file is read. A download host cannot pair a changed EXE with a matching hash.",
+                 "The same check runs again before any file is replaced."},
+                {"When an update fails",
+                 "Use CHECK NOW, then DOWNLOAD and INSTALL. If the feed is unreachable, DOWNLOAD PAGE opens the full installer; it keeps your settings and sign-in.",
+                 "A full installer is the safe fallback when a delta update cannot replace a locked file."},
+            }},
+        };
+        constexpr int lessonCount = 6;
+        constexpr int stepCount = 3;
+        tutorialLesson = std::clamp(tutorialLesson, 0, lessonCount - 1);
+        tutorialStep = std::clamp(tutorialStep, 0, stepCount - 1);
+        const TutorialLesson& lesson = lessons[tutorialLesson];
+        const TutorialStep& step = lesson.steps[tutorialStep];
+
+        ui.clip(body);
         float y = body.y - scrollGuide;
-        auto heading = [&](const std::string& text) {
-            ui.text(Rect(body.x, y, body.w, 20), utf8ToWide(text), palette::TEXT_COLOR, 13.0f, true, Align::Leading, false);
-            y += 24;
-        };
-        auto paragraph = [&](const std::string& text) {
-            ui.text(Rect(body.x, y, body.w, 54), utf8ToWide(text), palette::DIM, 9.5f, false, Align::Leading, false, true);
-            y += 56;
-        };
-        heading("Signing in");
-        paragraph("The app opens atc24radar.atasoft.xyz in your default browser. Sign in with Discord there, approve the device once, and return to the app. The browser handles your account; the app only receives a one-time code exchanged for a revocable 15-day session encrypted with Windows DPAPI.");
-        heading("The split workspace");
-        paragraph("RADAR is the live scope. The second pane can show ATIS, the flight board, approaches, the planner, replay, status, this guide, updates or your account. Drag the divider to resize both halves. The pane keeps updating while you work the scope.");
-        heading("Live data");
-        paragraph("Aircraft, trails, ATIS, controllers and the board come from the same endpoints the website uses. The connection chip turns STALE when a feed has not refreshed within four seconds, and recovers automatically.");
-        heading("Updates");
-        paragraph("ATC24RadarUpdater runs beside the app and checks every 30 seconds. It compares SHA-256 hashes and downloads only changed files. Choose Install update, Later, or Close app and update. The app never replaces a running executable.");
-        heading("Discord Rich Presence");
-        paragraph("With Discord open, your profile shows ATC24 Radar, your current ATC position and a DOWNLOAD ATC24 APP button. Presence is read-only and can be ignored by Discord if the client is not running.");
-        heading("Status and failures");
-        paragraph("Maintenance and an overloaded API are drawn from the same public status feed as the website. The banner explains the state and the STATUS pane lists every open record. A 401 from any endpoint returns you to sign-in instead of showing stale data.");
-        heading("Shortcuts");
-        paragraph("Drag the top bar to move the window, drag any edge to resize, click an aircraft to open its card, and use the mouse wheel over the scope to change range. The window buttons are at the top right.");
-        float maxScroll = std::max(0.0f, 650.0f - body.h);
+        const float gap = 8.0f;
+        const float chipW = std::max(64.0f, (body.w - gap * 2.0f) / 3.0f);
+        for (int i = 0; i < lessonCount; ++i) {
+            const int row = i / 3;
+            const int col = i % 3;
+            Rect chip(body.x + (float)col * (chipW + gap), y + (float)row * 34.0f, chipW, 30.0f);
+            const bool active = i == tutorialLesson;
+            const bool done = (tutorialProgress & (1 << i)) != 0;
+            ui.fill(chip, active ? palette::ACCENT.withAlpha(0.18f) : palette::CONTROL, 5.0f);
+            ui.stroke(chip, active ? palette::ACCENT : palette::BORDER, 1.0f, 5.0f);
+            std::wstring chipText = utf8ToWide(std::to_string(i + 1) + "  " + lessons[i].label);
+            if (done) chipText = std::wstring(L"\u2713 ") + chipText;
+            ui.text(chip, chipText, active ? palette::TEXT_COLOR : (done ? palette::SUCCESS : palette::DIM),
+                    8.6f, true, Align::Center, false, false, Align::Center);
+            hit(chip, "tutorial:lesson:" + std::to_string(i));
+        }
+        y += 34.0f * 2.0f + 10.0f;
+
+        int completed = 0;
+        for (int i = 0; i < lessonCount; ++i) {
+            if ((tutorialProgress & (1 << i)) != 0) ++completed;
+        }
+        ui.text(Rect(body.x, y, body.w, 16),
+                utf8ToWide(std::to_string(completed) + " of " + std::to_string(lessonCount) + " lessons complete"),
+                palette::FAINT, 8.6f, false, Align::Leading, true);
+        y += 22.0f;
+
+        const float cardTop = y;
+        const float cardH = 238.0f;
+        Rect card(body.x, cardTop, body.w, cardH);
+        ui.fill(card, palette::PANEL, 9.0f);
+        ui.stroke(card, palette::BORDER, 1.0f, 9.0f);
+        const float cx = card.x + 16.0f;
+        const float cw = card.w - 32.0f;
+        ui.text(Rect(cx, card.y + 12, cw - 60, 14),
+                utf8ToWide("LESSON " + std::to_string(tutorialLesson + 1) + "  /  " + lesson.title),
+                palette::CYAN, 8.6f, true, Align::Leading, true);
+        for (int i = 0; i < stepCount; ++i) {
+            const bool on = i <= tutorialStep;
+            ui.circle(card.right() - 18.0f - (float)(stepCount - 1 - i) * 12.0f, card.y + 19.0f, 3.0f,
+                      on ? palette::ACCENT : palette::BORDER_STRONG, true);
+        }
+        ui.text(Rect(cx, card.y + 32, cw, 22), utf8ToWide(step.title), palette::TEXT_COLOR, 15.5f, true);
+        ui.text(Rect(cx, card.y + 58, cw, 102), utf8ToWide(step.body), palette::DIM, 9.8f, false,
+                Align::Leading, false, true);
+        Rect tip(cx, card.bottom() - 50, cw, 36);
+        ui.fill(tip, palette::ACCENT.withAlpha(0.07f), 5.0f);
+        ui.stroke(tip, palette::BORDER, 1.0f, 5.0f);
+        ui.text(Rect(tip.x + 8, tip.y + 3, tip.w - 16, tip.h - 6),
+                utf8ToWide(std::string("TIP  ") + step.tip),
+                palette::ACCENT, 8.6f, false, Align::Leading, false, true);
+        ui.clipPop();
+
+        const float maxScroll = std::max(0.0f, (cardTop + cardH) - (body.bottom() - 76.0f));
         scrollGuide = std::clamp(scrollGuide, 0.0f, maxScroll);
-        button(Rect(body.x, body.bottom() - 34, 150, 30), "FULL WEB GUIDE", "open:guide", false, true);
-        button(Rect(body.x + 160, body.bottom() - 34, 150, 30), "ABOUT & CREDITS", "open:about", false, true);
-    } else if (page == 7) {
+
+        const float barY = body.bottom() - 66.0f;
+        const float third = (body.w - 16.0f) / 3.0f;
+        const bool lastStep = tutorialStep + 1 >= stepCount;
+        const bool finalStep = lastStep && tutorialLesson == lessonCount - 1;
+        button(Rect(body.x, barY, third, 28), "PREV", "tutorial:prev", false, true,
+               tutorialLesson == 0 && tutorialStep == 0);
+        button(Rect(body.x + third + 8, barY, third, 28),
+               finalStep ? "DONE" : (lastStep ? "FINISH" : "NEXT"), "tutorial:next", true, true);
+        button(Rect(body.x + (third + 8) * 2, barY, third, 28), "RESET", "tutorial:reset", false, true);
+        const float halfW = (body.w - 8.0f) / 2.0f;
+        button(Rect(body.x, body.bottom() - 32, halfW, 26), "FULL WEB GUIDE", "open:guide", false, true);
+        button(Rect(body.x + halfW + 8, body.bottom() - 32, halfW, 26), "ABOUT & CREDITS", "open:about", false, true);    } else if (page == 7) {
         Rect card(body.x, body.y, body.w, 92);
         panel(card, 10.0f);
         ui.text(Rect(card.x + 16, card.y + 12, card.w - 32, 14), L"INSTALLED VERSION", palette::FAINT, 8.0f, true, Align::Leading, true);
@@ -958,7 +1099,7 @@ void App::drawPane(Rect rect) {
                 Align::Leading, true);
         button(Rect(body.right() - 104, themeY - 5, 104, 25), "SUGGESTED", "appearance:suggested", false, true);
         ui.text(Rect(body.x, themeY + 17, body.w, 14),
-                L"Transparent is suggested. The Suggested preset applies automatically after this update; your changes are saved for the next launch.",
+                L"Transparent is suggested. An update offers it once; your current look stays until you choose it.",
                 palette::FAINT, 8.4f, false, Align::Leading, false);
         struct ThemeChoice { const wchar_t* label; int value; };
         const ThemeChoice choices[] = {
@@ -2277,6 +2418,11 @@ void App::drawSettingsOverlay() {
     note(snap->user.username.empty() ? "No email address on this device session."
         : ("@" + snap->user.username + " · queue and ATC emails are managed on the website. Verification and security messages are always sent."));
 
+    section(L"VIEW");
+    toggleRow(L"Colour-safe traffic symbols", colorSafeTraffic, "settings:colorsafe");
+    note("Adds a shape before departure, arrival and VFR callsigns; EM stays before an emergency.");
+    toggleRow(L"Compact tables", compactRows, "settings:compact");
+    note("Tighter rows on the board, ATIS and status lists.");
     section(L"SIZES");
     numberRow(L"Label Font Size (Radar)", std::to_wstring(labelSize * 10), "settings:label-", "settings:label+");
     numberRow(L"Label Font Size (Ground)", std::to_wstring(groundLabelSize * 10), "settings:ground-", "settings:ground+");
@@ -2514,4 +2660,69 @@ void App::drawSettingsOverlay() {
     }
 }
 
+
+void App::handleTutorialAction(const std::string& id) {
+    constexpr int kLessonCount = 6;
+    constexpr int kStepCount = 3;
+    if (id.rfind("tutorial:lesson:", 0) == 0) {
+        int lesson = tutorialLesson;
+        try { lesson = std::stoi(id.substr(16)); } catch (...) { lesson = tutorialLesson; }
+        tutorialLesson = std::clamp(lesson, 0, kLessonCount - 1);
+        tutorialStep = 0;
+        scrollGuide = 0;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "tutorial:next") {
+        if (tutorialStep + 1 < kStepCount) {
+            ++tutorialStep;
+        } else {
+            tutorialProgress |= (1 << tutorialLesson);
+            regSetString(HKEY_CURRENT_USER, L"Software\\ATASOFT\\ATC24 Radar",
+                         L"TutorialProgress", std::to_wstring(tutorialProgress));
+            int next = -1;
+            for (int i = 1; i <= kLessonCount; ++i) {
+                const int candidate = (tutorialLesson + i) % kLessonCount;
+                if ((tutorialProgress & (1 << candidate)) == 0) { next = candidate; break; }
+            }
+            if (next >= 0) {
+                tutorialLesson = next;
+                tutorialStep = 0;
+                toastMessage("Lesson complete. The next tutorial is open.");
+            } else {
+                tutorialStep = kStepCount - 1;
+                toastMessage("All six tutorials are complete.");
+            }
+        }
+        scrollGuide = 0;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "tutorial:prev") {
+        if (tutorialStep > 0) {
+            --tutorialStep;
+        } else if (tutorialLesson > 0) {
+            --tutorialLesson;
+            tutorialStep = kStepCount - 1;
+        }
+        scrollGuide = 0;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
+    if (id == "tutorial:reset") {
+        tutorialProgress = 0;
+        tutorialLesson = 0;
+        tutorialStep = 0;
+        scrollGuide = 0;
+        regSetString(HKEY_CURRENT_USER, L"Software\\ATASOFT\\ATC24 Radar",
+                     L"TutorialProgress", L"0");
+        saveUiPrefs();
+        toastMessage("Tutorial progress cleared.");
+        invalidate();
+        return;
+    }
+}
 } // namespace atc
