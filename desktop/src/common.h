@@ -37,10 +37,10 @@
 namespace atc {
 
 constexpr const wchar_t* APP_NAME = L"ATC24 Radar";
-constexpr const wchar_t* APP_VERSION = L"8.7.3.1";
+constexpr const wchar_t* APP_VERSION = L"8.7.3.2";
 constexpr const wchar_t* APP_PUBLISHER = L"ATASOFT";
-constexpr const char* APP_VERSION_A = "8.7.3.1";
-constexpr const wchar_t* SUGGESTED_AUTO_VERSION = L"8.7.3.1";
+constexpr const char* APP_VERSION_A = "8.7.3.2";
+constexpr const wchar_t* SUGGESTED_AUTO_VERSION = L"8.7.3.2";
 constexpr const wchar_t* DEFAULT_ORIGIN = L"https://atc24radar.atasoft.xyz";
 constexpr const wchar_t* DOWNLOAD_URL = L"https://atc24radar.atasoft.xyz/download/latest-version";
 constexpr const wchar_t* PROTOCOL = L"atc24radar";

@@ -30,13 +30,10 @@ const CACHE_MAX_AGE = 6; // seconds - matches 24data's recommended poll rate
 // page.
 $wantsJson = isset($_GET['icao']) || (isset($_GET['format']) && strtolower((string) $_GET['format']) === 'json');
 
-require_once __DIR__ . '/inc/auth/bootstrap.php';
 if ($wantsJson) {
+    require_once __DIR__ . '/inc/auth/bootstrap.php';
     atasoft_auth_no_store();
     $atasoftUser = atasoft_auth_require_api();
-} else {
-    $atasoftUser = atasoft_auth_require_page();
-    require_once __DIR__ . '/inc/update-guard.php';
 }
 
 if ($wantsJson) {
@@ -126,28 +123,18 @@ if ($wantsJson) {
     </script>
     <script type="module" src="src/atisBoard.js?v=<?= @filemtime(__DIR__ . '/src/atisBoard.js') ?: time() ?>"></script>
     <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-public.css?v=<?= @filemtime(__DIR__ . '/public/style-public.css') ?: time() ?>">
 </head>
 
-<body class="fp-body at-body" data-radar-mode="gold-transparent">
-    <div id="top-bar" class="fp-topbar">
-        <a id="name" class="atasoft-page-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" /></a>
-        <div class="fp-nav">
-            <a class="menu-button fp-navlink" href="index.php">&larr; RADAR</a>
-            <a class="menu-button fp-navlink" href="flight-planner.php">FLIGHT PLANNER</a>
-            <a class="menu-button fp-navlink" href="follow-flight.php">FOLLOW FLIGHT</a>
-            <a class="menu-button fp-navlink" href="sky-art-maker.php">SKY ART</a>
-            <span class="menu-button fp-navlink fp-navlink-active">ATIS</span>
-            <a class="menu-button fp-navlink" href="https://github.com/atasoftofficial/atc24radar/"
-                target="_blank" rel="noopener" title="Complete source code - GPL-3.0">SOURCE</a>
-        </div>
-        <div class="fp-topbar-spacer"></div>
-        <div id="at-status" class="atasoft-status" title="Published ATIS connection status">
-            <span class="atasoft-status__dot" data-state="connecting"></span>
-            <span class="atasoft-status__label">CONNECTING</span>
-        </div>
-    </div>
+<body class="fp-body at-body public-body">
+    <?php require __DIR__ . '/inc/public-shell.php'; atasoft_public_header('atis'); ?>
 
-    <main class="at-main">
+    <main class="at-main" id="public-content">
+        <section class="public-page-head">
+            <p class="public-kicker">Live network / ATIS</p>
+            <h1>Every ATIS. One board.</h1>
+            <p>Every published report on the network, searchable by airport code and refreshed once a second. The report text stays verbatim.</p>
+        </section>
         <!-- The bar the whole page is about: one code, one list. The list itself
              is refreshed once a second in the browser (no reload, no form). -->
         <section class="at-bar">
@@ -159,6 +146,7 @@ if ($wantsJson) {
             </label>
             <button id="at-clear" class="fp-mini" type="button" title="Clear the filter">CLEAR</button>
             <span id="at-count" class="at-count">loading&hellip;</span>
+            <span id="at-status" class="atasoft-status" title="Published ATIS connection status"><span class="atasoft-status__dot" data-state="connecting"></span><span class="atasoft-status__label">CONNECTING</span></span>
             <span class="at-bar-spacer"></span>
             <button id="at-live" class="fp-mini fp-toggle is-on" type="button"
                 title="Fetch the published ATIS once a second. Pause to stop polling in this tab.">AUTO 1s</button>
@@ -180,7 +168,7 @@ if ($wantsJson) {
         <div id="at-list" class="at-list" aria-live="polite"></div>
     </main>
 
-    <a id="credits" href="about.html">Credits &amp; License · ATASOFT</a>
+    <?php atasoft_public_footer(); ?>
 </body>
 
 </html>

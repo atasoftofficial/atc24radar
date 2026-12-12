@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/inc/waf-boot.php';
 require_once dirname(__DIR__, 2) . '/inc/version.php';
+require_once dirname(__DIR__, 2) . '/inc/public-shell.php';
 $version = function_exists('atasoft_version') ? atasoft_version() : '';
 $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
@@ -48,20 +49,12 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
     .docs-note { border-left: 3px solid var(--api-accent); padding: 8px 0 8px 14px; margin: 14px 0; color: var(--api-dim); font-size: .88rem; }
     @media (max-width: 900px) { .docs-layout { grid-template-columns: 1fr; } .docs-nav { position: static; border-bottom: 1px solid var(--api-border); padding-bottom: 14px; } .docs-nav a { display: inline-block; margin-right: 14px; } }
 </style>
-</head>
-<body class="api-body">
-<header class="api-top">
-    <a class="api-brand" href="/">ATC24<b>Radar</b> <span>API</span></a>
-    <nav class="api-nav">
-        <a href="/api/docs" class="is-current" aria-current="page">Documentation</a>
-        <a href="/api/register">Register</a>
-        <a href="/api/my-apps">My applications</a>
-        <a href="/api/playground">Temporary testing</a>
-        <a href="/status">Status</a>
-    </nav>
-</header>
+<link rel="stylesheet" href="/public/style-public.css"></head>
+<body class="api-body public-body public-api">
+<?php atasoft_public_header('api'); ?>
+<?php atasoft_public_api_nav('docs'); ?>
 
-<div class="docs-layout">
+<div class="docs-layout" id="public-content">
     <nav class="docs-nav" aria-label="Documentation sections">
         <h2>Guide</h2>
         <a href="#overview">Overview</a>
@@ -629,5 +622,6 @@ foreach ($aircraft as $callsign =&gt; $row) {
         </section>
     </main>
 </div>
+<?php atasoft_public_footer(); ?>
 </body>
 </html>

@@ -24,6 +24,35 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.3.2',
+            'date' => '12 December 2026',
+            'title' => 'PUBLIC PAGES, SIMPLER SIGN-IN AND A RELIABLE WINDOWS UPDATE',
+            'summary' => 'v8.7.3.2 makes the public pages public again, replaces the public design with a light editorial layout, simplifies sign-in to one card and moves the API portal onto the same design. The Windows updater now retries an interrupted download three times, and the release rebuilds all four desktop executables under one version.',
+            'sections' => [
+                ['heading' => 'Windows updates', 'items' => [
+                    'The shared download helper now makes three attempts before it reports a transfer failure, with a short pause between attempts. A single dropped connection no longer fails the whole update.',
+                    'Every downloaded file is still verified against the signed manifest and its SHA-256 before the updater replaces a single installed file.',
+                    '8.7.3.2 is a full package: the app, updater, installer and uninstaller are built together, so a client cannot keep an older updater beside a newer app.',
+                    'A completed update rewrites install.json with the new version. Existing settings, sign-in and account data stay in place.',
+                ]],
+                ['heading' => 'Public pages open directly', 'items' => [
+                    '/guide, /docs, /about and the ATIS board no longer redirect a signed-out visitor to /login. The page guard was the cause of the bounce back to the dashboard.',
+                    'The radar, account pages and the ATIS ?icao= generator endpoint still require a verified session. Only the readable reference pages are public.',
+                    'Every public page has one shared header and footer, so the same links work from any page.',
+                ]],
+                ['heading' => 'A new public design', 'items' => [
+                    'The public site now uses a warm-paper, ink and signal-orange editorial layout instead of the dark radar theme. The docs, guide, ATIS board, sign-in and API portals share it.',
+                    'The ATIS board keeps its one-second refresh and verbatim report text; only the surface changed.',
+                    '/about credits AWDEV for the published ATIS feed at ws.awdevsoftware.org, alongside the existing ATIS data path and source credits.',
+                ]],
+                ['heading' => 'Simpler sign-in and API portal', 'items' => [
+                    'Sign-in is now one card: one Discord button, three short steps and one collapsible note about the Roblox link. The diagnostic reference and every existing error message are still available.',
+                    'The API landing and /api/docs use the public shell and the new palette. Endpoint behaviour, registration and rate limits are unchanged.',
+                    'Version 8.7.3.2.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.3.1',
             'date' => '10 December 2026',
             'title' => 'DESKTOP TUTORIALS AND FASTER UX',

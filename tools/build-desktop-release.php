@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.7.3.1';
+$version = $argv[1] ?? '8.7.3.2';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -88,36 +88,13 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
-        'The desktop experience is easier to start: a first-run card, Ctrl+K command search, a ? keyboard card, last-page restore, colour-safe traffic symbols, compact tables, a one-click mute and a theme offer. An update no longer changes the theme by itself.',
-        'The desktop GUIDE tab is now TUTORIALS: six short lessons (sign in, the scope, traffic tags, the split workspace, ATIS and boards, updates), three steps each, with a tip and a saved completion mark. PREV, NEXT, FINISH, DONE and RESET work without the website, and FULL WEB GUIDE still opens the long manual.',
-        'All 47 airline logos are now local PNG files on atc24radar.atasoft.xyz and are embedded in the Windows client. The aircraft panel converts the feed carrier name (AirFrans, Speedbird, Turkey) to its ICAO code (AFR, BAW, THY) before lookup, so the logo badge appears for the first time; an old or corrupt logo cache is ignored and refreshed from the server.',
-        'ATC24Browser adds a Chromium/WebView2 pane to the split workspace for YouTube and the open web. The radar origin and every subdomain are blocked in the address bar, redirects, popups and the embedded NavigationStarting event, and the BROWSER page explains how to install the WebView2 runtime when it is missing.',
-        'Queue moves and ATC position claims now raise a Windows tray balloon and flash the taskbar in addition to the in-app toast and voice, so they stay visible while the split pane is showing YouTube.',
-        'The status register no longer creates a second auto maintenance record when the switch is on: an open window can be marked Monitoring, and its Resolved action is replaced by "Closes with the maintenance switch" until the switch is turned off.',
-        'The desktop client keeps its shell open during maintenance but locks the scope: aircraft, ATIS, controllers, boards, chat, replay and flight-planning data are cleared, a RADAR LOCKED card points to the status page, and retry stays available. The status and auth endpoints remain reachable while every radar data endpoint answers 503.',
-        'Settings, the aircraft panel and the app-settings page now scroll with the mouse wheel; the settings and aircraft wheel targets, which were written but never applied, are now eased on the frame timer. Layout and type follow the monitor DPI so the website font sizes stay 1:1 at 100%, 125% and 150% scaling.',
-        'The Windows update manifest is now signed with Ed25519. The installer and the background updater verify that signature with a public key compiled into the executable before they read a single file entry, so a compromised download host can no longer pair a malicious EXE with a matching SHA-256. The per-file SHA-256 check stays as a second, independent gate.',
-        'The admin password is stored as an Argon2id digest instead of an unsalted SHA-256 hash. An existing SHA-256 credential is still accepted once, then the panel asks the operator to run the new hash tool; no deployment is locked out by the upgrade.',
-        'Hashing, keyed hashing, token generation and password storage now go through one crypto-agility profile, and the desktop verifier keeps a pinned key table so a release key can be rotated without stranding installed clients.',
-        'The Tokyo and Barthelemy sector lines are back on the chart. The earlier Skopelos merge deleted more of the drawing than the divider it was meant to remove, and the native map had also dropped the north-south Barthelemy edge and the eastern Tokyo border; both clients now draw the same restored boundaries.',
-        'The arrival briefing lists only the arrival runways the field\'s ATIS actually publishes. A field with no published report now reads NONE instead of naming every runway of the airfield as an "alternative".',
-        'Follow ATIS now moves the ILS cones on every ATIS change, including an edited report with the same information letter, and a manual APP SEL tick no longer freezes the automatic selection: the native client keeps the website\'s separate manual and automatic runway sets.',
-        'Approach lines no longer disappear when no APP SEL runway is ticked and the ATIS has not published an arrival runway: every published runway of the field gets its 15 NM centreline, localizer cone and NM ticks, as on the website.',
-        'Chat polls both scopes every second instead of every two, so a delivered message appears within one beat and the unread badge is never a beat behind.',
-        'The mouse wheel scrolls the Settings overlay wherever it is open, like the website\'s own overlay body, instead of only inside the exact panel box.',
-        'The aircraft panel keeps its rounded corners while the photo block scrolls: a square backdrop used to paint over the bottom radius.',
-        'Mouse-wheel range behaves like the website: one notch is a 10% step anchored at the cursor, the closest view is a one-NM window and the widest is the fitted whole map.',
-        'The scope search box now accepts an airport code or name as well as a callsign: typing IBTH, Barthelemy, Perth or Rockford selects that field instead of answering "No aircraft match".',
-        'A focused text field shows a visible blinking caret, so a click into the search box, chat, planner or notepad is obvious. The caret used to be a hairline that never blinked and disappeared into the text.',
-        'The retired minimum-altitude sector data is gone from the client, not only from the drawing code: no sector polygons, no labels and no unused table ship in the executable.',
-        'ATC24Browser now rebuilds the WebView2 environment and retries the address once when a page fails with a refused connection, instead of leaving YouTube on ERR_CONNECTION_REFUSED after a proxy or DNS change.',
-        'Transparent is now the default and a true radar-black scope: black sea, phosphor rings, a slow sweep, a green coastline and 1% glass panels without the backdrop blur that stuttered on low-end GPUs.',
-        'Aircraft photos fall back only inside the same family (A329 -> A320/A322, never A350), and a local silhouette covers types with no article.',
-        'The flight planner aircraft field is a known-type selector instead of free text, so an ICAO type cannot be mistyped.',
-        'The updater opens its installer-style window for the app INSTALL button: it verifies the staged build, shows a large percentage and step detail, then restarts the app.',
-        'The installer explains the Terms of Service and Privacy Policy and requires an explicit acceptance before INSTALL.',
-        'Zoom eases at 0.32 instead of 0.22, and the updater and installer use the radar-black palette.',
-        'The version is 8.7.3.1. Existing installations update through the normal delta updater and keep settings, sign-in and account data.',
+        'The desktop experience is easier to start: a first-run card, Ctrl+K command search, a ? keyboard card, last-page restore, colour-safe traffic symbols, compact tables and a one-click mute remain in this build.',
+        'The Windows updater retries a failed file transfer up to three times, so one interrupted response no longer fails the whole update. Every file is still checked against the signed manifest and its SHA-256 before it is replaced.',
+        'Version 8.7.3.2 is a full package: ATC24Radar.exe, the updater, the installer and the uninstaller are rebuilt together. A client cannot mix a new app with an old updater.',
+        'After a completed replacement pass the updater rewrites install.json with the new version, so the next check compares against 8.7.3.2 instead of a stale local record. Existing settings, sign-in and account data are kept.',
+        'The public web pages no longer require an account: /guide, /docs, /about and the ATIS board open directly. The radar and the ATIS ?icao= endpoint still require a verified session.',
+        'The public site uses a new light design, credits AWDEV on /about for the published ATIS feed, and moves the API landing and documentation onto the same layout. Sign-in is now one card with three short steps.',
+        'Version 8.7.3.2.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

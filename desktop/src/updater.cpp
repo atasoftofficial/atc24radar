@@ -279,6 +279,7 @@ struct Updater {
     float mouseX = -1, mouseY = -1;
     bool trayAdded = false;
     bool appWasRunning = false;
+    std::atomic<bool> pendingReboot{false};
     std::string stagedInstall;
     bool installPending = false;
 
@@ -446,7 +447,9 @@ struct Updater {
             {
                 std::lock_guard<std::mutex> lock(mutex);
                 if (ok) {
-                    detail = L"Update complete. ATC24 Radar is restarting.";
+                    detail = pendingReboot
+                        ? L"Windows will finish the update when you restart."
+                        : L"Update complete. ATC24 Radar is restarting.";
                     error.clear();
                 } else {
                     error = "The downloaded update could not be installed. Open ATC24 Radar and try again.";
@@ -503,6 +506,23 @@ struct Updater {
                 return true;
             }
             DeleteFileW(next.c_str());
+        }
+        // A running executable cannot be overwritten, but Windows does allow
+        // its image to be renamed. This is the normal path for the updater
+        // replacing itself: move the running image aside, write the new one at
+        // the real path, and let the old image disappear after reboot.
+        std::wstring previous = to + L".old";
+        DeleteFileW(previous.c_str());
+        if (MoveFileExW(to.c_str(), previous.c_str(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            if (CopyFileW(from.c_str(), to.c_str(), FALSE)) {
+                if (!DeleteFileW(previous.c_str())) {
+                    MoveFileExW(previous.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+                }
+                return true;
+            }
+            // Put the original back if the copy failed.
+            MoveFileExW(previous.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
         }
         if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_DELAY_UNTIL_REBOOT)) {
             scheduled = true;
@@ -619,6 +639,7 @@ struct Updater {
             for (int i = 0; i < 30 && FindWindowW(CLASS_NAME, nullptr); ++i) Sleep(100);
         }
         closeApp();
+        pendingReboot = false;
         bool scheduled = false;
         int copied = 0;
         for (const auto& file : files) {
@@ -628,7 +649,15 @@ struct Updater {
             ++copied;
         }
         progress = 97;
-        writeVersion(version);
+        if (scheduled) {
+            // Some file is still the old image until Windows restarts. Keep
+            // install.json on the old version so the next session can repeat
+            // or finish the update; the UI reports the pending reboot.
+            pendingReboot = true;
+            debugLog("updater: update " + version + " is waiting for a Windows restart");
+        } else {
+            writeVersion(version);
+        }
         appWasRunning = true;
         launchApp();
         return true;
@@ -699,12 +728,13 @@ struct Updater {
                 : 80 + (int)((applied * 20) / (int)local.changed.size());
         }
 
-        if (allApplied) writeVersion(local.version);
+        if (allApplied && !scheduled) writeVersion(local.version);
+        pendingReboot = allApplied && scheduled;
         {
             std::lock_guard<std::mutex> lock(mutex);
             if (allApplied && !scheduled) {
                 detail = L"ATC24 Radar is up to date.";
-            } else if (scheduled) {
+            } else if (allApplied && scheduled) {
                 detail = L"Windows will replace the remaining files when it restarts.";
             } else {
                 detail = L"Some files could not be replaced. Close ATC24 Radar and try again.";

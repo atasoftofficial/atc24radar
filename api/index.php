@@ -9,6 +9,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/config/bootstrap.php';
+require_once __DIR__ . '/../inc/public-shell.php';
 
 ini_set('display_errors', '0');
 error_reporting(E_ALL);
@@ -133,20 +134,12 @@ function atasoft_api_landing(): void
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ATC24Radar API · ATASOFT</title>
-<link rel="stylesheet" href="/api/assets/dashboard.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/api/assets/dashboard.css"><link rel="stylesheet" href="/public/style-public.css">
 </head>
-<body class="api-body">
-<header class="api-top">
-    <a class="api-brand" href="/">ATC24<b>Radar</b> <span>API</span></a>
-    <nav class="api-nav">
-        <a href="/api/docs">Documentation</a>
-        <a href="/api/register">Register</a>
-        <a href="/api/my-apps">My applications</a>
-        <a href="/api/playground">Temporary testing</a>
-        <a href="/status">Status</a>
-    </nav>
-</header>
-<main class="api-main">
+<body class="api-body public-body public-api">
+<?php atasoft_public_header('api'); ?>
+<?php atasoft_public_api_nav(); ?>
+<main class="api-main" id="public-content">
     <section class="api-hero">
         <p class="api-kicker">ATASOFT · public data API</p>
         <h1>Live ATC24Radar data for approved websites.</h1>
@@ -195,6 +188,7 @@ function atasoft_api_landing(): void
 
     <p class="api-note">Version <?= $e(atasoft_version()) ?> · Responses are JSON, never cached · <a href="/api/docs">Integration guide</a></p>
 </main>
+<?php atasoft_public_footer(); ?>
 </body>
 </html>
     <?php

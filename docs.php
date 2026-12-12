@@ -1,5 +1,4 @@
 <?php
-require_once __DIR__ . '/inc/auth/page-guard.php';
 // ATASOFT ATC24 Radar - Docs.
 //
 // The technical companion to guide.php: architecture, every endpoint and its
@@ -31,25 +30,13 @@ require_once __DIR__ . '/inc/auth/page-guard.php';
     <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>">
     <link rel="stylesheet" href="public/style-docs.css?v=<?= @filemtime(__DIR__ . '/public/style-docs.css') ?: time() ?>">
     <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-public.css?v=<?= @filemtime(__DIR__ . '/public/style-public.css') ?: time() ?>">
 </head>
 
-<body class="dc-body" data-radar-mode="gold-transparent">
-    <div id="top-bar" class="dc-topbar">
-        <a class="dc-brand atasoft-page-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" /></a>
-        <nav class="dc-nav">
-            <a href="index.php">RADAR</a>
-            <a href="flight-planner.php">FLIGHT PLANNER</a>
-            <a href="follow-flight.php">FOLLOW FLIGHT</a>
-            <a href="sky-art-maker.php">SKY ART</a>
-            <a href="atis.php">ATIS</a>
-            <a href="guide.php">GUIDE</a>
-            <a href="docs.php" aria-current="page">DOCS</a>
-        </nav>
-        <span class="dc-topbar-spacer"></span>
-        <span class="dc-topbar-tag">TECHNICAL REFERENCE</span>
-    </div>
+<body class="dc-body public-body public-docs">
+    <?php require __DIR__ . '/inc/public-shell.php'; atasoft_public_header('docs'); ?>
 
-    <main class="dc-main">
+    <main class="dc-main" id="public-content">
         <header class="dc-hero">
             <p class="dc-kicker">Docs &middot; for developers and self-hosters</p>
             <h1>ATC24 Radar - technical reference</h1>
@@ -1099,6 +1086,6 @@ node tools/build-chart-from-published.mjs # (maintenance) rebuild a chart layer<
             </article>
         </div>
     </main>
+<?php atasoft_public_footer(); ?>
 </body>
-
 </html>

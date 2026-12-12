@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once dirname(__DIR__, 2) . '/inc/public-shell.php';
+
 /** Shared HTML shell for /api/register and /api/my-apps. */
 
 function atasoft_api_e($value): string
@@ -10,12 +12,6 @@ function atasoft_api_e($value): string
 
 function atasoft_api_page_start(string $title, string $active = '', string $userLabel = ''): void
 {
-    $nav = [
-        'docs' => ['/api/docs', 'Documentation'],
-        'register' => ['/api/register', 'Register'],
-        'apps' => ['/api/my-apps', 'My applications'],
-        'playground' => ['/api/playground', 'Temporary testing'],
-    ];
     header('Content-Type: text/html; charset=utf-8');
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: same-origin');
@@ -31,21 +27,12 @@ function atasoft_api_page_start(string $title, string $active = '', string $user
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/api/assets/dashboard.css">
+<link rel="stylesheet" href="/api/assets/dashboard.css"><link rel="stylesheet" href="/public/style-public.css">
 </head>
-<body class="api-body">
-<header class="api-top">
-    <a class="api-brand" href="/">ATC24<b>Radar</b> <span>API</span></a>
-    <nav class="api-nav">
-        <?php foreach ($nav as $key => [$href, $label]): ?>
-            <a href="<?= atasoft_api_e($href) ?>"<?= $key === $active ? ' class="is-current" aria-current="page"' : '' ?>><?= atasoft_api_e($label) ?></a>
-        <?php endforeach; ?>
-        <a href="/status">Status</a>
-        <a href="/">Radar</a>
-        <?php if ($userLabel !== ''): ?><span class="api-user"><?= atasoft_api_e($userLabel) ?></span><?php endif; ?>
-    </nav>
-</header>
-<main class="api-main">
+<body class="api-body public-body public-api">
+<?php atasoft_public_header('api', ['note' => $userLabel]); ?>
+<?php atasoft_public_api_nav($active); ?>
+<main class="api-main" id="public-content">
     <?php
 }
 
@@ -53,10 +40,7 @@ function atasoft_api_page_end(): void
 {
     ?>
 </main>
-<footer class="api-foot">
-    <span>ATASOFT ATC24Radar API · v<?= atasoft_api_e(function_exists('atasoft_version') ? atasoft_version() : '') ?></span>
-    <span><a href="/api/docs">Documentation</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/status">Status</a></span>
-</footer>
+<?php atasoft_public_footer(); ?>
 </body>
 </html>
     <?php

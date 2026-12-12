@@ -516,7 +516,7 @@ HttpResponse httpRequest(const std::wstring& method, const std::wstring& url,
     return result;
 }
 
-bool httpDownload(const std::wstring& url, const std::wstring& filePath,
+static bool httpDownloadOnce(const std::wstring& url, const std::wstring& filePath,
                   DownloadProgress progress, std::wstring& error, int timeoutMs) {
     ParsedUrl parsed = parseUrl(url);
     if (!parsed.valid || (!parsed.secure && !isLoopbackHost(parsed.host))) {
@@ -593,6 +593,24 @@ bool httpDownload(const std::wstring& url, const std::wstring& filePath,
         return false;
     }
     return true;
+}
+
+bool httpDownload(const std::wstring& url, const std::wstring& filePath,
+                  DownloadProgress progress, std::wstring& error, int timeoutMs) {
+    for (int attempt = 1; attempt <= 3; ++attempt) {
+        std::wstring attemptError;
+        if (httpDownloadOnce(url, filePath, progress, attemptError, timeoutMs)) {
+            error.clear();
+            return true;
+        }
+        error = attemptError;
+        if (attempt < 3) {
+            // A failed attempt deletes its partial file before returning.
+            DeleteFileW(filePath.c_str());
+            Sleep(900 * attempt);
+        }
+    }
+    return false;
 }
 
 // ---------------------------------------------------------------------------

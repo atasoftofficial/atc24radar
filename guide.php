@@ -1,5 +1,4 @@
 <?php
-require_once __DIR__ . '/inc/auth/page-guard.php';
 // ATASOFT ATC24 Radar - Guide.
 //
 // The user-facing manual: what every page, panel and button does, in the order
@@ -30,25 +29,13 @@ require_once __DIR__ . '/inc/auth/page-guard.php';
     <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>">
     <link rel="stylesheet" href="public/style-docs.css?v=<?= @filemtime(__DIR__ . '/public/style-docs.css') ?: time() ?>">
     <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-public.css?v=<?= @filemtime(__DIR__ . '/public/style-public.css') ?: time() ?>">
 </head>
 
-<body class="dc-body" data-radar-mode="gold-transparent">
-    <div id="top-bar" class="dc-topbar">
-        <a class="dc-brand atasoft-page-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" /></a>
-        <nav class="dc-nav">
-            <a href="index.php">RADAR</a>
-            <a href="flight-planner.php">FLIGHT PLANNER</a>
-            <a href="follow-flight.php">FOLLOW FLIGHT</a>
-            <a href="sky-art-maker.php">SKY ART</a>
-            <a href="atis.php">ATIS</a>
-            <a href="guide.php" aria-current="page">GUIDE</a>
-            <a href="docs.php">DOCS</a>
-        </nav>
-        <span class="dc-topbar-spacer"></span>
-        <span class="dc-topbar-tag">USER GUIDE</span>
-    </div>
+<body class="dc-body public-body public-docs">
+    <?php require __DIR__ . '/inc/public-shell.php'; atasoft_public_header('guide'); ?>
 
-    <main class="dc-main">
+    <main class="dc-main" id="public-content">
         <header class="dc-hero">
             <p class="dc-kicker">User guide &middot; English</p>
             <h1>How to use ATC24 Radar</h1>
@@ -1470,6 +1457,6 @@ require_once __DIR__ . '/inc/auth/page-guard.php';
             </article>
         </div>
     </main>
+<?php atasoft_public_footer(); ?>
 </body>
-
 </html>
