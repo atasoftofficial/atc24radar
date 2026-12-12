@@ -1,24 +1,39 @@
 # ATC24 Radar - https://atc24radar.atasoft.xyz
 #
-# Public pages (login, terms, privacy, status, download) are crawlable. The
-# radar itself is a signed-in application: every other page answers with a
-# redirect to /login, so crawling it only wastes the crawler's budget. The
-# private directories are already refused by the server; they are listed here
-# so a crawler never spends a request discovering that.
+# Every page a visitor without a session can open is crawlable: the front page,
+# the sign-in page, the ATIS board, the pilot board, the guide, the docs, the
+# API portal, the status site, the download page, the terms and the privacy
+# policy. Only the signed-in radar, the JSON endpoints and the private
+# directories are excluded. The sitemap below lists the public pages.
 
 User-agent: *
 Allow: /
 
-Disallow: /api/
-Disallow: /inc/
-Disallow: /storage/
-Disallow: /tools/
-Disallow: /security/
+# The API landing page and its documentation are public. The endpoints behind
+# /api/v24/ answer JSON or need a registered app, and the SSE stream is a
+# long-lived connection: none of them belongs in a search index.
+Disallow: /api/v24/
+Disallow: /api/sse/
+Disallow: /api/register
+Disallow: /api/my-apps
+Disallow: /api/playground
+
+# Account and session pages. A crawler that reaches one is sent to /login.
 Disallow: /admin
 Disallow: /account
 Disallow: /consent
 Disallow: /logout
+Disallow: /update
 Disallow: /verify
+Disallow: /verify-email
 Disallow: /oauth-diagnose
+Disallow: /desktop-auth
+
+# Private directories. The server refuses them; they are listed here so a
+# crawler never spends a request discovering that.
+Disallow: /inc/
+Disallow: /storage/
+Disallow: /tools/
+Disallow: /security/
 
 Sitemap: https://atc24radar.atasoft.xyz/sitemap.xml

@@ -292,6 +292,72 @@ function atasoft_api_authorize(string $endpoint, bool $sse = false): array
     }
 
     $config = atasoft_api_config();
+
+    // ---------------------------------------------------------------------
+    // ATC24 Radar for Windows: the paired desktop session is the credential.
+    // It is a real, revocable account session, so a stolen install cannot keep
+    // reading data after the controller signs out or an admin revokes it.
+    // Desktop calls get the same 1/second-per-endpoint contract and the same
+    // global ceiling as an approved website; they never mix with the
+    // browser-domain interval buckets.
+    // ---------------------------------------------------------------------
+    $desktopToken = atasoft_api_desktop_token();
+    if ($desktopToken !== '') {
+        $user = atasoft_desktop_session_user($desktopToken);
+        if (!is_array($user)) {
+            atasoft_api_error('INVALID_TOKEN', 'The desktop session is not valid. Sign in again.', 401);
+        }
+        if (!atasoft_auth_is_verified($user)) {
+            atasoft_api_error('ACCOUNT_NOT_VERIFIED', 'Verify your account before using the API.', 403);
+        }
+        if (atasoft_auth_email_required($user) || atasoft_auth_consent_required($user)) {
+            atasoft_api_error('ACCOUNT_INCOMPLETE', 'Finish the account checks on the website before using the API.', 403);
+        }
+        $now = time();
+        $appId = -(int) ($user['id'] ?? 0);
+        if ($appId === 0) {
+            atasoft_api_error('INVALID_TOKEN', 'The desktop session is not valid. Sign in again.', 401);
+        }
+        $minute = intdiv($now, 60) * 60;
+        $global = atasoft_api_rate_bucket('global:' . $minute, $minute, (int) $config['limits']['global_per_minute']);
+        if (!$global['allowed']) {
+            atasoft_api_error('SERVER_OVERLOADED', 'The API is at its global request ceiling. Please retry shortly.', 429, [
+                'retry_after' => max(1, ($minute + 60) - $now),
+            ]);
+        }
+        $interval = max(1, (int) $config['limits']['request_interval']);
+        if (!$sse) {
+            $check = atasoft_api_interval_check($appId, $interval, $endpoint);
+            if (!$check['allowed']) {
+                atasoft_api_error(
+                    'RATE_LIMITED',
+                    'Request limit exceeded. This endpoint may send one request every ' . $interval . ' second.',
+                    429,
+                    ['retry_after' => $check['retry_after']]
+                );
+            }
+        }
+        if ($method === 'OPTIONS') {
+            if (!headers_sent()) {
+                http_response_code(204);
+                header('Content-Length: 0');
+            }
+            exit;
+        }
+        atasoft_api_prune();
+        return [
+            'id' => $appId,
+            'user_id' => (int) ($user['id'] ?? 0),
+            'desktop' => true,
+            'desktop_token' => $desktopToken,
+            'domain' => '',
+            'status' => 'approved',
+            'rate_limit_seconds' => $interval,
+            'verified_at' => (int) ($user['verified_at'] ?? 1),
+            'banned_until' => 0,
+        ];
+    }
+
     $host = atasoft_api_origin_host();
     $origin = atasoft_api_origin_header();
     $app = $host !== '' ? atasoft_api_app_by_domain($host) : null;
@@ -456,6 +522,13 @@ function atasoft_api_authorize(string $endpoint, bool $sse = false): array
  */
 function atasoft_api_sse_reauthorize(array $app): bool
 {
+    if (!empty($app['desktop'])) {
+        $user = atasoft_desktop_session_user((string) ($app['desktop_token'] ?? ''));
+        return is_array($user)
+            && atasoft_auth_is_verified($user)
+            && !atasoft_auth_email_required($user)
+            && !atasoft_auth_consent_required($user);
+    }
     $tempId = (int) ($app['temp_access_id'] ?? 0);
     if ($tempId > 0) {
         $current = atasoft_api_temp_access_active_for_ip(atasoft_api_client_ip());

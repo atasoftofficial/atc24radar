@@ -296,9 +296,22 @@ public:
     Res<User> restore();
     void logout();
 
+    // Parsers are shared by the polling calls and the SSE stream, so a frame
+    // from /api/sse/acft-data and a frame from /api/acft-data produce exactly
+    // the same Aircraft list.
+    static std::vector<Aircraft> parseAircraft(const J& data);
+    static std::vector<AtisReport> parseAtis(const J& data);
+    static std::vector<Controller> parseControllers(const J& data);
+
     Res<std::vector<Aircraft>> fetchAircraft();
     Res<std::vector<AtisReport>> fetchAtis();
     Res<std::vector<Controller>> fetchControllers();
+    // 1 Hz live aircraft read for the dedicated desktop feed worker. It uses
+    // the public API first and falls back to data.php only when that API route
+    // is not deployed on the host.
+    Res<std::vector<Aircraft>> fetchAircraftLive();
+    Res<std::vector<AtisReport>> fetchAtisLive();
+    Res<std::vector<Controller>> fetchControllersLive();
     Res<TrackedSnapshot> fetchTracked();
     Res<TrackedSnapshot> trackAircraft(const std::string& callsign);
     Res<ChatFeed> fetchChat(const std::string& scope, long long after);

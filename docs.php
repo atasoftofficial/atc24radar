@@ -11,6 +11,7 @@
 // something is not implemented it is listed as not implemented rather than
 // described as if it were.
 ?>
+<?php require_once __DIR__ . '/inc/public-shell.php'; ?>
 <!doctype html>
 <html lang="en" class="dc-html">
 
@@ -19,6 +20,7 @@
     <title>Docs - ATC24 Radar - ATASOFT</title>
     <meta name="description"
         content="Technical reference for ATC24 Radar by ATASOFT: architecture, PHP endpoints and caches, data shapes, navigation maths, the flight-plan command contract, aircraft silhouettes and verification tools." />
+    <?php atasoft_public_meta('/docs', 'Docs - ATC24 Radar - ATASOFT', 'Technical reference for ATC24 Radar by ATASOFT: architecture, PHP endpoints and caches, data shapes, navigation maths, the flight-plan command contract, aircraft silhouettes and verification tools.'); ?>
     <meta name="theme-color" content="#0a0803" />
 
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
@@ -34,7 +36,7 @@
 </head>
 
 <body class="dc-body public-body public-docs">
-    <?php require __DIR__ . '/inc/public-shell.php'; atasoft_public_header('docs'); ?>
+    <?php require_once __DIR__ . '/inc/public-shell.php'; atasoft_public_header('docs'); ?>
 
     <main class="dc-main" id="public-content">
         <header class="dc-hero">

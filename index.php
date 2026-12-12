@@ -4,12 +4,20 @@
 // auth layer so a signed-in controller keeps every live feature. Recording,
 // archive browsing and the rest of the account APIs keep their own guards.
 $atasoftReplayPage = defined('ATASOFT_REPLAY_PAGE') && ATASOFT_REPLAY_PAGE;
+require_once __DIR__ . '/inc/auth/bootstrap.php';
+$atasoftAuth = atasoft_auth_current();
 if ($atasoftReplayPage) {
-    require_once __DIR__ . '/inc/auth/bootstrap.php';
-    $atasoftAuth = atasoft_auth_current();
     $atasoftUser = $atasoftAuth['user'] ?? [];
+} elseif ($atasoftAuth === null) {
+    // ATASOFT v8.7.5.1: "\/" is the public front page for a visitor without a
+    // session, so search engines get a real 200 page at the root instead of a
+    // 302 to the sign-in form. The radar below is still signed-in only: a
+    // session keeps every check in atasoft_auth_require_page(), and this branch
+    // ends before any radar markup or data is sent.
+    require __DIR__ . '/inc/public-landing.php';
+    exit;
 } else {
-    require_once __DIR__ . '/inc/auth/page-guard.php';
+    $atasoftUser = atasoft_auth_require_page()['user'];
 }
 $atasoftGuest = $atasoftAuth === null;
 require_once __DIR__ . '/inc/version.php';

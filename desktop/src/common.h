@@ -37,9 +37,9 @@
 namespace atc {
 
 constexpr const wchar_t* APP_NAME = L"ATC24 Radar";
-constexpr const wchar_t* APP_VERSION = L"8.7.5";
+constexpr const wchar_t* APP_VERSION = L"8.7.5.1";
 constexpr const wchar_t* APP_PUBLISHER = L"ATASOFT";
-constexpr const char* APP_VERSION_A = "8.7.5";
+constexpr const char* APP_VERSION_A = "8.7.5.1";
 constexpr const wchar_t* SUGGESTED_AUTO_VERSION = L"8.7.5";
 constexpr const wchar_t* DEFAULT_ORIGIN = L"https://atc24radar.atasoft.xyz";
 constexpr const wchar_t* DOWNLOAD_URL = L"https://atc24radar.atasoft.xyz/download/latest-version";
@@ -132,6 +132,28 @@ inline HttpResponse httpPost(const std::wstring& url, const std::string& body,
                              int timeoutMs = 20000, const std::string& extraHeaders = {}) {
     return httpRequest(L"POST", url, body, cookie, bearer, timeoutMs, extraHeaders);
 }
+
+// One long-lived SSE connection (WinHTTP). It is deliberately small: open,
+// read one event, close. The caller owns reconnect/backoff, so a dropped
+// stream can never block the UI or the ordinary 1 s polling path.
+struct SseStream {
+    HINTERNET session = nullptr;
+    HINTERNET connection = nullptr;
+    HINTERNET request = nullptr;
+    std::string buffer;
+    int status = 0;
+
+    SseStream() = default;
+    ~SseStream() { close(); }
+    SseStream(const SseStream&) = delete;
+    SseStream& operator=(const SseStream&) = delete;
+
+    bool open(const std::wstring& url, const std::string& cookie, const std::string& bearer,
+              int receiveTimeoutMs, std::wstring& error);
+    // 1 = event returned, 0 = no complete event yet (timeout), -1 = closed.
+    int read(std::string& eventName, std::string& data, std::wstring& error);
+    void close();
+};
 
 using DownloadProgress = std::function<void(uint64_t received, uint64_t total)>;
 bool httpDownload(const std::wstring& url, const std::wstring& filePath,

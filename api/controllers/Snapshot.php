@@ -222,12 +222,26 @@ function atasoft_api_aircraft_with_plans(): array
         }
     }
 
+    // The same server-side trail store data.php fills. It lets the desktop app
+    // draw a full track the moment it opens instead of starting from the first
+    // frame it happened to see. Missing or corrupt store: empty trails.
+    $trails = [];
+    $trailFile = atasoft_api_config()['project_root'] . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'trails.json';
+    clearstatcache(true, $trailFile);
+    if (is_file($trailFile)) {
+        $decodedTrails = json_decode((string) @file_get_contents($trailFile), true);
+        if (is_array($decodedTrails) && isset($decodedTrails['trails']) && is_array($decodedTrails['trails'])) {
+            $trails = $decodedTrails['trails'];
+        }
+    }
+
     foreach ($aircraft as $callsign => $row) {
         $player = strtolower(trim((string) ($row['playerName'] ?? '')));
         $plan = $player !== '' && isset($byPlayer[$player]) ? $byPlayer[$player] : null;
         // A missing plan is null, never an invented object. The upstream fields
-        // above are untouched; flightPlan is the only added key.
+        // above are untouched; flightPlan and trail are the only added keys.
         $aircraft[$callsign]['flightPlan'] = $plan;
+        $aircraft[$callsign]['trail'] = is_array($trails[$callsign] ?? null) ? $trails[$callsign] : [];
     }
     return $aircraft;
 }

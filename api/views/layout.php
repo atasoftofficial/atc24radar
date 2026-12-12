@@ -23,15 +23,15 @@ function atasoft_api_page_start(string $title, string $active = '', string $user
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#060814">
 <title><?= atasoft_api_e($title) ?> · ATC24Radar API</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/api/assets/dashboard.css"><link rel="stylesheet" href="/public/style-public.css">
+<link rel="stylesheet" href="/api/assets/dashboard.css"><link rel="stylesheet" href="/public/style-api.css?v=<?= rawurlencode(ATASOFT_VERSION) ?>">
 </head>
 <body class="api-body public-body public-api">
-<?php atasoft_public_header('api', ['note' => $userLabel]); ?>
-<?php atasoft_public_api_nav($active); ?>
+<?php atasoft_api_header($active, $userLabel); ?>
 <main class="api-main" id="public-content">
     <?php
 }

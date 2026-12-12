@@ -274,8 +274,36 @@ std::shared_ptr<Snapshot> App::snapshot() {
     if (!renderSnapshot) renderSnapshot = std::make_shared<Snapshot>(*raw);
     else *renderSnapshot = *raw;
 
-    if (raw->dataAt != glideDataAt) {
-        glideDataAt = raw->dataAt;
+    // The dedicated live feed is merged here, on the UI thread, so aircraft
+    // can never wait behind the main worker's chat/board/status calls. A
+    // maintenance lock still wins: no live frame is drawn under it.
+    {
+        std::lock_guard<std::mutex> liveLock(liveFeed.mutex);
+        if (!renderSnapshot->status.maintenance) {
+            if (liveFeed.dataAt > 0) {
+                renderSnapshot->aircraft = liveFeed.aircraft;
+                renderSnapshot->dataAt = liveFeed.dataAt;
+                renderSnapshot->dataStatus = liveFeed.dataStatus;
+                const long long nowSeconds = (long long)std::chrono::duration_cast<std::chrono::seconds>(
+                                                 std::chrono::system_clock::now().time_since_epoch()).count();
+                renderSnapshot->feedStream = liveFeed.sseConnected && liveFeed.sseAt > 0 &&
+                                             nowSeconds - liveFeed.sseAt <= 10;
+                renderSnapshot->feedReconnects = liveFeed.sseReconnects;
+            }
+            if (liveFeed.atisAt > 0) {
+                renderSnapshot->atis = liveFeed.atis;
+                renderSnapshot->atisAt = liveFeed.atisAt;
+                renderSnapshot->atisStatus = liveFeed.atisStatus;
+            }
+            if (liveFeed.controllersAt > 0) {
+                renderSnapshot->controllers = liveFeed.controllers;
+                renderSnapshot->controllersAt = liveFeed.controllersAt;
+            }
+        }
+    }
+
+    if (renderSnapshot->dataAt != glideDataAt) {
+        glideDataAt = renderSnapshot->dataAt;
         std::unordered_map<std::string, AircraftGlide> next;
         next.reserve(renderSnapshot->aircraft.size());
         for (const auto& ac : renderSnapshot->aircraft) {
@@ -538,9 +566,10 @@ void App::drawTopBar() {
     if (!minimalToolbar && ui.width() >= 1400.0f) {
         ui.text(Rect(378, 10, 200, 20), utf8ToWide(fmtInt((int)snap->aircraft.size()) + " aircraft"),
                 palette::TEXT_COLOR, 12.0f, true, Align::Leading, true);
-        ui.text(Rect(378, 29, 260, 16),
+        ui.text(Rect(378, 29, 320, 16),
                 utf8ToWide(fmtInt((int)snap->controllers.size()) + " controllers online · feed " +
-                           wideToUtf8(ageLabel(snap->dataAt))),
+                           wideToUtf8(ageLabel(snap->dataAt)) +
+                           (snap->feedStream ? " · SSE" : "")),
                 palette::FAINT, 9.5f, false, Align::Leading, true);
     } else {
         // The website's three #scope-stats tiles are buttons: aircraft opens
@@ -1104,7 +1133,10 @@ void App::drawStatusBar() {
     ui.line(0, y + 0.5f, (float)ui.width(), y + 0.5f, palette::BORDER, 1.0f);
     long long now = (long long)std::chrono::duration_cast<std::chrono::seconds>(
                         std::chrono::system_clock::now().time_since_epoch()).count();
-    bool stale = snap->dataAt == 0 || now - snap->dataAt > 4;
+    // 1 s polling can miss a beat while a shared host swaps a worker. An 8 s
+    // window keeps the pill steady without hiding a real outage (the scope
+    // badge and the 15 s LIVE pill still go stale on their own schedule).
+    bool stale = snap->dataAt == 0 || now - snap->dataAt > 8;
     const bool locked = snap->status.maintenance || snap->dataStatus == 503;
     Color dot = locked ? palette::ACCENT : stale ? palette::WARNING : palette::SUCCESS;
     ui.circle(16, y + 14, 3.0f, dot);
@@ -1382,7 +1414,7 @@ void App::drawUxCards(Rect rect) {
         title = L"Try the Suggested theme?";
         body = L"The Transparent look is the suggested theme. Use it now, or keep your current theme.";
     } else if (card == Card::WhatsNew) {
-        kicker = L"WHAT'S NEW IN 8.7.5";
+        kicker = L"WHAT'S NEW IN 8.7.5.1";
         title = L"Three things to know";
     } else {
         kicker = L"WELCOME BACK";
@@ -1400,9 +1432,9 @@ void App::drawUxCards(Rect rect) {
             if (!trim(line).empty()) lines.push_back(trim(line));
         }
         if (lines.empty()) {
-            lines = {"First-run card, Ctrl+K search and keyboard help",
-                     "Colour-safe symbols, compact tables and a quick mute",
-                     "Desktop tutorials and one-click updates"};
+            lines = {"API-first 1-second feed and a live SSE stream",
+                     "Replay loads the web archive with a track preview",
+                     "The API portal now uses the radar's dark console design"};
         }
         float ly = box.y + 56;
         for (int i = 0; i < 3 && i < (int)lines.size(); ++i) {

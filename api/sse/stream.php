@@ -52,7 +52,7 @@ function atasoft_api_sse_stream(array $app): void
     $appActive = atasoft_api_active_sse_count($appId);
     $perAppLimit = $isTemporary
         ? max(1, (int) ($config['temporary_access']['sse_connections'] ?? 1))
-        : max(1, (int) $config['limits']['max_sse_per_app']);
+        : (!empty($app['desktop']) ? 2 : max(1, (int) $config['limits']['max_sse_per_app']));
     if ($globalActive >= (int) $config['limits']['max_sse_connections']
         || $appActive >= $perAppLimit) {
         atasoft_api_usage_record($app, '/api/sse/acft-data', 429, 0, 'sse', 'GET');

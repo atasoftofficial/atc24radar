@@ -15,6 +15,82 @@ if (!function_exists('atasoft_public_e')) {
     }
 }
 
+if (!function_exists('atasoft_public_origin')) {
+    /**
+     * The one public origin. Canonical links and the sitemap must name one
+     * host, not whatever Host header a request happened to carry.
+     */
+    function atasoft_public_origin(): string
+    {
+        // The canonical host is the configured application origin, so a test or
+        // a staging copy does not print the production URL on its own pages.
+        // Public pages do not always start the auth bootstrap, so load the
+        // configuration accessor only when it is missing; it reads no session.
+        if (!function_exists('atasoft_auth_config')) {
+            require_once __DIR__ . '/auth/config.php';
+        }
+        $origin = trim((string) (atasoft_auth_config()['app_origin'] ?? ''));
+        if ($origin === '' || preg_match('#^https?://[A-Za-z0-9.-]+(?::\d+)?$#', $origin) !== 1) {
+            $origin = 'https://atc24radar.atasoft.xyz';
+        }
+        return rtrim($origin, '/');
+    }
+}
+
+if (!function_exists('atasoft_public_meta')) {
+    /**
+     * Canonical, robots and social tags for one public page.
+     *
+     * Every public page used to carry a title and a description but no
+     * canonical and no robots meta. Search engines then had to guess which URL
+     * was the page (/atis, /atis.php, /ATIS ...). This prints one answer. The
+     * JSON-LD block names the page, so the record matches the visible page.
+     *
+     * @param string $path Site path, for example '/atis' or '/'.
+     */
+    function atasoft_public_meta(string $path, string $title, string $description, string $type = 'website'): void
+    {
+        $origin = atasoft_public_origin();
+        $canonical = $origin . ($path === '/' ? '/' : '/' . ltrim(rtrim($path, '/'), '/'));
+        $image = $origin . '/public/assets/apple-touch-icon.png';
+        $e = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $schema = [
+            '@context' => 'https://schema.org',
+            '@type' => 'WebPage',
+            'url' => $canonical,
+            'name' => $title,
+            'description' => $description,
+            'inLanguage' => 'en',
+            'isPartOf' => [
+                '@type' => 'WebSite',
+                '@id' => $origin . '/#website',
+                'name' => 'ATC24 Radar',
+                'alternateName' => 'ATASOFT ATC24 Radar',
+                'url' => $origin . '/',
+            ],
+        ];
+        ?>
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <link rel="canonical" href="<?= $e($canonical) ?>" />
+    <link rel="alternate" hreflang="en" href="<?= $e($canonical) ?>" />
+    <link rel="alternate" hreflang="x-default" href="<?= $e($canonical) ?>" />
+    <meta property="og:type" content="<?= $e($type) ?>" />
+    <meta property="og:site_name" content="ATC24 Radar" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="<?= $e($title) ?>" />
+    <meta property="og:description" content="<?= $e($description) ?>" />
+    <meta property="og:url" content="<?= $e($canonical) ?>" />
+    <meta property="og:image" content="<?= $e($image) ?>" />
+    <meta property="og:image:alt" content="ATASOFT ATC24 Radar icon" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="<?= $e($title) ?>" />
+    <meta name="twitter:description" content="<?= $e($description) ?>" />
+    <meta name="twitter:image" content="<?= $e($image) ?>" />
+    <script type="application/ld+json"><?= json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+        <?php
+    }
+}
+
 if (!function_exists('atasoft_public_header')) {
     /**
      * @param array<string, string> $options Optional 'note' shown in the header.
@@ -54,7 +130,50 @@ if (!function_exists('atasoft_public_header')) {
     }
 }
 
+if (!function_exists('atasoft_api_header')) {
+    /**
+     * The API portal's own header: the radar logo and palette, not the light
+     * public shell used by /guide, /docs and /about. The API is a console for
+     * developers, so it looks like the radar console rather than a paper page.
+     */
+    function atasoft_api_header(string $active = '', string $note = ''): void
+    {
+        $items = [
+            'overview' => ['/api', 'OVERVIEW'],
+            'docs' => ['/api/docs', 'DOCS'],
+            'register' => ['/api/register', 'REGISTER'],
+            'apps' => ['/api/my-apps', 'MY APPS'],
+            'playground' => ['/api/playground', 'PLAYGROUND'],
+            'atis' => ['/atis', 'ATIS BOARD'],
+        ];
+        $note = trim($note);
+        ?>
+<a class="api-skip" href="#public-content">Skip to content</a>
+<header class="api-shell">
+    <div class="api-shell__inner">
+        <a class="api-shell__brand" href="/api" aria-label="ATC24 Radar API by ATASOFT">
+            <img src="/logo.png" alt="ATC24 Radar by ATASOFT" width="1200" height="300" />
+            <span class="api-shell__tag">API</span>
+        </a>
+        <nav class="api-shell__nav" aria-label="API pages">
+            <?php foreach ($items as $key => [$href, $label]): ?>
+                <a href="<?= atasoft_public_e($href) ?>"<?= $key === $active ? ' class="is-active" aria-current="page"' : '' ?>><?= atasoft_public_e($label) ?></a>
+            <?php endforeach; ?>
+        </nav>
+        <div class="api-shell__actions">
+            <span class="api-shell__live" title="The public API is served from the live radar snapshot"><i aria-hidden="true"></i>LIVE</span>
+            <?php if ($note !== ''): ?><span class="api-shell__user" title="Signed in as"><?= atasoft_public_e($note) ?></span><?php endif; ?>
+            <a class="api-shell__signin" href="/login">SIGN IN</a>
+            <a class="api-shell__open" href="/">OPEN RADAR <span aria-hidden="true">&rarr;</span></a>
+        </div>
+    </div>
+</header>
+        <?php
+    }
+}
+
 if (!function_exists('atasoft_public_api_nav')) {
+    /** @deprecated Use atasoft_api_header(); kept for old includes. */
     function atasoft_public_api_nav(string $active = ''): void
     {
         $items = [
@@ -64,7 +183,7 @@ if (!function_exists('atasoft_public_api_nav')) {
             'playground' => ['/api/playground', 'Temporary testing'],
         ];
         ?>
-<nav class="public-subnav" aria-label="API pages">
+<nav class="api-subnav" aria-label="API pages">
     <?php foreach ($items as $key => [$href, $label]): ?>
         <a href="<?= atasoft_public_e($href) ?>"<?= $key === $active ? ' class="is-current" aria-current="page"' : '' ?>><?= atasoft_public_e($label) ?></a>
     <?php endforeach; ?>

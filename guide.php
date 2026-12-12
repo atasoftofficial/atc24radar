@@ -10,6 +10,7 @@
 //
 // The technical companion is docs.php (code, endpoints, data shapes, checks).
 ?>
+<?php require_once __DIR__ . '/inc/public-shell.php'; ?>
 <!doctype html>
 <html lang="en" class="dc-html">
 
@@ -18,6 +19,7 @@
     <title>Guide - ATC24 Radar - ATASOFT</title>
     <meta name="description"
         content="How to use ATC24 Radar by ATASOFT: the radar scope, aircraft tags, DEP/ARR boards, ATIS, the flight planner, follow flight, Centre mode, settings and troubleshooting." />
+    <?php atasoft_public_meta('/guide', 'Guide - ATC24 Radar - ATASOFT', 'How to use ATC24 Radar by ATASOFT: the radar scope, aircraft tags, DEP/ARR boards, ATIS, the flight planner, follow flight, Centre mode, settings and troubleshooting.'); ?>
     <meta name="theme-color" content="#0a0803" />
 
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
@@ -33,7 +35,7 @@
 </head>
 
 <body class="dc-body public-body public-docs">
-    <?php require __DIR__ . '/inc/public-shell.php'; atasoft_public_header('guide'); ?>
+    <?php require_once __DIR__ . '/inc/public-shell.php'; atasoft_public_header('guide'); ?>
 
     <main class="dc-main" id="public-content">
         <header class="dc-hero">

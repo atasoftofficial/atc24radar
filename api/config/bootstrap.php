@@ -26,6 +26,10 @@ require_once $atasoftApiProjectRoot . '/inc/auth/config.php';
 require_once $atasoftApiProjectRoot . '/inc/auth/http.php';
 require_once $atasoftApiProjectRoot . '/inc/auth/db.php';
 require_once $atasoftApiProjectRoot . '/inc/auth/session.php';
+// The Windows app authenticates with the session token it already holds from
+// /api/v24/auth.php. Requiring the desktop layer here lets the data API
+// accept that token without a second key store or a second login.
+require_once $atasoftApiProjectRoot . '/inc/desktop.php';
 
 require_once dirname(__DIR__) . '/controllers/Domains.php';
 require_once dirname(__DIR__) . '/controllers/Snapshot.php';

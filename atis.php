@@ -3,6 +3,7 @@
 // ATIS board must stay readable), so it includes the maintenance guard itself.
 require_once __DIR__ . '/inc/maintenance.php';
 atasoft_maintenance_guard();
+require_once __DIR__ . '/inc/public-shell.php';
 // ATIS and the ATIS board, on one URL.
 //
 // This file has always been the ATIS *endpoint*: GET /atis upstream returns
@@ -105,6 +106,7 @@ if ($wantsJson) {
     <meta charset="UTF-8" />
     <title>ATIS Board - ATC24 Radar - ATASOFT</title>
     <meta name="description" content="Every published ATIS report at once, searchable by 4-letter airport code, refreshed once a second without reloading the page." />
+    <?php atasoft_public_meta('/atis', 'ATIS Board - ATC24 Radar - ATASOFT', 'Every published ATIS report at once, searchable by 4-letter airport code, refreshed once a second without reloading the page.'); ?>
     <meta name="theme-color" content="#0a0803" />
 
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
@@ -127,7 +129,7 @@ if ($wantsJson) {
 </head>
 
 <body class="fp-body at-body public-body">
-    <?php require __DIR__ . '/inc/public-shell.php'; atasoft_public_header('atis'); ?>
+    <?php require_once __DIR__ . '/inc/public-shell.php'; atasoft_public_header('atis'); ?>
 
     <main class="at-main" id="public-content">
         <section class="public-page-head">

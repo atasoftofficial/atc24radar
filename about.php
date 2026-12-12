@@ -8,8 +8,9 @@ require_once __DIR__ . '/inc/public-shell.php';
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>About, Credits &amp; License · ATC24 Radar · ATASOFT</title>
     <meta name="description" content="ATC24 Radar is a free, open-source radar for PTFS/ATC24 controllers by ATASOFT. Credits, license, data sources and the AWDEV ATIS feed.">
+    <?php atasoft_public_meta('/about', 'About, Credits & License - ATC24 Radar - ATASOFT', 'ATC24 Radar is a free, open-source radar for PTFS/ATC24 controllers by ATASOFT. Credits, license, data sources and the AWDEV ATIS feed.'); ?>
     <meta name="theme-color" content="#f3efe6">
-    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.7.5">
+    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.7.5.1">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">

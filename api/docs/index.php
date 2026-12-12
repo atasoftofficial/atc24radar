@@ -19,6 +19,7 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#060814">
 <title>ATC24Radar API Documentation · ATASOFT</title>
 <meta name="description" content="Complete integration guide for the ATC24Radar public API: registration, domain approval, aircraft, controllers, ATIS, flight plans, health, SSE and rate limits.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -49,10 +50,9 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
     .docs-note { border-left: 3px solid var(--api-accent); padding: 8px 0 8px 14px; margin: 14px 0; color: var(--api-dim); font-size: .88rem; }
     @media (max-width: 900px) { .docs-layout { grid-template-columns: 1fr; } .docs-nav { position: static; border-bottom: 1px solid var(--api-border); padding-bottom: 14px; } .docs-nav a { display: inline-block; margin-right: 14px; } }
 </style>
-<link rel="stylesheet" href="/public/style-public.css"></head>
+<link rel="stylesheet" href="/public/style-api.css?v=<?= rawurlencode(ATASOFT_VERSION) ?>"></head>
 <body class="api-body public-body public-api">
-<?php atasoft_public_header('api'); ?>
-<?php atasoft_public_api_nav('docs'); ?>
+<?php atasoft_api_header('docs'); ?>
 
 <div class="docs-layout" id="public-content">
     <nav class="docs-nav" aria-label="Documentation sections">
@@ -81,7 +81,11 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
             <p>The ATC24Radar API publishes the same live data the radar shows to its controllers:
                 aircraft positions, online ATC positions, published ATIS and filed flight plans. It is operated
                 by ATASOFT and is available to approved websites.</p>
-            <p>There is no API key. Access is granted per website domain after a manual review, and every request
+            <p>Browser websites are approved by domain. The ATC24 Radar for Windows desktop app uses the
+                revocable 15-day session token it already holds from its sign-in instead: send it as
+                <code>Authorization: Bearer &lt;token&gt;</code> or <code>X-ATASOFT-KEY: &lt;token&gt;</code>.
+                It gets the same one-request-per-second-per-endpoint contract and can open one live stream.</p>
+            <p>There is no separate browser API key. Access is granted per website domain after a manual review, and every request
                 is attributed to that domain. Each normal endpoint is polled no more than once every second;
                 applications that need continuous updates use one Server-Sent Events connection that carries
                 aircraft, controllers, ATIS and flight-plan changes.</p>
@@ -93,7 +97,7 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
                     <tr><td>Time</td><td>Unix seconds or milliseconds exactly as the live feed provides them</td></tr>
                     <tr><td>Normal interval</td><td>1 request / 1 s per endpoint per approved website</td></tr>
                     <tr><td>Live stream</td><td><code>/api/sse/acft-data</code>, all datasets, about 1 update / s</td></tr>
-                    <tr><td>Authentication</td><td>Approved domain, identified by <code>Origin</code> (or <code>Referer</code>)</td></tr>
+                    <tr><td>Authentication</td><td>Approved domain (<code>Origin</code>/<code>Referer</code>), or the Windows app's paired session token</td></tr>
                     <tr><td>API version</td><td>v<?= $e($version) ?></td></tr>
                 </tbody>
             </table>
@@ -193,8 +197,8 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
                 <li>Successful responses are JSON with <code>Content-Type: application/json; charset=utf-8</code>.</li>
                 <li>Errors always use the envelope described in <a href="#errors">Errors</a>.</li>
                 <li>Responses are not cacheable: <code>Cache-Control: no-store</code>. Poll on your schedule, not on a CDN's.</li>
-                <li>Field names and types come from the live feed and are preserved. The API adds one field to
-                    aircraft rows (<code>flightPlan</code>); it does not rename or reshape upstream values.</li>
+                <li>Field names and types come from the live feed and are preserved. The API adds two fields to
+                    aircraft rows (<code>flightPlan</code> and <code>trail</code>); it does not rename or reshape upstream values.</li>
                 <li>A missing value is <code>null</code> or absent, never invented.</li>
             </ul>
         </section>
@@ -218,6 +222,7 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
                     <tr><td><code>groundSpeed</code></td><td>number</td><td>Ground speed as published by the feed.</td></tr>
                     <tr><td><code>isEmergencyOccuring</code></td><td>bool</td><td>Emergency flag from the feed (upstream spelling).</td></tr>
                     <tr><td><code>flightPlan</code></td><td>object | null</td><td>The plan whose <code>robloxName</code> equals this row's <code>playerName</code>; <code>null</code> when none is filed.</td></tr>
+                    <tr><td><code>trail</code></td><td>array</td><td>The same server-side trail points the website draws, oldest first. Empty when no trail exists yet.</td></tr>
                 </tbody>
             </table>
             <pre class="api-code">{
@@ -424,7 +429,7 @@ data: [{"callsign":"THY1",...}]
             <h3>Connection lifecycle</h3>
             <ul>
                 <li>The server closes a stream after about 5 minutes. Reconnect; do not treat it as an error.</li>
-                <li>At most 3 concurrent streams per approved application and 40 platform-wide. A fourth stream answers
+                <li>At most 3 concurrent streams per approved website and 2 per Windows app, with 40 platform-wide. The next stream answers
                     <code>429 RATE_LIMITED</code> with <code>retry_after</code>.</li>
                 <li>The stream is authorised at connect time and re-checked every five seconds. A revoke, ban or expired temporary grant stops the stream without waiting for a reconnect.</li>
                 <li>SSE updates are not HTTP requests for rate-limiting purposes; only the connection itself is counted.</li>

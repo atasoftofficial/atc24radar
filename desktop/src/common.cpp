@@ -569,6 +569,146 @@ HttpResponse httpRequest(const std::wstring& method, const std::wstring& url,
     return direct.error.empty() ? result : direct;
 }
 
+void SseStream::close() {
+    if (request) { WinHttpCloseHandle(request); request = nullptr; }
+    if (connection) { WinHttpCloseHandle(connection); connection = nullptr; }
+    if (session) { WinHttpCloseHandle(session); session = nullptr; }
+    buffer.clear();
+}
+
+bool SseStream::open(const std::wstring& url, const std::string& cookie, const std::string& bearer,
+                     int receiveTimeoutMs, std::wstring& error) {
+    close();
+    ParsedUrl parsed = parseUrl(url);
+    if (!parsed.valid) { error = L"Invalid stream URL"; return false; }
+    if (!parsed.secure && !isLoopbackHost(parsed.host)) { error = L"Refusing a non-HTTPS stream"; return false; }
+
+    const std::wstring userAgent = std::wstring(L"ATC24Radar/") + APP_VERSION +
+                                   L" (Windows NT 10.0; Win64; x64)";
+    session = WinHttpOpen(userAgent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) { error = lastErrorText(L"WinHttpOpen"); return false; }
+#ifdef WINHTTP_OPTION_SECURE_PROTOCOLS
+    DWORD secureProtocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+#ifdef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
+    secureProtocols |= WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+#endif
+    WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &secureProtocols, sizeof(secureProtocols));
+#endif
+    // The stream is normally busy every second, but the server's quiet
+    // heartbeat is 15 s. A short receive timeout here would tear down a quiet
+    // stream in a reconnect loop, so wait well past two heartbeats.
+    WinHttpSetTimeouts(session, 5000, 5000, 10000, std::max(60000, receiveTimeoutMs));
+    DWORD decompression = WINHTTP_DECOMPRESSION_FLAG_ALL;
+    WinHttpSetOption(session, WINHTTP_OPTION_DECOMPRESSION, &decompression, sizeof(decompression));
+
+    connection = WinHttpConnect(session, parsed.host.c_str(), parsed.port, 0);
+    if (!connection) { error = lastErrorText(L"WinHttpConnect"); close(); return false; }
+    request = WinHttpOpenRequest(connection, L"GET", parsed.path.c_str(), nullptr,
+                                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                 parsed.secure ? WINHTTP_FLAG_SECURE : 0);
+    if (!request) { error = lastErrorText(L"WinHttpOpenRequest"); close(); return false; }
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+
+    std::wstring headers = L"Accept: text/event-stream\r\n";
+    headers += L"Cache-Control: no-cache\r\n";
+    headers += L"X-ATC24-Client: desktop/" + std::wstring(APP_VERSION) + L"\r\n";
+    if (!cookie.empty()) headers += L"Cookie: " + utf8ToWide(cookie) + L"\r\n";
+    if (!bearer.empty()) headers += L"Authorization: Bearer " + utf8ToWide(bearer) + L"\r\n";
+    if (!WinHttpSendRequest(request, headers.c_str(), (DWORD)-1L,
+                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(request, nullptr)) {
+        error = lastErrorText(L"SSE request");
+        close();
+        return false;
+    }
+    DWORD code = 0, size = sizeof(code);
+    WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &code, &size, WINHTTP_NO_HEADER_INDEX);
+    status = (int)code;
+    if (status != 200) {
+        error = L"The live stream answered HTTP " + std::to_wstring(status);
+        close();
+        return false;
+    }
+    return true;
+}
+
+int SseStream::read(std::string& eventName, std::string& data, std::wstring& error) {
+    eventName.clear();
+    data.clear();
+    if (!request) { error = L"The live stream is closed"; return -1; }
+
+    auto takeFrame = [&]() -> bool {
+        // A heartbeat is a comment frame with no data. Consume it and look at
+        // the next complete frame in the same call; otherwise a queued event
+        // would wait for the next network read.
+        for (;;) {
+            size_t split = buffer.find("\n\n");
+            if (split == std::string::npos) return false;
+            std::string frame = buffer.substr(0, split);
+            buffer.erase(0, split + 2);
+            std::string name = "message";
+            std::string payload;
+            size_t start = 0;
+            while (start <= frame.size()) {
+                size_t end = frame.find('\n', start);
+                std::string line = frame.substr(start, end == std::string::npos ? std::string::npos : end - start);
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (line.rfind("event:", 0) == 0) {
+                    name = trim(line.substr(6));
+                } else if (line.rfind("data:", 0) == 0) {
+                    std::string chunk = line.substr(5);
+                    if (!chunk.empty() && chunk.front() == ' ') chunk.erase(0, 1);
+                    if (!payload.empty()) payload += '\n';
+                    payload += chunk;
+                }
+                if (end == std::string::npos) break;
+                start = end + 1;
+            }
+            if (payload.empty()) continue;
+            eventName = name;
+            data = std::move(payload);
+            return true;
+        }
+    };
+
+    for (;;) {
+        if (takeFrame()) return 1;
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request, &available)) {
+            DWORD code = GetLastError();
+            if (code == ERROR_WINHTTP_TIMEOUT) return 0;
+            error = lastErrorText(L"WinHttpQueryDataAvailable");
+            return -1;
+        }
+        if (available == 0) {
+            error = L"The live stream closed";
+            return -1;
+        }
+        size_t offset = buffer.size();
+        buffer.resize(offset + available);
+        DWORD read = 0;
+        if (!WinHttpReadData(request, buffer.data() + offset, available, &read)) {
+            DWORD code = GetLastError();
+            buffer.resize(offset);
+            if (code == ERROR_WINHTTP_TIMEOUT) return 0;
+            error = lastErrorText(L"WinHttpReadData");
+            return -1;
+        }
+        buffer.resize(offset + read);
+        // Keep the frame parser on one newline form.
+        if (buffer.find('\r') != std::string::npos) {
+            buffer.erase(std::remove(buffer.begin(), buffer.end(), '\r'), buffer.end());
+        }
+        if (read == 0) {
+            error = L"The live stream closed";
+            return -1;
+        }
+    }
+}
+
 static bool httpDownloadOnce(const std::wstring& url, const std::wstring& filePath,
                   DownloadProgress progress, std::wstring& error, int timeoutMs,
                   DWORD accessType) {

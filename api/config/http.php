@@ -10,11 +10,16 @@ require_once dirname(__DIR__, 2) . '/inc/crypto.php';
 /**
  * Request identity helpers.
  *
- * The API has no API key: a request is attributed to an approved website by the
- * Origin (or, failing that, Referer) header. That header is easy to forge, and
- * this code never pretends otherwise - ownership is established once, during
+ * A browser request is attributed to an approved website by the Origin (or,
+ * failing that, Referer) header. That header is easy to forge, and this code
+ * never pretends otherwise - ownership is established once, during
  * registration, by a verification file on the domain itself. The header is used
  * for attribution and rate limiting, not as proof of ownership.
+ *
+ * The Windows app has no domain and no static key in its binary. It sends the
+ * revocable 15-day session token it already holds from sign-in instead; that
+ * token is checked against the live desktop session, not against the domain
+ * allow-list.
  *
  * CORS is a browser rule. It is set only for an approved origin, but a
  * non-browser client can send any Origin it likes; the real protection is the
@@ -206,6 +211,37 @@ function atasoft_api_ip_hash(): string
         $pepper = 'atasoft-api|' . $config['public_origin'];
     }
     return substr(atasoft_crypto_hmac_hex(atasoft_api_client_ip(), $pepper), 0, 40);
+}
+
+/**
+ * The paired desktop session token, or ''. The Windows app already holds this
+ * 64-hex secret after its browser sign-in; sending it as a Bearer token (or
+ * X-ATASOFT-KEY) lets the data API attribute the call to a real account
+ * instead of a domain. It is the same revocable, 15-day session the app uses
+ * for chat and the flight board, so signing out ends API access too.
+ */
+function atasoft_api_desktop_token(): string
+{
+    $authorization = trim((string) ($_SERVER['HTTP_AUTHORIZATION'] ?? ''));
+    if ($authorization === '' && function_exists('getallheaders')) {
+        foreach (getallheaders() as $name => $value) {
+            if (strcasecmp((string) $name, 'Authorization') === 0) {
+                $authorization = trim((string) $value);
+                break;
+            }
+        }
+    }
+    if ($authorization === '') {
+        $authorization = trim((string) ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
+    }
+    if (preg_match('/^Bearer\s+([a-f0-9]{64})$/i', $authorization, $match)) {
+        return strtolower($match[1]);
+    }
+    $key = trim((string) ($_SERVER['HTTP_X_ATASOFT_KEY'] ?? ''));
+    if (preg_match('/^[a-f0-9]{64}$/i', $key)) {
+        return strtolower($key);
+    }
+    return '';
 }
 
 /** The host that claims to be using the API, lower-case and without a port. */

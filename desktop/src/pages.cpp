@@ -780,16 +780,32 @@ void App::drawPane(Rect rect) {
         scrollPlanner = std::clamp(scrollPlanner, 0.0f, std::max(0.0f, total - body.h));
         ui.clipPop();
     } else if (page == 4) {
-        if (!replayListRequested) {
+        // The archive list is a signed-in read. Retry it when a sign-in or a
+        // network failure leaves the page empty, instead of showing "no
+        // recordings" forever until the app restarts.
+        if (snap->signedIn &&
+            (!replayListRequested || (snap->replays.empty() && GetTickCount() - replayListAt > 5000))) {
             replayListRequested = true;
+            replayListAt = GetTickCount();
             postCommand("replaylist");
         }
         Rect refresh(body.right() - 84, body.y - 4, 84, 28);
         button(refresh, "REFRESH", "replay:list", false, true);
-        if (snap->replays.empty()) {
+        if (!snap->signedIn) {
             ui.text(Rect(body.x, body.y + 16, body.w - 90, 44),
-                    L"No recorded flights yet. Recordings appear here once a radar scope has been open.",
-                    palette::DIM, 10.0f, false, Align::Leading, false, true);
+                    L"Sign in to load the replay archive. Recordings play from this PC or from the website.",
+                    palette::WARNING, 10.0f, false, Align::Leading, false, true);
+        } else if (snap->replays.empty()) {
+            ui.text(Rect(body.x, body.y + 16, body.w - 90, 44),
+                    snap->replayError.empty()
+                        ? L"No recorded flights yet. Recordings appear here once a radar scope has been open."
+                        : L"The replay archive could not be read. The REFRESH button retries.",
+                    snap->replayError.empty() ? palette::DIM : palette::WARNING,
+                    10.0f, false, Align::Leading, false, true);
+            if (!snap->replayError.empty()) {
+                ui.text(Rect(body.x, body.y + 58, body.w - 90, 22), utf8ToWide(snap->replayError),
+                        palette::FAINT, 8.5f, false, Align::Leading, true);
+            }
         }
         float y = body.y + 8 - scrollReplay;
         for (const auto& flight : snap->replays) {
@@ -815,16 +831,53 @@ void App::drawPane(Rect rect) {
         float maxScroll = std::max(0.0f, snap->replays.size() * 64.0f - body.h + 20);
         scrollReplay = std::clamp(scrollReplay, 0.0f, maxScroll);
         if (!snap->replay.points.empty()) {
-            Rect card(body.x, body.bottom() - 84, body.w, 76);
+            Rect card(body.x, body.bottom() - 152, body.w, 144);
             panel(card, 8.0f);
             ui.text(Rect(card.x + 12, card.y + 8, card.w - 24, 18),
                     ui.ellipsis(utf8ToWide(snap->replay.callsign + "  ·  " + snap->replay.aircraft),
                                 card.w - 24.0f, 11.0f, true, false),
                     palette::TEXT_COLOR, 11.0f, true, Align::Leading, true);
-            ui.text(Rect(card.x + 12, card.y + 28, card.w - 24, 14),
+            ui.text(Rect(card.x + 12, card.y + 26, card.w - 24, 14),
                     utf8ToWide(snap->replay.dep + " → " + snap->replay.arr + "  ·  " + std::to_string(snap->replay.points.size()) + " points"),
                     palette::DIM, 9.0f, false, Align::Leading, true);
-            button(Rect(card.x + 12, card.y + 46, 138, 24), replayOnScope ? "HIDE ON SCOPE" : "SHOW ON SCOPE", "replay:scope", true, true);
+            // Same track the scope draws, scaled into the card. This is the
+            // native answer to the website's replay mini-map: a click shows
+            // the recording even when the page is not split next to the radar.
+            const auto& points = snap->replay.points;
+            double minX = points.front().x, maxX = minX, minY = points.front().y, maxY = minY;
+            for (const auto& point : points) {
+                minX = std::min(minX, point.x);
+                maxX = std::max(maxX, point.x);
+                minY = std::min(minY, point.y);
+                maxY = std::max(maxY, point.y);
+            }
+            Rect map(card.x + 12, card.y + 44, card.w - 24, 52);
+            ui.fill(map, palette::DEEP.withAlpha(0.75f), 5.0f);
+            const double spanX = std::max(1e-6, maxX - minX);
+            const double spanY = std::max(1e-6, maxY - minY);
+            const double scale = std::min((map.w - 16) / spanX, (map.h - 12) / spanY);
+            const double offsetX = map.x + (map.w - spanX * scale) * 0.5;
+            const double offsetY = map.y + (map.h - spanY * scale) * 0.5;
+            auto place = [&](const ReplayPoint& point) {
+                return std::pair<float, float>{
+                    (float)(offsetX + (point.x - minX) * scale),
+                    (float)(offsetY + (maxY - point.y) * scale)};
+            };
+            for (size_t i = 1; i < points.size(); ++i) {
+                auto a = place(points[i - 1]);
+                auto b = place(points[i]);
+                const float t = (float)i / (float)points.size();
+                ui.line(a.first, a.second, b.first, b.second,
+                        palette::ACCENT.withAlpha(t <= replayProgress ? 0.9f : 0.25f), 1.4f);
+            }
+            const size_t marker = (size_t)(std::clamp(replayProgress, 0.0f, 1.0f) * (points.size() - 1));
+            auto at = place(points[marker]);
+            ui.circle(at.first, at.second, 4.0f, palette::ACCENT, true);
+            button(Rect(card.x + 12, card.y + 104, 138, 26), replayOnScope ? "HIDE ON SCOPE" : "SHOW ON SCOPE", "replay:scope", true, true);
+            button(Rect(card.x + 158, card.y + 104, 96, 26), "OPEN WEB", "open:replayweb", false, true);
+        } else if (!snap->replayError.empty()) {
+            ui.text(Rect(body.x, body.bottom() - 46, body.w, 30), utf8ToWide(snap->replayError),
+                    palette::WARNING, 9.0f, false, Align::Leading, true);
         }
     } else if (page == 5) {
         Rect card(body.x, body.y, body.w, 92);

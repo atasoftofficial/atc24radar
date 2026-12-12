@@ -701,7 +701,10 @@ void App::create(HWND window) {
     }
     // An update must never change the controller's look on its own. Offer the
     // Suggested theme once and keep every current value until the user chooses.
-    themeOfferPending = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"UxThemeOfferSeen") != APP_VERSION;
+    // The theme offer belongs to the release that introduced the Suggested
+    // look (SUGGESTED_AUTO_VERSION), not to every later version. Bumping the
+    // app must not ask a controller to choose a theme again.
+    themeOfferPending = regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"UxThemeOfferSeen") != SUGGESTED_AUTO_VERSION;
     // ATC24Browser is optional at runtime: if WebView2 is missing, this records
     // an error that the BROWSER page shows instead of blocking the radar.
     browser.init(window, joinPath(dataDir(), L"WebView2"));
@@ -743,6 +746,7 @@ void App::shutdown() {
         std::lock_guard<std::mutex> lock(commandMutex);
         commands.clear();
     }
+    stopLiveFeed();
     if (worker.joinable()) worker.join();
     if (rpc) {
         rpc->stop();
@@ -856,9 +860,6 @@ void App::startWorker() {
         bool restored = false;
         bool loginPending = false;
         auto nextLoginPoll = std::chrono::steady_clock::now();
-        auto nextData = std::chrono::steady_clock::now();
-        auto nextAtis = std::chrono::steady_clock::now();
-        auto nextControllers = std::chrono::steady_clock::now();
         auto nextTracked = std::chrono::steady_clock::now();
         auto nextBoard = std::chrono::steady_clock::now();
         auto nextStatus = std::chrono::steady_clock::now();
@@ -866,12 +867,6 @@ void App::startWorker() {
         auto nextUpdate = std::chrono::steady_clock::now();
         auto loginStarted = std::chrono::steady_clock::now();
         auto lastPublish = std::chrono::steady_clock::now();
-        // src/main.js DATA_POLL_*: 1 s while healthy, 2 s after the first
-        // failure, 3 s after three; 30 clean slow cycles recover to 1 s.
-        auto dataDelay = std::chrono::milliseconds(1000);
-        int dataOkStreak = 0;
-        int dataErrorStreak = 0;
-        bool dataHidden = false;
 
         auto persistUser = [&] {
             loginBusy = false;
@@ -881,6 +876,7 @@ void App::startWorker() {
             work.loginState = client.signedIn ? "idle" : "signed_out";
             work.authUrl.clear();
             work.loginError.clear();
+            if (client.signedIn) startLiveFeed();
             publish(work);
         };
 
@@ -914,6 +910,19 @@ void App::startWorker() {
         while (running) {
             auto now = std::chrono::steady_clock::now();
 
+            // A live feed worker that got a 401/403 ends its generation. Sign
+            // out once, from this single thread, so the UI and chat cannot be
+            // left half-authenticated.
+            if (liveAuthLost.exchange(false)) {
+                stopLiveFeed();
+                client.clearSession();
+                work = Snapshot{};
+                work.restoring = false;
+                work.loginState = "signed_out";
+                work.sessionError = "Your session expired. Sign in again.";
+                publish(work);
+            }
+
             if (!restored) {
                 restored = true;
                 if (client.signedIn) {
@@ -924,6 +933,7 @@ void App::startWorker() {
                         work.position = client.position;
                         work.sessionError.clear();
                         work.loginState = "idle";
+                        startLiveFeed();
                     } else if (result.status == 401 || result.status == 403) {
                         work.signedIn = false;
                         work.loginState = result.status == 401 ? "signed_out" : "error";
@@ -938,9 +948,6 @@ void App::startWorker() {
                 }
                 work.restoring = false;
                 publish(work);
-                nextData = now;
-                nextAtis = now;
-                nextControllers = now;
                 nextBoard = now;
                 nextStatus = now;
                 nextPosition = now;
@@ -989,8 +996,6 @@ void App::startWorker() {
                     auto result = client.exchangeCode(code, {});
                     if (result.ok) {
                         persistUser();
-                        nextData = now;
-                        nextAtis = now;
                         nextStatus = now;
                         loginPending = false;
                     } else {
@@ -999,6 +1004,7 @@ void App::startWorker() {
                         publish(work);
                     }
                 } else if (command == "logout") {
+                    stopLiveFeed();
                     client.logout();
                     loginPending = false;
                     work = Snapshot{};
@@ -1023,13 +1029,21 @@ void App::startWorker() {
                     }
                 } else if (command == "replaylist") {
                     auto result = client.fetchReplayRecent();
-                    if (result.ok) work.replays = result.value;
-                    else work.error = result.error;
+                    if (result.ok) {
+                        work.replays = result.value;
+                        work.replayError.clear();
+                    } else {
+                        work.replayError = result.error;
+                    }
                     publish(work);
                 } else if (command.rfind("replay:load:", 0) == 0) {
                     auto result = client.fetchReplay(command.substr(12));
-                    if (result.ok) work.replay = result.value;
-                    else work.error = result.error;
+                    if (result.ok) {
+                        work.replay = result.value;
+                        work.replayError.clear();
+                    } else {
+                        work.replayError = result.error;
+                    }
                     publish(work);
                 } else if (command == "status") {
                     auto result = client.fetchStatus();
@@ -1187,6 +1201,7 @@ void App::startWorker() {
                         auto result = client.setEmergency(parts[0], active);
                         if (result.ok) {
                             work.flightBoardError.clear();
+                            applyLiveEmergencies(client.emergencies);
                             auto hasMark = [&](const Aircraft& ac) {
                                 for (const auto& mark : client.emergencies) {
                                     const std::string marked = upper(mark.callsign);
@@ -1226,11 +1241,6 @@ void App::startWorker() {
                 if (poll.ok && poll.value == "signed_in") {
                     persistUser();
                     loginPending = false;
-                    dataDelay = std::chrono::milliseconds(1000);
-                    dataErrorStreak = 0;
-                    dataOkStreak = 0;
-                    nextData = now;
-                    nextAtis = now;
                     nextStatus = now;
                 } else if (!poll.ok && poll.status != 0 && poll.status != 429) {
                     if (poll.unauthorized()) {
@@ -1250,108 +1260,10 @@ void App::startWorker() {
             }
 
             if (client.signedIn) {
-                // src/main.js dataPollLoop(): a background tab polls every 5 s
-                // and refreshes at once when it comes back. A minimised window
-                // is this app's equivalent of document.hidden.
-                const bool hiddenNow = hwnd && IsIconic(hwnd);
-                if (hiddenNow != dataHidden) {
-                    dataHidden = hiddenNow;
-                    if (!dataHidden) nextData = now;
-                }
-                if (now >= nextData) {
-                    auto result = client.fetchAircraft();
-                    if (result.ok) {
-                        work.aircraft = std::move(result.value);
-                        dataErrorStreak = 0;
-                        ++dataOkStreak;
-                        if (dataDelay != std::chrono::milliseconds(1000) && dataOkStreak >= 30) {
-                            dataDelay = std::chrono::milliseconds(1000);
-                            dataOkStreak = 0;
-                        } else if (dataDelay == std::chrono::milliseconds(3000)) {
-                            dataDelay = std::chrono::milliseconds(2000);
-                        }
-                        // /data.php only knows the feed's own emergency flag.
-                        // A 7700 published by another controller lives in
-                        // /api-state.php, exactly as on the website, so merge
-                        // those marks before the next alert pass.
-                        for (auto& ac : work.aircraft) {
-                            for (const auto& mark : client.emergencies) {
-                                const std::string marked = upper(mark.callsign);
-                                if ((!ac.callsign.empty() && upper(ac.callsign) == marked) ||
-                                    (!ac.filedCallsign.empty() && upper(ac.filedCallsign) == marked) ||
-                                    (!ac.key.empty() && upper(ac.key) == marked)) {
-                                    ac.emergency = true;
-                                    break;
-                                }
-                            }
-                        }
-                        work.dataAt = (long long)time(nullptr);
-                        work.dataStatus = 200;
-                        work.error.clear();
-                    } else {
-                        work.dataStatus = result.status;
-                        work.error = result.error;
-                        if (result.status == 503) {
-                            // Never leave the last pre-maintenance frame on
-                            // screen: the lock is a data boundary, not a label.
-                            work.aircraft.clear();
-                            work.dataAt = 0;
-                            work.status.ok = true;
-                            work.status.maintenance = true;
-                            work.status.key = "maintenance";
-                            work.status.label = "Maintenance in progress";
-                        }
-                        dataOkStreak = 0;
-                        ++dataErrorStreak;
-                        if (dataDelay == std::chrono::milliseconds(1000)) {
-                            dataDelay = std::chrono::milliseconds(2000);
-                        } else if (dataErrorStreak >= 3) {
-                            dataDelay = std::chrono::milliseconds(3000);
-                        }
-                        if (result.unauthorized()) {
-                            client.clearSession();
-                            work.signedIn = false;
-                            work.loginState = "signed_out";
-                            work.sessionError = "Your session expired. Sign in again.";
-                            publish(work);
-                        } else if (result.status == 403) {
-                            work.signedIn = false;
-                            work.loginState = "error";
-                            work.loginError = result.error;
-                            work.sessionError = result.error;
-                            publish(work);
-                        }
-                    }
-                    nextData = now + (dataHidden ? std::chrono::seconds(5) : dataDelay);
-                }
-                if (now >= nextAtis) {
-                    // src/atisBoard.js polls atis-list.php?max_age=1 once a
-                    // second; the native board keeps the same freshness.
-                    nextAtis = now + std::chrono::seconds(1);
-                    auto result = client.fetchAtis();
-                    if (result.ok) {
-                        work.atis = std::move(result.value);
-                        work.atisAt = (long long)time(nullptr);
-                        work.atisStatus = 200;
-                    } else {
-                        work.atisStatus = result.status;
-                        if (result.status == 503) {
-                            work.atis.clear();
-                            work.atisAt = 0;
-                        }
-                    }
-                }
-                if (now >= nextControllers) {
-                    nextControllers = now + std::chrono::seconds(8);
-                    auto result = client.fetchControllers();
-                    if (result.ok) {
-                        work.controllers = std::move(result.value);
-                        work.controllersAt = (long long)time(nullptr);
-                    } else if (result.status == 503) {
-                        work.controllers.clear();
-                        work.controllersAt = 0;
-                    }
-                }
+                // Aircraft, ATIS and controllers live in the dedicated feed
+                // workers above. This thread keeps chat, board, status, tracked
+                // and updates responsive without ever queueing in front of a
+                // 1 s aircraft frame.
                 if (now >= nextTracked) {
                     nextTracked = now + std::chrono::seconds(10);
                     auto result = client.fetchTracked();
@@ -1400,6 +1312,14 @@ void App::startWorker() {
                     nextPosition = now + std::chrono::seconds(3);
                     client.fetchPosition();
                     work.position = client.position;
+                    if (!client.signedIn) {
+                        stopLiveFeed();
+                        work.signedIn = false;
+                        work.loginState = "signed_out";
+                        work.sessionError = "Your session expired. Sign in again.";
+                    } else {
+                        applyLiveEmergencies(client.emergencies);
+                    }
                 }
             }
 
@@ -1432,6 +1352,258 @@ void App::startWorker() {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
     });
+}
+
+void App::applyLiveAircraft(std::vector<Aircraft> aircraft, bool appendTrail) {
+    std::lock_guard<std::mutex> lock(liveFeed.mutex);
+    const long long now = (long long)time(nullptr);
+    std::unordered_map<std::string, std::vector<std::array<double, 4>>> nextTrails;
+    for (auto& ac : aircraft) {
+        const std::string key = ac.key.empty() ? ac.callsign : ac.key;
+        auto old = liveFeed.trails.find(key);
+        if (appendTrail) {
+            std::vector<std::array<double, 4>> trail =
+                old != liveFeed.trails.end() ? old->second : ac.trail;
+            const std::array<double, 4> point{ac.x, ac.y, (double)ac.altitude, ac.ground ? 1.0 : 0.0};
+            if (trail.empty() || std::abs(trail.back()[0] - point[0]) > 1e-6 ||
+                std::abs(trail.back()[1] - point[1]) > 1e-6) {
+                trail.push_back(point);
+            }
+            if (trail.size() > 3000) {
+                trail.erase(trail.begin(), trail.begin() + (long)(trail.size() - 3000));
+            }
+            ac.trail = trail;
+        } else if (ac.trail.empty() && old != liveFeed.trails.end()) {
+            ac.trail = old->second;
+        }
+        if (!ac.trail.empty()) nextTrails[key] = ac.trail;
+        for (const auto& mark : liveFeed.emergencyMarks) {
+            const std::string marked = upper(mark.callsign);
+            if ((!ac.callsign.empty() && upper(ac.callsign) == marked) ||
+                (!ac.filedCallsign.empty() && upper(ac.filedCallsign) == marked) ||
+                (!ac.key.empty() && upper(ac.key) == marked)) {
+                ac.emergency = true;
+                break;
+            }
+        }
+    }
+    liveFeed.trails.swap(nextTrails);
+    liveFeed.aircraft = std::move(aircraft);
+    liveFeed.dataAt = now;
+    liveFeed.dataStatus = 200;
+}
+
+void App::applyLiveAtis(std::vector<AtisReport> atis) {
+    std::lock_guard<std::mutex> lock(liveFeed.mutex);
+    liveFeed.atis = std::move(atis);
+    liveFeed.atisAt = (long long)time(nullptr);
+    liveFeed.atisStatus = 200;
+}
+
+void App::applyLiveControllers(std::vector<Controller> controllers) {
+    std::lock_guard<std::mutex> lock(liveFeed.mutex);
+    liveFeed.controllers = std::move(controllers);
+    liveFeed.controllersAt = (long long)time(nullptr);
+}
+
+void App::applyLiveEmergencies(const std::vector<EmergencyMark>& marks) {
+    std::lock_guard<std::mutex> lock(liveFeed.mutex);
+    liveFeed.emergencyMarks = marks;
+    for (auto& ac : liveFeed.aircraft) {
+        ac.emergency = ac.emergencyFeed;
+        for (const auto& mark : liveFeed.emergencyMarks) {
+            const std::string marked = upper(mark.callsign);
+            if ((!ac.callsign.empty() && upper(ac.callsign) == marked) ||
+                (!ac.filedCallsign.empty() && upper(ac.filedCallsign) == marked) ||
+                (!ac.key.empty() && upper(ac.key) == marked)) {
+                ac.emergency = true;
+                break;
+            }
+        }
+    }
+}
+
+void App::startLiveFeed() {
+    // A sign-in change starts a new generation. Joining the old threads here
+    // is safe: this method runs on the main worker, never on a feed thread.
+    stopLiveFeed();
+    std::lock_guard<std::mutex> life(liveThreadMutex);
+    if (!running || liveRunning.exchange(true)) return;
+    liveAuthLost = false;
+
+    const std::string token = client.token;
+    const std::string cookieName = client.cookieName;
+    const std::wstring origin = client.origin;
+    const std::string cookie = token.empty() ? std::string() : cookieName + "=" + token;
+    {
+        std::lock_guard<std::mutex> lock(liveFeed.mutex);
+        liveFeed.sseConnected = false;
+        liveFeed.sseReconnects = 0;
+    }
+
+    auto makeClient = [origin, token, cookieName]() {
+        Client net;
+        net.origin = origin;
+        net.token = token;
+        net.cookieName = cookieName;
+        net.signedIn = true;
+        return net;
+    };
+
+    // 1 Hz aircraft poll. It always reads the public API first; the SSE thread
+    // adds the same frames a moment sooner when the host allows a stream.
+    feedAircraftThread = std::thread([this, makeClient] {
+        Client net = makeClient();
+        auto next = std::chrono::steady_clock::now();
+        while (liveRunning && running) {
+            auto result = net.fetchAircraft();
+            if (result.ok) {
+                applyLiveAircraft(std::move(result.value), true);
+            } else {
+                {
+                    std::lock_guard<std::mutex> lock(liveFeed.mutex);
+                    liveFeed.dataStatus = result.status;
+                }
+                // Only 401 means the session is gone. A 403 can be a
+                // consent/ban/WAF answer; clearing the token for it would
+                // force a needless sign-in and lose the desktop pairing.
+                if (result.status == 401) {
+                    liveAuthLost = true;
+                    liveRunning = false;
+                    break;
+                }
+            }
+            auto now = std::chrono::steady_clock::now();
+            next += std::chrono::seconds(1);
+            if (next < now - std::chrono::seconds(2)) next = now + std::chrono::seconds(1);
+            std::this_thread::sleep_until(next);
+        }
+    });
+
+    // Controllers and ATIS get their own worker: every second while the
+    // stream is down, and otherwise straight from the stream. A slow roster
+    // or ATIS call can never delay a single aircraft frame.
+    feedMetaThread = std::thread([this, makeClient] {
+        Client controllersNet = makeClient();
+        Client atisNet = makeClient();
+        auto nextControllers = std::chrono::steady_clock::now();
+        auto nextAtis = std::chrono::steady_clock::now();
+        while (liveRunning && running) {
+            auto now = std::chrono::steady_clock::now();
+            bool streamUp = false;
+            {
+                std::lock_guard<std::mutex> lock(liveFeed.mutex);
+                const long long nowSeconds = (long long)time(nullptr);
+                streamUp = liveFeed.sseConnected && liveFeed.sseAt > 0 &&
+                           nowSeconds - liveFeed.sseAt <= 10;
+            }
+            // While the stream is up it already pushes controllers and ATIS
+            // the moment their shared cache changes; polling them too would
+            // spend three API requests a second per controller for the same
+            // bytes. When the stream drops, this worker becomes the 1 s
+            // polling fallback until it reconnects.
+            if (!streamUp && now >= nextControllers) {
+                nextControllers = now + std::chrono::seconds(1);
+                auto result = controllersNet.fetchControllers();
+                if (result.ok) applyLiveControllers(std::move(result.value));
+            }
+            if (!streamUp && now >= nextAtis) {
+                nextAtis = now + std::chrono::seconds(1);
+                auto result = atisNet.fetchAtis();
+                if (result.ok) applyLiveAtis(std::move(result.value));
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    });
+
+    // One multiplexed SSE connection carries aircraft, controllers, ATIS and
+    // flight plans. It reconnects with a short backoff on any close. A 401/403
+    // only slows the retry: the 1 Hz poll decides whether the session is gone.
+    feedStreamThread = std::thread([this, origin, cookie, token] {
+        using namespace std::chrono;
+        int backoff = 500;
+        while (liveRunning && running) {
+            SseStream stream;
+            std::wstring error;
+            if (!stream.open(origin + L"/api/sse/acft-data", cookie, token, 8000, error)) {
+                const int status = stream.status;
+                {
+                    std::lock_guard<std::mutex> lock(liveFeed.mutex);
+                    liveFeed.sseConnected = false;
+                }
+                // A missing desktop API path (old host) also answers 401 here.
+                // Polling decides whether the session is really gone, so the
+                // stream backs off instead of signing the app out by itself.
+                const int wait = (status == 401 || status == 403) ? 30000 : backoff;
+                std::this_thread::sleep_for(milliseconds(wait));
+                backoff = std::min(8000, backoff * 2);
+                continue;
+            }
+            {
+                std::lock_guard<std::mutex> lock(liveFeed.mutex);
+                liveFeed.sseConnected = true;
+                liveFeed.sseAt = (long long)time(nullptr);
+                liveFeed.sseReconnects++;
+            }
+            backoff = 750;
+            bool upstreamOk = true;
+            while (liveRunning && running) {
+                std::string eventName, data;
+                const int got = stream.read(eventName, data, error);
+                if (got < 0) break;
+                if (got == 0) continue;
+                {
+                    std::lock_guard<std::mutex> lock(liveFeed.mutex);
+                    liveFeed.sseAt = (long long)time(nullptr);
+                }
+                J json = J::parse(data);
+                if (eventName == "status") {
+                    upstreamOk = json["upstream"].flag(true);
+                } else if (eventName == "aircraft") {
+                    // An empty map with upstream down is not "no traffic"; keep
+                    // the last good scope until the status event says OK again.
+                    if (upstreamOk || json.size() > 0) {
+                        applyLiveAircraft(Client::parseAircraft(json), false);
+                    }
+                } else if (eventName == "controllers") {
+                    applyLiveControllers(Client::parseControllers(json));
+                } else if (eventName == "atis") {
+                    applyLiveAtis(Client::parseAtis(json));
+                }
+            }
+            {
+                std::lock_guard<std::mutex> lock(liveFeed.mutex);
+                liveFeed.sseConnected = false;
+            }
+            if (liveRunning && running) {
+                std::this_thread::sleep_for(milliseconds(backoff));
+                backoff = std::min(8000, backoff * 2);
+            }
+        }
+    });
+}
+
+void App::stopLiveFeed() {
+    std::lock_guard<std::mutex> life(liveThreadMutex);
+    liveRunning = false;
+    if (feedAircraftThread.joinable()) feedAircraftThread.join();
+    if (feedMetaThread.joinable()) feedMetaThread.join();
+    if (feedStreamThread.joinable()) feedStreamThread.join();
+    // A signed-out window must not keep drawing the previous account's last
+    // frame. Clear every dataset, not just the stream flag.
+    std::lock_guard<std::mutex> lock(liveFeed.mutex);
+    liveFeed.aircraft.clear();
+    liveFeed.atis.clear();
+    liveFeed.controllers.clear();
+    liveFeed.trails.clear();
+    liveFeed.emergencyMarks.clear();
+    liveFeed.dataAt = 0;
+    liveFeed.atisAt = 0;
+    liveFeed.controllersAt = 0;
+    liveFeed.dataStatus = 0;
+    liveFeed.atisStatus = 0;
+    liveFeed.sseConnected = false;
+    liveFeed.sseAt = 0;
 }
 
 void App::signIn() {
@@ -1971,7 +2143,13 @@ void App::tick() {
     if (replayPlaying && snap->replay.points.size() > 1) {
         DWORD now = GetTickCount();
         if (replayLastTick == 0) replayLastTick = now;
-        float delta = (now - replayLastTick) / 1000.0f / 120.0f;
+        const auto& points = snap->replay.points;
+        // Web replay plays the recording's own clock. A long flight therefore
+        // takes its real duration instead of every clip being squeezed into
+        // the old fixed 120 seconds.
+        const long long span = points.back().ts - points.front().ts;
+        const float seconds = span > 0 ? (float)span : 120.0f;
+        float delta = (now - replayLastTick) / 1000.0f / seconds;
         replayLastTick = now;
         replayProgress = std::min(1.0f, replayProgress + delta);
         if (replayProgress >= 1.0f) replayPlaying = false;
@@ -3245,7 +3423,7 @@ void App::handleAction(const std::string& id) {
     if (id == "theme:preview") {
         setTheme(1);
         themeOfferPending = false;
-        regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"UxThemeOfferSeen", APP_VERSION);
+        regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"UxThemeOfferSeen", SUGGESTED_AUTO_VERSION);
         saveUiPrefs();
         toastMessage("Transparent theme applied.");
         invalidate();
@@ -3253,7 +3431,7 @@ void App::handleAction(const std::string& id) {
     }
     if (id == "theme:keep") {
         themeOfferPending = false;
-        regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"UxThemeOfferSeen", APP_VERSION);
+        regSetString(HKEY_CURRENT_USER, PREFS_KEY, L"UxThemeOfferSeen", SUGGESTED_AUTO_VERSION);
         saveUiPrefs();
         toastMessage("Your current theme is kept.");
         invalidate();
@@ -3968,6 +4146,10 @@ void App::handleAction(const std::string& id) {
         replaySelected = id.substr(12);
         postCommand(id);
         replayProgress = 0;
+        // The web player draws the recording on the live scope at once. Do the
+        // same here, so a click never looks like it did nothing.
+        replayOnScope = true;
+        replayPlaying = false;
         invalidate();
         return;
     }
@@ -4356,6 +4538,7 @@ void App::handleAction(const std::string& id) {
     if (id == "open:skyart") { openUrl(client.origin + L"/sky-art-maker"); return; }
     if (id == "open:email-settings") { openUrl(client.origin + L"/verify-email?settings=1"); return; }
     if (id == "open:replay") { page = 4; split = true; pageOnly = false; replayListRequested = false; invalidate(); return; }
+    if (id == "open:replayweb") { openUrl(client.origin + L"/replay"); return; }
     if (id == "chat:toggle-open") {
         chatOpen = true;
         focusField = 20;

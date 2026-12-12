@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.7.5';
+$version = $argv[1] ?? '8.7.5.1';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -88,15 +88,14 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
-        'Radar data blocks no longer move on their own. A tag with an airline logo was re-placed every frame and crept upward until it snapped back; the app now stores the real vertical step and side, and leaves a clear tag where it is.',
-        'A tag moves only when another tag covers it, and one change holds for 800 ms. Dense pairs no longer flicker between left, right, up and down.',
-        'Press and drag any tag on the radar to move it. It stays inside the scope and keeps its place relative to its own aircraft; the automatic layout never moves it again.',
-        'Settings -> Sizes adds Auto Label Layout and Reset Positions. Automatic layout is on by default and can be turned off.',
-        'Every scope notification card is read when the Robotic Voice master and its Notifications row are on. Surface and approach calls follow the Runway / surface / handoff row; traffic advisories follow Traffic advisory; a go-around is read when either Traffic advisory or Runway / surface / handoff is on; emergency follows Emergency; Voice Alerts now enables the emergency and traffic tones (the traffic nudge also follows the Airspace chime).',
-        'The position-released and emergency-ended cards are spoken too.',
-        '8.7.5 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        'The scope now polls aircraft once per second on its own worker, so a slow board, status or chat call can no longer freeze traffic.',
+        'One live SSE stream carries aircraft, controllers, ATIS and flight plans; a dropped stream reconnects and the one-second poll keeps the scope moving.',
+        'The app reads the public API first with its own revocable session token, and falls back to data.php on a host that has not deployed the API yet.',
+        'The API aircraft payload now carries the server trail, so a track is drawn from the first frame.',
+        'Replay retries a failed archive read, shows the error and opens the recording on the scope with a track preview.',
+        '8.7.5.1 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
         'The Windows zip installs from its own signed manifest and files when the live feed is unreachable. Run the bundled installer once to recover an older updater.',
-        'Version 8.7.5.',
+        'Version 8.7.5.1.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

@@ -211,7 +211,7 @@ $accessRequired = in_array($loginError, ['roblox_not_linked', 'not_linked', 'not
     || trim((string) ($_GET['verification'] ?? '')) !== '';
 
 $seoOrigin = rtrim((string) ($config['app_origin'] ?? 'https://atc24radar.atasoft.xyz'), '/');
-$seoTitle = 'ATASOFT ATC24 Radar | Live Roblox ATC & Flight Tracking';
+$seoTitle = 'ATC24 Radar Sign In | Live Roblox ATC & Flight Tracking';
 $seoDescription = 'Track live Roblox PTFS/ATC24 flights, active ATC positions and queue updates in one tactical radar. Sign in with Discord and Bloxlink to join the ATASOFT network.';
 $seoCanonical = $seoOrigin . '/login';
 $seoImage = $seoOrigin . '/public/assets/apple-touch-icon.png';
@@ -323,7 +323,7 @@ $seoSchema = [
 <main class="public-login__main" id="public-content">
     <section class="public-login__copy" aria-labelledby="login-page-title">
         <p class="public-kicker">ATASOFT / Network access</p>
-        <h1 id="login-page-title">One account.<br><em>One live scope.</em></h1>
+        <h1 id="login-page-title">Sign in to <em>ATC24 Radar</em>.<br>One account, one live scope.</h1>
         <p class="public-login__lede">
             Sign in with Discord to claim a position, follow live traffic and keep your
             sector in sync with the network. Your Discord account also carries the

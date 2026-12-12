@@ -27,12 +27,23 @@ check('ATIS no longer carries the update guard on HTML', !atis.includes('update-
 
 for (const file of ['api/index.php', 'api/docs/index.php', 'api/views/layout.php']) {
     const page = read(file);
-    check(`${file} uses the public API shell`, page.includes('atasoft_public_header') && page.includes('style-public.css'));
-    check(`${file} uses the shared API subnav`, page.includes('atasoft_public_api_nav'));
+    check(`${file} uses the radar API shell`, page.includes('atasoft_api_header') && page.includes('style-api.css'));
+    check(`${file} does not load the light public stylesheet`, !page.includes('style-public.css'));
     check(`${file} has the public footer`, page.includes('atasoft_public_footer'));
 }
 
-check('the API subnav has one owner', read('inc/public-shell.php').includes('function atasoft_public_api_nav'));
+check('the API header has one owner', read('inc/public-shell.php').includes('function atasoft_api_header'));
+check('the API header uses the radar logo', read('inc/public-shell.php').includes('src="/logo.png"'));
+
+const htaccess = read('.htaccess');
+check('both .php clean redirect blocks exempt the ATIS page',
+    htaccess.split('(admin|replay|atis)\\.php$').length - 1 >= 2);
+check('the ATIS clean URL maps to the real file', /RewriteRule \^atis\/\?\$ atis\.php/.test(htaccess));
+const router = read('tools/dev-router.php');
+check('the dev router serves the ATIS page directly',
+    /'atis'\s*=>\s*'atis\.php'/.test(router) && /'atis\.php'\s*=>\s*'atis\.php'/.test(router));
+check('the ATIS page itself sends no redirect',
+    !/header\(\s*['"]Location|atasoft_auth_redirect\(/.test(atis));
 
 const login = read('login.php');
 check('login has one public card', login.includes('public-login__card') && login.includes('public-login__discord'));
@@ -41,7 +52,27 @@ check('login drops the old auth stylesheets',
     !login.includes('style-auth.css') && !login.includes('style-gold.css') && !login.includes('style-login.css'));
 
 check('about credits AWDEV', read('about.php').includes('AWDEV'));
-check('version is 8.7.5', read('inc/version.php').includes("'8.7.5'"));
+check('version is 8.7.5.1', read('inc/version.php').includes("'8.7.5.1'"));
+
+// ATASOFT v8.7.5.1: the root is the public front page for a visitor without a
+// session. The radar keeps its gate, and the front page carries the SEO tags.
+const indexPage = read('index.php');
+check('index serves the public landing to a visitor without a session',
+    indexPage.includes("inc/public-landing.php") && indexPage.includes('atasoft_auth_current()'));
+check('the radar page still keeps the auth gate',
+    indexPage.includes('atasoft_auth_require_page()'));
+const landing = read('inc/public-landing.php');
+for (const tag of ['rel="canonical"', 'name="robots" content="index, follow', '<h1>Live ATC radar', 'application/ld+json']) {
+    check(`the front page carries ${tag}`, landing.includes(tag));
+}
+const publicRobots = read('robots.txt');
+check('robots.txt keeps the API portal crawlable', !/^Disallow: \/api\/$/m.test(publicRobots) && publicRobots.includes('Disallow: /api/v24/'));
+check('robots.txt does not block the guide or the docs',
+    !/^Disallow: \/(guide|docs|about|atis|pilot)$/m.test(publicRobots));
+const sitemap = read('sitemap.xml');
+for (const url of ['https://atc24radar.atasoft.xyz/', '/login', '/atis', '/pilot', '/guide', '/docs', '/api', '/api/docs']) {
+    check(`sitemap lists ${url}`, sitemap.includes(`<loc>https://atc24radar.atasoft.xyz${url === 'https://atc24radar.atasoft.xyz/' ? '/' : url}</loc>`));
+}
 
 if (failed) {
     console.error(`\nFAILED ${failed} check(s)`);

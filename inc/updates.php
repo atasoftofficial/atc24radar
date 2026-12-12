@@ -24,6 +24,49 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.5.1',
+            'date' => '12 December 2026',
+            'title' => 'A SEARCH-READY FRONT PAGE, RADAR-MATCHED API AND A DIRECT ATIS BOARD',
+            'summary' => 'v8.7.5.1 is a hotfix. The root address now serves a public front page instead of a redirect to the sign-in form, every public page carries a canonical address, robots rules and structured data, and the sitemap lists all of them. The sign-in page stays indexable and the signed-in radar stays out of the index. The hotfix also carries the radar-matched /api portal, the direct /atis.php board and the Windows live feed work.',
+            'sections' => [
+                ['heading' => 'Search engines can index the front page', 'items' => [
+                    'The root address answered 302 to /login for a visitor without a session, so no search engine ever saw a front page. It now answers 200 with the public landing page: one H1, the live network description, every public link and structured data.',
+                    'The signed-in radar keeps its noindex rule and its own canonical address. The radar page and its account data stay out of search results.',
+                    'Every public page (front page, sign-in, ATIS, pilot board, guide, docs, API portal, about, download and status) now prints one canonical address, one robots rule, Open Graph and Twitter tags, and a WebPage record.',
+                    'robots.txt allows the front page, the ATIS board, the pilot board, the guide, the docs and the API portal. It blocks only the account pages, the JSON endpoints and the private directories.',
+                    'sitemap.xml now lists all 13 public pages, including the new front page and the API documentation.',
+                    'The sign-in page names ATC24 Radar in its title and its H1, so the brand and the action are in the same result.',
+                ]],
+                ['heading' => 'The API looks like the radar', 'items' => [
+                    'The /api landing page, documentation, registration, application dashboard and playground use the radar palette: the deep #060814 background, glass panels, IBM Plex Sans and Mono, the radar logo and a live state lamp.',
+                    'The light public paper stylesheet no longer overrides the API colours. Every API page loads one shared dark skin after the public shell, so the whole portal has one design.',
+                    'The landing page opens with a live console readout of aircraft, controllers, ATIS and flight plans, followed by one line per endpoint.',
+                    'The documentation now lists the aircraft trail field and the Windows app stream limit.',
+                ]],
+                ['heading' => 'The ATIS board opens directly', 'items' => [
+                    'The ATIS board is public and /atis.php is now served as its real file. It is exempt from the generic .php to clean-URL redirect that could land on the radar.',
+                    '/atis maps directly to atis.php in the same request, with no second redirect.',
+                    'The generator endpoint atis.php?icao=IRFD keeps its authenticated JSON behaviour. Only the browser page is public.',
+                ]],
+                ['heading' => 'The Windows live feed', 'items' => [
+                    'The app reads the public API first and polls aircraft once per second on its own worker, so a slow board, status or chat call can no longer hold the scope still.',
+                    'The Windows app signs API requests with the revocable 15-day session token it already holds. No static key is stored in the executable.',
+                    'One SSE stream carries aircraft, controllers, ATIS and flight plans. A dropped stream backs off and reconnects; the one-second poll carries the scope while it is down.',
+                    'If the API path is not deployed yet, the app falls back to data.php, controllers.php and atis-list.php. The old site keeps working during an upload.',
+                    'The API aircraft payload carries the same server trail the website draws, so a track appears with the first frame.',
+                ]],
+                ['heading' => 'Replay', 'items' => [
+                    'The replay page retries a failed archive read, shows the real error and draws a track preview.',
+                    'A loaded recording opens on the radar, plays for the recording duration and offers the web player as a fallback.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    '8.7.5.1 is a full package: the app, updater, installer and uninstaller are rebuilt together.',
+                    'Existing settings, sign-in, account data and saved preferences stay in place after the update.',
+                    'Version 8.7.5.1.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.5',
             'date' => '12 December 2026',
             'title' => 'STABLE DATA BLOCKS, DRAGGABLE TAGS AND EVERY NOTIFICATION READ',

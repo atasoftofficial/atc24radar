@@ -73,7 +73,7 @@ try {
 }
 
 if (result) {
-    check('the build version is a release version', /^\d+\.\d+\.\d+$/.test(result.version), String(result.version));
+    check('the build version is a release version', /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(result.version), String(result.version));
     check('the release feed has a note for this build', result.latest && result.latest.version === result.version);
     check('the release key is the build version', result.key === result.version, String(result.key));
     check('an unread release needs acknowledgement', result.before === true);

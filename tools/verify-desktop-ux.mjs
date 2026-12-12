@@ -40,7 +40,7 @@ check('mute stops queued speech', app.includes('g_voiceQueue.clear();') && app.i
 check('mute gates voice and chimes', app.includes('if (soundMuted) return;') && app.includes('if (soundMuted && !force) return;'));
 check('ATIS no-match offers CLEAR', pages.includes('No ATIS report matches this search.') && pages.includes('"atis:clear"'));
 check('normal sign-out has context', shell.includes('Your workspace is still here. Sign in with the same account to continue.'));
-check('new release fallback text is present', shell.includes('First-run card, Ctrl+K search and keyboard help'));
+check('new release fallback text is present', shell.includes('API-first 1-second feed and a live SSE stream'));
 check('PAGE mode has a RADAR button', pages.includes('"nav:mode:radar"'));
 check('colour-safe covers every VFR tag', radar.includes('const bool vfr = upper(ac.rules) == "VFR";'));
 check('compact tables reach ATIS', pages.includes('const float atisCardH = compactRows ? 92.0f : 108.0f;'));

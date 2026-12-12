@@ -133,60 +133,70 @@ function atasoft_api_landing(): void
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#060814">
 <title>ATC24Radar API · ATASOFT</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/api/assets/dashboard.css"><link rel="stylesheet" href="/public/style-public.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/api/assets/dashboard.css"><link rel="stylesheet" href="/public/style-api.css?v=<?= rawurlencode(ATASOFT_VERSION) ?>">
 </head>
 <body class="api-body public-body public-api">
-<?php atasoft_public_header('api'); ?>
-<?php atasoft_public_api_nav(); ?>
+<?php atasoft_api_header('overview'); ?>
 <main class="api-main" id="public-content">
-    <section class="api-hero">
-        <p class="api-kicker">ATASOFT · public data API</p>
-        <h1>Live ATC24Radar data for approved websites.</h1>
-        <p class="api-lede">
-            Aircraft, controllers, ATIS and flight plans from the same live feed the radar uses.
-            Domain-based approval, one request every second per endpoint, and one SSE stream carrying every
-            dataset for applications that need continuous updates.
-        </p>
-        <div class="api-actions">
-            <a class="api-button" href="/api/docs">Read the documentation</a>
-            <a class="api-button api-button-quiet" href="/api/register">Apply for access</a>
-            <a class="api-button api-button-quiet" href="/api/playground">Test from localhost</a>
+    <section class="api-console">
+        <div class="api-hero">
+            <p class="api-kicker">ATASOFT / PUBLIC DATA API</p>
+            <h1>The radar feed.<br><span>Now an API.</span></h1>
+            <p class="api-lede">
+                Aircraft, controllers, ATIS and flight plans from the same live feed the radar uses.
+                Domain approval, one request every second per endpoint, and one SSE stream for
+                applications that need continuous updates.
+            </p>
+            <div class="api-actions">
+                <a class="api-button" href="/api/docs">READ THE DOCS <span aria-hidden="true">&rarr;</span></a>
+                <a class="api-button api-button-quiet" href="/api/register">APPLY FOR ACCESS</a>
+                <a class="api-button api-button-quiet" href="/api/playground">TEST FROM LOCALHOST</a>
+            </div>
+        </div>
+
+        <aside class="api-status" aria-label="Live API state">
+            <div class="api-status__head">
+                <span class="api-label">Live feed</span>
+                <span class="api-state api-state-<?= $e($tone) ?>"><i aria-hidden="true"></i><?= $e(strtoupper($state)) ?></span>
+            </div>
+            <div class="api-status__grid">
+                <div><span>AIRCRAFT</span><b><?= (int) $health['aircraft'] ?></b></div>
+                <div><span>CONTROLLERS</span><b><?= (int) $health['controllers'] ?></b></div>
+                <div><span>ATIS</span><b><?= (int) $health['atis'] ?></b></div>
+                <div><span>FLIGHT PLANS</span><b><?= (int) $health['flightPlans'] ?></b></div>
+            </div>
+            <div class="api-status__foot">
+                <span>v<?= $e(atasoft_version()) ?></span>
+                <span>1 Hz POLL / SSE</span>
+            </div>
+        </aside>
+    </section>
+
+    <section class="api-strip" aria-label="API key facts">
+        <div><span class="api-label">Normal request</span><strong>1 / 1 s</strong><p>Per endpoint and approved website.</p></div>
+        <div><span class="api-label">Live stream</span><strong>1 / s</strong><p>One SSE connection carries all datasets.</p></div>
+        <div><span class="api-label">Access</span><strong>DOMAIN</strong><p>Reviewed per website, or the Windows session token.</p></div>
+    </section>
+
+    <section class="api-endpoints" aria-labelledby="api-endpoints-title">
+        <div class="api-section-head">
+            <h2 id="api-endpoints-title">Endpoints</h2>
+            <a href="/api/docs">FULL CONTRACT &rarr;</a>
+        </div>
+        <div class="api-endpoint-list">
+            <a class="api-endpoint" href="/api/docs#acft-data"><span class="api-method">GET</span><code>/api/acft-data</code><span>All aircraft, with the plan filed by the same pilot and the server trail.</span></a>
+            <a class="api-endpoint" href="/api/docs#controllers"><span class="api-method">GET</span><code>/api/controllers</code><span>Online ATC positions and queues.</span></a>
+            <a class="api-endpoint" href="/api/docs#atis"><span class="api-method">GET</span><code>/api/atis</code><span>Published ATIS for every airport.</span></a>
+            <a class="api-endpoint" href="/api/docs#fpls"><span class="api-method">GET</span><code>/api/fpls</code><span>All filed flight plans.</span></a>
+            <a class="api-endpoint" href="/api/docs#dep-arr"><span class="api-method">GET</span><code>/api/dep/{ICAO}</code><span>Flight plans departing from one airport.</span></a>
+            <a class="api-endpoint" href="/api/docs#health"><span class="api-method">GET</span><code>/api/health</code><span>Operational state, suitable for a monitor.</span></a>
+            <a class="api-endpoint" href="/api/docs#sse"><span class="api-method">SSE</span><code>/api/sse/acft-data</code><span>Live aircraft, controllers, ATIS and flight plans.</span></a>
         </div>
     </section>
 
-    <section class="api-grid">
-        <div class="api-card">
-            <span class="api-label">API state</span>
-            <strong class="api-state api-state-<?= $e($tone) ?>"><?= $e(ucfirst($state)) ?></strong>
-            <p>Upstream <?= $health['upstream'] ? 'connected' : ($health['aircraft'] > 0 ? 'stale · cached data is served' : 'unavailable') ?> · <?= (int) $health['aircraft'] ?> aircraft · <?= (int) $health['controllers'] ?> controllers · <?= (int) $health['atis'] ?> ATIS</p>
-        </div>
-        <div class="api-card">
-            <span class="api-label">Normal requests</span>
-            <strong>1 / 1 s</strong>
-            <p>Per endpoint and approved website. Each endpoint has its own interval, enforced server-side.</p>
-        </div>
-        <div class="api-card">
-            <span class="api-label">Live stream</span>
-            <strong>1 / s</strong>
-            <p>One persistent SSE connection per client carrying aircraft, controllers, ATIS and flight plans.</p>
-        </div>
-    </section>
-
-    <section class="api-endpoints">
-        <h2>Endpoints</h2>
-        <ul>
-            <li><code>GET /api/acft-data</code> all aircraft, with the flight plan filed by the same pilot</li>
-            <li><code>GET /api/controllers</code> online ATC positions and queues</li>
-            <li><code>GET /api/atis</code> published ATIS for every airport</li>
-            <li><code>GET /api/fpls</code> all filed flight plans</li>
-            <li><code>GET /api/dep/{ICAO}</code> and <code>GET /api/arr/{ICAO}</code> filtered plans</li>
-            <li><code>GET /api/health</code> operational health</li>
-            <li><code>GET /api/sse/acft-data</code> live aircraft, controllers, ATIS and flight plans</li>
-        </ul>
-    </section>
-
-    <p class="api-note">Version <?= $e(atasoft_version()) ?> · Responses are JSON, never cached · <a href="/api/docs">Integration guide</a></p>
+    <p class="api-note">Version <?= $e(atasoft_version()) ?> &middot; JSON responses are never cached &middot; <a href="/api/docs">Integration guide</a></p>
 </main>
 <?php atasoft_public_footer(); ?>
 </body>

@@ -201,11 +201,11 @@ AddType application/json .json
     RewriteCond %{THE_REQUEST} \s/+api/index\.php[?\s/] [NC]
     RewriteRule ^api/index\.php/?$ /api [R=301,L,QSA]
     # ATASOFT v8.7.2: a page requested by its .php file gets one 301 to the
-    # clean URL. JSON endpoints, the admin fallback, replay, status and the
-    # OAuth callback keep their real file.
+    # clean URL. JSON endpoints, the admin fallback, replay, ATIS, status and
+    # the OAuth callback keep their real file.
     RewriteCond %{THE_REQUEST} \s/+(.+?)\.php[\s?] [NC]
     RewriteCond %{REQUEST_URI} !^/api/ [NC]
-    RewriteCond %{REQUEST_URI} !^/(admin|replay)\.php$ [NC]
+    RewriteCond %{REQUEST_URI} !^/(admin|replay|atis)\.php$ [NC]
     RewriteCond %{REQUEST_URI} !^/status/ [NC]
     RewriteCond %{QUERY_STRING} !(^|&)code= [NC]
     RewriteCond %{HTTP_ACCEPT} text/html [NC]
@@ -237,7 +237,7 @@ AddType application/json .json
     # the one redirect that must never get in the way of signing in.
     # ATASOFT v6.1.9: replay.php is kept at its real address too - the operator
     # asked for that page by name, and /replay is offered as its clean twin.
-    RewriteCond %{REQUEST_URI} !^/(admin|replay)\.php$
+    RewriteCond %{REQUEST_URI} !^/(admin|replay|atis)\.php$
     RewriteRule ^ /%1 [R=301,L,QSA]
 
     # Credentials, the SQLite store, tooling and the legacy backend are never
@@ -284,6 +284,10 @@ AddType application/json .json
     RewriteRule ^api/chat/?$ api-chat.php [L,QSA]
     RewriteRule ^api/emergency/?$ api-emergency.php [L,QSA]
     RewriteRule ^about(\.html)?/?$ about.php [L,QSA]
+    # ATASOFT v8.7.6: the ATIS board is public and must never bounce through
+    # the clean-URL rewrite. Serve the real file directly and map the clean
+    # /atis address to it, so neither shape can land on the radar by mistake.
+    RewriteRule ^atis/?$ atis.php [L,QSA]
     # ATASOFT v8.0.0: the Windows app, its installer download and the
     # browser-side device approval page. /download/latest-version is the exact
     # public link used by Discord Rich Presence and by the app's update banner.

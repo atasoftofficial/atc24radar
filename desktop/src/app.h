@@ -57,6 +57,9 @@ struct Snapshot {
     long long chatErrorCount = 0;
     std::vector<ReplayFlight> replays;
     ReplayTrack replay;
+    // The archive read is a normal signed-in request; a failure is shown on
+    // the Replay page instead of an empty list that looks like "no flights".
+    std::string replayError;
     UpdateInfo update;
     bool updateDownloading = false;
     bool updateDownloaded = false;
@@ -66,6 +69,11 @@ struct Snapshot {
     long long dataAt = 0;
     long long atisAt = 0;
     long long statusAt = 0;
+    // The dedicated live feed writes these. The scope draws them on top of the
+    // published snapshot, so a slow board or status call can never delay
+    // aircraft again. feedStream is true while the SSE connection is open.
+    bool feedStream = false;
+    int feedReconnects = 0;
     // Last successful /controllers.php frame. The website refuses to infer
     // "Tower is offline" from an empty/stale roster (20 s), so native duty
     // absorption and AUTO SQK have to know the same age.
@@ -79,6 +87,27 @@ struct Snapshot {
 struct SharedState {
     std::mutex mutex;
     std::shared_ptr<Snapshot> snap = std::make_shared<Snapshot>();
+};
+
+// The 1 Hz live half of the app. Three dedicated workers own it (aircraft,
+// controllers+ATIS, SSE) so the main worker's chat, board, status and update
+// calls can never hold the scope back. The UI thread merges this into the
+// snapshot it draws; no other thread touches App::renderSnapshot.
+struct LiveFeed {
+    std::mutex mutex;
+    std::vector<Aircraft> aircraft;
+    std::vector<AtisReport> atis;
+    std::vector<Controller> controllers;
+    std::unordered_map<std::string, std::vector<std::array<double, 4>>> trails;
+    std::vector<EmergencyMark> emergencyMarks;
+    long long dataAt = 0;
+    long long atisAt = 0;
+    long long controllersAt = 0;
+    int dataStatus = 0;
+    int atisStatus = 0;
+    bool sseConnected = false;
+    long long sseAt = 0;
+    int sseReconnects = 0;
 };
 
 struct Hit {
@@ -122,6 +151,17 @@ struct App {
     AtcBrowser browser;
     SharedState shared;
     std::thread worker;
+    // Live feed workers. They use their own Client objects so the session
+    // token is read once, on the worker thread, and never raced.
+    LiveFeed liveFeed;
+    std::thread feedAircraftThread;
+    std::thread feedMetaThread;
+    std::thread feedStreamThread;
+    // start/stop run on the worker and on the UI shutdown path. One lock keeps
+    // a join from racing a new thread assignment.
+    std::mutex liveThreadMutex;
+    std::atomic<bool> liveRunning{false};
+    std::atomic<bool> liveAuthLost{false};
     std::atomic<bool> running{true};
     std::mutex commandMutex;
     std::deque<std::string> commands;
@@ -420,6 +460,7 @@ struct App {
 
     std::string boardType = "dep";
     std::string replaySelected;
+    DWORD replayListAt = 0;
     bool replayOnScope = false;
     float replayProgress = 0.0f;
     bool replayPlaying = false;
@@ -573,6 +614,12 @@ struct App {
     void create(HWND window);
     void shutdown();
     void startWorker();
+    void startLiveFeed();
+    void stopLiveFeed();
+    void applyLiveAircraft(std::vector<Aircraft> aircraft, bool appendTrail);
+    void applyLiveAtis(std::vector<AtisReport> atis);
+    void applyLiveControllers(std::vector<Controller> controllers);
+    void applyLiveEmergencies(const std::vector<EmergencyMark>& marks);
     void postCommand(const std::string& command);
     void invalidate();
     void draw();

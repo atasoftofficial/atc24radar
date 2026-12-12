@@ -8,6 +8,7 @@ declare(strict_types=1);
 // pilot-data.php endpoint; it never includes inc/auth/* and never touches the
 // signed-in radar endpoints.
 require_once __DIR__ . '/inc/maintenance.php';
+require_once __DIR__ . '/inc/public-shell.php';
 atasoft_maintenance_guard();
 
 $airports = [
@@ -55,6 +56,7 @@ $title = 'Pilot Board — ' . $airportName . ' (' . $icao . ') — ATC24 Radar';
     <meta charset="UTF-8" />
     <title><?= htmlspecialchars($title, ENT_QUOTES, 'UTF-8') ?></title>
     <meta name="description" content="Public pilot board: filed departures and arrivals, published ATIS, runway and weather status, and a share link for <?= htmlspecialchars($icao, ENT_QUOTES, 'UTF-8') ?>." />
+    <?php atasoft_public_meta('/pilot?airport=' . $icao, $title, 'Public pilot board for ' . $airportName . ' (' . $icao . '): filed departures and arrivals, published ATIS, runway and weather status, and a share link.'); ?>
     <meta name="theme-color" content="#0a0803" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />

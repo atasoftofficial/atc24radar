@@ -341,12 +341,18 @@ async function main() {
 
     console.log('1. The wall');
     const rootResponse = await request('/');
-    check('anonymous / is redirected to /login', rootResponse.status === 302 && String(rootResponse.headers.get('location')).startsWith('/login'), `${rootResponse.status} ${rootResponse.headers.get('location')}`);
+    const rootHtml = await rootResponse.text();
+    check('anonymous / serves the indexable public front page',
+        rootResponse.status === 200
+        && rootHtml.includes('name="robots" content="index, follow')
+        && rootHtml.includes(`rel="canonical" href="${origin}/"`)
+        && rootHtml.includes('<h1>Live ATC radar'),
+        `${rootResponse.status} ${rootResponse.headers.get('location')}`);
 
     const loginPage = await request('/login');
     const loginHtml = await loginPage.text();
     check('login page renders the Discord action', loginPage.status === 200 && loginHtml.includes('Continue with Discord') && loginHtml.includes('/auth-discord'));
-    check('login page shows a clear Discord server button', loginHtml.includes('auth-server-link') && loginHtml.includes('Join the ATASOFT Discord'));
+    check('login page shows a clear Discord server button', loginHtml.includes('public-login__invite') && loginHtml.includes('Join the ATASOFT Discord'));
     const loginCanonical = `${origin}/login`;
     check('login page is indexable with canonical and rich SEO metadata', loginHtml.includes('name="robots" content="index, follow') && loginHtml.includes(`rel="canonical" href="${loginCanonical}"`) && loginHtml.includes('property="og:title"') && loginHtml.includes('application/ld+json'));
     check('login page links privacy and terms', loginHtml.includes('/privacy') && loginHtml.includes('/terms'));
@@ -363,9 +369,18 @@ async function main() {
         adminAnonymous.status === 200 && adminAnonymousHtml.includes('name="password"') && !String(adminAnonymous.headers.get('location') || '').includes('/login'),
         `${adminAnonymous.status} ${adminAnonymous.headers.get('location')}`);
 
-    for (const guarded of ['/docs', '/flight-planner', '/follow-flight', '/guide', '/sky-art-maker', '/about', '/atis']) {
+    for (const guarded of ['/flight-planner', '/follow-flight', '/sky-art-maker']) {
         const response = await request(guarded);
         check(`anonymous ${guarded} is gated`, response.status === 302 && String(response.headers.get('location')).startsWith('/login'), `${response.status} ${response.headers.get('location')}`);
+    }
+    // The public pages a visitor can read without an account are indexable:
+    // they answer 200, carry a canonical URL and are listed in the sitemap.
+    for (const publicPath of ['/docs', '/guide', '/about', '/atis', '/pilot', '/download']) {
+        const response = await request(publicPath);
+        const html = await response.text();
+        check(`anonymous ${publicPath} is public and indexable`,
+            response.status === 200 && html.includes(`rel="canonical" href="${origin}${publicPath}`),
+            `${response.status} ${response.headers.get('location')}`);
     }
     const atisJsonAnonymous = await request('/atis?icao=IRFD&format=json');
     check('anonymous ATIS JSON is 401, not a redirect', atisJsonAnonymous.status === 401 && String(atisJsonAnonymous.headers.get('content-type')).includes('application/json'));
@@ -873,7 +888,7 @@ async function main() {
 
     const savedCookie = cookie;
     cookie = '';
-    check('anonymous clean /guide redirects to login', (await request('/guide')).status === 302);
+    check('anonymous clean /guide stays public', (await request('/guide')).status === 200);
     check('anonymous /api/chat is 401', (await request('/api/chat')).status === 401);
     const badState = await request(`/login?code=test-code&state=${'a'.repeat(64)}`);
     check('an unknown OAuth state is rejected on the page', badState.status === 200 && (await badState.text()).includes('expired'));
@@ -889,7 +904,9 @@ async function main() {
     check('logout clears the cookie', cookie === '');
     const revoked = JSON.parse(phpDb('echo json_encode($pdo->query("SELECT COUNT(*) AS n FROM sessions WHERE revoked_at IS NOT NULL")->fetch(PDO::FETCH_ASSOC));'));
     check('logout revokes the session row', Number(revoked.n) >= 1, `revoked=${revoked.n}`);
-    check('after logout / is gated again', (await request('/')).status === 302);
+    const afterLogoutRoot = await request('/');
+    const afterLogoutHtml = await afterLogoutRoot.text();
+    check('after logout / returns the public front page', afterLogoutRoot.status === 200 && afterLogoutHtml.includes('name="robots" content="index, follow'));
 
     // A second sign-in is needed to prove expiry. The same fake account is used.
     const secondStart = await request('/auth-discord');
@@ -897,7 +914,10 @@ async function main() {
     const secondLogin = await request(`/login?code=test-code&state=${secondState}`);
     check('second sign-in works', secondLogin.status === 302);
     phpDb('$pdo->exec("UPDATE sessions SET expires_at = 1");');
-    check('expired session is refused', (await request('/')).status === 302);
+    const expiredRoot = await request('/');
+    const expiredHtml = await expiredRoot.text();
+    check('an expired session falls back to the public front page', expiredRoot.status === 200 && expiredHtml.includes('<h1>Live ATC radar'));
+    check('an expired session is refused by the radar API', (await request('/api/chat')).status === 401);
 }
 
 try {

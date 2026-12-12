@@ -347,22 +347,10 @@ void Client::fetchPosition() {
     }
 }
 
-Res<std::vector<Aircraft>> Client::fetchAircraft() {
-    Res<std::vector<Aircraft>> result;
-    // src/main.js DATA_FETCH_TIMEOUT_MS: a slow origin gets 8 s, not the old
-    // 1.8 s that turned every stale shared-host response into a dropped frame.
-    HttpResponse response = httpGetAuth(url(L"/data.php"), cookieHeader(), token, 8000);
-    result.status = response.status;
-    if (!response.ok()) {
-        result.error = errorFrom(response);
-        return result;
-    }
-    J data = J::parse(response.body);
-    if (!data.isObject()) {
-        result.error = "The traffic feed returned an invalid frame.";
-        return result;
-    }
-    result.value.reserve(data.fields.size());
+std::vector<Aircraft> Client::parseAircraft(const J& data) {
+    std::vector<Aircraft> out;
+    if (!data.isObject()) return out;
+    out.reserve(data.fields.size());
     for (const auto& [key, value] : data.fields) {
         if (!value.isObject()) continue;
         Aircraft ac;
@@ -392,11 +380,19 @@ Res<std::vector<Aircraft>> Client::fetchAircraft() {
         ac.ground = flag(value, "isOnGround") || flag(value, "isTaxiing");
         ac.emergencyFeed = flag(value, "isEmergencyOccuring") || str(value, "squawk") == "7700";
         ac.emergency = ac.emergencyFeed;
-        ac.status = str(value, "flightStatus");
         ac.squawk = str(value, "squawk");
+        ac.status = str(value, "flightStatus");
+        if (ac.status.empty()) {
+            if (plan.isObject()) {
+                ac.status = (ac.altitude < 100 && ac.groundspeed < 100)
+                    ? "Parked" : (ac.ground ? "Taxiing" : "In Flight");
+            } else {
+                ac.status = "No FLP";
+            }
+        }
         const J& trail = value["trail"];
         if (trail.isArray()) {
-            size_t start = trail.size() > 240 ? trail.size() - 240 : 0;
+            size_t start = trail.size() > 3000 ? trail.size() - 3000 : 0;
             for (size_t i = start; i < trail.size(); ++i) {
                 const J& point = trail[i];
                 if (!point.isArray() || point.size() < 2) continue;
@@ -405,13 +401,116 @@ Res<std::vector<Aircraft>> Client::fetchAircraft() {
                 ac.trail.push_back(entry);
             }
         }
-        result.value.push_back(std::move(ac));
+        out.push_back(std::move(ac));
     }
+    return out;
+}
+
+Res<std::vector<Aircraft>> Client::fetchAircraft() {
+    Res<std::vector<Aircraft>> result;
+    // 8.7.5 live path: the public API's prepared snapshot is one file read per
+    // second and adds flightPlan + trail. data.php remains the fallback for a
+    // host that has not deployed /api/acft-data yet.
+    HttpResponse response = httpGetAuth(url(L"/api/acft-data"), cookieHeader(), token, 6000);
+    // A host that has not deployed the desktop API path yet answers 401/404
+    // here even though the session is valid. data.php is the truthful answer
+    // in that case; a real expired session fails there with the same 401 and
+    // the feed worker signs out once. A rate-limited or overloaded API also
+    // falls back: data.php keeps its own rendered snapshot on the same host.
+    if (response.status == 401 || response.status == 403 ||
+        response.status == 404 || response.status == 405 ||
+        response.status == 429 || response.status >= 500) {
+        return fetchAircraftLive();
+    }
+    result.status = response.status;
+    if (!response.ok()) {
+        result.error = errorFrom(response);
+        return result;
+    }
+    J data = J::parse(response.body);
+    if (!data.isObject()) {
+        result.error = "The traffic feed returned an invalid frame.";
+        return result;
+    }
+    result.value = parseAircraft(data);
     result.ok = true;
     return result;
 }
 
+Res<std::vector<Aircraft>> Client::fetchAircraftLive() {
+    Res<std::vector<Aircraft>> result;
+    // src/main.js DATA_FETCH_TIMEOUT_MS: a slow origin gets 8 s, not the old
+    // 1.8 s that turned every stale shared-host response into a dropped frame.
+    HttpResponse response = httpGetAuth(url(L"/data.php"), cookieHeader(), token, 8000);
+    result.status = response.status;
+    if (!response.ok()) {
+        result.error = errorFrom(response);
+        return result;
+    }
+    J data = J::parse(response.body);
+    if (!data.isObject()) {
+        result.error = "The traffic feed returned an invalid frame.";
+        return result;
+    }
+    result.value = parseAircraft(data);
+    result.ok = true;
+    return result;
+}
+
+std::vector<AtisReport> Client::parseAtis(const J& data) {
+    std::vector<AtisReport> out;
+    if (!data.isArray()) return out;
+    for (const J& item : data.items) {
+        if (!item.isObject()) continue;
+        AtisReport report;
+        report.airport = str(item, "airport");
+        report.letter = str(item, "letter");
+        report.content = str(item, "content");
+        report.editor = str(item, "editor");
+        const J& lines = item["lines"];
+        if (lines.isArray()) {
+            for (const J& line : lines.items) {
+                if (line.isString()) report.lines.push_back(line.text);
+            }
+        }
+        out.push_back(std::move(report));
+    }
+    // The browser's ATIS board sorts airport codes case-insensitively and a
+    // report with no airport last; the native pane uses the same order.
+    std::sort(out.begin(), out.end(), [](const AtisReport& a, const AtisReport& b) {
+        std::string ac = upper(a.airport);
+        std::string bc = upper(b.airport);
+        if (ac.empty()) return false;
+        if (bc.empty()) return true;
+        return ac < bc;
+    });
+    return out;
+}
+
 Res<std::vector<AtisReport>> Client::fetchAtis() {
+    Res<std::vector<AtisReport>> result;
+    HttpResponse response = httpGetAuth(url(L"/api/atis"), cookieHeader(), token, 6000);
+    if (response.status == 401 || response.status == 403 ||
+        response.status == 404 || response.status == 405 ||
+        response.status == 429 || response.status >= 500) {
+        return fetchAtisLive();
+    }
+    result.status = response.status;
+    if (!response.ok()) {
+        result.error = errorFrom(response);
+        return result;
+    }
+    J data = J::parse(response.body);
+    if (!data.isArray()) {
+        result.error = "The ATIS feed returned an invalid frame.";
+        return result;
+    }
+    result.value = parseAtis(data);
+    result.ok = true;
+    return result;
+}
+
+Res<std::vector<AtisReport>> Client::fetchAtisLive() {
     Res<std::vector<AtisReport>> result;
     HttpResponse response = httpGetAuth(url(L"/atis-list.php?max_age=1"), cookieHeader(), token, 12000);
     result.status = response.status;
@@ -424,29 +523,7 @@ Res<std::vector<AtisReport>> Client::fetchAtis() {
         result.error = "The ATIS feed returned an invalid frame.";
         return result;
     }
-    for (const J& item : data.items) {
-        AtisReport report;
-        report.airport = str(item, "airport");
-        report.letter = str(item, "letter");
-        report.content = str(item, "content");
-        report.editor = str(item, "editor");
-        const J& lines = item["lines"];
-        if (lines.isArray()) {
-            for (const J& line : lines.items) {
-                if (line.isString()) report.lines.push_back(line.text);
-            }
-        }
-        result.value.push_back(std::move(report));
-    }
-    // The browser's ATIS board sorts airport codes case-insensitively and a
-    // report with no airport last; the native pane uses the same order.
-    std::sort(result.value.begin(), result.value.end(), [](const AtisReport& a, const AtisReport& b) {
-        std::string ac = upper(a.airport);
-        std::string bc = upper(b.airport);
-        if (ac.empty()) return false;
-        if (bc.empty()) return true;
-        return ac < bc;
-    });
+    result.value = parseAtis(data);
     result.ok = true;
     return result;
 }
@@ -626,20 +703,11 @@ Res<ChatMessage> Client::sendChat(const std::string& scope, const std::string& b
     return result;
 }
 
-Res<std::vector<Controller>> Client::fetchControllers() {
-    Res<std::vector<Controller>> result;
-    HttpResponse response = httpGetAuth(url(L"/controllers.php"), cookieHeader(), token, 10000);
-    result.status = response.status;
-    if (!response.ok()) {
-        result.error = errorFrom(response);
-        return result;
-    }
-    J data = J::parse(response.body);
-    if (!data.isArray()) {
-        result.error = "The controller feed returned an invalid frame.";
-        return result;
-    }
+std::vector<Controller> Client::parseControllers(const J& data) {
+    std::vector<Controller> out;
+    if (!data.isArray()) return out;
     for (const J& item : data.items) {
+        if (!item.isObject()) continue;
         Controller controller;
         controller.holder = str(item, "holder");
         controller.airport = str(item, "airport");
@@ -652,8 +720,48 @@ Res<std::vector<Controller>> Client::fetchControllers() {
             if (next.isString()) controller.queueNext = next.text;
             else if (next.isObject()) controller.queueNext = str(next, "name", str(next, "holder"));
         }
-        result.value.push_back(std::move(controller));
+        out.push_back(std::move(controller));
     }
+    return out;
+}
+
+Res<std::vector<Controller>> Client::fetchControllers() {
+    Res<std::vector<Controller>> result;
+    HttpResponse response = httpGetAuth(url(L"/api/controllers"), cookieHeader(), token, 6000);
+    if (response.status == 401 || response.status == 403 ||
+        response.status == 404 || response.status == 405 ||
+        response.status == 429 || response.status >= 500) {
+        return fetchControllersLive();
+    }
+    result.status = response.status;
+    if (!response.ok()) {
+        result.error = errorFrom(response);
+        return result;
+    }
+    J data = J::parse(response.body);
+    if (!data.isArray()) {
+        result.error = "The controller feed returned an invalid frame.";
+        return result;
+    }
+    result.value = parseControllers(data);
+    result.ok = true;
+    return result;
+}
+
+Res<std::vector<Controller>> Client::fetchControllersLive() {
+    Res<std::vector<Controller>> result;
+    HttpResponse response = httpGetAuth(url(L"/controllers.php"), cookieHeader(), token, 10000);
+    result.status = response.status;
+    if (!response.ok()) {
+        result.error = errorFrom(response);
+        return result;
+    }
+    J data = J::parse(response.body);
+    if (!data.isArray()) {
+        result.error = "The controller feed returned an invalid frame.";
+        return result;
+    }
+    result.value = parseControllers(data);
     result.ok = true;
     return result;
 }
