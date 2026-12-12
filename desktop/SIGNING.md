@@ -26,6 +26,9 @@ node tools/verify-release-signature.mjs           # verifies the packaged file
 Packaging fails if the key is missing: an unsigned manifest is rejected by
 every 8.6.0+ client, so it must never be published.
 
+Back up the private key somewhere safe; losing it means the next build can
+only be trusted after every installed client already knows the replacement key.
+
 ### Publishing the payload
 
 The desktop update feed reads `storage/desktop/<version>/` directly. It does
@@ -56,9 +59,6 @@ while the Windows client moves to the new one.
    An installed 8.7.2 client then offers 8.7.3.1 within 30 seconds. If the
    feed still names the old version, the folder is not on the host or its
    `manifest.json` is unreadable.
- Back up the private key
-somewhere safe; losing it means the next build can only be trusted after every
-installed client already knows the replacement key.
 
 ### Rotating the key
 
