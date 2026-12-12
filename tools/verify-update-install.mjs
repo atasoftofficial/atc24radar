@@ -38,6 +38,7 @@ function read(relative) {
 const app = read('desktop/src/app.cpp');
 const appHeader = read('desktop/src/app.h');
 const updater = read('desktop/src/updater.cpp');
+const installer = read('desktop/src/installer.cpp');
 
 check('the app accepts the version for the updater',
     appHeader.includes('void openUpdater(const std::string& version = {});'));
@@ -95,6 +96,18 @@ check('a delta may leave unchanged files in the installation',
 check('the packaging tool stages and swaps atomically',
     read('tools/build-desktop-release.php').includes("$storage . '/.staging-' . $version")
     && read('tools/build-desktop-release.php').includes('rename($dest, $final)'));
+check('the installer can use a bundled signed payload',
+    installer.includes('bool loadLocalBootstrap(Bootstrap& next, std::string& error)')
+    && installer.includes('next.localPayload = true;'));
+check('the installer verifies the bundled manifest signature',
+    installer.includes('verifyManifestSignature(root, &signatureError)')
+    && installer.includes('if (!fileExists(manifestPath))'));
+check('the installer verifies every bundled file before staging',
+    installer.includes('Local SHA-256 verification failed for')
+    && installer.includes('copyReplace(source, destination)'));
+check('the installer exposes a local payload verifier', installer.includes('--verify-local'));
+check('the packaged release carries a local manifest',
+    fs.existsSync(path.join(root, 'storage', 'desktop', '8.7.3.3', 'manifest.json')));
 
 const exe = path.join(root, 'desktop', 'build', 'ATC24RadarUpdater.exe');
 check('the updater EXE exists', fs.existsSync(exe));
@@ -102,23 +115,23 @@ if (fs.existsSync(exe)) {
     const binary = fs.readFileSync(exe);
     check('the updater EXE carries the install switch',
         binary.includes(Buffer.from('--install')) || binary.includes(Buffer.from('--install', 'utf16le')));
-    const manifestPath = path.join(root, 'storage', 'desktop', '8.7.3.2', 'manifest.json');
+    const manifestPath = path.join(root, 'storage', 'desktop', '8.7.3.3', 'manifest.json');
     if (fs.existsSync(manifestPath)) {
         const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
         const entry = (manifest.files || []).find((file) => file.path === 'ATC24RadarUpdater.exe');
         const sha = crypto.createHash('sha256').update(binary).digest('hex');
-        check('the signed 8.7.3.2 manifest names this exact updater',
+        check('the signed 8.7.3.3 manifest names this exact updater',
             Boolean(entry) && entry.sha256 === sha && entry.size === fs.statSync(exe).size,
             entry ? `manifest ${entry.sha256.slice(0, 12)} / exe ${sha.slice(0, 12)}` : 'no entry');
     } else {
-        check('the signed 8.7.3.2 manifest names this exact updater', false, 'manifest missing');
+        check('the signed 8.7.3.3 manifest names this exact updater', false, 'manifest missing');
     }
 }
 
 // Prove the real binary accepts the full update response and rejects the old
 // changed-files subset. ready.json now stores the whole signed response, so a
 // delta that stages only the changed files still verifies at install time.
-const manifestPath = path.join(root, 'storage', 'desktop', '8.7.3.2', 'manifest.json');
+const manifestPath = path.join(root, 'storage', 'desktop', '8.7.3.3', 'manifest.json');
 if (fs.existsSync(exe) && fs.existsSync(manifestPath)) {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'atc24-manifest-'));

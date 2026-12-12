@@ -24,6 +24,26 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.3.3',
+            'date' => '12 December 2026',
+            'title' => 'WINDOWS UPDATE CHECK RECOVERY',
+            'summary' => 'v8.7.3.3 fixes the Windows update check that could say the update service was unreachable while the website and the app could still see a new version. The updater now retries a failed proxy path over a direct TLS 1.2 connection, retries a transient feed error once and reports the real transport error in desktop.log.',
+            'sections' => [
+                ['heading' => 'Windows updater', 'items' => [
+                    'The check first uses the Windows proxy configuration, then retries the same HTTPS request without a proxy. A broken WPAD or proxy setting no longer stops a valid update check.',
+                    'WinHTTP now requests TLS 1.2 or newer. TLS 1.3 is used when the SDK and the Windows build support it.',
+                    'A 429 or 5xx response from the update feed gets one short retry. A DNS, socket or proxy error now names the failed WinHTTP stage in desktop.log instead of only showing a generic message.',
+                    'File downloads use the same direct fallback on their second attempt. The three-attempt limit and the signed-manifest plus SHA-256 checks are unchanged.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    '8.7.3.3 is a full package: the app, updater, installer and uninstaller are rebuilt together.',
+                    'The Windows zip can install from its own signed manifest and files. This is the recovery path when the old updater cannot reach the live feed.',
+                    'The web version, the desktop package and these notes now use the same 8.7.3.3 number.',
+                    'Version 8.7.3.3.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.3.2',
             'date' => '12 December 2026',
             'title' => 'PUBLIC PAGES, SIMPLER SIGN-IN AND A RELIABLE WINDOWS UPDATE',

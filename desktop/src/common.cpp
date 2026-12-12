@@ -411,10 +411,10 @@ bool isLoopbackHost(const std::wstring& host) {
 }
 } // namespace
 
-HttpResponse httpRequest(const std::wstring& method, const std::wstring& url,
-                         const std::string& body, const std::string& cookie,
-                         const std::string& bearer, int timeoutMs,
-                         const std::string& extraHeaders) {
+static HttpResponse httpRequestOnce(const std::wstring& method, const std::wstring& url,
+                                    const std::string& body, const std::string& cookie,
+                                    const std::string& bearer, int timeoutMs,
+                                    const std::string& extraHeaders, DWORD accessType) {
     HttpResponse result;
     ParsedUrl parsed = parseUrl(url);
     if (!parsed.valid) {
@@ -432,14 +432,29 @@ HttpResponse httpRequest(const std::wstring& method, const std::wstring& url,
     InternetHandle session;
     const std::wstring userAgent = std::wstring(L"ATC24Radar/") + APP_VERSION +
                                    L" (Windows NT 10.0; Win64; x64)";
-    session.value = WinHttpOpen(userAgent.c_str(),
-                                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    session.value = WinHttpOpen(userAgent.c_str(), accessType,
                                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session.value) {
         result.error = lastErrorText(L"WinHttpOpen");
         return result;
     }
-    WinHttpSetTimeouts(session.value, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
+    // TLS 1.2 is the floor. Some Windows installations still start WinHTTP
+    // with older protocols, and the update host then closes the connection
+    // before a request can receive a response. TLS 1.3 is added when the SDK
+    // and the OS know it; a rejected option leaves the system defaults intact.
+#ifdef WINHTTP_OPTION_SECURE_PROTOCOLS
+    DWORD secureProtocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+#ifdef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
+    secureProtocols |= WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+#endif
+    WinHttpSetOption(session.value, WINHTTP_OPTION_SECURE_PROTOCOLS,
+                     &secureProtocols, sizeof(secureProtocols));
+#endif
+    // A proxy auto-detection failure must not consume the whole check timeout.
+    // The direct fallback in httpRequest gets its own full budget.
+    const int resolveTimeout = timeoutMs < 6000 ? timeoutMs : 6000;
+    const int connectTimeout = timeoutMs < 8000 ? timeoutMs : 8000;
+    WinHttpSetTimeouts(session.value, resolveTimeout, connectTimeout, timeoutMs, timeoutMs);
     DWORD decompression = WINHTTP_DECOMPRESSION_FLAG_ALL;
     WinHttpSetOption(session.value, WINHTTP_OPTION_DECOMPRESSION, &decompression, sizeof(decompression));
 
@@ -495,29 +510,68 @@ HttpResponse httpRequest(const std::wstring& method, const std::wstring& url,
     DWORD available = 0;
     do {
         available = 0;
-        if (!WinHttpQueryDataAvailable(request.value, &available)) break;
+        if (!WinHttpQueryDataAvailable(request.value, &available)) {
+            result.error = lastErrorText(L"WinHttpQueryDataAvailable");
+            result.status = 0;
+            break;
+        }
         if (available == 0) break;
         if (response.size() + available > 16 * 1024 * 1024) {
             result.error = L"Response larger than 16 MB";
+            result.status = 0;
             break;
         }
         size_t offset = response.size();
         response.resize(offset + available);
         DWORD read = 0;
         if (!WinHttpReadData(request.value, response.data() + offset, available, &read)) {
+            result.error = lastErrorText(L"WinHttpReadData");
+            result.status = 0;
             response.resize(offset);
             break;
         }
         response.resize(offset + read);
     } while (available > 0);
     result.body = std::move(response);
+    if (!result.ok() && result.error.empty()) {
+        result.error = result.status > 0
+            ? L"The server answered HTTP " + std::to_wstring(result.status)
+            : L"The server returned no response";
+    }
 
     (void)hostOnly;
     return result;
 }
 
+HttpResponse httpRequest(const std::wstring& method, const std::wstring& url,
+                         const std::string& body, const std::string& cookie,
+                         const std::string& bearer, int timeoutMs,
+                         const std::string& extraHeaders) {
+    ParsedUrl parsed = parseUrl(url);
+    const bool loopback = parsed.valid && isLoopbackHost(parsed.host);
+    // Windows can fail inside WPAD/proxy auto-detection even when a direct
+    // HTTPS connection works. Try the system proxy first with a short budget,
+    // then retry the same request directly. A real HTTP response (403, 404,
+    // 500) is not a transport failure and is returned without retrying.
+    // A request that changes state (POST) is never replayed automatically: the
+    // first attempt may have reached the server even when its response was
+    // lost. Only reads get the transport fallback.
+    const bool safeToRetry = method == L"GET" || method == L"HEAD";
+    const int proxyTimeout = timeoutMs > 12000 ? 10000 : timeoutMs;
+    HttpResponse result = httpRequestOnce(method, url, body, cookie, bearer,
+                                          proxyTimeout, extraHeaders,
+                                          WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY);
+    if (!safeToRetry || result.ok() || result.status > 0 || loopback) return result;
+    HttpResponse direct = httpRequestOnce(method, url, body, cookie, bearer,
+                                          timeoutMs, extraHeaders,
+                                          WINHTTP_ACCESS_TYPE_NO_PROXY);
+    if (direct.ok() || direct.status > 0) return direct;
+    return direct.error.empty() ? result : direct;
+}
+
 static bool httpDownloadOnce(const std::wstring& url, const std::wstring& filePath,
-                  DownloadProgress progress, std::wstring& error, int timeoutMs) {
+                  DownloadProgress progress, std::wstring& error, int timeoutMs,
+                  DWORD accessType) {
     ParsedUrl parsed = parseUrl(url);
     if (!parsed.valid || (!parsed.secure && !isLoopbackHost(parsed.host))) {
         error = L"Refusing a non-HTTPS download";
@@ -525,10 +579,20 @@ static bool httpDownloadOnce(const std::wstring& url, const std::wstring& filePa
     }
     InternetHandle session;
     const std::wstring userAgent = std::wstring(L"ATC24RadarInstaller/") + APP_VERSION;
-    session.value = WinHttpOpen(userAgent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    session.value = WinHttpOpen(userAgent.c_str(), accessType,
                                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session.value) { error = lastErrorText(L"WinHttpOpen"); return false; }
-    WinHttpSetTimeouts(session.value, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
+#ifdef WINHTTP_OPTION_SECURE_PROTOCOLS
+    DWORD secureProtocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+#ifdef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
+    secureProtocols |= WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+#endif
+    WinHttpSetOption(session.value, WINHTTP_OPTION_SECURE_PROTOCOLS,
+                     &secureProtocols, sizeof(secureProtocols));
+#endif
+    const int resolveTimeout = timeoutMs < 6000 ? timeoutMs : 6000;
+    const int connectTimeout = timeoutMs < 8000 ? timeoutMs : 8000;
+    WinHttpSetTimeouts(session.value, resolveTimeout, connectTimeout, timeoutMs, timeoutMs);
     InternetHandle connection;
     connection.value = WinHttpConnect(session.value, parsed.host.c_str(), parsed.port, 0);
     if (!connection.value) { error = lastErrorText(L"WinHttpConnect"); return false; }
@@ -599,7 +663,11 @@ bool httpDownload(const std::wstring& url, const std::wstring& filePath,
                   DownloadProgress progress, std::wstring& error, int timeoutMs) {
     for (int attempt = 1; attempt <= 3; ++attempt) {
         std::wstring attemptError;
-        if (httpDownloadOnce(url, filePath, progress, attemptError, timeoutMs)) {
+        // The second attempt bypasses the system proxy. A failed automatic
+        // proxy must not stop a valid update from downloading.
+        const DWORD accessType = attempt == 2
+            ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
+        if (httpDownloadOnce(url, filePath, progress, attemptError, timeoutMs, accessType)) {
             error.clear();
             return true;
         }

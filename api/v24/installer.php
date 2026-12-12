@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * ATASOFT ATC24 Radar v8.7.3.2 - desktop installer payload.
+ * ATASOFT ATC24 Radar v8.7.3.3 - desktop installer payload.
  *
  * ATC24RadarInstaller.exe is a single self-contained EXE: its window design,
  * every English string, the logo and the application files all come from this

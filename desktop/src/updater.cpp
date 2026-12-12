@@ -358,8 +358,21 @@ struct Updater {
             endpoint = updaterUrl(origin, version);
         }
         HttpResponse response = httpGet(endpoint, {}, 25000);
+        // A transient 5xx or 429 is worth one short retry. A transport error is
+        // already retried over a direct connection inside httpRequest.
+        for (int attempt = 0; !response.ok() && attempt < 1; ++attempt) {
+            if (response.status != 429 && response.status < 500) break;
+            Sleep(700);
+            response = httpGet(endpoint, {}, 25000);
+        }
         if (!response.ok()) {
-            fail(response.error.empty() ? "The update server is unavailable." : wideToUtf8(response.error));
+            std::string reason = response.error.empty()
+                ? "The update server is unavailable." : wideToUtf8(response.error);
+            if (response.status > 0) {
+                reason += " (HTTP " + std::to_string(response.status) + ")";
+            }
+            debugLog("updater: check failed: " + reason + " [" + wideToUtf8(endpoint) + "]");
+            fail(reason);
             return;
         }
         bool parsed = false;

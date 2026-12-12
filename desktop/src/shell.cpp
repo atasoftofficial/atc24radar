@@ -1382,7 +1382,7 @@ void App::drawUxCards(Rect rect) {
         title = L"Try the Suggested theme?";
         body = L"The Transparent look is the suggested theme. Use it now, or keep your current theme.";
     } else if (card == Card::WhatsNew) {
-        kicker = L"WHAT'S NEW IN 8.7.3.2";
+        kicker = L"WHAT'S NEW IN 8.7.3.3";
         title = L"Three things to know";
     } else {
         kicker = L"WELCOME BACK";

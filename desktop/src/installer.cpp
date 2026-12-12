@@ -57,6 +57,7 @@ struct Theme {
 
 struct Bootstrap {
     bool valid = false;
+    bool localPayload = false;
     std::string version;
     std::string origin = "https://atc24radar.atasoft.xyz";
     std::string downloadUrl;
@@ -286,11 +287,93 @@ struct Installer {
         if (installer.joinable()) installer.join();
     }
 
+    // A release zip carries manifest.json and every signed file beside the
+    // installer. Use that payload when it is complete and signed, so a user
+    // can recover a broken updater without the live feed. A damaged local
+    // package is an error, not a reason to install whatever the server still
+    // advertises.
+    bool loadLocalBootstrap(Bootstrap& next, std::string& error) {
+        const std::wstring manifestPath = joinPath(appDir(), L"manifest.json");
+        if (!fileExists(manifestPath)) {
+            error.clear();
+            return false;
+        }
+        std::string raw;
+        if (!readFile(manifestPath, raw)) {
+            error = "The local manifest could not be read.";
+            return false;
+        }
+        bool parsed = false;
+        J root = J::parse(raw, &parsed);
+        if (!parsed || !root.isObject()) {
+            error = "The local manifest is not valid JSON.";
+            return false;
+        }
+        std::string signatureError;
+        if (!verifyManifestSignature(root, &signatureError)) {
+            error = signatureError.empty() ? "The local manifest signature is invalid." : signatureError;
+            return false;
+        }
+        next = Bootstrap{};
+        next.version = root["version"].str();
+        if (!validReleaseVersion(next.version)) {
+            error = "The local manifest has an invalid version.";
+            return false;
+        }
+        next.origin = "https://atc24radar.atasoft.xyz";
+        next.installDirName = "ATC24 Radar";
+        next.theme = fallbackTheme;
+        for (const auto& note : root["notes"].items) {
+            if (note.isString() && !note.text.empty()) next.notes.push_back(note.text);
+        }
+        for (const auto& file : root["files"].items) {
+            ReleaseFile entry;
+            entry.path = file["path"].str();
+            entry.sha256 = lower(file["sha256"].str());
+            entry.size = (uint64_t)file["size"].num();
+            if (!safeFilename(entry.path) || entry.sha256.size() != 64 || entry.size == 0) {
+                error = "The local manifest has an invalid file entry.";
+                return false;
+            }
+            const std::wstring source = joinPath(appDir(), utf8ToWide(entry.path));
+            if (!fileExists(source) || fileSize(source) != entry.size ||
+                lower(sha256FileHex(source)) != entry.sha256) {
+                error = "The local package is missing or damaged: " + entry.path;
+                return false;
+            }
+            next.files.push_back(entry);
+        }
+        if (next.files.empty()) {
+            error = "The local package has no installable files.";
+            return false;
+        }
+        next.localPayload = true;
+        next.valid = true;
+        return true;
+    }
+
     void startFetch() {
         joinFetch();
         joinInstall();
         phase = FETCHING;
         fetcher = std::thread([this] {
+            if (fileExists(joinPath(appDir(), L"manifest.json"))) {
+                Bootstrap local;
+                std::string localError;
+                if (!loadLocalBootstrap(local, localError)) {
+                    fail("network_error", localError.empty()
+                        ? "The local Windows package could not be verified." : localError);
+                    return;
+                }
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    boot = std::move(local);
+                    installDir = defaultInstallDir();
+                }
+                phase = WELCOME;
+                post();
+                return;
+            }
             HttpResponse response = httpGet(bootstrapUrl, {}, 25000);
             if (!running) return;
             if (!response.ok()) {
@@ -430,6 +513,21 @@ struct Installer {
         for (const auto& file : local.files) {
             if (!running) return;
             std::wstring destination = joinPath(staging, utf8ToWide(file.path));
+            if (local.localPayload) {
+                std::wstring source = joinPath(appDir(), utf8ToWide(file.path));
+                if (fileSize(source) != file.size || lower(sha256FileHex(source)) != file.sha256) {
+                    fail("network_error", "Local SHA-256 verification failed for " + file.path);
+                    return;
+                }
+                if (!copyReplace(source, destination)) {
+                    fail("writing", "Could not stage " + file.path);
+                    return;
+                }
+                done += file.size;
+                progress = total ? (int)((done * 100) / total) : 0;
+                if (hwnd) PostMessageW(hwnd, WM_SETUP_PROGRESS, 0, 0);
+                continue;
+            }
             std::wstring error;
             uint64_t baseDone = done;
             bool ok = httpDownload(utf8ToWide(file.url), destination,
@@ -958,13 +1056,26 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     Installer state;
     std::wstring bootstrap;
+    std::string verifyLocalPath;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argv) {
         for (int i = 1; i < argc; ++i) {
             if (parseBootstrapOverride(argv[i], bootstrap)) state.bootstrapUrl = bootstrap;
+            else if (wcscmp(argv[i], L"--verify-local") == 0 && i + 1 < argc) {
+                verifyLocalPath = wideToUtf8(argv[++i]);
+            }
         }
         LocalFree(argv);
+    }
+    if (!verifyLocalPath.empty()) {
+        Bootstrap local;
+        std::string error;
+        bool ok = state.loadLocalBootstrap(local, error);
+        std::string result = ok ? "OK" : (error.empty() ? "NO_LOCAL_PAYLOAD" : error);
+        writeFileAtomic(utf8ToWide(verifyLocalPath), result + "\n");
+        CoUninitialize();
+        return ok ? 0 : 1;
     }
 
     WNDCLASSEXW wc{};

@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.7.3.2';
+$version = $argv[1] ?? '8.7.3.3';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -88,13 +88,12 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
-        'The desktop experience is easier to start: a first-run card, Ctrl+K command search, a ? keyboard card, last-page restore, colour-safe traffic symbols, compact tables and a one-click mute remain in this build.',
-        'The Windows updater retries a failed file transfer up to three times, so one interrupted response no longer fails the whole update. Every file is still checked against the signed manifest and its SHA-256 before it is replaced.',
-        'Version 8.7.3.2 is a full package: ATC24Radar.exe, the updater, the installer and the uninstaller are rebuilt together. A client cannot mix a new app with an old updater.',
-        'After a completed replacement pass the updater rewrites install.json with the new version, so the next check compares against 8.7.3.2 instead of a stale local record. Existing settings, sign-in and account data are kept.',
-        'The public web pages no longer require an account: /guide, /docs, /about and the ATIS board open directly. The radar and the ATIS ?icao= endpoint still require a verified session.',
-        'The public site uses a new light design, credits AWDEV on /about for the published ATIS feed, and moves the API landing and documentation onto the same layout. Sign-in is now one card with three short steps.',
-        'Version 8.7.3.2.',
+        'The Windows update check now retries a failed automatic proxy over a direct TLS 1.2 connection, so a proxy or WPAD failure no longer hides a new build.',
+        'A 429 or 5xx feed response is retried once. DNS, socket and proxy failures now show the failing WinHTTP stage in desktop.log instead of only a generic message.',
+        'File downloads use the direct fallback on their second attempt. The three-attempt limit and the signed-manifest plus SHA-256 checks are unchanged.',
+        '8.7.3.3 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        'The Windows zip installs from its own signed manifest and files when the live feed is unreachable. Run the bundled installer once to recover an older updater.',
+        'Version 8.7.3.3.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),
