@@ -193,7 +193,9 @@ const entry = (holder, airport, position, heldSince = 1) => ({ holder, airport, 
     ok(/from '\.\/positionClaim\.js\?v=\d+'/.test(mainSrc), 'main.js does not import the claim module');
     ok(/async function fetchControllers[\s\S]{0,1400}?handleAtcClaims\(\)/.test(mainSrc),
         'fetchControllers never checks for a new claim (the feature would only work after a reload)');
-    ok(/from '\.\/centre\.js\?v=25'/.test(mainSrc), 'main.js is not on the centre.js build with the claim hook');
+    ok(/from '\.\/centre\.js\?v=\d+'/.test(mainSrc), 'main.js does not import the centre.js build with the claim hook');
+    ok(/applyCentreConfiguration\(\{ enabled: plan\.centreMode/.test(mainSrc),
+        'main.js does not pass the claimed Centre Mode to centre.js');
     ok(/from '\.\/scopeAlerts\.js\?v=15'/.test(mainSrc), 'main.js is not on the scopeAlerts.js build with the claim chime');
 
     ok(/playScopeChime\('claim',/.test(mainSrc), 'no chime is played for a new claim');

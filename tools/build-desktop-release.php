@@ -92,6 +92,8 @@ $manifest = [
         'A tag moves only when another tag covers it, and one change holds for 800 ms. Dense pairs no longer flicker between left, right, up and down.',
         'Press and drag any tag on the radar to move it. It stays inside the scope and keeps its place relative to its own aircraft; the automatic layout never moves it again.',
         'Settings -> Sizes adds Auto Label Layout and Reset Positions. Automatic layout is on by default and can be turned off.',
+        'Every scope notification card is read when the Robotic Voice master and its Notifications row are on. Surface and approach calls follow the Runway / surface / handoff row; traffic advisories follow Traffic advisory; a go-around is read when either Traffic advisory or Runway / surface / handoff is on; emergency follows Emergency; Voice Alerts now enables the emergency and traffic tones (the traffic nudge also follows the Airspace chime).',
+        'The position-released and emergency-ended cards are spoken too.',
         '8.7.5 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
         'The Windows zip installs from its own signed manifest and files when the live feed is unreachable. Run the bundled installer once to recover an older updater.',
         'Version 8.7.5.',

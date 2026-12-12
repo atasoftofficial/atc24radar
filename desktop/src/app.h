@@ -180,6 +180,8 @@ struct App {
     bool approachLines = true;
     bool ilsCones = true;
     bool followAtis = true;
+    // Emergency/traffic TONES only. The spoken readback is voiceAtis plus the
+    // per-event notifyX rows; never gate a speak() call on this flag.
     bool voiceAlerts = true;
     bool voiceAtis = true;
     bool scopeToasts = true;

@@ -26,8 +26,8 @@ function atasoft_update_releases(): array
         [
             'version' => '8.7.5',
             'date' => '12 December 2026',
-            'title' => 'STABLE DATA BLOCKS, DRAGGABLE TAGS AND AUTO LABEL LAYOUT',
-            'summary' => 'v8.7.5 fixes radar data blocks that moved on their own on some aircraft: a tag with an airline logo was re-placed every frame and crept upward until it snapped back. The block now keeps a clear place, moves only when another tag actually covers it, and holds a change for 0.8 seconds. Every tag can be dragged with the mouse and stays where you put it; Settings -> Sizes adds Auto Label Layout and Reset Positions.',
+            'title' => 'STABLE DATA BLOCKS, DRAGGABLE TAGS AND EVERY NOTIFICATION READ',
+            'summary' => 'v8.7.5 fixes radar data blocks that moved on their own on some aircraft: a tag with an airline logo was re-placed every frame and crept upward until it snapped back. The block now keeps a clear place, moves only when another tag actually covers it, and holds a change for 0.8 seconds. Every tag can be dragged with the mouse and stays where you put it; Settings -> Sizes adds Auto Label Layout and Reset Positions. With the Robotic Voice master on, a scope notification card is now read while its Notifications row is on: surface and approach calls follow their own Notifications row instead of the Voice Alerts switch.',
             'sections' => [
                 ['heading' => 'Readable data blocks', 'items' => [
                     'The native placement pass now stores the vertical step and the side of the symbol it gave each tag, not a screen box. That was the cause of the creep: a tag with an airline badge was saved 19 pixels too high and moved again on the next frame.',
@@ -38,6 +38,11 @@ function atasoft_update_releases(): array
                     'Press and drag any data block on the radar. It follows the pointer, stays inside the scope, and keeps its place relative to its own aircraft after release.',
                     'A tag you moved is locked: the automatic layout never moves it, and the other tags are placed around it, exactly like the website\'s userOffset rule.',
                     'Settings -> Sizes adds Auto Label Layout (on by default) and Reset Positions. Turning automatic layout off stops the automatic placement and a hand-placed tag keeps its offset; Reset clears every hand-placed offset.',
+                ]],
+                ['heading' => 'Every notification is read', 'items' => [
+                    'Surface and approach calls (ILS cone, established, last-approach handoff, landed, and the ground, runway and departure handoffs) now use the Runway / surface / handoff row. They no longer depend on Voice Alerts (Emergency & Traffic), which Suggested leaves off.',
+                    'Traffic advisories use the Traffic advisory row; a go-around is read when either Traffic advisory or Runway / surface / handoff is on. Emergency, and the new emergency-ended sentence, use the Emergency row. Voice Alerts now enables the emergency and traffic tones; the traffic nudge also follows the Airspace chime.',
+                    'The position-released card speaks too, using the Position claim row. With the Robotic Voice master on, a scope notification card is not silent while its Notifications row is on.',
                 ]],
                 ['heading' => 'Release', 'items' => [
                     '8.7.5 is a full package: the app, updater, installer and uninstaller are rebuilt together.',

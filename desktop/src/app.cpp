@@ -2380,7 +2380,10 @@ void App::refreshAirspaceZone() {
 // geometry and thresholds are the website's own; the vertical rate is the same
 // one-second altitude trend the scope tag already uses.
 void App::checkApproachAlerts(const Snapshot& snap) {
-    const bool wanted = scopeToasts || airspaceChime;
+    // The Runway / surface / handoff row is a VOICE switch. Keep the detector
+    // alive when the cards and the chime are off, or that row would have
+    // nothing to read.
+    const bool wanted = scopeToasts || airspaceChime || notifySurface;
     if (!wanted || airport.empty() || (!approachLines && !ilsCones) ||
         (followAtis && !atisApproachAllowed)) {
         approachWatches.clear();
@@ -2457,8 +2460,13 @@ void App::checkApproachAlerts(const Snapshot& snap) {
                 pushToast("GO AROUND", ac.callsign + " climbing away from runway " + runway +
                           " - go around.", 2);
             }
-            if (airspaceChime) alertTone(10);
-            if (voiceAlerts) speak(spokenCallsign(ac) + ", going around.", volumeAirspace);
+            if (airspaceChime || voiceAlerts) alertTone(10);
+            // A go-around is a final-approach event as much as a traffic one.
+            // The website files it under traffic, but Suggested leaves that row
+            // off, so a visible GO AROUND card was silent. Either row can read
+            // it; the louder of the two volumes is used.
+            if (notifyTraffic || notifySurface)
+                speak(spokenCallsign(ac) + ", going around.", std::max(volumeTraffic, volumeSurface));
         };
         auto previous = approachWatches.find(ac.key);
         if (!best.threshold) {
@@ -2513,22 +2521,22 @@ void App::checkApproachAlerts(const Snapshot& snap) {
             if (scopeToasts) pushToast("ILS CONE", prefix + "entered the " + best.runway + " ILS cone, " +
                                        std::to_string((int)std::lround(best.distanceNm)) + " NM.", 1);
             if (airspaceChime) alertTone(5);
-            if (voiceAlerts) speak(spokenCallsign(ac) + ", entering the " + best.runway + " ILS cone.", volumeAirspace);
+            if (notifySurface) speak(spokenCallsign(ac) + ", entering the " + best.runway + " ILS cone.", volumeSurface);
         } else if (stage == 2) {
             if (scopeToasts) pushToast("ESTABLISHED", prefix + "established on the " + best.runway +
                                        " approach.", 1);
             if (airspaceChime) alertTone(6);
-            if (voiceAlerts) speak(spokenCallsign(ac) + ", established on the " + best.runway + " approach.", volumeAirspace);
+            if (notifySurface) speak(spokenCallsign(ac) + ", established on the " + best.runway + " approach.", volumeSurface);
         } else if (stage == 3) {
             if (scopeToasts) pushToast("HANDOFF TO TOWER", prefix + "on last approach, " +
                                        std::to_string((int)std::lround(best.distanceNm)) +
                                        " NM - advise contact " + positionContact(airport, "TWR") + ".", 2);
             if (airspaceChime) alertTone(7);
-            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact " + positionContact(airport, "TWR") + ".", volumeSurface);
+            if (notifySurface) speak(spokenCallsign(ac) + ", contact " + positionContact(airport, "TWR") + ".", volumeSurface);
         } else if (stage == 4) {
             if (scopeToasts) pushToast("LANDED", prefix + "down runway " + best.runway + ".", 1);
             if (airspaceChime) alertTone(8);
-            if (voiceAlerts) speak(spokenCallsign(ac) + ", landed runway " + best.runway + ".", volumeAirspace);
+            if (notifySurface) speak(spokenCallsign(ac) + ", landed runway " + best.runway + ".", volumeSurface);
         }
     }
     for (auto it = approachWatches.begin(); it != approachWatches.end();) {
@@ -2538,11 +2546,9 @@ void App::checkApproachAlerts(const Snapshot& snap) {
 }
 
 void App::checkSurfaceAlerts(const Snapshot& snap) {
-    if (!notifySurface) {
-        surfaceWatches.clear();
-        surfaceSeeded = false;
-        return;
-    }
+    // notifySurface is a VOICE switch (Settings -> Notifications), not a card
+    // switch: the handoff card and its chime belong to Alerts & Audio. This
+    // used to return here, so switching the voice off also removed the card.
     if (airport.empty()) return;
     auto mentionsMe = [&](const std::string& holder) {
         const std::string me = trim(snap.user.robloxName.empty() ? snap.user.displayName() : snap.user.robloxName);
@@ -2639,7 +2645,7 @@ void App::checkSurfaceAlerts(const Snapshot& snap) {
             pushToast("HANDOFF TO TOWER", ac.callsign + " stopped at the " + nearest.threshold->runway +
                       " holding point - advise contact " + positionContact(airport, "TWR") + ".", 2);
             alertTone(7);
-            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact " + positionContact(airport, "TWR") + ".", volumeSurface);
+            if (notifySurface) speak(spokenCallsign(ac) + ", contact " + positionContact(airport, "TWR") + ".", volumeSurface);
         }
         row.wasRolling = rolling;
         if (!seed && ac.ground && wasOnRunway && !onRunway && !row.vacated && towerSeat) {
@@ -2647,7 +2653,7 @@ void App::checkSurfaceAlerts(const Snapshot& snap) {
             pushToast("HANDOFF TO GROUND", ac.callsign + " vacated runway " + nearest.threshold->runway +
                       " - advise contact " + positionContact(airport, "GND") + ".", 2);
             alertTone(7);
-            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact " + positionContact(airport, "GND") + ".", volumeSurface);
+            if (notifySurface) speak(spokenCallsign(ac) + ", contact " + positionContact(airport, "GND") + ".", volumeSurface);
         }
         if (ac.ground) { row.seenOnGround = true; row.departed = false; }
         if (!seed && !ac.ground && row.seenOnGround && !row.departed && towerSeat &&
@@ -2656,7 +2662,7 @@ void App::checkSurfaceAlerts(const Snapshot& snap) {
             pushToast("HANDOFF TO CENTRE", ac.callsign + " airborne through 1,500 ft - advise contact " +
                       positionContact(airport, "CTR") + ".", 2);
             alertTone(7);
-            if (voiceAlerts) speak(spokenCallsign(ac) + ", contact " + positionContact(airport, "CTR") + ".", volumeSurface);
+            if (notifySurface) speak(spokenCallsign(ac) + ", contact " + positionContact(airport, "CTR") + ".", volumeSurface);
         }
     }
     for (auto it = surfaceWatches.begin(); it != surfaceWatches.end();) {
@@ -2716,14 +2722,17 @@ void App::checkLiveNotifications(const Snapshot& snap) {
             emergencySeen[ac.key] = true;
             if (seedEmergencies) continue;
             pushToast("EMERGENCY", ac.callsign + " squawking 7700", 3);
-            alertTone(4);
-            if (voiceAlerts && notifyEmergency)
+            if (voiceAlerts) alertTone(4);
+            if (notifyEmergency)
                 speak("Emergency. " + spokenCallsign(ac) + " squawking seven seven hundred.", volumeEmergency);
         } else if (known != emergencySeen.end()) {
             emergencySeen.erase(known);
             if (seedEmergencies) continue;
             pushToast("EMERGENCY ENDED", ac.callsign + " is no longer squawking 7700", 1);
-            alertTone(0);
+            if (voiceAlerts) alertTone(0);
+            if (notifyEmergency)
+                speak("Emergency ended. " + spokenCallsign(ac) +
+                      " is no longer squawking seven seven hundred.", volumeEmergency);
         }
     }
 
@@ -2760,7 +2769,14 @@ void App::checkLiveNotifications(const Snapshot& snap) {
                 notifyDesktop("ATC24 RADAR - ATC POSITION", "You are now " + position + ".", false);
             }
         } else if (!lastPositionLabel.empty()) {
+            const std::string ended = lastPositionLabel;
             pushToast("POSITION", "ATC position released", 2);
+            // The website announces a lost seat with the 'lost' chime and the
+            // claim voice row; the native card was silent.
+            alertTone(9);
+            if (notifyClaim)
+                speak("ATC position ended. You no longer hold " +
+                      spokenPosition(ended, airport) + ".", volumeClaim);
         }
         lastPositionLabel = position;
     }
@@ -2836,7 +2852,10 @@ void App::checkLiveNotifications(const Snapshot& snap) {
     // Traffic advisory: the website warns when two airborne aircraft inside
     // 5 NM are closing with less than 1,000 ft of vertical separation. Same
     // geometry, same per-pair chime/volume and a 90 s per-pair cooldown.
-    if (notifyTraffic) {
+    // The Traffic advisory row silences the VOICE only: the card follows
+    // Pop-up Notifications and the tone follows Voice Alerts, as the
+    // Notifications note says. This block used to be gated on the voice row.
+    {
         const long long nowSeconds = (long long)time(nullptr);
         const size_t count = std::min<size_t>(snap.aircraft.size(), 60);
         int announced = 0;
@@ -2862,8 +2881,8 @@ void App::checkLiveNotifications(const Snapshot& snap) {
                                            " NM · " + std::to_string(std::abs(a.altitude - b.altitude)) + " ft apart";
                 if (scopeToasts) pushToast("TRAFFIC ADVISORY", detail, 0);
                 // The website's traffic nudge is two identical square beeps.
-                if (airspaceChime) alertTone(10);
-                if (voiceAlerts && notifyTraffic) {
+                if (airspaceChime || voiceAlerts) alertTone(10);
+                if (notifyTraffic) {
                     const std::string spoken = "Traffic advisory. " + spokenCallsign(a) + " and " +
                                                spokenCallsign(b) + ", " + std::to_string((int)std::lround(nm)) +
                                                " miles";
@@ -3006,7 +3025,7 @@ void App::checkLiveNotifications(const Snapshot& snap) {
             if (showCard)
                 pushToast("EMERGENCY entry - " + airport,
                           names + " in emergency entered " + airport + " airspace", 3);
-            if (airspaceChime) alertTone(4);
+            if (voiceAlerts) alertTone(4);
             if (notifyEmergency)
                 speak("Emergency. " + names + " in emergency entered " + spokenField(airport) + " airspace.",
                       volumeEmergency);

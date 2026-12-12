@@ -2534,7 +2534,7 @@ void App::drawSettingsOverlay() {
     note("This station, the whole network, or no alerts at all.");
     toggleRow(L"Voice Alerts (Emergency & Traffic)", voiceAlerts, "settings:voice");
     toggleRow(L"Robotic Voice (master switch)", voiceAtis, "settings:voiceatis");
-    note("Master switch for the robotic voice. Notifications below choose what it reads.");
+    note("Voice Alerts enables the emergency and traffic alert tones; the traffic nudge also follows the Airspace chime. The Robotic Voice master switch and the Notifications rows below control the spoken readback.");
     {
         static const char* labels[] = {"Auto (online ATC list)", "TWR (Tower)", "APP (Approach)",
                                        "CTR (Centre)", "GND (Ground)", "DEL (Delivery)"};
