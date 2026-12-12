@@ -172,6 +172,50 @@ if (!function_exists('atasoft_api_header')) {
     }
 }
 
+if (!function_exists('atasoft_console_header')) {
+    /**
+     * The dark radar-console header for the two entry pages (the front page and
+     * the sign-in page). It is deliberately separate from atasoft_public_header():
+     * the document pages keep the light paper shell, while these pages carry the
+     * same gold console as index.php. The markup is styled by style-console.css.
+     */
+    function atasoft_console_header(string $active = '', string $note = ''): void
+    {
+        $items = [
+            'atis' => ['/atis', 'ATIS'],
+            'pilot' => ['/pilot', 'PILOT'],
+            'guide' => ['/guide', 'GUIDE'],
+            'docs' => ['/docs', 'DOCS'],
+            'api' => ['/api', 'API'],
+            'about' => ['/about', 'ABOUT'],
+        ];
+        $note = trim($note);
+        $logoVersion = defined('ATASOFT_VERSION') ? ATASOFT_VERSION : '8.7.5.1';
+        ?>
+<a class="console-skip" href="#public-content">Skip to content</a>
+<header class="console-head">
+    <div class="console-head__inner">
+        <a class="console-brand" href="/" aria-label="ATC24 Radar by ATASOFT">
+            <img src="/logo.png?v=<?= rawurlencode($logoVersion) ?>" alt="ATC24 Radar by ATASOFT" width="2172" height="724" />
+            <span class="console-brand__by">ATASOFT</span>
+        </a>
+        <nav class="console-nav" aria-label="Public pages">
+            <?php foreach ($items as $key => [$href, $label]): ?>
+                <a href="<?= atasoft_public_e($href) ?>"<?= $key === $active ? ' class="is-active" aria-current="page"' : '' ?>><?= atasoft_public_e($label) ?></a>
+            <?php endforeach; ?>
+        </nav>
+        <div class="console-actions">
+            <span class="console-live"><i aria-hidden="true"></i>LIVE</span>
+            <?php if ($note !== ''): ?><span class="console-note"><?= atasoft_public_e($note) ?></span><?php endif; ?>
+            <?php if ($active !== 'login'): ?><a class="console-signin" href="/login">SIGN IN</a><?php endif; ?>
+            <a class="console-open" href="/">OPEN RADAR <span aria-hidden="true">&rarr;</span></a>
+        </div>
+    </div>
+</header>
+        <?php
+    }
+}
+
 if (!function_exists('atasoft_public_api_nav')) {
     /** @deprecated Use atasoft_api_header(); kept for old includes. */
     function atasoft_public_api_nav(string $active = ''): void

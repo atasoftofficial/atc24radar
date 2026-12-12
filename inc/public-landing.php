@@ -137,7 +137,7 @@ $landingSchema = [
     <meta name="description" content="<?= htmlspecialchars($landingDescription, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <meta name="author" content="ATASOFT" />
     <meta name="application-name" content="ATC24 Radar" />
-    <meta name="theme-color" content="#f3efe6" />
+    <meta name="theme-color" content="#070604" />
     <link rel="canonical" href="<?= htmlspecialchars($landingCanonical, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <link rel="alternate" hreflang="en" href="<?= htmlspecialchars($landingCanonical, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <link rel="alternate" hreflang="x-default" href="<?= htmlspecialchars($landingCanonical, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
@@ -164,11 +164,13 @@ $landingSchema = [
     <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=<?= rawurlencode(ATASOFT_VERSION) ?>" />
     <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=<?= rawurlencode(ATASOFT_VERSION) ?>" />
     <?php require __DIR__ . '/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style-public.css?v=<?= @filemtime(__DIR__ . '/../public/style-public.css') ?: time() ?>">
+    <!-- ATASOFT v8.7.5.1: the front page is a console surface, so it shares the
+         gold radar skin with the sign-in page instead of the paper sheet. -->
+    <link rel="stylesheet" href="public/style-console.css?v=<?= @filemtime(__DIR__ . '/../public/style-console.css') ?: time() ?>">
 </head>
 
-<body class="public-body public-home">
-<?php atasoft_public_header(''); ?>
+<body class="console-body console-home">
+<?php atasoft_console_header('home'); ?>
 
 <main class="public-main" id="public-content">
     <section class="public-hero">

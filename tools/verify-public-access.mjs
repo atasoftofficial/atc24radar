@@ -51,6 +51,18 @@ check('login does not use the old scope markup', !login.includes('auth-radar-pag
 check('login drops the old auth stylesheets',
     !login.includes('style-auth.css') && !login.includes('style-gold.css') && !login.includes('style-login.css'));
 
+check('login uses the dark radar console skin',
+    login.includes('public/style-console.css') && !login.includes('public/style-public.css')
+    && login.includes('console-body console-login') && login.includes("atasoft_console_header('login')"));
+const frontPage = read('inc/public-landing.php');
+check('the front page uses the same dark radar console skin',
+    frontPage.includes('public/style-console.css') && frontPage.includes('console-body console-home')
+    && frontPage.includes("atasoft_console_header('home')"));
+check('the console header is one owner and carries the radar logo',
+    read('inc/public-shell.php').includes('function atasoft_console_header')
+    && read('inc/public-shell.php').includes('src="/logo.png'));
+check('the console skin defines the gold radar palette',
+    read('public/style-console.css').includes('--c-gold: #d4af37') && read('public/style-console.css').includes('--c-bg: #070604'));
 check('about credits AWDEV', read('about.php').includes('AWDEV'));
 check('version is 8.7.5.1', read('inc/version.php').includes("'8.7.5.1'"));
 

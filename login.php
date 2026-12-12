@@ -289,7 +289,7 @@ $seoSchema = [
     <meta name="description" content="<?= htmlspecialchars($seoDescription, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <meta name="author" content="ATASOFT" />
     <meta name="application-name" content="ATC24 Radar" />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#070604" />
     <link rel="canonical" href="<?= htmlspecialchars($seoCanonical, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
 
     <meta property="og:type" content="website" />
@@ -314,11 +314,13 @@ $seoSchema = [
     <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.1.0" />
     <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style-public.css?v=<?= @filemtime(__DIR__ . '/public/style-public.css') ?: time() ?>">
+    <!-- ATASOFT v8.7.5.1: the sign-in page uses the radar console skin, not the
+         light paper sheet. Same gold palette and display face as index.php. -->
+    <link rel="stylesheet" href="public/style-console.css?v=<?= @filemtime(__DIR__ . '/public/style-console.css') ?: time() ?>">
 </head>
 
-<body class="public-body public-login">
-<?php require __DIR__ . '/inc/public-shell.php'; atasoft_public_header(); ?>
+<body class="console-body console-login">
+<?php require __DIR__ . '/inc/public-shell.php'; atasoft_console_header('login'); ?>
 
 <main class="public-login__main" id="public-content">
     <section class="public-login__copy" aria-labelledby="login-page-title">
