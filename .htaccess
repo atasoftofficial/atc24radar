@@ -161,6 +161,8 @@ AddType application/json .json
     # The edge already sends this; the origin repeats it so a direct request or
     # a removed proxy rule cannot downgrade a browser that has seen HTTPS.
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    # Do not advertise the PHP build on any response, including errors.
+    Header always unset X-Powered-By
     Header set Content-Security-Policy "script-src 'self' https://cdn.tailwindcss.com https://static.cloudflareinsights.com 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https://cloudflareinsights.com https://en.wikipedia.org https://ws.awdevsoftware.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;"
 </IfModule>
 
