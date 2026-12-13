@@ -353,6 +353,17 @@ const appSource = read('desktop/src/app.cpp');
 ok(/conflict\.urgent/.test(appSource), 'the Windows scope never speaks the urgent advice');
 ok(/trafficAdvice|pairPlan/.test(native) || /resolutionAdvice/.test(native),
     'the Windows engine does not carry the shared advice rule');
+ok(/o'clock of " \+ a\.name/.test(native),
+    'the Windows card no longer says whose clock the contact is on');
+ok(/TRAFFIC ALERT - CONVERGING/.test(native) && /TRAFFIC - CLOSE/.test(native)
+    && /TRAFFIC - PASSING/.test(native),
+    'the Windows card titles drifted from the web titles');
+ok(/No turn time\. /.test(native) && /No turn time\. /.test(emergency),
+    'the No turn time wording is not the same in both engines');
+ok(/o'clock of \$\{name1\}/.test(emergency),
+    'the web card no longer says whose clock the contact is on');
+ok(/verticalAdvice/.test(emergency) && /verticalAdvice/.test(native),
+    'Resolve/Suggest is not skipped when the advice already says Vertical');
 
 // ---------------------------------------------------------------------------
 if (failures.length) {

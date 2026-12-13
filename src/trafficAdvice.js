@@ -1,11 +1,11 @@
 // =====================================================================
-// ATASOFT ATC24 Radar - pair resolution advice (v2)
+// ATASOFT ATC24 Radar - pair resolution advice (v3)
 // ---------------------------------------------------------------------
 // The wording a traffic card gives for a pair the engine has already
 // confirmed, and the geometry that decides WHICH wording. Pure: no DOM, no
 // state, no timers.
 //
-// v2 answers the three questions the old distance-only rule could not:
+// The rule answers the three questions the old distance-only rule could not:
 //
 //   1. IS THERE STILL TIME TO TURN? A 30 degree turn at standard rate needs
 //      10 s, plus 6 s to see, decide and start, plus 4 s of margin. A pair

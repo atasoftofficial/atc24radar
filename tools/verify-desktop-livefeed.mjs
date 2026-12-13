@@ -88,6 +88,10 @@ ok(/atasoft_api_stored_plan/.test(snapshot) && /fpl-store\.json/.test(snapshot),
     'the API has no saved-plan fallback');
 ok(/fpls-client\.json/.test(snapshot),
     'the API has no browser-posted plan fallback');
+ok(/atasoft_api_fpl_files/.test(snapshot),
+    'the plan fallbacks are missing from the ETag file list');
+ok(/stored\['filedAt'\].*>.*plan\['filedAt'\]/s.test(snapshot),
+    'a newer saved plan cannot replace an older live plan');
 
 // 3. Aircraft, meta and SSE each run on their own worker.
 ok(/std::thread feedAircraftThread/.test(appHeader) &&

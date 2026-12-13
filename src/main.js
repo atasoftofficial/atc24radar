@@ -36,7 +36,7 @@ import { parseAtisRunways, atisApproachCue } from './approachAtis.js?v=1';
 // centre.js / emergency.js change and you need every client to pick the new
 // one up immediately; .htaccess also forces revalidation on /src/*.js so an
 // unchanged version string can't silently keep serving old code.
-import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, isAircraftInEmergency, setActiveStation, setTrafficArea, playEmergencySiren, setTrafficNudgeGate } from './emergency.js?v=23';
+import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, isAircraftInEmergency, setActiveStation, setTrafficArea, playEmergencySiren, setTrafficNudgeGate } from './emergency.js?v=24';
 // ATASOFT: the pure glide maths behind the smooth aircraft symbols (see
 // moveAircraftTo / stepAircraftMotion below). No DOM in there, so
 // tools/verify-aircraft-motion.mjs can test it in Node.
@@ -104,7 +104,7 @@ import { initFlightBoard, onFlightBoardChange, flightKeyFor, getFlightField, get
 import { initAtisPanel, parsePublishedAtis, getPublishedAtisFor } from './atisPanel.js?v=4';
 // ATASOFT: the robot voice for ATIS readback, queue/claim/online calls and the
 // quieter airspace in/out readback (see src/voice.js).
-import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, ordinal } from './voice.js?v=15';
+import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, ordinal } from './voice.js?v=16';
 // ATASOFT: the ATC Sentence Helper. The templates and the variable filling are
 // in src/atcPhrases.js (pure, and tested by tools/verify-sentence-helper.mjs);
 // src/sentenceHelper.js only draws them into the existing aircraft panel. It

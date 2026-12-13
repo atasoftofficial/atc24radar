@@ -15,8 +15,9 @@
 //      pair that is already opening inside 0.35 NM - a passing PROXIMITY card.
 //      The Alert latches: it enters on the tight test and only releases once
 //      the pair is clearly wider, so baro jitter cannot blink it.
-//   5. The advice from src/trafficAdvice.js, latched per tier, so the sentence
-//      does not flip between "turn left" and "maintain" every poll.
+//   5. The advice from src/trafficAdvice.js. Its TYPE (heading or height) is
+//      kept while the pair lasts, so the answer does not flip between "turn
+//      left" and "climb" every poll; the numbers are recomputed every poll.
 //   6. One manoeuvre per aircraft (the arbiter): an aircraft committed to a
 //      climb by its worst pair is not told to descend by a quieter one.
 //
@@ -24,7 +25,7 @@
 // because those live with the airport data, not with the geometry.
 // =====================================================================
 
-import { pairPlan, pairMeasure } from './trafficAdvice.js?v=4';
+import { pairPlan, pairMeasure } from './trafficAdvice.js?v=5';
 
 export const TRAFFIC_TA_ALT_FT = 1200;
 export const TRAFFIC_RA_ALT_FT = 300;

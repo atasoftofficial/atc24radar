@@ -21,7 +21,7 @@
 // =====================================================================
 
 import { buildAtisBroadcast, SAMPLE_ATIS_ENTRY, SAMPLE_ATIS_TEXT, spokenIcao, spokenDigits, naturaliseAirportNames } from './arrivalBriefing.js?v=8';
-import { expandAirlineCallsigns } from './airlineSpeech.js?v=4';
+import { expandAirlineCallsigns } from './airlineSpeech.js?v=5';
 
 const STORAGE_KEY = 'atasoft_voice_auto_read';
 const VOLUME_KEY = 'atasoft_voice_volume';
@@ -248,10 +248,14 @@ function bindVoiceList() {
 const SPOKEN_AS_WORD = new Set(['ATIS', 'WIND', 'INFO']);
 
 export function expandForSpeech(text) {
+    // "CPA" in a traffic card is the closest point of approach, not the
+    // Cathay airline code. Say the words before the airline expander sees a
+    // bare three-letter designator.
+    const source = String(text == null ? '' : text).replace(/\bCPA\b/g, 'closest approach');
     // Long names already spelled out in a card ("contact Saint Barthélemy
     // Control") are reduced to the same short name a code would say, so a
     // handoff line and its airport code never disagree.
-    return naturaliseAirportNames(expandAirlineCallsigns(String(text == null ? '' : text)))
+    return naturaliseAirportNames(expandAirlineCallsigns(source))
         // The advice arrow is a printed separator, not a word: "-> 1.2 NM"
         // reads "to 1.2 NM", never "greater than".
         .replace(/->/g, 'to')
@@ -275,6 +279,14 @@ export function expandForSpeech(text) {
         // VHF frequencies are read digit by digit around an explicit decimal:
         // 118.100 -> one one eight decimal one zero zero. Pad 119.3 to 119.300.
         .replace(/\b(1[0-3]\d)\.(\d{1,3})\b/g, (_, integer, fraction) => `${spokenDigits(integer)} decimal ${spokenDigits(fraction.padEnd(3, '0'))}`)
+        // Traffic-card units are words on the radio, not abbreviations:
+        // HDG 204 -> heading two zero four, 1.3 NM -> 1.3 nautical miles,
+        // 1000 ft -> 1000 feet, 274 kt -> 274 knots, 32 s -> 32 seconds.
+        .replace(/\bHDG\s*(\d{1,3})\b/g, (_, heading) => `heading ${spokenDigits(String(heading).padStart(3, '0'))}`)
+        .replace(/\bNM\b/g, 'nautical miles')
+        .replace(/\bFT\b/gi, 'feet')
+        .replace(/\bkt\b/gi, 'knots')
+        .replace(/\b(\d+)\s*s\b/g, '$1 seconds')
         .replace(/\bTWR\b/g, 'Tower')
         .replace(/\bGND\b/g, 'Ground')
         .replace(/\bCTR\b/g, 'Center')

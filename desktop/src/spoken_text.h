@@ -213,9 +213,15 @@ inline std::string expandAirlineCallsigns(const std::string& text) {
     });
     // A short carrier/registration code before a flight number: SB-78 is
     // "Sierra Bravo seven eight". Two letters only: DAL-123 is an airline
-    // designator and stays with the rule below.
+    // designator and stays with the rule below. Aircraft type prefixes
+    // (IL-76, TU-154, AN-24) are not callsigns and stay untouched.
+    static const std::unordered_set<std::string> aircraftTypePrefixes = {
+        "IL", "TU", "AN", "YK", "SU", "MD", "DH", "AT", "CR", "ER",
+        "RJ", "LJ", "PA", "CJ", "BE", "BN", "DO", "DV", "SF", "EM",
+    };
     static const std::regex shortCarrier("\\b([A-Za-z]{2})-(\\d{1,4})([A-Za-z]{0,2})\\b");
     out = replaceMatches(out, shortCarrier, [](const std::smatch& match) {
+        if (aircraftTypePrefixes.count(upperAscii(match[1].str()))) return match[0].str();
         const std::string suffix = match[3].str();
         const std::string tail = suffix.empty() ? std::string() : " " + natoWord(suffix);
         return natoWord(match[1].str()) + " " + digits(match[2].str()) + tail;
@@ -336,7 +342,9 @@ inline std::string positionWord(const std::string& role) {
 // ---------------------------------------------------------------------
 inline std::string expandForSpeech(const std::string& text) {
     if (text.empty()) return text;
-    std::string out = expandAirlineCallsigns(text);
+    // "CPA" in a traffic card is the closest point of approach, not Cathay.
+    static const std::regex cpaWord("\\bCPA\\b");
+    std::string out = expandAirlineCallsigns(std::regex_replace(text, cpaWord, "closest approach"));
 
     // The advice arrow is a printed separator, not a word: "-> 1.2 NM" reads
     // "to 1.2 NM", never "greater than". Must match src/voice.js.
@@ -393,6 +401,19 @@ inline std::string expandForSpeech(const std::string& text) {
     static const std::regex flightLevel("\\bFL(\\d{2,3})\\b");
     out = replaceMatches(out, flightLevel, [](const std::smatch& match) {
         return "Flight level " + digits(match[1].str());
+    });
+
+    // Traffic-card units are words on the radio, not abbreviations:
+    // HDG 204 -> heading two zero four, 1.3 NM -> 1.3 nautical miles.
+    static const std::regex heading("\\bHDG\\s*(\\d{1,3})\\b");
+    out = replaceMatches(out, heading, [](const std::smatch& match) {
+        return "heading " + digits(match[1].str());
+    });
+    out = std::regex_replace(out, std::regex("\\bNM\\b"), "nautical miles");
+    out = std::regex_replace(out, std::regex("\\bFT\\b", std::regex::icase), "feet");
+    out = std::regex_replace(out, std::regex("\\bkt\\b", std::regex::icase), "knots");
+    out = replaceMatches(out, std::regex("\\b(\\d+)\\s*s\\b"), [](const std::smatch& match) {
+        return match[1].str() + " seconds";
     });
 
     static const std::regex spaces("\\s+");

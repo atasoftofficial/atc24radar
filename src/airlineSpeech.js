@@ -19,6 +19,14 @@
 // An ICAO designator that is not in that registry is deliberately NOT guessed:
 // the three letters are read in the NATO alphabet.
 //
+// Aircraft type prefixes that must not be read as a short carrier code:
+// IL-76, TU-154 and AN-24 are airframes, not callsigns. The list is a
+// heuristic, but it covers every two-letter type prefix in the local fleet.
+const AIRCRAFT_TYPE_PREFIXES = new Set([
+    'IL', 'TU', 'AN', 'YK', 'SU', 'MD', 'DH', 'AT', 'CR', 'ER',
+    'RJ', 'LJ', 'PA', 'CJ', 'BE', 'BN', 'DO', 'DV', 'SF', 'EM',
+]);
+
 // Only callsign-shaped tokens are touched. A runway ("RWY25"), a QNH
 // ("QNH1013"), a heading ("HDG090"), a cloud layer ("BKN010"), an airport
 // ("IRFD_TWR"), a flight level ("FL350") and an aircraft type ("B738") are
@@ -204,7 +212,8 @@ export function expandAirlineCallsigns(text) {
         // two-letter prefix is deliberately the only length here: DAL-123 is
         // still an airline designator and is handled by the rule below.
         .replace(/\b([A-Za-z]{2})-(\d{1,4})([A-Za-z]{0,2})\b/g,
-            (_, letters, digits, suffix) => {
+            (whole, letters, digits, suffix) => {
+                if (AIRCRAFT_TYPE_PREFIXES.has(letters.toUpperCase())) return whole;
                 const tail = suffix ? ` ${spokenNato(suffix)}` : '';
                 return `${spokenNato(letters)} ${spokenDigits(digits)}${tail}`;
             })

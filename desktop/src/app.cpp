@@ -2652,7 +2652,9 @@ void App::checkApproachAlerts(const Snapshot& snap) {
             // off, so a visible GO AROUND card was silent. Either row can read
             // it; the louder of the two volumes is used.
             if (notifyTraffic || notifySurface)
-                speak(spokenCallsign(ac) + ", going around.", std::max(volumeTraffic, volumeSurface));
+                // The web maps go-around to the traffic row, which is read
+                // 0.5x faster; the native voice must match that rate.
+                speak(spokenCallsign(ac) + ", going around.", std::max(volumeTraffic, volumeSurface), false, 2);
         };
         auto previous = approachWatches.find(ac.key);
         if (!best.threshold) {

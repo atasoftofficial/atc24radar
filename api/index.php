@@ -322,12 +322,10 @@ if ($atasoftApiRoute === 'atis') {
 
 if ($atasoftApiRoute === 'fpls') {
     atasoft_api_serve(static function (): array {
-        $snapshot = atasoft_api_raw_snapshot('fpls');
-        if ($snapshot['data'] === null) {
-            throw new AtasoftApiUpstreamException('flight plans unavailable');
-        }
-        return array_values(array_filter($snapshot['data'], 'is_array'));
-    }, '/api/fpls', false, static fn (): array => atasoft_api_dataset_version('fpls', atasoft_api_dataset_files('fpls')));
+        // Same list the aircraft payload matches against, including the
+        // browser-posted and saved-plan fallbacks.
+        return atasoft_api_flight_plans();
+    }, '/api/fpls', false, static fn (): array => atasoft_api_dataset_version('fpls', atasoft_api_fpl_files()));
 }
 
 if (preg_match('#^(dep|arr)/([A-Za-z0-9]+)$#', $atasoftApiRoute, $atasoftApiMatch) === 1) {
@@ -341,13 +339,9 @@ if (preg_match('#^(dep|arr)/([A-Za-z0-9]+)$#', $atasoftApiRoute, $atasoftApiMatc
                 400
             );
         }
-        $snapshot = atasoft_api_raw_snapshot('fpls');
-        if ($snapshot['data'] === null) {
-            throw new AtasoftApiUpstreamException('flight plans unavailable');
-        }
         $field = $atasoftApiKind === 'dep' ? 'departing' : 'arriving';
         $plans = [];
-        foreach ($snapshot['data'] as $plan) {
+        foreach (atasoft_api_flight_plans() as $plan) {
             if (!is_array($plan)) {
                 continue;
             }
@@ -359,7 +353,7 @@ if (preg_match('#^(dep|arr)/([A-Za-z0-9]+)$#', $atasoftApiRoute, $atasoftApiMatc
     }, $atasoftApiKind === 'dep' ? '/api/dep' : '/api/arr', false,
         static fn (): array => atasoft_api_dataset_version(
             $atasoftApiKind . ':' . $atasoftApiIcao,
-            atasoft_api_dataset_files('fpls')
+            atasoft_api_fpl_files()
         ));
 }
 

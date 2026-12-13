@@ -93,6 +93,9 @@ eq(expandAirlineCallsigns('SB-78'), 'Sierra Bravo seven eight',
 eq(expandAirlineCallsigns('SB-78 at 1 o\'clock'),
     'Sierra Bravo seven eight at 1 o\'clock',
     'a short carrier callsign is expanded inside a sentence');
+eq(expandAirlineCallsigns('IL-76 TU-154 AN-24'),
+    'IL-76 TU-154 AN-24',
+    'aircraft type prefixes are not read as short carrier callsigns');
 
 for (const [carrier, rawCode] of Object.entries(CallsignMap)) {
     const code = String(rawCode || '').toUpperCase();
@@ -109,6 +112,17 @@ eq(/static const std::regex registration\("\\\\b\[Nn\]/.test(spokenText), true,
     'the Windows voice applies the US-registration rule');
 eq(/static const std::regex shortCarrier\("\\\\b\(\[A-Za-z\]\{2\}\)-/.test(spokenText), true,
     'the Windows voice applies the short carrier-callsign rule');
+eq(/aircraftTypePrefixes/.test(spokenText), true,
+    'the Windows voice excludes aircraft type prefixes');
+
+// Traffic-card units must be words, not abbreviations, in the browser voice.
+const voice = fs.readFileSync(new URL('../src/voice.js', import.meta.url), 'utf8');
+eq(/\\bHDG\\s\*\(\\d\{1,3\}\)/.test(voice), true,
+    'the web voice expands HDG to heading');
+eq(/nautical miles/.test(voice), true,
+    'the web voice expands NM to nautical miles');
+eq(/closest approach/.test(voice), true,
+    'the web voice says CPA as closest approach, not Cathay');
 
 // admin.php has its own copy of the carrier list (it writes the logo map).
 const admin = fs.readFileSync(new URL('../admin.php', import.meta.url), 'utf8');

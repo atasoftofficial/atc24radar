@@ -1198,10 +1198,14 @@ std::vector<TrafficConflict> TrafficEngine::update(
         // Short card: the other aircraft's clock and range, the trend, then the
         // instruction. The reverse clock and the historical minimum separation
         // made the card longer without changing the next action.
-        const std::string contact = b.name + " " + std::to_string(clockA) + " o'clock";
+        // The reference aircraft stays on the card: "1 o'clock" alone does not
+        // say whose clock. "of <own callsign>" is the shortest way to say it.
+        const std::string contact = b.name + " " + std::to_string(clockA) + " o'clock of " + a.name;
+        const bool verticalAdvice = plan.text.rfind("VERTICAL:", 0) == 0
+            || plan.text.rfind("Vertical:", 0) == 0;
         const std::string lead = tier == "RA"
-            ? (plan.urgent ? "No turn time. Resolve: " : "Resolve: ")
-            : tier == "PROXIMITY" ? "" : "Suggest: ";
+            ? (plan.urgent ? "No turn time. " : (verticalAdvice ? "" : "Resolve: "))
+            : tier == "PROXIMITY" ? "" : (verticalAdvice ? "" : "Suggest: ");
 
         TrafficConflict conflict;
         conflict.key = cand.key;

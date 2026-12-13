@@ -146,9 +146,9 @@ function atasoft_api_aircraft(): array
 }
 
 /** @return list<array<string, mixed>> */
-function atasoft_api_flight_plans(): array
+function atasoft_api_flight_plans(bool $refresh = true): array
 {
-    $snapshot = atasoft_api_raw_snapshot('fpls');
+    $snapshot = atasoft_api_raw_snapshot('fpls', $refresh);
     $data = $snapshot['data'];
     $plans = [];
     if (is_array($data)) {
@@ -275,22 +275,10 @@ function atasoft_api_aircraft_with_plans(): array
     // key and the filed player name differed. Use the one matcher both sides
     // can agree on.
     $plans = atasoft_api_flight_plans();
-    $index = function_exists('atasoft_fpl_build_index')
-        ? atasoft_fpl_build_index($plans)
-        : ['byKey' => [], 'byCore' => [], 'byPlayer' => [], 'byNumber' => [], 'plans' => 0];
-    $byPlayer = [];
-    if (!function_exists('atasoft_fpl_match')) {
-        foreach ($plans as $plan) {
-            $player = strtolower(trim((string) ($plan['robloxName'] ?? '')));
-            if ($player === '') {
-                continue;
-            }
-            $filedAt = (int) ($plan['filedAt'] ?? 0);
-            if (!isset($byPlayer[$player]) || $filedAt > (int) ($byPlayer[$player]['filedAt'] ?? 0)) {
-                $byPlayer[$player] = $plan;
-            }
-        }
-    }
+    // The API bootstrap always loads inc/fpl-match.php. A local fallback here
+    // used to re-match by player only and was unreachable; it is gone so there
+    // is exactly one matching rule.
+    $index = atasoft_fpl_build_index($plans);
 
     // The same server-side trail store data.php fills. It lets the desktop app
     // draw a full track the moment it opens instead of starting from the first
@@ -316,14 +304,15 @@ function atasoft_api_aircraft_with_plans(): array
     }
 
     foreach ($aircraft as $callsign => $row) {
-        if (function_exists('atasoft_fpl_match')) {
-            $plan = atasoft_fpl_match((string) $callsign, $row, $index);
-        } else {
-            $player = strtolower(trim((string) ($row['playerName'] ?? '')));
-            $plan = $player !== '' && isset($byPlayer[$player]) ? $byPlayer[$player] : null;
-        }
-        if ($plan === null) {
-            $plan = atasoft_api_stored_plan($store, (string) $callsign, $row);
+        $plan = atasoft_fpl_match((string) $callsign, $row, $index);
+        // data.php keeps the saved plan when it is NEWER than the live one: a
+        // re-file that drops out of /fpls must not leave the old route on the
+        // Windows scope. Match that rule, not only the missing-plan case.
+        $stored = atasoft_api_stored_plan($store, (string) $callsign, $row);
+        if ($stored !== null
+            && ($plan === null
+                || (int) ($stored['filedAt'] ?? 0) > (int) ($plan['filedAt'] ?? 0))) {
+            $plan = $stored;
         }
         // A missing plan is null, never an invented object. The upstream fields
         // above are untouched; flightPlan and trail are the only added keys.
@@ -524,9 +513,22 @@ function atasoft_api_dataset_files(string ...$datasets): array
 }
 
 /** @return list<string> */
+function atasoft_api_fpl_files(): array
+{
+    $cache = atasoft_api_config()['project_root'] . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR;
+    $files = atasoft_api_dataset_files('fpls');
+    // The fallbacks are part of the plan answer, so a change to either one must
+    // change the ETag. Otherwise a client that sends If-None-Match keeps the
+    // no-plan payload after the browser list or the saved store updates.
+    $files[] = $cache . 'fpls-client.json';
+    $files[] = $cache . 'fpl-store.json';
+    return $files;
+}
+
+/** @return list<string> */
 function atasoft_api_aircraft_files(): array
 {
-    $files = atasoft_api_dataset_files('aircraft', 'fpls');
+    $files = array_merge(atasoft_api_dataset_files('aircraft'), atasoft_api_fpl_files());
     $files[] = atasoft_api_config()['project_root'] . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'trails.json';
     return $files;
 }
@@ -575,6 +577,9 @@ function atasoft_api_health(bool $refresh = true): array
     $controllers = atasoft_api_raw_snapshot('controllers', $refresh);
     $atis = atasoft_api_raw_snapshot('atis', $refresh);
     $fpls = atasoft_api_raw_snapshot('fpls', $refresh);
+    // Health reports the plan count the API actually serves, including the
+    // fallbacks, but must not trigger an upstream fetch of its own.
+    $flightPlans = atasoft_api_flight_plans($refresh);
     $pressure = function_exists('atasoft_api_pressure_summary') ? atasoft_api_pressure_summary() : [];
 
     // Landing and health checks are the most reliable request types during an
@@ -589,7 +594,7 @@ function atasoft_api_health(bool $refresh = true): array
     $aircraftFresh = $aircraftPresent && !$aircraft['stale'];
     $controllersPresent = is_array($controllers['data']);
     $atisPresent = is_array($atis['data']);
-    $fplsPresent = is_array($fpls['data']);
+    $fplsPresent = is_array($fpls['data']) || $flightPlans !== [];
     $state = 'online';
     if (!$aircraftPresent) {
         $state = 'down';
@@ -630,7 +635,7 @@ function atasoft_api_health(bool $refresh = true): array
         'aircraft' => is_array($aircraft['data']) ? count($aircraft['data']) : 0,
         'controllers' => is_array($controllers['data']) ? count($controllers['data']) : 0,
         'atis' => is_array($atis['data']) ? count($atis['data']) : 0,
-        'flightPlans' => is_array($fpls['data']) ? count($fpls['data']) : 0,
+        'flightPlans' => count($flightPlans),
         'state' => $state,
         'status' => $state,
         'database' => $database,

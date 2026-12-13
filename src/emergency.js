@@ -41,10 +41,10 @@ import { playScopeChime } from './scopeAlerts.js?v=9';
 // The pairwise traffic check and its wording. Both are pure modules so Node
 // can drive every case (tools/verify-traffic-advice.mjs); desktop/src/traffic.cpp
 // carries the same rule for the Windows scope.
-import { createTrafficEngine } from './trafficEngine.js?v=3';
+import { createTrafficEngine } from './trafficEngine.js?v=4';
 // The no-time-left vertical instruction is read out loud: at that range the
 // instruction only works if both crews hear it.
-import { announceTraffic } from './voice.js?v=15';
+import { announceTraffic } from './voice.js?v=16';
 
 let audioQueue = [];
 let isAudioPlaying = false;
@@ -703,10 +703,13 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
         // instruction. The reverse clock position and the historical minimum
         // separation were dropped: both made the card longer without changing
         // what the controller does next.
-        const contact = `${name2} ${conflict.clockA} o'clock`;
+        // The reference aircraft stays on the card: "1 o'clock" alone does not
+        // say whose clock. "of <own callsign>" is the shortest way to say it.
+        const contact = `${name2} ${conflict.clockA} o'clock of ${name1}`;
+        const verticalAdvice = /^VERTICAL:/i.test(conflict.advice);
         const lead = tier === 'RA'
-            ? (conflict.urgent ? 'No turn time. Resolve: ' : 'Resolve: ')
-            : tier === 'PROXIMITY' ? '' : 'Suggest: ';
+            ? (conflict.urgent ? 'No turn time. ' : (verticalAdvice ? '' : 'Resolve: '))
+            : tier === 'PROXIMITY' ? '' : (verticalAdvice ? '' : 'Suggest: ');
         const description = tier === 'PROXIMITY'
             ? `${contact}. ${conflict.advice}`
             : `${contact}, ${distNM.toFixed(1)} NM, ${altDiff} ft. ${trend}. ${lead}${conflict.advice}`;
