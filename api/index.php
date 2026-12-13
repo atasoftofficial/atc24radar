@@ -55,6 +55,73 @@ function atasoft_api_method(): string
 }
 
 /**
+ * True for a request made by the radar page itself. The website session is a
+ * first-class credential for the read-only tools, so the Windows app (no
+ * Origin/Referer and no Sec-Fetch-Site) still goes through the public API
+ * authorisation and its rate limits. A cross-site request is never treated as
+ * the site even when its Host header names us.
+ */
+function atasoft_api_is_site_request(): bool
+{
+    $host = function_exists('atasoft_api_origin_host') ? atasoft_api_origin_host() : '';
+    $origin = function_exists('atasoft_api_origin_header') ? atasoft_api_origin_header() : '';
+    $fetchSite = strtolower(trim((string) ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '')));
+    if ($host === '' && $fetchSite === 'same-origin') {
+        $host = strtolower(trim((string) preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? '')), '[]'));
+    }
+    if ($host === '') {
+        return false;
+    }
+    if ($origin === '' && $fetchSite !== 'same-origin') {
+        return false;
+    }
+    return function_exists('atasoft_api_is_site_origin')
+        && atasoft_api_is_site_origin($host, $origin);
+}
+
+/**
+ * Read-only tools for the signed-in radar page. The normal public API app
+ * allow-list is for third-party domains; the site's own fetch has a real user
+ * session instead. No API app statistics are recorded for this path.
+ *
+ * @param callable():array $build
+ */
+function atasoft_api_serve_site(callable $build, string $endpoint): void
+{
+    $method = atasoft_api_method();
+    if (!in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
+        if (!headers_sent()) {
+            header('Allow: GET, HEAD, OPTIONS');
+        }
+        atasoft_api_error('INVALID_REQUEST', 'Only GET requests are supported.', 405);
+    }
+    if ($method === 'OPTIONS') {
+        if (!headers_sent()) {
+            http_response_code(204);
+            header('Content-Length: 0');
+        }
+        exit;
+    }
+    if (!atasoft_api_admission()) {
+        atasoft_api_error('SERVER_OVERLOADED', 'The API is temporarily shedding load. Please retry shortly.', 429, [
+            'retry_after' => 5,
+        ]);
+    }
+    $auth = atasoft_auth_require_api();
+    $userId = (int) ($auth['user']['id'] ?? 0);
+    if ($userId <= 0 || !atasoft_auth_rate_limit('radar_tools_site:' . $userId, 120, 60)) {
+        atasoft_api_error('RATE_LIMITED', 'The radar tools are limited to 120 requests per minute.', 429, [
+            'retry_after' => 60,
+        ]);
+    }
+    $data = $build();
+    if ($method === 'HEAD') {
+        atasoft_api_json_head(200);
+    }
+    atasoft_api_json($data);
+}
+
+/**
  * Shared shell for a data endpoint: admission, authorisation, accounting.
  *
  * @param callable():array $build
@@ -355,6 +422,125 @@ if (preg_match('#^(dep|arr)/([A-Za-z0-9]+)$#', $atasoftApiRoute, $atasoftApiMatc
             $atasoftApiKind . ':' . $atasoftApiIcao,
             atasoft_api_fpl_files()
         ));
+}
+
+if ($atasoftApiRoute === 'radar-tools') {
+    $atasoftApiIcao = atasoft_radar_tools_icao($_GET['icao'] ?? '');
+    if ($atasoftApiIcao === '') {
+        atasoft_api_error('INVALID_AIRPORT', 'The airport must be a four character ICAO code, for example IRFD.', 400);
+    }
+    $atasoftApiBuild = static function () use ($atasoftApiIcao): array {
+        return atasoft_radar_tools_payload($atasoftApiIcao);
+    };
+    if (atasoft_api_is_site_request()) {
+        atasoft_api_serve_site($atasoftApiBuild, '/api/radar-tools');
+    }
+    atasoft_api_serve($atasoftApiBuild, '/api/radar-tools', false, static fn (): array => atasoft_api_dataset_version(
+        'radar-tools:' . $atasoftApiIcao,
+        atasoft_radar_tools_version_files($atasoftApiIcao)
+    ));
+}
+
+if ($atasoftApiRoute === 'radar-replay') {
+    $atasoftApiBuild = static function (): array {
+        $now = time();
+        $to = isset($_GET['to']) && is_numeric($_GET['to']) ? (int) $_GET['to'] : $now;
+        $from = isset($_GET['from']) && is_numeric($_GET['from']) ? (int) $_GET['from'] : $to - 7200;
+        $step = isset($_GET['step']) && is_numeric($_GET['step']) ? (int) $_GET['step'] : 10;
+        if ($step < 5 || $step > 60) {
+            throw new AtasoftApiClientException('INVALID_RANGE', 'The replay step must be between 5 and 60 seconds.', 400);
+        }
+        $to = min($now, $to);
+        $from = max($to - 7200, $from);
+        if ($from >= $to) {
+            throw new AtasoftApiClientException('INVALID_RANGE', 'The replay window must be inside the last two hours.', 400);
+        }
+        if (intdiv($to - $from, $step) + 1 > 720) {
+            $from = $to - ($step * 719);
+        }
+        return atasoft_radar_tools_replay($from, $to, $step);
+    };
+    if (atasoft_api_is_site_request()) {
+        atasoft_api_serve_site($atasoftApiBuild, '/api/radar-replay');
+    }
+    atasoft_api_serve($atasoftApiBuild, '/api/radar-replay');
+}
+
+if ($atasoftApiRoute === 'goarounds') {
+    if (atasoft_api_method() === 'OPTIONS') {
+        if (atasoft_api_is_site_request()) {
+            if (!headers_sent()) {
+                http_response_code(204);
+                header('Content-Length: 0');
+            }
+            exit;
+        }
+        atasoft_api_authorize('/api/goarounds');
+        exit;
+    }
+    if (atasoft_api_method() !== 'POST') {
+        if (!headers_sent()) {
+            header('Allow: POST, OPTIONS');
+        }
+        atasoft_api_error('INVALID_REQUEST', 'This endpoint accepts POST only.', 405);
+    }
+    if (!atasoft_api_admission()) {
+        atasoft_api_error('SERVER_OVERLOADED', 'The API is temporarily shedding load. Please retry shortly.', 429, [
+            'retry_after' => 5,
+        ]);
+    }
+    $atasoftApiAuth = atasoft_auth_require_api();
+    $atasoftApiOrigin = function_exists('atasoft_api_origin_header') ? atasoft_api_origin_header() : '';
+    if ($atasoftApiOrigin !== '') {
+        atasoft_api_cors_headers($atasoftApiOrigin);
+    }
+    // A bearer token is the desktop credential and is not sent automatically
+    // by a browser. A cookie session must still prove the same origin and CSRF.
+    $atasoftApiBearer = preg_match(
+        '/^Bearer\s+[a-f0-9]{64}$/i',
+        trim((string) ($_SERVER['HTTP_AUTHORIZATION'] ?? ''))
+    ) === 1;
+    if (!$atasoftApiBearer) {
+        atasoft_auth_require_csrf($atasoftApiAuth);
+    }
+    $atasoftApiBody = atasoft_auth_json_body();
+    $atasoftApiAirport = atasoft_radar_tools_icao($atasoftApiBody['airport'] ?? '');
+    $atasoftApiRunway = strtoupper(trim((string) ($atasoftApiBody['runway'] ?? '')));
+    $atasoftApiCallsign = strtoupper(trim((string) ($atasoftApiBody['callsign'] ?? '')));
+    $atasoftApiType = strtoupper(trim((string) ($atasoftApiBody['type'] ?? '')));
+    $atasoftApiTs = isset($atasoftApiBody['ts']) && is_numeric($atasoftApiBody['ts'])
+        ? (int) $atasoftApiBody['ts'] : time();
+    if ($atasoftApiAirport === '') {
+        atasoft_api_error('INVALID_AIRPORT', 'A four character ICAO airport code is required.', 400);
+    }
+    if (preg_match('/^\d{1,2}[LCR]?$/', $atasoftApiRunway) !== 1) {
+        atasoft_api_error('INVALID_RUNWAY', 'A valid runway designator is required.', 400);
+    }
+    if (preg_match('/^[A-Z0-9][A-Z0-9 _-]{0,15}$/', $atasoftApiCallsign) !== 1) {
+        atasoft_api_error('INVALID_CALLSIGN', 'A callsign of 1 to 16 characters is required.', 400);
+    }
+    if ($atasoftApiType !== '' && preg_match('/^[A-Za-z0-9-]{1,8}$/', $atasoftApiType) !== 1) {
+        atasoft_api_error('INVALID_TYPE', 'The aircraft type must be at most 8 letters or digits.', 400);
+    }
+    if (abs($atasoftApiTs - time()) > 600) {
+        atasoft_api_error('INVALID_TIME', 'The event time must be within the last ten minutes.', 400);
+    }
+    if (!atasoft_auth_rate_limit('goaround:' . (int) ($atasoftApiAuth['user']['id'] ?? 0), 30, 60)) {
+        atasoft_api_error('RATE_LIMITED', 'Too many go-around events. Wait a minute.', 429, ['retry_after' => 60]);
+    }
+    $atasoftApiRecorded = atasoft_radar_tools_goaround_add([
+        'ts' => $atasoftApiTs,
+        'airport' => $atasoftApiAirport,
+        'runway' => $atasoftApiRunway,
+        'callsign' => $atasoftApiCallsign,
+        'type' => substr($atasoftApiType, 0, 8),
+    ]);
+    if (!$atasoftApiRecorded) {
+        atasoft_api_log('api', 'goaround_store_failed', ['airport' => $atasoftApiAirport]);
+        atasoft_api_error('STORAGE_UNAVAILABLE', 'The go-around store is temporarily unavailable.', 503);
+    }
+    // A write is never cacheable; the auth JSON helper sets no-store.
+    atasoft_auth_json(['ok' => true]);
 }
 
 if ($atasoftApiRoute === 'sse/acft-data') {

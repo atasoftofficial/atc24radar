@@ -197,6 +197,79 @@ struct StatusSnapshot {
     std::vector<Incident> open;
 };
 
+// One row of /api/radar-tools: the next aircraft to land, already ordered by
+// the API's ETA. The desktop does no second sort, so it cannot disagree with
+// the website about who is first.
+struct LandingCandidate {
+    int order = 0;
+    std::string callsign;
+    std::string type;
+    std::string runway;
+    double distanceNm = 0.0;
+    int etaSec = -1;
+    int altitudeFt = 0;
+    int speedKt = 0;
+    bool onGround = false;
+};
+
+struct UnplannedAircraft {
+    std::string callsign;
+    std::string type;
+    double distanceNm = 0.0;
+    int altitudeFt = 0;
+    int speedKt = 0;
+    int heading = 0;
+    bool onGround = false;
+};
+
+struct RadarWeather {
+    bool available = false;
+    std::string source;
+    std::string station;
+    std::string metar;
+    std::string taf;
+    int windDirection = 0;
+    int windSpeedKt = 0;
+    int windGustKt = 0;
+    std::string runway;
+    std::string reason;
+};
+
+struct GoAroundStatRow {
+    std::string label;
+    int count = 0;
+};
+
+struct GoAroundStats {
+    std::string date;
+    int total = 0;
+    std::vector<GoAroundStatRow> byRunway;
+    std::vector<GoAroundStatRow> byType;
+    std::vector<GoAroundStatRow> top;
+};
+
+struct RadarReplayWindow {
+    bool available = false;
+    long long from = 0;
+    long long to = 0;
+    int frames = 0;
+};
+
+// GET /api/radar-tools?icao=... The web Radar Tools panel reads the same
+// document, so the sequence, unplanned list, weather runway and statistics
+// have one owner (the PHP API) and cannot drift between the clients.
+struct RadarTools {
+    std::string airport;
+    long long generatedAt = 0;
+    std::string first;
+    std::string landingRunway;
+    std::vector<LandingCandidate> landing;
+    std::vector<UnplannedAircraft> unplanned;
+    RadarWeather weather;
+    GoAroundStats goArounds;
+    RadarReplayWindow replay;
+};
+
 struct ReplayFlight {
     std::string callsign;
     std::string player;
@@ -333,6 +406,11 @@ public:
                                            const FlightOpsRecord& fields);
     Res<std::vector<ReplayFlight>> fetchReplayRecent();
     Res<ReplayTrack> fetchReplay(const std::string& callsign);
+    // Radar Tools (v8.8.0). GET is public like the live feed; the go-around
+    // write uses the session CSRF exactly like chat and 7700.
+    Res<RadarTools> fetchRadarTools(const std::string& icao);
+    Res<bool> recordGoAround(const std::string& airport, const std::string& runway,
+                             const std::string& callsign, const std::string& type);
     Res<UpdateInfo> fetchUpdate();
     void fetchPosition();
 

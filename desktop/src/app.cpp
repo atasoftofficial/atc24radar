@@ -696,6 +696,7 @@ void App::create(HWND window) {
         try { tutorialProgress = std::max(0, std::stoi(savedTutorial)); } catch (...) { tutorialProgress = 0; }
     }
     loadUiPrefs();
+    loadWatchlist();
     introSuppressed = !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Page").empty() ||
                       !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"TutorialProgress").empty() ||
                       !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Station").empty() ||
@@ -1053,6 +1054,28 @@ void App::startWorker() {
                         work.replayError = result.error;
                     }
                     publish(work);
+                } else if (command.rfind("radartools:", 0) == 0) {
+                    const std::string icao = upper(command.substr(11));
+                    auto result = client.fetchRadarTools(icao);
+                    if (result.ok) {
+                        work.radarTools = result.value;
+                        work.radarToolsAirport = icao;
+                        work.radarToolsAt = (long long)time(nullptr);
+                        work.radarToolsError.clear();
+                    } else {
+                        work.radarToolsAirport = icao;
+                        work.radarTools = RadarTools{};
+                        work.radarToolsError = result.error;
+                    }
+                    publish(work);
+                } else if (command.rfind("goaround:", 0) == 0) {
+                    // Fire-and-forget. The stage detector has already spoken and
+                    // drawn its card; a statistics write must not feed back into
+                    // approach state or block the UI if the host is offline.
+                    std::vector<std::string> parts = atc::split(command.substr(9), '|');
+                    if (parts.size() >= 4) {
+                        client.recordGoAround(parts[0], parts[1], parts[2], parts[3]);
+                    }
                 } else if (command == "status") {
                     auto result = client.fetchStatus();
                     if (result.ok) {
@@ -1736,6 +1759,7 @@ void App::saveUiPrefs() {
     number(L"ScrollUpdates", (int)std::lround(scrollUpdates));
     number(L"ScrollGuide", (int)std::lround(scrollGuide));
     number(L"ScrollPlanner", (int)std::lround(scrollPlanner));
+    number(L"ScrollRadarTools", (int)std::lround(scrollRadarTools));
     number(L"TutorialLesson", tutorialLesson);
     number(L"TutorialStep", tutorialStep);
     toggle(L"IntroDismissed", introDismissed);
@@ -1792,6 +1816,7 @@ void App::saveUiPrefs() {
     toggle(L"SpeedVectors", speedVectors);
     toggle(L"WindArrow", windArrow);
     toggle(L"TrailSelected", trailSelectedOnly);
+    toggle(L"GhostTracks", ghostTracks);
     toggle(L"PredictedTrack", predictedTrack);
     toggle(L"ApproachLines", approachLines);
     toggle(L"IlsCones", ilsCones);
@@ -1822,7 +1847,7 @@ void App::loadUiPrefs() {
         if (raw.empty()) return;
         try { target = std::max(0.0f, std::stof(raw)); } catch (...) {}
     };
-    number(L"Page", resumePage, 0, 0, 15);
+    number(L"Page", resumePage, 0, 0, 16);
     number(L"TutorialLesson", tutorialLesson, 0, 0, 5);
     number(L"TutorialStep", tutorialStep, 0, 0, 2);
     toggle(L"IntroDismissed", introDismissed, false);
@@ -1838,6 +1863,7 @@ void App::loadUiPrefs() {
     fnumber(L"ScrollUpdates", scrollUpdates);
     fnumber(L"ScrollGuide", scrollGuide);
     fnumber(L"ScrollPlanner", scrollPlanner);
+    fnumber(L"ScrollRadarTools", scrollRadarTools);
     number(L"LabelSize", labelSize, 12, 9, 16);
     number(L"GroundLabelSize", groundLabelSize, 12, 9, 16);
     number(L"GroundLabelsNm", groundLabelsNm, 5, 0, 500);
@@ -1902,6 +1928,7 @@ void App::loadUiPrefs() {
     toggle(L"SpeedVectors", speedVectors, true);
     toggle(L"WindArrow", windArrow, true);
     toggle(L"TrailSelected", trailSelectedOnly, true);
+    toggle(L"GhostTracks", ghostTracks, false);
     toggle(L"PredictedTrack", predictedTrack, false);
     toggle(L"ApproachLines", approachLines, true);
     toggle(L"IlsCones", ilsCones, true);
@@ -2035,6 +2062,7 @@ std::string App::rpcActivityText(const Snapshot& snap) const {
         case 13: activity = "Viewing online ATC positions"; break;
         case 14: activity = "In the app settings"; break;
         case 15: activity = "In ATC24Browser"; break;
+        case 16: activity = "Reviewing landing sequence and watchlist"; break;
         default: activity = "On the radar page"; break;
     }
     return pageOnly ? activity + " · page only" : activity + " · split view";
@@ -2115,6 +2143,7 @@ void App::tick() {
         notificationDataAt = snap->dataAt;
         checkLiveNotifications(*snap);
     }
+    checkRadarToolsAlerts(*snap);
     if (rpcPrivacy == 2) {
         if (rpc) stopRpc();
         rpcStatus = "off - privacy";
@@ -2177,6 +2206,14 @@ void App::tick() {
         chatPollAt = GetTickCount();
         postCommand("chat:poll:global");
         postCommand("chat:poll:local");
+    }
+    // The runway change alert must work while the controller is looking at the
+    // scope, not only when the RADAR TOOLS page happens to be open. The page
+    // requests more often (30 s); this is the background baseline.
+    if (snap->signedIn && page != 16 && !airport.empty() &&
+        GetTickCount() - radarToolsRequestAt > 60000) {
+        radarToolsRequestAt = GetTickCount();
+        postCommand("radartools:" + airport);
     }
     if (chatSending) {
         const bool sent = snap->chatSentCount > chatSendBase;
@@ -2645,6 +2682,12 @@ void App::checkApproachAlerts(const Snapshot& snap) {
                     std::sqrt(dx * dx + dy * dy) / 33.0714286, cone, corridorOk, landing};
         }
         auto goAround = [&](const char* runway, double distanceNm) {
+            // One statistics event per detected go-around. The POST is queued
+            // for the worker; the approach state below is unchanged by it.
+            if (snap.signedIn) {
+                postCommand("goaround:" + airport + "|" + std::string(runway) + "|" +
+                            ac.callsign + "|" + ac.type);
+            }
             if (scopeToasts) {
                 pushToast("GO AROUND", ac.callsign + " climbing away from runway " + runway +
                           " - go around.", 2);
@@ -2756,6 +2799,105 @@ void App::checkApproachAlerts(const Snapshot& snap) {
         if (!present.count(it->first)) it = approachWatches.erase(it); else ++it;
     }
     if (!snap.aircraft.empty()) approachSeeded = true;
+}
+
+void App::loadWatchlist() {
+    watchlist.clear();
+    std::string content;
+    if (!readFile(appDataFile(L"watchlist.txt"), content)) return;
+    std::istringstream lines(content);
+    std::string line;
+    while (std::getline(lines, line)) {
+        line = upper(trim(line));
+        if (line.empty() || line[0] == '#') continue;
+        if (line.size() > 16) line.resize(16);
+        if (std::find(watchlist.begin(), watchlist.end(), line) == watchlist.end()) {
+            watchlist.push_back(line);
+            if (watchlist.size() >= 50) break;
+        }
+    }
+}
+
+void App::saveWatchlist() {
+    std::string content;
+    for (const auto& entry : watchlist) {
+        if (!content.empty()) content += "\n";
+        content += entry;
+    }
+    writeFileAtomic(appDataFile(L"watchlist.txt"), content);
+}
+
+void App::checkWatchlistAlerts(const Snapshot& snap) {
+    if (!snap.signedIn) return;
+    if (watchlist.empty()) {
+        watchSeen.clear();
+        watchSeeded = false;
+        return;
+    }
+    const bool seed = !watchSeeded && !snap.aircraft.empty();
+    if (!snap.aircraft.empty()) watchSeeded = true;
+    std::unordered_set<std::string> present;
+    for (const auto& ac : snap.aircraft) {
+        const std::string id = ac.key.empty() ? ac.callsign : ac.key;
+        if (id.empty()) continue;
+        const std::string callsign = lower(ac.callsign);
+        const std::string filed = lower(ac.filedCallsign);
+        for (const auto& entry : watchlist) {
+            const std::string wanted = lower(entry);
+            if (wanted.empty() || (callsign != wanted && filed != wanted)) continue;
+            const std::string key = entry + "|" + id;
+            present.insert(key);
+            if (!watchSeen.insert(key).second) continue;
+            if (seed) continue;
+            pushToast("WATCHLIST", ac.callsign + " is on your watchlist", 1);
+            if (notifyTraffic) speak(spokenCallsign(ac) + ", watchlist.", volumeTraffic);
+            break;
+        }
+    }
+    // A target that leaves the feed can be announced again if it returns.
+    for (auto it = watchSeen.begin(); it != watchSeen.end();) {
+        if (!present.count(*it)) it = watchSeen.erase(it); else ++it;
+    }
+}
+
+void App::checkRadarToolsAlerts(const Snapshot& snap) {
+    if (!snap.signedIn) {
+        lastRadarToolsAt = -1;
+        lastRecommendedRunway.clear();
+        radarToolsAlertSeeded = false;
+        return;
+    }
+    if (snap.radarToolsAt <= 0 || snap.radarToolsAt == lastRadarToolsAt) return;
+    lastRadarToolsAt = snap.radarToolsAt;
+    if (snap.radarTools.airport != radarToolsAlertAirport) {
+        // A station change is a new baseline, not a runway change.
+        radarToolsAlertAirport = snap.radarTools.airport;
+        lastRecommendedRunway.clear();
+        radarToolsAlertSeeded = false;
+        runwayChangeBanner.clear();
+        runwayChangeUntil = 0;
+    }
+    const RadarWeather& weather = snap.radarTools.weather;
+    if (!weather.available || weather.runway.empty()) return;
+    if (!radarToolsAlertSeeded) {
+        // The first document after opening the app is the baseline, not a
+        // change. Otherwise every launch would announce the current runway.
+        lastRecommendedRunway = weather.runway;
+        radarToolsAlertSeeded = true;
+        return;
+    }
+    if (!lastRecommendedRunway.empty() && lastRecommendedRunway != weather.runway) {
+        runwayChangeBanner = "RUNWAY CHANGE  " + lastRecommendedRunway + " \u2192 " + weather.runway +
+                             "  \u00b7  now into wind";
+        runwayChangeUntil = GetTickCount() + 60000;
+        pushToast("RUNWAY CHANGE", "Runway " + weather.runway + " is now into wind", 2);
+        if (airspaceChime) alertTone(7);
+        if (notifyTraffic || notifySurface) {
+            speak("Runway change. Runway " + spoken::spokenRunway(weather.runway) + " is now into wind.",
+                  std::max(volumeTraffic, volumeSurface));
+        }
+    }
+    lastRecommendedRunway = weather.runway;
 }
 
 void App::checkSurfaceAlerts(const Snapshot& snap) {
@@ -2953,6 +3095,7 @@ void App::checkLiveNotifications(const Snapshot& snap) {
     // traffic frame then looks like a plan filed for every aircraft.
     checkSurfaceAlerts(snap);
     checkApproachAlerts(snap);
+    checkWatchlistAlerts(snap);
 
     const bool seedFpl = !fplSeeded && !snap.aircraft.empty();
     if (!snap.aircraft.empty()) fplSeeded = true;
@@ -3358,6 +3501,7 @@ void App::buildSearchResults() {
     add("TRACKED - Most tracked", "nav:page:12", "tracked traffic aircraft");
     add("ONLINE ATCS - Controllers", "nav:page:13", "online atc controllers roster");
     add("BROWSER - Web in the split pane", "nav:page:15", "browser youtube web");
+    add("RADAR TOOLS - Sequence and watchlist", "nav:page:16", "radar tools sequence landing watchlist metar runway replay go around");
     add("SETTINGS - Radar and app", "settings:open", "settings preferences options audio");
     add("SHORTCUTS - Keyboard help", "help:shortcuts", "shortcuts keyboard keys help");
     add("MUTE ALERTS - Sound on or off", "alerts:mute", "mute sound audio alerts volume");
@@ -3497,7 +3641,7 @@ void App::handleAction(const std::string& id) {
         return;
     }
     if (id == "resume:open") {
-        if (resumePage >= 0 && resumePage <= 15) {
+        if (resumePage >= 0 && resumePage <= 16) {
             page = resumePage;
             split = true;
             pageOnly = false;
@@ -3678,13 +3822,14 @@ void App::handleAction(const std::string& id) {
         if (id == "stats:aircraft") page = 12;
         else if (id == "stats:atc") page = 13;
         else if (id == "stats:issues") page = 5;
-        else if (id.rfind("nav:page:", 0) == 0) page = std::clamp(std::stoi(id.substr(9)), 0, 15);
+        else if (id.rfind("nav:page:", 0) == 0) page = std::clamp(std::stoi(id.substr(9)), 0, 16);
         else return;
         split = true;
         pageOnly = false;
         focusField = 0;
         airportMenu = false;
         if (page == 4) replayListRequested = false;
+        if (page == 16) radarToolsRequestAt = 0;
         if (page == 1) lastBoardRequest.clear();
         if (page == 10) { chatPollAt = 0; focusField = 20; }
         introDismissed = true;
@@ -4277,6 +4422,72 @@ void App::handleAction(const std::string& id) {
         return;
     }
     if (id == "replay:close") { replayOnScope = false; replayPlaying = false; invalidate(); return; }
+    if (id == "radartools:refresh") {
+        radarToolsRequestAt = 0;
+        postCommand("radartools:" + airport);
+        invalidate();
+        return;
+    }
+    if (id == "radartools:ghost") {
+        ghostTracks = !ghostTracks;
+        saveUiPrefs();
+        toastMessage(ghostTracks ? "Ghost tracks on: last 30 seconds of every target."
+                                 : "Ghost tracks off.");
+        invalidate();
+        return;
+    }
+    if (id == "radartools:watch:add") {
+        auto snap = snapshot();
+        std::string callsign = selected;
+        for (const auto& ac : snap->aircraft) {
+            if (!selected.empty() && (ac.key == selected || ac.callsign == selected)) {
+                callsign = ac.callsign.empty() ? ac.key : ac.callsign;
+                break;
+            }
+        }
+        callsign = upper(trim(callsign));
+        if (callsign.empty()) {
+            toastMessage("Select an aircraft on the scope first.");
+            invalidate();
+            return;
+        }
+        if (std::find(watchlist.begin(), watchlist.end(), callsign) == watchlist.end()) {
+            watchlist.push_back(callsign);
+            if (watchlist.size() > 50) watchlist.erase(watchlist.begin());
+            watchSeeded = true;
+            saveWatchlist();
+            toastMessage(callsign + " added to the watchlist.");
+        } else {
+            toastMessage(callsign + " is already on the watchlist.");
+        }
+        invalidate();
+        return;
+    }
+    if (id.rfind("radartools:watch:remove:", 0) == 0) {
+        try {
+            const size_t index = (size_t)std::stoul(id.substr(std::string("radartools:watch:remove:").size()));
+            if (index < watchlist.size()) {
+                const std::string removed = watchlist[index];
+                watchlist.erase(watchlist.begin() + (long)index);
+                for (auto it = watchSeen.begin(); it != watchSeen.end();) {
+                    if (it->rfind(removed + "|", 0) == 0) it = watchSeen.erase(it); else ++it;
+                }
+                saveWatchlist();
+                toastMessage(removed + " removed from the watchlist.");
+            }
+        } catch (...) {}
+        invalidate();
+        return;
+    }
+    if (id == "radartools:replay") {
+        page = 4;
+        split = true;
+        pageOnly = false;
+        replayListRequested = false;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
     if (id == "status:refresh") { postCommand("status"); toastMessage("Refreshing status…"); invalidate(); return; }
     if (id == "status:block") return;
     if (id == "status:retry") {
@@ -5158,6 +5369,7 @@ void App::wheel(float delta, float x, float y) {
         else if (page == 5) scrollStatus = std::max(0.0f, scrollStatus + amount);
         else if (page == 6) scrollGuide = std::max(0.0f, scrollGuide + amount);
         else if (page == 7) scrollUpdates = std::max(0.0f, scrollUpdates + amount);
+        else if (page == 16) scrollRadarTools = std::max(0.0f, scrollRadarTools + amount);
         invalidate();
     } else if (radarRect.contains(x, y)) {
         // The website applies a fixed 10% step per notch (main.js wheel:

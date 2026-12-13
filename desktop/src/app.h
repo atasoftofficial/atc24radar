@@ -58,6 +58,12 @@ struct Snapshot {
     long long chatErrorCount = 0;
     std::vector<ReplayFlight> replays;
     ReplayTrack replay;
+    // /api/radar-tools, shared by the RADAR TOOLS page. It is a normal worker
+    // result, not a UI-thread network call.
+    RadarTools radarTools;
+    std::string radarToolsError;
+    std::string radarToolsAirport;
+    long long radarToolsAt = 0;
     // The archive read is a normal signed-in request; a failure is shown on
     // the Replay page instead of an empty list that looks like "no flights".
     std::string replayError;
@@ -169,7 +175,7 @@ struct App {
 
     // 0 ATIS, 1 BOARD, 2 APPROACHES, 3 PLANNER, 4 REPLAY, 5 STATUS, 6 TUTORIALS,
     // 7 UPDATES, 8 ACCOUNT, 9 SETTINGS, 10 CHAT, 11 CENTRE, 12 TRACKED,
-    // 13 ONLINE ATCS, 14 APP SETTINGS, 15 ATC24BROWSER
+    // 13 ONLINE ATCS, 14 APP SETTINGS, 15 ATC24BROWSER, 16 RADAR TOOLS
     int page = 0;
     // The website's three screen layouts: radar only, radar + page (split),
     // page only. `split` is kept as the second case so every existing draw
@@ -217,6 +223,9 @@ struct App {
     bool windArrow = true;
     int trailMode = 2; // 0 off, 1 last 60 s, 2 full flight
     bool trailSelectedOnly = true;
+    // Radar Tools ghost track: an independent 30 s faint overlay. It does not
+    // change trailMode or the controller's existing trail selection.
+    bool ghostTracks = false;
     bool predictedTrack = false; // Settings -> Radar Aids (Ctrl+P)
     bool approachLines = true;
     bool ilsCones = true;
@@ -462,6 +471,19 @@ struct App {
     std::string boardType = "dep";
     std::string replaySelected;
     DWORD replayListAt = 0;
+    // RADAR TOOLS page state. The watchlist is a plain text file in app data,
+    // one entry per line, so it survives updates without a database.
+    std::vector<std::string> watchlist;
+    std::unordered_set<std::string> watchSeen;
+    bool watchSeeded = false;
+    DWORD radarToolsRequestAt = 0;
+    long long lastRadarToolsAt = -1;
+    std::string radarToolsAlertAirport;
+    std::string lastRecommendedRunway;
+    std::string runwayChangeBanner;
+    DWORD runwayChangeUntil = 0;
+    bool radarToolsAlertSeeded = false;
+    float scrollRadarTools = 0.0f;
     bool replayOnScope = false;
     float replayProgress = 0.0f;
     bool replayPlaying = false;
@@ -731,6 +753,10 @@ struct App {
     void checkLiveNotifications(const Snapshot& snap);
     void checkSurfaceAlerts(const Snapshot& snap);
     void checkApproachAlerts(const Snapshot& snap);
+    void checkWatchlistAlerts(const Snapshot& snap);
+    void checkRadarToolsAlerts(const Snapshot& snap);
+    void loadWatchlist();
+    void saveWatchlist();
 
     void button(Rect rect, const std::string& label, const std::string& id, bool primary = false,
                 bool small = false, bool disabled = false);

@@ -123,6 +123,9 @@ import { startFplBrowserFeed, fplBrowserFeedState } from './fplFallback.js?v=2';
 // ATASOFT: the filed route drawn ahead of the aircraft that filed it (fixes
 // still ahead + next waypoint), toggleable in Settings - see routePreview.js.
 import { createRoutePreview } from './routePreview.js?v=1';
+// ATASOFT v8.8.0: ghost track and the go-around event POST share the pure
+// Radar Tools helpers with the TOOLS panel and the Windows app.
+import { ghostTrail } from './radarTools.js?v=1';
 initClientLog();
 
 // ATASOFT v7.0.6: a shared replay link is a guest page. Live feeds, the ATC
@@ -1318,6 +1321,13 @@ let currentStations = new Set();;
 currentStations.add(airportSelector.value)
 
 const aircraftTrails = {};
+// ATASOFT v8.8.0: a separate faint 30-point track, independent of the normal
+// trail mode. It reads the server-recorded trail from the feed, so it works
+// even when the controller's own trail is Off or Selected-only.
+let ghostTracksEnabled = false;
+try {
+    ghostTracksEnabled = localStorage.getItem('atasoft_ghost_track') === '1';
+} catch (_) {}
 // how many <line> segments have already been drawn for each aircraft's
 // trail, so drawTrail() only has to append the newest segment instead of
 // rebuilding the whole path every update (cheap even for very long flights).
@@ -1464,6 +1474,47 @@ function announceEvent(kind, title, detail, chime, tone = kind, options = {}) {
     // callers pass { spoken: false } and are not read twice.
     if (options.spoken !== false) announceNotice(kind, title, detail);
     return id;
+}
+
+// ATASOFT v8.8.0: one POST per detected go-around, fire-and-forget. The approach
+// stage machine is untouched; a failed request only loses one statistic row.
+const postedGoArounds = new Set();
+function postGoAround(icao, runway, callsign, type) {
+    try {
+        const airport = String(icao || '').trim().toUpperCase();
+        const rwy = String(runway || '').trim().toUpperCase();
+        const call = String(callsign || '').trim().toUpperCase().slice(0, 16);
+        if (!/^[A-Z]{4}$/.test(airport) || !/^[A-Z0-9]{1,4}$/.test(rwy) || !call) return;
+        // A group can contain the same event only once, but this also absorbs a
+        // duplicated poll without suppressing a real second go-around later.
+        const bucket = Math.floor(Date.now() / 10000);
+        const key = `${airport}|${rwy}|${call}|${bucket}`;
+        if (postedGoArounds.has(key)) return;
+        postedGoArounds.add(key);
+        if (postedGoArounds.size > 160) {
+            const oldest = postedGoArounds.values().next().value;
+            postedGoArounds.delete(oldest);
+        }
+        const session = window.ATASOFT_SESSION;
+        if (session && session.guest) return;
+        const t = String(type || '').trim().toUpperCase().slice(0, 8);
+        fetch(`${apiBase}/api/goarounds`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-ATASOFT-CSRF': window.ATASOFT_CSRF || '',
+            },
+            body: JSON.stringify({
+                airport,
+                runway: rwy,
+                callsign: call,
+                type: /^[A-Z0-9]{1,8}$/.test(t) ? t : '',
+                ts: Math.floor(Date.now() / 1000),
+            }),
+        }).catch(() => { /* the statistic is best-effort */ });
+    } catch (_) { /* a failed statistic must never break the alert */ }
 }
 
 // ---------------------------------------------------------------------------
@@ -2287,6 +2338,16 @@ function updateApproachAlerts(data) {
                     scopeAlertSettings.airspaceChime,
                     'handoff',
                 );
+                group.items.forEach((item, index) => {
+                    const info = data && data[item.id];
+                    const plan = info && info.flightPlan;
+                    postGoAround(
+                        group.icao,
+                        group.rwy,
+                        callsigns[index] || item.id,
+                        (plan && (plan.aircraft || plan.type)) || (info && info.aircraftType) || '',
+                    );
+                });
             }
         }
     } catch (error) {
@@ -2934,9 +2995,24 @@ window.ATC24RadarBridge = {
     getAircraft: () => aircraftData,
     getSelectedId: () => curentAircraftId,
     select: (id) => selectAircraftById(id),
+    // ATASOFT v8.8.0: TOOLS -> GHOST 30 S. A separate faint layer; the normal
+    // Trail mode keeps its own setting and drawing path.
+    setGhostTrack: (on) => {
+        ghostTracksEnabled = Boolean(on);
+        try { localStorage.setItem('atasoft_ghost_track', ghostTracksEnabled ? '1' : '0'); } catch (_) {}
+        drawGhostTracks(aircraftData);
+        return ghostTracksEnabled;
+    },
+    getGhostTrack: () => ghostTracksEnabled,
     // ATASOFT v6.1.9: src/replayScope.js plays a recording on this map; this
     // flag stops the live follow camera from overwriting its viewBox.
-    setReplayMode: (on) => { replayMode = Boolean(on); },
+    setReplayMode: (on) => {
+        replayMode = Boolean(on);
+        if (replayMode) {
+            const ghost = document.getElementById('ghost-tracks-layer');
+            if (ghost) ghost.textContent = '';
+        }
+    },
     // ATASOFT v7.0.4: replay draws its labels and aircraft symbols at the same
     // fixed screen size as the live scope. It needs the scope's own scale and
     // label size; reading them here is what keeps the two pixel-identical at
@@ -8473,8 +8549,13 @@ function updateAircraftLayer(data) {
         }
     }
 
+    // ATASOFT: the 30-second ghost track is its own layer and never changes
+    // the normal trail mode above.
+    drawGhostTracks(data);
+
     // ATASOFT: every block on the scope is now at this cycle's position, so
     // step apart the ones that landed on top of each other.
+
     scheduleLabelDeconflicts();
 
     //console.log(aircraftElements);
@@ -8785,6 +8866,8 @@ function clearTrailsExceptSelected() {
 
 function clearAllTrails() {
     document.querySelectorAll('#map-svg .trail').forEach(el => el.remove());
+    const ghostLayer = document.getElementById('ghost-tracks-layer');
+    if (ghostLayer) ghostLayer.textContent = '';
     // Tracks that are mid-fade are .trail elements too, so they are already
     // gone - but their timers must not outlive them.
     for (const entry of fadingTrails.splice(0)) {
@@ -8973,6 +9056,56 @@ function trailSegmentColor(a, b) {
     const altB = Number(b.alt);
     if (Number.isFinite(altA) && Number.isFinite(altB)) return altitudeToColor((altA + altB) / 2);
     return altitudeToColor(Number.isFinite(altB) ? altB : altA);
+}
+
+// ATASOFT v8.8.0: the ghost track is the server-recorded last 30 points of
+// every aircraft, drawn once behind the live trails. It is deliberately not
+// built from aircraftTrails: that store follows the "Only Selected Trail"
+// setting, while this layer must show the whole scope when switched on.
+function ghostTracksLayer() {
+    const svg = document.getElementById('map-svg');
+    if (!svg) return null;
+    let layer = document.getElementById('ghost-tracks-layer');
+    if (!layer) {
+        layer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        layer.setAttribute('id', 'ghost-tracks-layer');
+        layer.setAttribute('pointer-events', 'none');
+        const trails = document.getElementById('trails-layer');
+        if (trails && trails.parentNode === svg) svg.insertBefore(layer, trails);
+        else svg.appendChild(layer);
+    }
+    return layer;
+}
+
+function drawGhostTracks(source = aircraftData) {
+    const layer = ghostTracksLayer();
+    if (!layer) return;
+    layer.textContent = '';
+    if (!ghostTracksEnabled || replayMode) return;
+    const feed = source && typeof source === 'object' ? source : {};
+    for (const [id, info] of Object.entries(feed)) {
+        if (!info || typeof info !== 'object') continue;
+        // Server trail first (it covers every aircraft even when the normal
+        // trail is Off). It is written once per ~3 s upstream refresh, so its
+        // last 11 points are the requested 30 seconds. The local history is the
+        // fallback and is written once per ~1 s poll (30 points).
+        const serverTrail = Array.isArray(info.trail) && info.trail.length > 0;
+        const rawTrail = serverTrail ? info.trail : (aircraftTrails[id] || []);
+        const points = ghostTrail(rawTrail, serverTrail ? 11 : 30);
+        if (points.length < 2) continue;
+        const ghost = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        ghost.setAttribute('class', 'ghost-track');
+        ghost.setAttribute('fill', 'none');
+        ghost.setAttribute('stroke', '#9ec5ff');
+        ghost.setAttribute('stroke-width', '1');
+        ghost.setAttribute('stroke-opacity', '0.34');
+        ghost.setAttribute('stroke-linecap', 'round');
+        ghost.setAttribute('stroke-linejoin', 'round');
+        ghost.setAttribute('vector-effect', 'non-scaling-stroke');
+        ghost.setAttribute('d', points.map((point, index) =>
+            `${index ? 'L' : 'M'}${point.x.toFixed(3)},${point.y.toFixed(3)}`).join(' '));
+        layer.appendChild(ghost);
+    }
 }
 
 function drawTrail(id, points) {

@@ -25,6 +25,7 @@ std::string navLabel(int page) {
         case 13: return "ONLINE ATCS";
         case 14: return "APP SETTINGS";
         case 15: return "BROWSER";
+        case 16: return "RADAR TOOLS";
         default: return "";
     }
 }
@@ -393,6 +394,8 @@ void App::publish(const Snapshot& next) {
         copy->replays.clear();
         copy->tracked = TrackedSnapshot{};
         copy->replay = ReplayTrack{};
+        copy->radarTools = RadarTools{};
+        copy->radarToolsAt = 0;
         copy->flightBoard.clear();
         copy->flightBoardShared = false;
         copy->dataAt = 0;
@@ -718,6 +721,7 @@ void App::drawNav() {
     // ATC24Browser is a workspace page, not a website section: it gets its own
     // tab after CHAT so SPLIT -> BROWSER is a single click.
     tab("BROWSER", !pageOnly && split && page == 15, "nav:page:15");
+    tab("TOOLS", !pageOnly && split && page == 16, "nav:page:16");
 
     // The website's display control has three states: the scope alone, the
     // scope with a page beside it, and the page alone (radar closed).
@@ -1120,6 +1124,7 @@ const wchar_t* tooltipFor(const std::string& id) {
     if (id == "nav:page:13") return L"Online ATCs";
     if (id == "nav:page:14" || id == "settings:open") return L"Radar settings";
     if (id == "nav:page:15") return L"ATC24Browser - YouTube and the web in the split pane";
+    if (id == "nav:page:16") return L"Radar Tools - landing sequence, unplanned traffic, weather, go-arounds, watchlist and ghost tracks";
     if (id == "browser:back") return L"Back";
     if (id == "browser:forward") return L"Forward";
     if (id == "browser:reload") return L"Reload the page";

@@ -33,6 +33,7 @@ require_once $atasoftApiProjectRoot . '/inc/desktop.php';
 
 require_once dirname(__DIR__) . '/controllers/Domains.php';
 require_once dirname(__DIR__) . '/controllers/Snapshot.php';
+require_once dirname(__DIR__) . '/controllers/RadarTools.php';
 require_once dirname(__DIR__) . '/controllers/Usage.php';
 require_once dirname(__DIR__) . '/controllers/TempAccess.php';
 require_once dirname(__DIR__) . '/controllers/Applications.php';

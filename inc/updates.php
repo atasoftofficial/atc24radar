@@ -26,9 +26,25 @@ function atasoft_update_releases(): array
         [
             'version' => '8.8.0',
             'date' => '13 December 2026',
-            'title' => 'SHORT TRAFFIC CARDS, CORRECT CALLSIGNS, MATCHED FLIGHT PLANS',
-            'summary' => 'v8.8.0 makes every traffic notification shorter and clearer. The card now says what is happening, gives the clock position, range, height, trend and the instruction, and marks a height answer with Vertical. A no-time-left pair starts with No turn time. Callsigns are read correctly (SB-78 is Sierra Bravo seven eight, N642AT is November six four two Alpha Tango). A go-around fires on a 300 ft climb above the lowest altitude on approach or after touchdown, and a corrected go-around no longer repeats established. The aircraft feed matches flight plans the same way the website does, so the Windows scope shows the plan the web already shows. Traffic announcements are read 0.5x faster.',
+            'title' => 'RADAR TOOLS: SEQUENCE, WATCHLIST, WEATHER, REPLAY AND GO-AROUNDS',
+            'summary' => 'v8.8.0 adds eight Radar Tools to the web scope, the Windows app and the PHP API. The landing sequence names the next five aircraft by ETA, unplanned traffic is separated, a ghost track shows the last 30 seconds, a watchlist gives a panel row and a spoken call, METAR/TAF and the ATIS wind recommend the into-wind runway, a runway change is announced on the panel and by voice, the last two hours replay on a time bar, and go-arounds are counted by runway, type and callsign. The traffic cards are also shorter, callsigns are read correctly, and flight plans match the website. The older 8.8.0 voice, go-around and plan fixes remain in this build.',
             'sections' => [
+                ['heading' => 'Eight Radar Tools', 'items' => [
+                    'LANDING shows the next five aircraft, who lands first, the runway, distance and ETA. The API owns the ETA order, so the web and Windows cannot disagree.',
+                    'UNPLANNED lists every aircraft inside 60 NM with no matching flight plan.',
+                    'GHOST 30 S draws a faint last-30-second track for every target, independent of the normal trail setting.',
+                    'WATCH takes a callsign or registration (a trailing * matches a prefix). A new match gives a panel row, a toast and a robot-voice WATCHLIST call.',
+                    'WEATHER reads METAR and TAF from aviationweather.gov. A fictional field with no station falls back to its published ATIS wind; with neither source the layer stays silent instead of guessing.',
+                    'RWY ADVISORY names the into-wind runway from the wind and the runway designator. A change gives a RUNWAY CHANGE banner and voice call.',
+                    'REPLAY fetches the last two hours of targets from the flight-track archive and plays them on a time bar.',
+                    'GO-AROUNDS counts today by runway, by aircraft type and the top five aircraft. The web and Windows post each detected go-around once.',
+                ]],
+                ['heading' => 'One API, two scopes', 'items' => [
+                    'GET /api/radar-tools returns the same sequence, unplanned list, weather, statistics and replay window to the web panel and the Windows RADAR TOOLS page.',
+                    'GET /api/radar-replay returns sampled archive frames for the two-hour time bar. POST /api/goarounds records one validated event; both clients use it.',
+                    'METAR needs no API key. No key, password or token is stored in the repository.',
+                    'The approach and go-around stage machine is unchanged. The statistics POST is fire-and-forget and cannot block an alert.',
+                ]],
                 ['heading' => 'Shorter traffic cards', 'items' => [
                     'The card is now: Uplift-4418 1 o\'clock of Lufthansa 414, 2.4 NM, 86 ft. Closing 274 kt, CPA 0.2 NM in 32 s. Suggest: left HDG 204.',
                     'The reverse clock position and the historical minimum separation are gone. They made the card longer without changing the next action.',

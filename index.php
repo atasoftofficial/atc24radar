@@ -211,6 +211,9 @@ $seoSchema = [
     <script>window.ATASOFT_REPLAY_PAGE = <?= defined('ATASOFT_REPLAY_PAGE') ? 'true' : 'false' ?>;</script>
     <script type="module" src="src/radarExtras.js?v=<?= @filemtime(__DIR__ . '/src/radarExtras.js') ?: time() ?>"></script>
     <script type="module" src="src/opsPanel.js?v=<?= @filemtime(__DIR__ . '/src/opsPanel.js') ?: time() ?>"></script>
+    <!-- ATASOFT v8.8.0: Radar Tools. Same bridge and API as the Windows app;
+         loaded as its own module so a tools failure cannot stop the radar. -->
+    <script type="module" src="src/toolsPanel.js?v=<?= @filemtime(__DIR__ . '/src/toolsPanel.js') ?: time() ?>"></script>
     <!-- Separate module on purpose: the intro owns its own state and must not
          be able to hold up (or be held up by) the radar's bootstrap. -->
     <script type="module" src="src/introSequence.js?v=<?= @filemtime(__DIR__ . '/src/introSequence.js') ?: time() ?>"></script>

@@ -1073,6 +1073,176 @@ Res<ReplayTrack> Client::fetchReplay(const std::string& callsign) {
     return result;
 }
 
+Res<RadarTools> Client::fetchRadarTools(const std::string& icao) {
+    Res<RadarTools> result;
+    const std::string field = upper(trim(icao));
+    if (field.size() != 4) {
+        result.error = "A four-letter airport code is required.";
+        return result;
+    }
+    std::wstring endpoint = L"/api/radar-tools?icao=" + utf8ToWide(urlEncode(field));
+    // /api/radar-tools is protected by the normal API authorisation for a
+    // desktop caller. Send the session cookie and bearer token exactly like the
+    // replay list; without them the API answers 401 and the page stays empty.
+    HttpResponse response = httpGetAuth(url(endpoint), cookieHeader(), token, 12000);
+    result.status = response.status;
+    if (!response.ok()) {
+        result.error = errorFrom(response);
+        return result;
+    }
+    J data = response.json();
+    if (!data.isObject()) {
+        result.error = "The Radar Tools endpoint returned an invalid frame.";
+        return result;
+    }
+    RadarTools tools;
+    tools.airport = str(data, "airport", field);
+    tools.generatedAt = (long long)(data["generated_at"].isNumber() ? data["generated_at"].number : 0);
+
+    const J& landing = data["landing"];
+    if (landing.isObject()) {
+        tools.first = str(landing, "first");
+        tools.landingRunway = str(landing, "runway");
+    }
+    const J& next = landing["next"];
+    if (next.isArray()) {
+        for (const J& item : next.items) {
+            LandingCandidate row;
+            row.order = num(item, "order");
+            row.callsign = str(item, "callsign");
+            row.type = str(item, "type");
+            row.runway = str(item, "runway");
+            row.distanceNm = dbl(item, "distance_nm");
+            row.etaSec = item["eta_sec"].isNumber() ? num(item, "eta_sec") : -1;
+            row.altitudeFt = num(item, "altitude_ft");
+            row.speedKt = num(item, "speed_kt");
+            row.onGround = flag(item, "on_ground");
+            if (!row.callsign.empty()) tools.landing.push_back(std::move(row));
+        }
+    }
+
+    const J& unplanned = data["unplanned"];
+    if (unplanned.isArray()) {
+        for (const J& item : unplanned.items) {
+            UnplannedAircraft row;
+            row.callsign = str(item, "callsign");
+            row.type = str(item, "type");
+            row.distanceNm = dbl(item, "distance_nm");
+            row.altitudeFt = num(item, "altitude_ft");
+            row.speedKt = num(item, "speed_kt");
+            row.heading = num(item, "heading");
+            row.onGround = flag(item, "on_ground");
+            if (!row.callsign.empty()) tools.unplanned.push_back(std::move(row));
+        }
+    }
+
+    const J& weather = data["weather"];
+    if (weather.isObject()) {
+        tools.weather.available = flag(weather, "available");
+        tools.weather.source = str(weather, "source");
+        tools.weather.station = str(weather, "station", field);
+        tools.weather.metar = str(weather, "metar");
+        tools.weather.taf = str(weather, "taf");
+        tools.weather.runway = str(weather, "runway");
+        tools.weather.reason = str(weather, "reason");
+        const J& wind = weather["wind"];
+        if (wind.isObject()) {
+            tools.weather.windDirection = num(wind, "direction");
+            tools.weather.windSpeedKt = num(wind, "speed_kt");
+            tools.weather.windGustKt = num(wind, "gust_kt");
+        }
+        if (!tools.weather.available) {
+            // A calm unavailable state, never a stale runway recommendation.
+            tools.weather.runway.clear();
+            tools.weather.reason.clear();
+        }
+    }
+
+    const J& goArounds = data["go_arounds"];
+    if (goArounds.isObject()) {
+        tools.goArounds.date = str(goArounds, "date");
+        tools.goArounds.total = num(goArounds, "total");
+        auto readRows = [&](const char* name, const char* labelKey,
+                            std::vector<GoAroundStatRow>& out) {
+            const J& rows = goArounds[name];
+            if (!rows.isArray()) return;
+            for (const J& item : rows.items) {
+                GoAroundStatRow row;
+                row.label = str(item, labelKey);
+                row.count = num(item, "count");
+                if (!row.label.empty() && row.count > 0) out.push_back(std::move(row));
+            }
+        };
+        readRows("by_runway", "runway", tools.goArounds.byRunway);
+        readRows("by_type", "type", tools.goArounds.byType);
+        readRows("top", "callsign", tools.goArounds.top);
+    }
+
+    const J& replay = data["replay"];
+    if (replay.isObject()) {
+        tools.replay.available = flag(replay, "available");
+        tools.replay.from = (long long)(replay["from"].isNumber() ? replay["from"].number : 0);
+        tools.replay.to = (long long)(replay["to"].isNumber() ? replay["to"].number : 0);
+        tools.replay.frames = num(replay, "frames");
+    }
+
+    result.value = std::move(tools);
+    result.ok = true;
+    return result;
+}
+
+Res<bool> Client::recordGoAround(const std::string& airportCode, const std::string& runway,
+                                 const std::string& callsign, const std::string& type) {
+    Res<bool> result;
+    const std::string field = upper(trim(airportCode));
+    const std::string cleanCallsign = trim(callsign);
+    if (field.size() != 4 || cleanCallsign.empty()) {
+        result.error = "A go-around needs an airport and a callsign.";
+        return result;
+    }
+    // The API accepts only letters/digits/hyphen for the type. Feed types are
+    // usually clean, but a slash suffix must not silently discard the event.
+    std::string cleanType;
+    for (char c : trim(type)) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == '-') {
+            cleanType.push_back(c);
+            if (cleanType.size() == 8) break;
+        }
+    }
+    if (csrf.empty()) {
+        Res<std::string> token = fetchCsrf();
+        if (!token.ok) {
+            result.status = token.status;
+            result.error = token.error;
+            return result;
+        }
+        csrf = token.value;
+    }
+    const std::string payload = "{\"airport\":\"" + jsonEscape(field) +
+        "\",\"runway\":\"" + jsonEscape(trim(runway)) +
+        "\",\"callsign\":\"" + jsonEscape(cleanCallsign) +
+        "\",\"type\":\"" + jsonEscape(cleanType) +
+        "\",\"ts\":" + std::to_string(epochNow()) + "}";
+    const std::string origin = wideToUtf8(url(L""));
+    std::string headers = "Content-Type: application/json\r\n";
+    headers += "Accept: application/json\r\n";
+    headers += "X-ATASOFT-CSRF: " + csrf + "\r\n";
+    headers += "Origin: " + origin + "\r\n";
+    headers += "Referer: " + origin + "/\r\n";
+    HttpResponse response = httpPost(url(L"/api/goarounds"), payload, cookieHeader(), token,
+                                     8000, headers);
+    result.status = response.status;
+    if (!response.ok()) {
+        result.error = errorFrom(response);
+        if (response.status == 403) csrf.clear();
+        return result;
+    }
+    result.value = true;
+    result.ok = true;
+    return result;
+}
+
 Res<UpdateInfo> Client::fetchUpdate() {
     Res<UpdateInfo> result;
     std::wstring endpoint = L"/api/v24/update.php?channel=stable&version=" + std::wstring(APP_VERSION);

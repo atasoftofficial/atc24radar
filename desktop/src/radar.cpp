@@ -701,7 +701,7 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         app.fadingTrails.clear();
         app.trailDataAt = -1;
     }
-    if (app.trailMode != 0) {
+    if (app.trailMode != 0 || app.ghostTracks) {
         if (snap.dataAt != app.trailDataAt) {
             app.trailDataAt = snap.dataAt;
             std::unordered_set<std::string> live;
@@ -744,6 +744,24 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
             }
             app.animationUntil = now + 80;
             ++it;
+        }
+    }
+
+    // Radar Tools ghost track: the last ~30 seconds of every target, independent
+    // of the normal trail mode. The server trail records once per ~3 s refresh,
+    // so 11 points is the same 30 s window the web ghost layer uses. One faint
+    // screen-width line; no altitude colour and no ground styling.
+    if (app.ghostTracks) {
+        for (const auto& ac : snap.aircraft) {
+            if (!app.showGroundAircraft && ac.ground) continue;
+            const auto& points = ac.trail;
+            if (points.size() < 2) continue;
+            const size_t start = points.size() > 11 ? points.size() - 11 : 1;
+            for (size_t i = start; i < points.size(); ++i) {
+                auto a = toScreen(p, points[i - 1][0], points[i - 1][1]);
+                auto b = toScreen(p, points[i][0], points[i][1]);
+                ui.line(a.x, a.y, b.x, b.y, Color(0.58f, 0.72f, 1.0f, 0.30f), 1.0f);
+            }
         }
     }
 
