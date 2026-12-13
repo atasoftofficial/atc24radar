@@ -197,7 +197,7 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
             <ul>
                 <li>Successful responses are JSON with <code>Content-Type: application/json; charset=utf-8</code>.</li>
                 <li>Errors always use the envelope described in <a href="#errors">Errors</a>.</li>
-                <li>Responses are not cacheable: <code>Cache-Control: no-store</code>. Poll on your schedule, not on a CDN's.</li>
+                <li>Successful responses carry a strong <code>ETag</code> and <code>Last-Modified</code>. Send the ETag back in <code>If-None-Match</code>; an unchanged snapshot answers <code>304</code> with no body. The 1 Hz poll stays the same, but a repeated poll costs almost nothing.</li>
                 <li>Field names and types come from the live feed and are preserved. The API adds two fields to
                     aircraft rows (<code>flightPlan</code> and <code>trail</code>); it does not rename or reshape upstream values.</li>
                 <li>A missing value is <code>null</code> or absent, never invented.</li>

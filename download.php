@@ -26,7 +26,7 @@ function dlx(string $value): string
     <meta name="description" content="Download the native Windows 10/11 x64 ATC24 Radar desktop app, its one-file installer and the background updater." />
     <?php atasoft_public_meta('/download', 'Download ATC24 Radar for Windows — v' . $version, 'Download the native Windows 10/11 x64 ATC24 Radar desktop app, its one-file installer and the background updater.'); ?>
     <meta name="theme-color" content="#0a0803" />
-    <link rel="icon" href="public/assets/favicon.svg?v=8.7.5.2" type="image/svg+xml" />
+    <link rel="icon" href="public/assets/favicon.svg?v=8.7.6" type="image/svg+xml" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
     <style>
         :root {

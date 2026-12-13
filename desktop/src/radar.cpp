@@ -688,8 +688,8 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
     // aircraft is a CONSTANT number of screen pixels at every zoom level and
     // in every panel size. 0.85 px per shape unit is RADAR_GLYPH_SCALE, and the
     // ground view's 0.55 is GROUND_GLYPH_SCALE - the same two numbers.
-    const float glyphScale = 0.85f;
-    const float groundGlyphScale = 0.55f;
+    const float glyphScale = 1.0f;
+    const float groundGlyphScale = 0.65f;
     const bool groundTooWide = app.groundLabelsNm > 0 && (2.0f * app.range) > app.groundLabelsNm;
     const DWORD now = GetTickCount();
 
@@ -775,6 +775,11 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
 
     for (const auto& ac : snap.aircraft) {
         if (!app.showGroundAircraft && ac.ground) continue;
+        // When the range is too wide for ground labels, the old code still drew
+        // the ground symbol and then skipped its label and hit box. Those were
+        // the "ghost aircraft": visible planforms with no data block that could
+        // not be clicked. Hide the whole target instead.
+        if (groundTooWide && ac.ground) continue;
         auto point = toScreen(p, ac.x, ac.y);
         if (!p.rect.inset(-40).contains(point.x, point.y)) continue;
         bool dim = !matchesSearch(ac, app.search);
@@ -959,8 +964,6 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         } else {
             fpm = found->second.fpm;
         }
-
-        if (groundTooWide && ac.ground) continue;
 
         LabelEntry entry;
         entry.ac = &ac;
@@ -1264,7 +1267,9 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         // aircraft panel (the website's tag is part of the hit target). The
         // block was previously dead space, which is why clicking a tag looked
         // like the panel was broken.
-        app.hit(Rect(entry.point.x - 7, entry.point.y - 7, 14, 14), "ac:" + key);
+        // The planform is about 15 px across, so a 14 px box left the wings and
+        // tail dead. A 30 px box makes the whole symbol a click target.
+        app.hit(Rect(entry.point.x - 15, entry.point.y - 15, 30, 30), "ac:" + key);
         app.hit(Rect(chosen.left - 2, chosen.top - 2, entry.blockW + 4,
                      entry.lineH * 3.0f + entry.badgeOffset + 4), "label:" + key);
         // Middle click on the data block toggles the website's pin star. The

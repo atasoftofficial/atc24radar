@@ -10685,7 +10685,26 @@ function drawRunwayAid(icao, rwy) {
     lbl.setAttribute('font-size', 10 * u);
     lbl.setAttribute('font-weight', 'bold');
     lbl.textContent = `${geo.calibrated ? '' : '~'}RWY ${String(rwy).toUpperCase()}`;
-    if (vis.lines) g.appendChild(lbl);
+    if (vis.lines || vis.cones) g.appendChild(lbl);
+
+    // The outer label sits 15 NM from the threshold and is often outside the
+    // viewport. Put the same designator on the cone itself, so a controller
+    // who turns the centreline off still sees which runway the cone belongs to.
+    if (vis.cones) {
+        const coneLbl = document.createElementNS(NS, 'text');
+        coneLbl.setAttribute('x', tx + dirX * RUNWAY_AID_CONE_NM * 0.75 * NM_TO_UNITS + perpX * 12 * u);
+        coneLbl.setAttribute('y', ty + dirY * RUNWAY_AID_CONE_NM * 0.75 * NM_TO_UNITS + perpY * 12 * u);
+        coneLbl.setAttribute('text-anchor', 'middle');
+        coneLbl.setAttribute('fill', RUNWAY_AID_COLOR);
+        coneLbl.setAttribute('font-size', 10 * u);
+        coneLbl.setAttribute('font-weight', 'bold');
+        coneLbl.setAttribute('paint-order', 'stroke');
+        coneLbl.setAttribute('stroke', '#04120c');
+        coneLbl.setAttribute('stroke-width', 3 * u);
+        coneLbl.setAttribute('stroke-linejoin', 'round');
+        coneLbl.textContent = `${geo.calibrated ? '' : '~'}RWY ${String(rwy).toUpperCase()}`;
+        g.appendChild(coneLbl);
+    }
 
     layer.appendChild(g);
 }

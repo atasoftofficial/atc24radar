@@ -81,7 +81,7 @@ $map = [
     'api/emergency' => 'api-emergency.php',
     'about' => 'about.php',
     'about.html' => 'about.php',
-    // ATASOFT v8.7.5.2: the public ATIS board is served by its real file and
+    // ATASOFT v8.7.6: the public ATIS board is served by its real file and
     // keeps its clean URL, matching the root .htaccess. It must never fall
     // through to index.php.
     'atis' => 'atis.php',

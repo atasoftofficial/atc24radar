@@ -6084,6 +6084,125 @@ body[data-surface-toasts="cyan"] .scope-toast__close {
     background: rgba(79, 226, 242, 0.12);
 }
 
+/* Light chart ----------------------------------------------------------- */
+/* A daylight chart: blue water, green land, dark ink. It is an option, never
+   the default; the radar still opens on Transparent. The primary mode also
+   lifts the page chrome, so the whole console reads as one light surface. */
+body[data-radar-mode="light"] {
+    --bg: #eaf3e6;
+    --bg-elevated: #f3f7ef;
+    --panel: #f3f7ef;
+    --panel-alt: #e6eee0;
+    --panel-hover: #d8e4d1;
+    --panel-deep: #dfe9d9;
+    --border: rgba(40, 70, 45, 0.18);
+    --border-strong: rgba(40, 70, 45, 0.32);
+    --text: #1b2a20;
+    --text-dim: rgba(27, 42, 32, 0.62);
+    --accent: #2f6b3a;
+    --accent-2: #1f6f8b;
+    --accent-ring: #2f6b3a;
+    --accent-hover-bg: rgba(47, 107, 58, 0.12);
+}
+
+body[data-surface-map="light"] {
+    --map-sea: #a9d6f5;
+    --map-land: #cfe6c3;
+    --map-land-edge: #4f7a4a;
+    --map-boundary: #6f9a6a;
+    --map-boundary-label: rgba(38, 74, 40, 0.78);
+    --map-ring: rgba(38, 90, 120, 0.18);
+    --map-ring-major: rgba(38, 90, 120, 0.32);
+    --map-ring-label: rgba(30, 70, 90, 0.70);
+    --map-reticle: rgba(30, 70, 90, 0.35);
+    /* The labels keep their bright altitude colours; a dark halo is what makes
+       them readable over pale water and land. */
+    --label-halo: rgba(10, 25, 18, 0.82);
+}
+
+body[data-surface-map="light"] #svg-container {
+    background-color: #a9d6f5;
+    background-image:
+        radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.28), transparent 62%),
+        linear-gradient(rgba(30, 80, 110, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(30, 80, 110, 0.05) 1px, transparent 1px);
+    background-size: 100% 100%, 64px 64px, 64px 64px;
+}
+
+body[data-surface-panel="light"] #info-overlay {
+    --text: #1b2a20;
+    --text-dim: rgba(27, 42, 32, 0.62);
+    --panel: #f3f7ef;
+    --panel-alt: #e6eee0;
+    --panel-hover: #d8e4d1;
+    --panel-deep: #dfe9d9;
+    --border: rgba(40, 70, 45, 0.18);
+    --border-strong: rgba(40, 70, 45, 0.32);
+    --accent: #2f6b3a;
+    --accent-2: #1f6f8b;
+    background: #f3f7ef;
+    border-color: #9db39a;
+    color: #1b2a20;
+    text-shadow: none;
+}
+
+body[data-surface-panel="light"] #info-overlay * {
+    text-shadow: none;
+}
+
+body[data-surface-panel="light"] #info-overlay .ac-data-cell,
+body[data-surface-panel="light"] #info-overlay .route,
+body[data-surface-panel="light"] #info-overlay #aircraft-photo-container,
+body[data-surface-panel="light"] #info-overlay .briefing-card,
+body[data-surface-panel="light"] #info-overlay .centre-route-shell,
+body[data-surface-panel="light"] #info-overlay .fp-card,
+body[data-surface-panel="light"] #info-overlay .flight-ops-card {
+    background: #e6eee0;
+    border-color: rgba(40, 70, 45, 0.16);
+}
+
+body[data-surface-boards="light"] #departures-overlay,
+body[data-surface-boards="light"] #arrivals-overlay {
+    --text: #1b2a20;
+    --text-dim: rgba(27, 42, 32, 0.62);
+    --panel: #f3f7ef;
+    --panel-alt: #e6eee0;
+    --panel-hover: #d8e4d1;
+    --border: rgba(40, 70, 45, 0.18);
+    --border-strong: rgba(40, 70, 45, 0.32);
+    background: #f3f7ef;
+    border-color: #9db39a;
+    color: #1b2a20;
+}
+
+body[data-surface-boards="light"] #departures-table,
+body[data-surface-boards="light"] #arrivals-table,
+body[data-surface-boards="light"] #departures-table th,
+body[data-surface-boards="light"] #departures-table td,
+body[data-surface-boards="light"] #arrivals-table th,
+body[data-surface-boards="light"] #arrivals-table td {
+    background: transparent;
+    border-color: rgba(40, 70, 45, 0.20);
+    color: #1b2a20;
+}
+
+body[data-surface-boards="light"] #departures-table th,
+body[data-surface-boards="light"] #arrivals-table th {
+    background: #e6eee0;
+}
+
+body[data-surface-toasts="light"] .scope-toast {
+    background: #f7faf4;
+    border-color: #b6c9b1;
+    color: #1b2a20;
+    box-shadow: 0 6px 18px rgba(30, 50, 35, 0.18);
+}
+
+body[data-surface-toasts="light"] .scope-toast__close {
+    background: rgba(40, 70, 45, 0.08);
+    color: #1b2a20;
+}
+
 /* Transparent map keeps the command strip legible without making it solid. */
 body[data-surface-map="transparent"] #top-bar {
     background: color-mix(in srgb, var(--panel) 88%, transparent);

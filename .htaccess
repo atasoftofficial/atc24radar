@@ -284,7 +284,7 @@ AddType application/json .json
     RewriteRule ^api/chat/?$ api-chat.php [L,QSA]
     RewriteRule ^api/emergency/?$ api-emergency.php [L,QSA]
     RewriteRule ^about(\.html)?/?$ about.php [L,QSA]
-    # ATASOFT v8.7.5.2: the ATIS board is public and must never bounce through
+    # ATASOFT v8.7.6: the ATIS board is public and must never bounce through
     # the clean-URL rewrite. Serve the real file directly and map the clean
     # /atis address to it, so neither shape can land on the radar by mistake.
     RewriteRule ^atis/?$ atis.php [L,QSA]

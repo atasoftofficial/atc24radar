@@ -4975,7 +4975,9 @@ void App::zoomTo(float value, float anchorX, float anchorY) {
         const float radius = std::min(radarRect.w, radarRect.h) * 0.44f;
         maxRange = std::max(3.0f, radius / 33.0714286f);
     }
-    const float next = std::clamp(value, 1.0f, maxRange);
+    // Ground controllers need a close view of the apron and the taxiways.
+    // The old 1 NM floor stopped the wheel before the field filled the scope.
+    const float next = std::clamp(value, 0.5f, maxRange);
     if (anchorX < 0.0f || anchorY < 0.0f) {
         anchorX = radarRect.cx();
         anchorY = radarRect.cy();

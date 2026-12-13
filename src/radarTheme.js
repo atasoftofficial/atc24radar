@@ -17,13 +17,14 @@
 // =====================================================================
 
 export const DEFAULT_RADAR_MODE = 'transparent';
-export const RADAR_MODES = ['gold-transparent', 'gold', 'full', 'transparent', 'cyan'];
+export const RADAR_MODES = ['gold-transparent', 'gold', 'full', 'transparent', 'cyan', 'light'];
 export const RADAR_MODE_LABELS = {
     'gold-transparent': 'Gold transparent',
     gold: 'Gold',
     full: 'Full dark',
     transparent: 'Transparent - radar black (Suggested)',
     cyan: 'Cyan black',
+    light: 'Light - chart',
 };
 
 // Surface key -> the body data attribute the stylesheet reads.

@@ -24,6 +24,38 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.6',
+            'date' => '13 December 2026',
+            'title' => 'CLEARER AIRCRAFT, A CLOSER GROUND VIEW AND A LIGHT CHART',
+            'summary' => 'v8.7.6 makes the Windows scope easier to read and to click: larger planforms with no see-through holes, upright airline badges, a 30 px click target and a 0.5 NM close view for ground work. Every ILS cone now carries its runway designator, the web radar gains a Light - chart mode, and the API answers with ETag/304 so a one-second poll costs less.',
+            'sections' => [
+                ['heading' => 'Aircraft on the Windows scope', 'items' => [
+                    'The planform is larger and filled with the same nonzero rule as the website, so a self-intersecting outline no longer shows transparent holes.',
+                    'The whole symbol is a 30 px click target, not a 14 px dot. Clicking the aircraft or its data block opens the left panel.',
+                    'Airline badges respect the JPEG EXIF orientation, so a logo stored sideways is drawn upright.',
+                    'Ground targets no longer appear as unlabeled "ghost" planforms at a wide range: the whole target is hidden until the range is close enough for its data block.',
+                ]],
+                ['heading' => 'Closer ground view', 'items' => [
+                    'The scope can zoom to 0.5 NM instead of 1 NM, so a ground controller can fill the screen with the apron and the taxiways.',
+                ]],
+                ['heading' => 'Approach cones', 'items' => [
+                    'Every ILS cone shows its runway designator on the cone itself, and the outer label stays when the centreline is hidden.',
+                ]],
+                ['heading' => 'Light chart', 'items' => [
+                    'Settings -> Radar Mode adds Light - chart: blue water, green land, dark labels and light panels. It is not the default; Transparent - radar black stays the default.',
+                ]],
+                ['heading' => 'The API', 'items' => [
+                    'JSON endpoints send a strong ETag and Last-Modified and answer 304 when nothing changed. The client still polls once per second, but an unchanged poll costs no payload.',
+                    'The cache token is built from the source bytes, not the file time, so a rewritten identical cache does not force a new download.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    '8.7.6 is a full package: the app, updater, installer and uninstaller are rebuilt together.',
+                    'Existing settings, sign-in, account data and saved preferences stay in place after the update.',
+                    'Version 8.7.6.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.5.2',
             'date' => '12 December 2026',
             'title' => 'SIGN-IN WORKS ON OLDER ACCOUNT STORES',

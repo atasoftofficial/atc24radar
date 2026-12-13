@@ -20,9 +20,10 @@ const theme = await import(pathToFileURL(modulePath).href);
 assert.equal(theme.DEFAULT_RADAR_MODE, 'transparent', 'Suggested mode must be transparent');
 assert.deepEqual(
     theme.RADAR_MODES,
-    ['gold-transparent', 'gold', 'full', 'transparent', 'cyan'],
-    'the five shipped modes must stay in one order',
+    ['gold-transparent', 'gold', 'full', 'transparent', 'cyan', 'light'],
+    'the shipped modes must stay in one order',
 );
+assert.equal(theme.RADAR_MODE_LABELS.light, 'Light - chart', 'the light mode has its own label');
 
 const attributes = {};
 const fakeDocument = {
@@ -67,6 +68,11 @@ const cyan = theme.setRadarMode('cyan', fakeDocument);
 assert.equal(cyan.mode, 'cyan');
 assert.equal(attributes['data-surface-map'], 'cyan');
 
+const light = theme.setRadarMode('light', fakeDocument);
+assert.equal(light.mode, 'light');
+assert.equal(attributes['data-radar-mode'], 'light');
+assert.equal(attributes['data-surface-map'], 'light');
+
 const fallback = theme.loadRadarTheme({
     getItem(key) {
         if (key === 'atasoft_radar_mode') return 'unknown';
@@ -78,6 +84,9 @@ assert.equal(fallback.mode, 'transparent', 'an unknown saved mode falls back to 
 assert.equal(fallback.surfaces.map, 'cyan', 'a valid per-surface value survives the fallback');
 
 const css = fs.readFileSync(join(here, '..', 'public', 'style.css'), 'utf8');
+assert.ok(css.includes('body[data-surface-map="light"]'), 'the light chart has its own surface block');
+assert.ok(css.includes('--map-sea: #a9d6f5'), 'the light chart uses blue water');
+assert.ok(css.includes('--map-land: #cfe6c3'), 'the light chart uses green land');
 assert.ok(!css.includes('atasoft-radar-sweep'), 'the transparent chart must not animate a radar sweep');
 assert.ok(!/body\[data-surface-map="transparent"\] #svg-container::after\s*\{/.test(css), 'the transparent chart must not draw a scan overlay');
 

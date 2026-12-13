@@ -293,7 +293,9 @@ function atasoft_api_cors_headers(string $origin): void
     header('Access-Control-Allow-Origin: ' . $origin);
     header('Vary: Origin');
     header('Access-Control-Allow-Methods: GET, HEAD, OPTIONS');
-    header('Access-Control-Allow-Headers: Accept, Last-Event-ID, Cache-Control');
+    header('Access-Control-Allow-Headers: Accept, Last-Event-ID, Cache-Control, If-None-Match, If-Modified-Since');
+    // A browser client must be able to read the validators it sends back.
+    header('Access-Control-Expose-Headers: ETag, Last-Modified, Retry-After');
     header('Access-Control-Max-Age: 600');
 }
 

@@ -408,6 +408,70 @@ function atasoft_api_shared_event_json(string $eventName, $value, string $token,
     return $body;
 }
 
+/**
+ * Files whose content decides one endpoint's body. A version token built from
+ * their stat lets an unchanged poll answer 304 before the payload is built.
+ *
+ * @return list<string>
+ */
+function atasoft_api_dataset_files(string ...$datasets): array
+{
+    $config = atasoft_api_config();
+    $files = [];
+    foreach ($datasets as $dataset) {
+        $file = (string) ($config['upstream'][$dataset]['cache'] ?? '');
+        if ($file !== '') {
+            $files[] = $file;
+        }
+    }
+    return $files;
+}
+
+/** @return list<string> */
+function atasoft_api_aircraft_files(): array
+{
+    $files = atasoft_api_dataset_files('aircraft', 'fpls');
+    $files[] = atasoft_api_config()['project_root'] . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'trails.json';
+    return $files;
+}
+
+/**
+ * @param list<string> $files
+ * @return array{etag:string,mtime:int}
+ */
+function atasoft_api_dataset_version(string $endpoint, array $files): array
+{
+    $parts = [$endpoint];
+    $mtime = 0;
+    foreach ($files as $file) {
+        clearstatcache(true, $file);
+        // The cache file is rewritten on every refresh even when the upstream
+        // bytes are identical, so mtime alone would change the ETag every
+        // second and no poll could ever answer 304. Hash the content instead;
+        // the file is small and the build would read it anyway.
+        $hash = is_file($file) ? @hash_file('sha256', $file) : false;
+        $parts[] = is_string($hash) ? $hash : '0';
+        $stat = is_file($file) ? @stat($file) : false;
+        if (is_array($stat)) {
+            $mtime = max($mtime, (int) $stat['mtime']);
+        }
+    }
+    return [
+        'etag' => '"' . substr(hash('sha256', implode('|', $parts)), 0, 32) . '"',
+        'mtime' => $mtime,
+        // Only a cache that is still inside its refresh window may answer 304
+        // before the build. Otherwise the early answer would skip the refresh
+        // and the API could serve the same stale copy forever.
+        'fresh' => $mtime > 0 && (time() - $mtime) <= 1,
+    ];
+}
+
+/** @return array{etag:string,mtime:int} */
+function atasoft_api_aircraft_version(): array
+{
+    return atasoft_api_dataset_version('acft-data', atasoft_api_aircraft_files());
+}
+
 /** @return array<string, mixed> */
 function atasoft_api_health(bool $refresh = true): array
 {

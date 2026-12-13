@@ -59,7 +59,7 @@ function atasoft_api_method(): string
  *
  * @param callable():array $build
  */
-function atasoft_api_serve(callable $build, string $endpoint, bool $sse = false): void
+function atasoft_api_serve(callable $build, string $endpoint, bool $sse = false, ?callable $version = null): void
 {
     if (!atasoft_api_admission()) {
         atasoft_api_error('SERVER_OVERLOADED', 'The API is temporarily shedding load. Please retry shortly.', 429, [
@@ -80,6 +80,22 @@ function atasoft_api_serve(callable $build, string $endpoint, bool $sse = false)
 
     $method = atasoft_api_method();
     $started = microtime(true);
+    $etag = '';
+    $lastModified = 0;
+    if ($version !== null) {
+        $info = $version();
+        if (is_array($info)) {
+            $etag = (string) ($info['etag'] ?? '');
+            $lastModified = (int) ($info['mtime'] ?? 0);
+        }
+        // The client already holds this snapshot: answer before the payload is
+        // built, matched or encoded. This is the cheap path for a 1 Hz poll.
+        if ($etag !== '' && !empty($info['fresh']) && atasoft_api_not_modified($etag, $lastModified)) {
+            $ms = (int) round((microtime(true) - $started) * 1000);
+            atasoft_api_usage_record($app, $endpoint, 304, $ms, 'http', $method);
+            atasoft_api_not_modified_response($etag, $lastModified);
+        }
+    }
     try {
         $data = $build();
     } catch (AtasoftApiClientException $e) {
@@ -102,12 +118,27 @@ function atasoft_api_serve(callable $build, string $endpoint, bool $sse = false)
         atasoft_api_error('INTERNAL_ERROR', 'An internal error occurred.', 500);
     }
 
+    // The build may have refreshed the source cache. Recompute the version so
+    // the response never carries the pre-refresh ETag; an unchanged refresh
+    // still answers 304, and a changed one gets the new token.
+    if ($version !== null) {
+        $info = $version();
+        if (is_array($info)) {
+            $etag = (string) ($info['etag'] ?? '');
+            $lastModified = (int) ($info['mtime'] ?? 0);
+        }
+        if ($etag !== '' && atasoft_api_not_modified($etag, $lastModified)) {
+            $ms = (int) round((microtime(true) - $started) * 1000);
+            atasoft_api_usage_record($app, $endpoint, 304, $ms, 'http', $method);
+            atasoft_api_not_modified_response($etag, $lastModified);
+        }
+    }
     $ms = (int) round((microtime(true) - $started) * 1000);
     atasoft_api_usage_record($app, $endpoint, 200, $ms, 'http', $method);
     if ($method === 'HEAD') {
-        atasoft_api_json_head(200);
+        atasoft_api_json_head(200, $etag, $lastModified);
     }
-    atasoft_api_json($data);
+    atasoft_api_json($data, 200, $etag, $lastModified);
 }
 
 function atasoft_api_landing(): void
@@ -197,7 +228,7 @@ function atasoft_api_landing(): void
         </div>
     </section>
 
-    <p class="api-note">Version <?= $e(atasoft_version()) ?> &middot; JSON responses are never cached &middot; <a href="/api/docs">Integration guide</a></p>
+    <p class="api-note">Version <?= $e(atasoft_version()) ?> &middot; JSON responses revalidate with ETag &middot; <a href="/api/docs">Integration guide</a></p>
 </main>
 <?php atasoft_public_footer(); ?>
 </body>
@@ -266,7 +297,7 @@ if ($atasoftApiRoute === 'acft-data') {
         }
         // An empty live map is still an object in JSON, never an array.
         return new stdClass();
-    }, '/api/acft-data');
+    }, '/api/acft-data', false, 'atasoft_api_aircraft_version');
 }
 
 if ($atasoftApiRoute === 'controllers') {
@@ -276,7 +307,7 @@ if ($atasoftApiRoute === 'controllers') {
             throw new AtasoftApiUpstreamException('controllers unavailable');
         }
         return array_values(array_filter($snapshot['data'], 'is_array'));
-    }, '/api/controllers');
+    }, '/api/controllers', false, static fn (): array => atasoft_api_dataset_version('controllers', atasoft_api_dataset_files('controllers')));
 }
 
 if ($atasoftApiRoute === 'atis') {
@@ -286,7 +317,7 @@ if ($atasoftApiRoute === 'atis') {
             throw new AtasoftApiUpstreamException('atis unavailable');
         }
         return array_values(array_filter($snapshot['data'], 'is_array'));
-    }, '/api/atis');
+    }, '/api/atis', false, static fn (): array => atasoft_api_dataset_version('atis', atasoft_api_dataset_files('atis')));
 }
 
 if ($atasoftApiRoute === 'fpls') {
@@ -296,7 +327,7 @@ if ($atasoftApiRoute === 'fpls') {
             throw new AtasoftApiUpstreamException('flight plans unavailable');
         }
         return array_values(array_filter($snapshot['data'], 'is_array'));
-    }, '/api/fpls');
+    }, '/api/fpls', false, static fn (): array => atasoft_api_dataset_version('fpls', atasoft_api_dataset_files('fpls')));
 }
 
 if (preg_match('#^(dep|arr)/([A-Za-z0-9]+)$#', $atasoftApiRoute, $atasoftApiMatch) === 1) {
@@ -325,7 +356,11 @@ if (preg_match('#^(dep|arr)/([A-Za-z0-9]+)$#', $atasoftApiRoute, $atasoftApiMatc
             }
         }
         return $plans;
-    }, $atasoftApiKind === 'dep' ? '/api/dep' : '/api/arr');
+    }, $atasoftApiKind === 'dep' ? '/api/dep' : '/api/arr', false,
+        static fn (): array => atasoft_api_dataset_version(
+            $atasoftApiKind . ':' . $atasoftApiIcao,
+            atasoft_api_dataset_files('fpls')
+        ));
 }
 
 if ($atasoftApiRoute === 'sse/acft-data') {

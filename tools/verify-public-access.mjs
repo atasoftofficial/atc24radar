@@ -64,9 +64,9 @@ check('the console header is one owner and carries the radar logo',
 check('the console skin defines the radar palette',
     read('public/style-console.css').includes('--c-accent: #8b7dff') && read('public/style-console.css').includes('--c-bg: #060814'));
 check('about credits AWDEV', read('about.php').includes('AWDEV'));
-check('version is 8.7.5.2', read('inc/version.php').includes("'8.7.5.2'"));
+check('version is 8.7.6', read('inc/version.php').includes("'8.7.6'"));
 
-// ATASOFT v8.7.5.2: the root is the public front page for a visitor without a
+// ATASOFT v8.7.6: the root is the public front page for a visitor without a
 // session. The radar keeps its gate, and the front page carries the SEO tags.
 const indexPage = read('index.php');
 check('index serves the public landing to a visitor without a session',

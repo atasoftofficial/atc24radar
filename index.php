@@ -9,7 +9,7 @@ $atasoftAuth = atasoft_auth_current();
 if ($atasoftReplayPage) {
     $atasoftUser = $atasoftAuth['user'] ?? [];
 } elseif ($atasoftAuth === null) {
-    // ATASOFT v8.7.5.2: "\/" is the public front page for a visitor without a
+    // ATASOFT v8.7.6: "\/" is the public front page for a visitor without a
     // session, so search engines get a real 200 page at the root instead of a
     // 302 to the sign-in form. The radar below is still signed-in only: a
     // session keeps every check in atasoft_auth_require_page(), and this branch
@@ -701,12 +701,13 @@ $seoSchema = [
             <div class="settings-row">
                 <label for="radar-mode-select">Radar Mode</label>
                 <select id="radar-mode-select" class="settings-input settings-select"
-                    title="Transparent is the suggested look: a true-black radar with phosphor rings and clear glass panels. Gold transparent and Gold keep the warm console; Full dark and Cyan black are also available.">
+                    title="Transparent is the suggested look: a true-black radar with phosphor rings and clear glass panels. Gold transparent and Gold keep the warm console; Full dark, Cyan black and the daylight Light chart are also available.">
                     <option value="transparent" selected>Transparent - radar black (Suggested)</option>
                     <option value="gold-transparent">Gold transparent</option>
                     <option value="gold">Gold</option>
                     <option value="full">Full dark</option>
                     <option value="cyan">Cyan black</option>
+                    <option value="light">Light - chart</option>
                 </select>
             </div>
             <button id="advanced-theme-toggle" class="settings-advanced" type="button" aria-expanded="false"
@@ -725,6 +726,7 @@ $seoSchema = [
                         <option value="full">Full dark</option>
                         <option value="transparent">Transparent</option>
                         <option value="cyan">Cyan black</option>
+                        <option value="light">Light - chart</option>
                     </select>
                 </div>
                 <div class="settings-row">
@@ -735,6 +737,7 @@ $seoSchema = [
                         <option value="full">Full dark</option>
                         <option value="transparent">Transparent</option>
                         <option value="cyan">Cyan black</option>
+                        <option value="light">Light - chart</option>
                     </select>
                 </div>
                 <div class="settings-row">
@@ -745,6 +748,7 @@ $seoSchema = [
                         <option value="full">Full dark</option>
                         <option value="transparent">Transparent</option>
                         <option value="cyan">Cyan black</option>
+                        <option value="light">Light - chart</option>
                     </select>
                 </div>
                 <div class="settings-row">
@@ -755,6 +759,7 @@ $seoSchema = [
                         <option value="full">Full dark</option>
                         <option value="transparent">Transparent</option>
                         <option value="cyan">Cyan black</option>
+                        <option value="light">Light - chart</option>
                     </select>
                 </div>
                 <div class="settings-row">
@@ -765,6 +770,7 @@ $seoSchema = [
                         <option value="full">Full dark</option>
                         <option value="transparent">Transparent</option>
                         <option value="cyan">Cyan black</option>
+                        <option value="light">Light - chart</option>
                     </select>
                 </div>
                 <button id="theme-reset" class="settings-advanced" type="button">Use Radar Mode for all surfaces</button>

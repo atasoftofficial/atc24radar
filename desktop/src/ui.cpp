@@ -637,16 +637,43 @@ ID2D1Bitmap* Ui::loadBitmap(const std::wstring& file) {
         return nullptr;
     }
     IWICBitmapFrameDecode* frame = nullptr;
+    IWICBitmapFlipRotator* rotator = nullptr;
     IWICFormatConverter* converter = nullptr;
     ID2D1Bitmap* bitmap = nullptr;
-    if (SUCCEEDED(decoder->GetFrame(0, &frame)) && frame &&
-        SUCCEEDED(m_wic->CreateFormatConverter(&converter)) && converter &&
-        SUCCEEDED(converter->Initialize(frame, GUID_WICPixelFormat32bppPBGRA,
-                                        WICBitmapDitherTypeNone, nullptr, 0.0,
-                                        WICBitmapPaletteTypeCustom))) {
-        m_target->CreateBitmapFromWicBitmap(converter, nullptr, &bitmap);
+    if (SUCCEEDED(decoder->GetFrame(0, &frame)) && frame) {
+        // Browsers apply the EXIF orientation of a JPEG; WIC does not. Some
+        // airline logos are stored as JPEGs with orientation 6 or 8, which is
+        // why a few badges appeared rotated by 90 degrees in the app while the
+        // website showed them upright. Rotate the decoded frame to match.
+        IWICBitmapSource* source = frame;
+        UINT orientation = 1;
+        IWICMetadataQueryReader* reader = nullptr;
+        if (SUCCEEDED(frame->GetMetadataQueryReader(&reader)) && reader) {
+            PROPVARIANT value{};
+            if (SUCCEEDED(reader->GetMetadataByName(L"/app1/ifd/{ushort=274}", &value)) &&
+                value.vt == VT_UI2) {
+                orientation = value.uiVal;
+            }
+            reader->Release();
+        }
+        WICBitmapTransformOptions transform = WICBitmapTransformRotate0;
+        if (orientation == 3) transform = WICBitmapTransformRotate180;
+        else if (orientation == 6) transform = WICBitmapTransformRotate90;
+        else if (orientation == 8) transform = WICBitmapTransformRotate270;
+        if (transform != WICBitmapTransformRotate0 &&
+            SUCCEEDED(m_wic->CreateBitmapFlipRotator(&rotator)) && rotator &&
+            SUCCEEDED(rotator->Initialize(frame, transform))) {
+            source = rotator;
+        }
+        if (SUCCEEDED(m_wic->CreateFormatConverter(&converter)) && converter &&
+            SUCCEEDED(converter->Initialize(source, GUID_WICPixelFormat32bppPBGRA,
+                                            WICBitmapDitherTypeNone, nullptr, 0.0,
+                                            WICBitmapPaletteTypeCustom))) {
+            m_target->CreateBitmapFromWicBitmap(converter, nullptr, &bitmap);
+        }
     }
     if (converter) converter->Release();
+    if (rotator) rotator->Release();
     if (frame) frame->Release();
     decoder->Release();
     m_images[file] = bitmap;
@@ -747,6 +774,9 @@ void Ui::worldShape(int key, const void* points, int count, bool closed,
         if (FAILED(m_factory->CreatePathGeometry(&geometry)) || !geometry) return;
         ID2D1GeometrySink* sink = nullptr;
         if (FAILED(geometry->Open(&sink)) || !sink) { geometry->Release(); return; }
+        // SVG fills use the nonzero rule. Direct2D defaults to alternate, which
+        // turns a self-intersecting planform into see-through holes.
+        sink->SetFillMode(D2D1_FILL_MODE_WINDING);
         const float* xy = static_cast<const float*>(points);
         sink->BeginFigure(D2D1::Point2F(xy[0], xy[1]), D2D1_FIGURE_BEGIN_FILLED);
         for (int i = 1; i < count; ++i) sink->AddLine(D2D1::Point2F(xy[i * 2], xy[i * 2 + 1]));
@@ -776,6 +806,8 @@ void Ui::glyph(int key, const void* points, int count, float scale, float ox, fl
         if (FAILED(m_factory->CreatePathGeometry(&geometry)) || !geometry) return;
         ID2D1GeometrySink* sink = nullptr;
         if (FAILED(geometry->Open(&sink)) || !sink) { geometry->Release(); return; }
+        // Match the website's nonzero fill so no part of a planform is a hole.
+        sink->SetFillMode(D2D1_FILL_MODE_WINDING);
         const float* xy = static_cast<const float*>(points);
         sink->BeginFigure(D2D1::Point2F(xy[0], xy[1]), D2D1_FIGURE_BEGIN_FILLED);
         for (int i = 1; i < count; ++i) sink->AddLine(D2D1::Point2F(xy[i * 2], xy[i * 2 + 1]));
