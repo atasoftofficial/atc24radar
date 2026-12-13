@@ -18,14 +18,16 @@ declare(strict_types=1);
  *     descriptions) are deliberately not scanned for SQL/XSS words: the app
  *     escapes output and uses prepared statements, and a WAF that blocks the
  *     word "select" in a chat message is worse than no WAF.
- *   - AI crawlers are refused by name, not by a broad "bot" match: the rule
- *     exempts Google's search crawlers (and Bingbot) first, so indexing and
- *     ordinary visitors are never collateral damage.
+ *   - Search crawlers are not trusted from their User-Agent. Googlebot, Bingbot
+ *     and YandexBot pass only after an official range or a forward-confirmed
+ *     reverse DNS check; a UA with any of those names from an unverified
+ *     address is refused. AI and SEO crawlers are refused by name.
  *   - The limiter is file-backed with flock and fails OPEN when its store is
  *     unavailable. The site must not go down because the WAF cannot write a
  *     counter; the failure is logged instead.
- *   - Nothing sensitive is logged: no query string, no body, no cookie, no
- *     raw IP. The log carries a stable hash, the method, the path and a reason.
+ *   - The log carries the raw address (the operator needs it to investigate),
+ *     the method, the path, a redacted URL and the reason. Credentials and
+ *     tokens in the query are replaced before they reach the log.
  *
  * Include inc/waf-boot.php from a request choke point, not this file directly,
  * unless a test wants the pure functions without booting.
@@ -37,7 +39,7 @@ require_once __DIR__ . '/client-ip.php';
 // the version is also the key for ban state. A deploy that changes the engine
 // starts with clean counters and cannot inherit a stale ban written by an
 // older engine - which is what kept a rate-limited radar showing STALE.
-const ATASOFT_WAF_VERSION = '1.0.7';
+const ATASOFT_WAF_VERSION = '1.0.8';
 
 function atasoft_waf_env(string $name, ?string $default = null): ?string
 {
@@ -55,6 +57,42 @@ function atasoft_waf_int_env(string $name, int $default, int $min, int $max): in
         return $default;
     }
     return max($min, min($max, (int) $value));
+}
+
+/**
+ * The readable rule set lives outside the request path so an operator can tune
+ * a list without editing the engine. A missing or invalid file is an empty set:
+ * the hard-coded safety checks below still run, but no request is allowed to
+ * crash because a config file is absent.
+ *
+ * @return array<string,mixed>
+ */
+function atasoft_waf_rules(): array
+{
+    static $rules = null;
+    if ($rules === null) {
+        $file = dirname(__DIR__) . '/security/waf-rules.php';
+        $loaded = is_file($file) ? require $file : [];
+        $rules = is_array($loaded) ? $loaded : [];
+    }
+    return $rules;
+}
+
+function atasoft_waf_rule_pattern(string $key): string
+{
+    $rules = atasoft_waf_rules();
+    if (is_string($rules[$key] ?? null) && $rules[$key] !== '') {
+        return (string) $rules[$key];
+    }
+    // Fail closed if the editable rule file is missing: the engine still knows
+    // the high-confidence names it shipped with. The readable file remains the
+    // source for additions and tuning.
+    $fallbacks = [
+        'attack_tool_ua' => '/sqlmap|nikto|nmap|masscan|dirbuster|gobuster|ffuf|feroxbuster|nuclei|wpscan|acunetix|nessus|openvas|zgrab|w3af|arachni|skipfish/i',
+        'unwanted_bot_ua' => '/semrush|semrushbot|ahrefs|ahrefsbot|mj12bot|dotbot|blexbot|dataforseo|serpstat|baiduspider|duckduckbot|applebot|petalbot/i',
+        'automation_ua' => '/curl|wget|python-requests|python-urllib|go-http-client|java\/|okhttp|libwww-perl|headlesschrome|phantomjs/i',
+    ];
+    return $fallbacks[$key] ?? '';
 }
 
 /** enforce | monitor | off. Unknown values fail safe to enforce. */
@@ -89,7 +127,7 @@ function atasoft_waf_ip(): string
     return $fallback !== '' ? $fallback : '0.0.0.0';
 }
 
-/** Stable pseudonym for the log and the ban files; raw addresses are not stored. */
+/** Stable pseudonym for logs and summaries; the audit log also keeps the raw address. */
 function atasoft_waf_ip_hash(string $ip): string
 {
     return substr(hash('sha256', 'atasoft-waf|' . $ip), 0, 32);
@@ -238,7 +276,7 @@ function atasoft_waf_is_api_path(string $path): bool
         return true;
     }
     return preg_match(
-        '#^/(data|atis|atis-list|approaches|airport-flights|controllers|logos|flightboard|fpl-feed|client-log|api-[a-z0-9-]+)(?:\.php)?/?$#',
+        '#^/(data|atis|atis-list|approaches|airport-flights|controllers|logos|flightboard|fpl-feed|client-log|download/latest-version|api-[a-z0-9-]+)(?:\.php)?/?$#',
         $path
     ) === 1;
 }
@@ -265,7 +303,7 @@ function atasoft_waf_is_json_path(string $path): bool
         return true;
     }
     return preg_match(
-        '#^/(data|atis|atis-list|approaches|airport-flights|controllers|logos|flightboard|fpl-feed|client-log|api-[a-z0-9-]+)(?:\.php)?/?$#',
+        '#^/(data|atis|atis-list|approaches|airport-flights|controllers|logos|flightboard|fpl-feed|client-log|download/latest-version|api-[a-z0-9-]+)(?:\.php)?/?$#',
         $path
     ) === 1;
 }
@@ -377,33 +415,293 @@ function atasoft_waf_is_ai_bot(string $ua): bool
     return false;
 }
 
-/**
- * Search-engine crawlers that must never be rate-limited out of the public
- * pages.
- *
- * Every page of this site is behind the Discord login wall, so a crawler that
- * follows a page's 302 lands on /login. The sign-in budget is deliberately
- * tight (30/min per address at the origin, 20/min at the Cloudflare edge), so
- * a normal crawl of 20-30 URLs in one minute used to answer Googlebot with
- * 403/429 and Search Console reported the site as blocked. This helper only
- * widens the sign-in budget for a known crawler; the global flood ceiling and
- * every injection/signature rule still run, and the caller still uses the
- * same fixed-window counter, so nothing becomes unlimited.
- *
- * The token list mirrors security/cloudflare-waf.json. It is a user-agent
- * match, exactly like the AI list above: a client that lies about its name is
- * not caught by either, which is why the budget stays bounded.
- */
-function atasoft_waf_is_search_bot(string $ua): bool
+/** Search crawler family named by the User-Agent, or '' for anything else. */
+function atasoft_waf_search_bot_family(string $ua): string
 {
     $ua = strtolower(trim($ua));
     if ($ua === '' || strlen($ua) > 512) {
+        return '';
+    }
+    $families = (array) (atasoft_waf_rules()['search_bot_families'] ?? []);
+    if ($families === []) {
+        // Same fail-closed fallback as the signatures: never treat a crawler
+        // name as an ordinary browser just because the editable file is gone.
+        $fallback = [
+            'google' => '/googlebot|google-inspectiontool/i',
+            'bing' => '/bingbot|bingpreview|msnbot/i',
+            'yandex' => '/yandex(?:bot|images|mobilebot)/i',
+        ];
+        foreach ($fallback as $family => $pattern) {
+            if (preg_match($pattern, $ua) === 1) {
+                return $family;
+            }
+        }
+        return '';
+    }
+    foreach (['google', 'bing', 'yandex'] as $family) {
+        $pattern = (string) ($families[$family]['ua'] ?? '');
+        if ($pattern !== '' && preg_match($pattern, $ua) === 1) {
+            return $family;
+        }
+    }
+    return '';
+}
+
+/** True when the UA claims a crawler whose address must be verified. */
+function atasoft_waf_is_search_bot(string $ua): bool
+{
+    return atasoft_waf_search_bot_family($ua) !== '';
+}
+
+/** @return list<string> */
+function atasoft_waf_verified_ranges(string $family): array
+{
+    $rules = atasoft_waf_rules();
+    $ranges = $rules['verified_ranges'][$family] ?? [];
+    return is_array($ranges) ? array_values(array_filter($ranges, 'is_string')) : [];
+}
+
+/**
+ * Test/operator override: addresses that are known to belong to a crawler but
+ * are not in a published range (for example a local DNS rehearsal). Production
+ * leaves this unset. It accepts IPv4/IPv6 addresses and CIDRs.
+ *
+ * @return list<string>
+ */
+function atasoft_waf_bot_verified_ips(): array
+{
+    $raw = (string) atasoft_waf_env('ATASOFT_WAF_BOT_VERIFIED_IPS', '');
+    if ($raw === '') {
+        return [];
+    }
+    $items = [];
+    foreach (preg_split('/[\s,]+/', $raw) ?: [] as $item) {
+        $item = trim($item);
+        if ($item !== '') {
+            $items[] = $item;
+        }
+    }
+    return array_values(array_unique($items));
+}
+
+function atasoft_waf_bot_verified_override(string $ip): bool
+{
+    $ip = atasoft_client_ip_normalize($ip);
+    if ($ip === '') {
         return false;
     }
-    return preg_match(
-        '/googlebot|google-inspectiontool|googleother|adsbot-google|mediapartners-google|feedfetcher-google|storebot-google|bingbot|bingpreview|duckduckbot|applebot|yandex(?:bot|images)|baiduspider|slurp|sogou|petalbot/',
-        $ua
-    ) === 1;
+    foreach (atasoft_waf_bot_verified_ips() as $entry) {
+        if (!str_contains($entry, '/')) {
+            if (atasoft_client_ip_normalize($entry) === $ip) {
+                return true;
+            }
+            continue;
+        }
+        if (atasoft_client_ip_in_cidr($ip, $entry)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function atasoft_waf_bot_range_match(string $family, string $ip): bool
+{
+    $ip = atasoft_client_ip_normalize($ip);
+    if ($ip === '') {
+        return false;
+    }
+    foreach (atasoft_waf_verified_ranges($family) as $range) {
+        if (atasoft_client_ip_in_cidr($ip, $range)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Cache one small positive/negative DNS result per address and family. */
+function atasoft_waf_bot_cache_file(string $family, string $ip): string
+{
+    return atasoft_waf_storage_dir() . '/bot-' . hash('sha256', $family . '|' . $ip) . '.json';
+}
+
+/**
+ * Official verification: reverse DNS must end in the operator's suffix and the
+ * forward lookup of that host must return the same address. A PTR alone is not
+ * enough; a hostname is attacker-controlled only until the forward check.
+ *
+ * `ATASOFT_WAF_BOT_DNS_LOOKUP=0` exists for an offline test run. Production
+ * never sets it; the published ranges still work without DNS.
+ */
+function atasoft_waf_bot_dns_verify(string $family, string $ip): bool
+{
+    $lookup = strtolower(trim((string) atasoft_waf_env('ATASOFT_WAF_BOT_DNS_LOOKUP', '1')));
+    if (in_array($lookup, ['0', 'off', 'false', 'no'], true)) {
+        return false;
+    }
+    $families = (array) (atasoft_waf_rules()['search_bot_families'] ?? []);
+    $suffixes = $families[$family]['suffixes'] ?? [];
+    if (!is_array($suffixes) || $suffixes === []) {
+        return false;
+    }
+    $host = @gethostbyaddr($ip);
+    if (!is_string($host) || $host === '' || $host === $ip) {
+        return false;
+    }
+    $host = strtolower(rtrim($host, '.'));
+    $suffixOk = false;
+    foreach ($suffixes as $suffix) {
+        $suffix = strtolower((string) $suffix);
+        if ($suffix !== '' && (str_ends_with($host, $suffix) || $host === ltrim($suffix, '.'))) {
+            $suffixOk = true;
+            break;
+        }
+    }
+    if (!$suffixOk) {
+        return false;
+    }
+
+    $records = @dns_get_record($host, DNS_A | DNS_AAAA);
+    if (is_array($records) && $records !== []) {
+        foreach ($records as $record) {
+            $forward = (string) ($record['ip'] ?? ($record['ipv6'] ?? ''));
+            if ($forward !== '' && atasoft_client_ip_normalize($forward) === atasoft_client_ip_normalize($ip)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    $forward = @gethostbyname($host);
+    return is_string($forward) && $forward !== $host
+        && atasoft_client_ip_normalize($forward) === atasoft_client_ip_normalize($ip);
+}
+
+/**
+ * Cached crawler verification. Ranges cover the common Google/Bing paths
+ * without a DNS dependency; everything else uses the forward-confirmed PTR
+ * check. A successful result is cached for an hour, a failure for five minutes.
+ */
+function atasoft_waf_verify_search_bot(string $ua, string $ip): bool
+{
+    $family = atasoft_waf_search_bot_family($ua);
+    if ($family === '') {
+        return false;
+    }
+    if (atasoft_waf_bot_verified_override($ip)) {
+        return true;
+    }
+    if (atasoft_waf_bot_range_match($family, $ip)) {
+        return true;
+    }
+    // A private, loopback, documentation or CGNAT address cannot be a public
+    // search crawler. Reject it without a DNS lookup: a fake Googlebot from
+    // such an address must not be able to occupy a PHP worker in the resolver.
+    if (!atasoft_client_ip_is_public($ip)) {
+        return false;
+    }
+
+    $cache = atasoft_waf_bot_cache_file($family, $ip);
+    $data = is_file($cache) ? json_decode((string) @file_get_contents($cache), true) : null;
+    if (is_array($data) && (int) ($data['until'] ?? 0) > time()) {
+        return (bool) ($data['ok'] ?? false);
+    }
+    $ok = atasoft_waf_bot_dns_verify($family, $ip);
+    @file_put_contents(
+        $cache,
+        (string) json_encode(['ok' => $ok, 'until' => time() + ($ok ? 3600 : 300)]),
+        LOCK_EX
+    );
+    return $ok;
+}
+
+/** Verified crawler from a request snapshot. */
+function atasoft_waf_is_verified_search_bot(array $r): bool
+{
+    $headers = is_array($r['headers'] ?? null) ? $r['headers'] : [];
+    return atasoft_waf_verify_search_bot(
+        (string) ($headers['user-agent'] ?? ''),
+        (string) ($r['ip'] ?? '')
+    );
+}
+
+/** State-changing endpoints that must not accept a read method. */
+function atasoft_waf_is_post_only_path(string $path): bool
+{
+    $rules = atasoft_waf_rules();
+    $paths = $rules['post_only'] ?? ['/api/emergency', '/api/emergency.php', '/fpl-feed.php', '/client-log.php', '/logout', '/logout.php'];
+    if (!is_array($paths)) {
+        return false;
+    }
+    $normalized = strtolower(rtrim($path, '/'));
+    foreach ($paths as $candidate) {
+        if ($normalized === strtolower(rtrim((string) $candidate, '/'))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** A document load, not a JSON poll, asset or a browser automation request. */
+function atasoft_waf_is_page_request(array $r): bool
+{
+    $method = strtoupper((string) ($r['method'] ?? 'GET'));
+    $path = (string) ($r['path'] ?? '/');
+    if (!in_array($method, ['GET', 'HEAD'], true) || atasoft_waf_is_api_path($path) || atasoft_waf_is_well_known($path)) {
+        return false;
+    }
+    $headers = is_array($r['headers'] ?? null) ? $r['headers'] : [];
+    return str_contains(strtolower((string) ($headers['accept'] ?? '')), 'text/html');
+}
+
+/** Query-preserving log URL with credentials and tokens redacted. */
+function atasoft_waf_safe_url(array $r): string
+{
+    $path = (string) ($r['path'] ?? '/');
+    $query = (string) ($r['query'] ?? '');
+    if ($query === '') {
+        return substr($path, 0, 300);
+    }
+    $redacted = preg_replace_callback('/(^|&)([^=&]+)=([^&]*)/', static function (array $m): string {
+        $key = strtolower(rawurldecode((string) $m[2]));
+        $secret = in_array($key, [
+            'password', 'pass', 'passwd', 'secret', 'token', 'access_token',
+            'refresh_token', 'code', 'state', 'csrf', 'csrf_token', 'key', 'api_key',
+            'session', 'session_id', 'authorization', 'auth',
+        ], true);
+        return $m[1] . $m[2] . '=' . ($secret ? '[redacted]' : $m[3]);
+    }, $query);
+    $query = is_string($redacted) ? $redacted : '';
+    $query = preg_replace('/[\x00-\x1f\x7f]/', '', $query) ?? '';
+    return substr($path . '?' . $query, 0, 300);
+}
+
+/** Headers a host might omit when it ignores .htaccess. Never sends duplicate CSP. */
+function atasoft_waf_security_headers(): void
+{
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+    header_remove('X-Powered-By');
+    header('X-Content-Type-Options: nosniff', true);
+    header('X-Frame-Options: DENY', true);
+    header('Referrer-Policy: strict-origin-when-cross-origin', true);
+    header('Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=()', true);
+    $httpsFlag = strtolower((string) ($_SERVER['HTTPS'] ?? ''));
+    $https = ($httpsFlag !== '' && $httpsFlag !== 'off')
+        || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https'
+        || (string) ($_SERVER['SERVER_PORT'] ?? '') === '443';
+    if ($https) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains', true);
+    }
+    $already = false;
+    foreach (headers_list() as $line) {
+        if (stripos($line, 'content-security-policy:') === 0) {
+            $already = true;
+            break;
+        }
+    }
+    if (!$already) {
+        header("Content-Security-Policy: script-src 'self' https://cdn.tailwindcss.com https://static.cloudflareinsights.com 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https://cloudflareinsights.com https://en.wikipedia.org https://ws.awdevsoftware.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'", true);
+    }
 }
 
 /** A high-confidence attack signature in one value, or null when it is clean. */
@@ -431,6 +729,11 @@ function atasoft_waf_scan_value(string $value): ?string
     if (preg_match('/[\'"]\s*(?:or|and)\s+[\'"]?\d+[\'"]?\s*=\s*[\'"]?\d+/i', $twice) === 1) {
         return 'sql_injection_boolean';
     }
+    // SQL line comments: the classic terminator after an injected predicate.
+    // A plain double hyphen inside a word (callsign "AB--CD") is not a comment.
+    if (preg_match('/(?:^|[\s\'";()]|\d)--(?:\s|$)/', $twice) === 1) {
+        return 'sql_comment';
+    }
     if (preg_match('/<script\b|<\/script\b|javascript\s*:|\bon(?:error|load|click|mouseover|focus|submit|input)\s*=|<iframe\b|<svg[^>]*\bonload\s*=|document\.cookie/i', $twice) === 1) {
         return 'cross_site_scripting';
     }
@@ -439,6 +742,9 @@ function atasoft_waf_scan_value(string $value): ?string
     }
     if (preg_match('/(?:php|data|expect|zip|phar):\/\/|\b(?:base64_decode|shell_exec|passthru|proc_open|popen|pcntl_exec)\s*\(/i', $twice) === 1) {
         return 'remote_code_execution';
+    }
+    if (preg_match('/`[^`]{1,120}`/', $twice) === 1) {
+        return 'command_injection';
     }
     if (preg_match('/\$\{jndi:/i', $twice) === 1) {
         return 'log4j_probe';
@@ -558,12 +864,23 @@ function atasoft_waf_inspect(array $r): array
         if (preg_match('#(^|/)(inc|storage|tools|legacy-node-backend|security)(/|$)#i', $twice) === 1) {
             return $block('private_path');
         }
-        if (preg_match('#\.(sql|bak|old|orig|rej|swp|swo|env|ini|conf|config|ya?ml|log|lock|sqlite|db|dump|tar|tgz|gz|zip|rar|7z)$#i', $twice) === 1) {
+        if (preg_match('#(?:^|/)(?:etc/(?:passwd|shadow|hosts)|proc/self/(?:environ|cmdline)|win\.ini|boot\.ini)(?:/|$)#i', $twice) === 1) {
+            return $block('sensitive_path');
+        }
+        if (preg_match('#\.(sql|bak|old|orig|rej|swp|swo|env|ini|conf|config|ya?ml|log|lock|sqlite|db|dump|tar|tgz|gz|zip|rar|7z|php~)$#i', $twice) === 1) {
             return $block('sensitive_file');
         }
     }
 
-    if (!in_array($method, ['GET', 'HEAD', 'POST', 'OPTIONS'], true)) {
+    // OPTIONS is only a CORS preflight. Anywhere else it is not a page method.
+    $isApi = atasoft_waf_is_api_path($path);
+    if (!in_array($method, ['GET', 'HEAD', 'POST'], true) && !($method === 'OPTIONS' && $isApi)) {
+        return $block('method_not_allowed', 405);
+    }
+
+    // State-changing endpoints accept POST only. GET on one is a 405 before the
+    // endpoint runs; the endpoint repeats the check for a host without .htaccess.
+    if (atasoft_waf_is_post_only_path($path) && $method !== 'POST' && $method !== 'OPTIONS') {
         return $block('method_not_allowed', 405);
     }
 
@@ -613,12 +930,34 @@ function atasoft_waf_inspect(array $r): array
         }
     }
 
-    if (preg_match('/(sqlmap|nikto|nmap|masscan|dirbuster|gobuster|ffuf|feroxbuster|nuclei|wpscan|acunetix|nessus|openvas|zgrab|w3af|arachni|skipfish)/i', $ua) === 1) {
+    $attackPattern = atasoft_waf_rule_pattern('attack_tool_ua');
+    if ($attackPattern !== '' && preg_match($attackPattern, $ua) === 1) {
         return $block('attack_tool');
     }
 
     if (atasoft_waf_ai_block_enabled() && atasoft_waf_is_ai_bot($ua)) {
         return $block('ai_crawler');
+    }
+
+    $botFamily = atasoft_waf_search_bot_family($ua);
+    if ($botFamily !== '' && !atasoft_waf_verify_search_bot($ua, (string) ($r['ip'] ?? ''))) {
+        return $block('unverified_search_bot');
+    }
+
+    $unwantedPattern = atasoft_waf_rule_pattern('unwanted_bot_ua');
+    if ($botFamily === '' && $unwantedPattern !== '' && preg_match($unwantedPattern, $ua) === 1) {
+        return $block('unwanted_crawler');
+    }
+
+    // A browser navigation always names itself. API clients, health probes and
+    // the ACME/ownership proof are exempt: an empty UA is normal there.
+    if ($ua === '' && !$isApi && !$isWellKnown) {
+        return $block('empty_user_agent');
+    }
+
+    $automationPattern = atasoft_waf_rule_pattern('automation_ua');
+    if (!$isApi && !$isWellKnown && $automationPattern !== '' && preg_match($automationPattern, $ua) === 1) {
+        return $block('automation_client');
     }
 
     if (strlen($query) > 8192) {
@@ -668,7 +1007,9 @@ function atasoft_waf_inspect(array $r): array
         if (substr_count($query, '&') > 40) {
             $score += 1;
         }
-        if (preg_match('/(curl|wget|python-requests|go-http-client|java\/|okhttp|libwww-perl)/i', $ua) === 1) {
+        // Automation clients have already been refused on page paths above;
+        // keep the score only for an unusual but non-signature user agent.
+        if (preg_match('/(python-urllib|httpclient|headlesschrome|phantomjs)/i', $ua) === 1) {
             $score += 1;
         }
         if ($score >= 6) {
@@ -756,8 +1097,7 @@ function atasoft_waf_limits_for(array $r): array
     $method = strtoupper((string) ($r['method'] ?? 'GET'));
     $ipKey = 'i:' . atasoft_waf_bucket_hash((string) ($r['ip'] ?? '0.0.0.0'));
     $identity = atasoft_waf_identity($r);
-    $headers = is_array($r['headers'] ?? null) ? $r['headers'] : [];
-    $searchBot = atasoft_waf_is_search_bot((string) ($headers['user-agent'] ?? ''));
+    $searchBot = atasoft_waf_is_verified_search_bot($r);
     $limits = [
         'global' => [
             'key' => 'global|' . $ipKey,
@@ -786,14 +1126,31 @@ function atasoft_waf_limits_for(array $r): array
             'window' => 60,
         ];
     }
+
+    // Page navigation budget: 120 document loads/min for a browser address,
+    // 3,000 for a verified search crawler. Assets and JSON have their own
+    // budgets and never consume this one, so a browser with many thumbnails
+    // cannot trip it. A verified crawler still has the global ceiling.
+    if (atasoft_waf_is_page_request($r)) {
+        $rules = atasoft_waf_rules();
+        $pageLimit = $searchBot
+            ? (int) ($rules['page_bot_limit'] ?? 3000)
+            : (int) ($rules['page_limit'] ?? 120);
+        $limits['pages'] = [
+            'key' => 'pages|' . $ipKey,
+            'limit' => max(1, $pageLimit),
+            'window' => max(1, (int) ($rules['page_window'] ?? 60)),
+        ];
+    }
+
     if (atasoft_waf_is_auth_path($path)) {
         $limits['auth'] = [
             'key' => 'auth|' . $ipKey,
-            // A search crawler follows every login redirect, so the tight
-            // human budget (30/min) would answer it 429 within seconds. 600
-            // keeps a crawl out of the redirect wall while a spoofed user
-            // agent still gets a bounded, per-address budget - never a ban
-            // exception, never unlimited access.
+            // A verified search crawler follows every login redirect, so the
+            // tight human budget (30/min) would answer it 429 within seconds.
+            // 600 keeps a crawl out of the redirect wall while a spoofed user
+            // agent gets only the human 30/min budget: the exemption is never
+            // a ban exception and never unlimited access.
             'limit' => $searchBot
                 ? atasoft_waf_int_env('ATASOFT_WAF_AUTH_BOT_LIMIT', 600, 60, 3000)
                 : atasoft_waf_int_env('ATASOFT_WAF_AUTH_LIMIT', 30, 5, 300),
@@ -916,7 +1273,12 @@ function atasoft_waf_respond(int $status, string $reason, array $r, array $extra
         header('Retry-After: ' . max(1, (int) ($extra['retry_after'] ?? 60)));
     }
     if ($status === 405) {
-        header('Allow: GET, HEAD, POST, OPTIONS');
+        $isApi405 = atasoft_waf_is_api_path((string) ($r['path'] ?? '/'));
+        if (atasoft_waf_is_post_only_path((string) ($r['path'] ?? '/'))) {
+            header($isApi405 ? 'Allow: POST, OPTIONS' : 'Allow: POST');
+        } else {
+            header($isApi405 ? 'Allow: GET, HEAD, POST, OPTIONS' : 'Allow: GET, HEAD, POST');
+        }
     }
     if ($reason === 'ai_crawler') {
         header('X-Robots-Tag: noai, noimageai');
@@ -1010,9 +1372,14 @@ function atasoft_waf_boot(): void
 
     $enforce = $mode === 'enforce';
     $logBase = [
-        'ip' => atasoft_waf_ip_hash((string) $r['ip']),
+        // Raw address is intentional: the operator needs it to identify a
+        // source and add it to the edge block list. The hash stays as a stable
+        // pseudonym for summaries that must not expose an address.
+        'ip' => (string) $r['ip'],
+        'ip_hash' => atasoft_waf_ip_hash((string) $r['ip']),
         'method' => (string) $r['method'],
         'path' => substr((string) $r['path'], 0, 160),
+        'url' => atasoft_waf_safe_url($r),
     ];
 
     $banRemaining = atasoft_waf_ban_remaining((string) $r['ip']);
@@ -1053,7 +1420,7 @@ function atasoft_waf_boot(): void
     if ($rateLimited !== null) {
         // A radar/polling refusal is a budget notice for a signed-in client,
         // not abuse; only auth, write and global refusals can escalate to a ban.
-        if (in_array((string) $rateLimited['bucket'], ['auth', 'write', 'global'], true)) {
+        if (in_array((string) $rateLimited['bucket'], ['auth', 'write', 'global', 'pages'], true)) {
             atasoft_waf_note_violation((string) $r['ip']);
         }
         $remaining = atasoft_waf_ban_remaining((string) $r['ip']);

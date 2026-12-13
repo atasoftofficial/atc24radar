@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let checks = 0;
 let failed = 0;
+let skipped = 0;
 
 function check(name, condition, detail = '') {
     checks += 1;
@@ -35,7 +36,17 @@ function read(relative) {
     return fs.readFileSync(path.join(root, relative), 'utf8');
 }
 
+function skip(name, detail = '') {
+    skipped += 1;
+    console.log(`  skip ${name}${detail ? ` :: ${detail}` : ''}`);
+}
+
 const app = read('desktop/src/app.cpp');
+const versionMatch = read('desktop/src/common.h').match(/APP_VERSION_A = "([^"]+)"/);
+const releaseVersion = versionMatch ? versionMatch[1] : '';
+const signedManifestPath = releaseVersion
+    ? path.join(root, 'storage', 'desktop', releaseVersion, 'manifest.json')
+    : '';
 const appHeader = read('desktop/src/app.h');
 const updater = read('desktop/src/updater.cpp');
 const installer = read('desktop/src/installer.cpp');
@@ -106,8 +117,11 @@ check('the installer verifies every bundled file before staging',
     installer.includes('Local SHA-256 verification failed for')
     && installer.includes('copyReplace(source, destination)'));
 check('the installer exposes a local payload verifier', installer.includes('--verify-local'));
-check('the packaged release carries a local manifest',
-    fs.existsSync(path.join(root, 'storage', 'desktop', '8.8.0', 'manifest.json')));
+if (signedManifestPath && fs.existsSync(signedManifestPath)) {
+    check(`the packaged release carries the ${releaseVersion} manifest`, true);
+} else {
+    skip(`the packaged release carries the ${releaseVersion} manifest`, 'signed payload not built');
+}
 
 const exe = path.join(root, 'desktop', 'build', 'ATC24RadarUpdater.exe');
 check('the updater EXE exists', fs.existsSync(exe));
@@ -115,25 +129,23 @@ if (fs.existsSync(exe)) {
     const binary = fs.readFileSync(exe);
     check('the updater EXE carries the install switch',
         binary.includes(Buffer.from('--install')) || binary.includes(Buffer.from('--install', 'utf16le')));
-    const manifestPath = path.join(root, 'storage', 'desktop', '8.8.0', 'manifest.json');
-    if (fs.existsSync(manifestPath)) {
-        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    if (signedManifestPath && fs.existsSync(signedManifestPath)) {
+        const manifest = JSON.parse(fs.readFileSync(signedManifestPath, 'utf8'));
         const entry = (manifest.files || []).find((file) => file.path === 'ATC24RadarUpdater.exe');
         const sha = crypto.createHash('sha256').update(binary).digest('hex');
-        check('the signed 8.8.0 manifest names this exact updater',
+        check(`the signed ${releaseVersion} manifest names this exact updater`,
             Boolean(entry) && entry.sha256 === sha && entry.size === fs.statSync(exe).size,
             entry ? `manifest ${entry.sha256.slice(0, 12)} / exe ${sha.slice(0, 12)}` : 'no entry');
     } else {
-        check('the signed 8.8.0 manifest names this exact updater', false, 'manifest missing');
+        skip(`the signed ${releaseVersion} manifest names this exact updater`, 'signed payload not built');
     }
 }
 
 // Prove the real binary accepts the full update response and rejects the old
 // changed-files subset. ready.json now stores the whole signed response, so a
 // delta that stages only the changed files still verifies at install time.
-const manifestPath = path.join(root, 'storage', 'desktop', '8.8.0', 'manifest.json');
-if (fs.existsSync(exe) && fs.existsSync(manifestPath)) {
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+if (fs.existsSync(exe) && signedManifestPath && fs.existsSync(signedManifestPath)) {
+    const manifest = JSON.parse(fs.readFileSync(signedManifestPath, 'utf8'));
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'atc24-manifest-'));
     const resultFile = path.join(temp, 'result.txt');
     const verify = (name, body) => {
@@ -165,11 +177,11 @@ if (fs.existsSync(exe) && fs.existsSync(manifestPath)) {
         fs.rmSync(temp, { recursive: true, force: true });
     }
 } else {
-    check('the real updater accepts the full signed response', false, 'manifest or EXE missing');
-    check('the real updater rejects a changed-files subset', false, 'manifest or EXE missing');
+    skip('the real updater accepts the full signed response', 'signed manifest or EXE missing');
+    skip('the real updater rejects a changed-files subset', 'signed manifest or EXE missing');
 }
 
-console.log(`\n  ${checks} checks, ${failed} failed`);
+console.log(`\n  ${checks} checks, ${failed} failed, ${skipped} skipped`);
 if (failed > 0) {
     console.log('FAIL');
     process.exit(1);

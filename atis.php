@@ -104,9 +104,9 @@ if ($wantsJson) {
 
 <head>
     <meta charset="UTF-8" />
-    <title>ATIS Board - ATC24 Radar - ATASOFT</title>
-    <meta name="description" content="Every published ATIS report at once, searchable by 4-letter airport code, refreshed once a second without reloading the page." />
-    <?php atasoft_public_meta('/atis', 'ATIS Board - ATC24 Radar - ATASOFT', 'Every published ATIS report at once, searchable by 4-letter airport code, refreshed once a second without reloading the page.'); ?>
+    <title>Live ATIS Board for Roblox PTFS and ATC24 | ATC Radar</title>
+    <meta name="description" content="Every published ATC24 ATIS report on one free board. Search by four-letter airport code and see updates every second without reloading the page." />
+    <?php atasoft_public_meta('/atis', 'Live ATIS Board for Roblox PTFS and ATC24 | ATC Radar', 'Every published ATC24 ATIS report on one free board. Search by four-letter airport code and see updates every second without reloading the page.'); ?>
     <meta name="theme-color" content="#0a0803" />
 
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />

@@ -1,0 +1,21 @@
+# Shared input for tools/verify-port-parity.mjs and desktop/tests/runway_parity_cli.cpp.
+# wind <icao> <direction> <speed kt>
+wind IRFD 70 12
+wind IBTH 90 12
+wind IDCS 0 0
+# row <id> <callsign> <arrival> <x> <y> <altitude ft> <speed kt> <ground> <emergency> <conflict> <approach> <descending>
+row H1 HIGH1 IRFD 5911 20920 18000 220 0 0 0 0 1
+row L1 LOW1 IRFD -4010 20920 3000 180 0 0 0 1 0
+row E1 EMG1 IRFD -4010 20920 10000 180 0 1 0 0 0
+row C1 CFX1 IRFD -4010 20920 9000 180 0 0 1 0 0
+row S1 SPACE1 IRFD -3130 20140 4000 140 0 0 0 0 0
+row S2 SPACE2 IRFD 180 20140 3500 140 0 0 0 0 0
+row W1 WIND1 IBTH 5330 -4500 18000 220 0 0 0 0 1
+row L2 LOW2 IBTH 5330 -4500 3000 140 0 0 0 1 0
+row D1 DCS1 IDCS -5100 -45000 18000 220 0 0 0 0 1
+
+# A second snapshot 100 s later. Same aircraft, wind shifted 180 degrees; the
+# 20 s dwell is satisfied, so a wind-driven runway change is allowed.
+frame 2
+wind IRFD 250 12
+row H1 HIGH1 IRFD 5911 20920 18000 220 0 0 0 0 1

@@ -18,7 +18,7 @@ Disallow: /api/register
 Disallow: /api/my-apps
 Disallow: /api/playground
 
-# Account and session pages. A crawler that reaches one is sent to /login.
+# Signed-in radar tools. They answer only with a session and carry noindex.
 Disallow: /admin
 Disallow: /account
 Disallow: /consent
@@ -28,6 +28,26 @@ Disallow: /verify
 Disallow: /verify-email
 Disallow: /oauth-diagnose
 Disallow: /desktop-auth
+Disallow: /flight-planner
+Disallow: /follow-flight
+Disallow: /sky-art-maker
+# /replay loads the radar shell for one shared flight. It is a noindex app
+# surface, not a standalone article, so it stays out of the sitemap.
+Disallow: /replay
+
+# JSON and live endpoints are data, not pages.
+Disallow: /data
+Disallow: /controllers
+Disallow: /atis-list
+Disallow: /pilot-data
+Disallow: /airport-flights
+Disallow: /api-status
+Disallow: /api-track
+Disallow: /api-replay
+Disallow: /api-session
+Disallow: /api-state
+Disallow: /api-chat
+Disallow: /api-emergency
 
 # Private directories. The server refuses them; they are listed here so a
 # crawler never spends a request discovering that.

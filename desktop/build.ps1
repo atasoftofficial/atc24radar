@@ -139,6 +139,16 @@ Write-Host '  CC  tweetnacl'
 & $cxx '-std=c99' '-O2' '-DNDEBUG' "-I$tweetVendor" '-x' 'c' '-c' $tweetSrc '-o' $tweetObj
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: tweetnacl.c' }
 
+# The two headers below are generated from the website's rule/data modules.
+# Run the generators in every build so a JS threshold change cannot compile
+# against a stale C++ copy.
+$node = Get-Command node -ErrorAction SilentlyContinue
+if (-not $node) { throw 'Node.js is required to generate the shared traffic headers.' }
+& $node.Source (Join-Path $project 'tools/build-traffic-rules-cpp.mjs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: traffic_rules.h generator' }
+& $node.Source (Join-Path $project 'tools/build-runway-data-cpp.mjs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: runway_data.h generator' }
+
 $baseObjects = @($tweetObj)
 $baseObjects += Compile (Join-Path $src 'common.cpp') 'common'
 $baseObjects += Compile (Join-Path $src 'ui.cpp') 'ui'
@@ -155,7 +165,9 @@ if ($Target -eq 'app' -or $Target -eq 'all') {
     $objects += Compile (Join-Path $src 'flightplan.cpp') 'flightplan'
     $objects += Compile (Join-Path $src 'radar.cpp') 'radar'
     $objects += Compile (Join-Path $src 'traffic.cpp') 'traffic'
+    $objects += Compile (Join-Path $src 'runway_queue.cpp') 'runway_queue'
     $objects += Compile (Join-Path $src 'pages.cpp') 'pages'
+    $objects += Compile (Join-Path $src 'extras.cpp') 'extras'
     $objects += Compile (Join-Path $src 'shell.cpp') 'shell'
     $objects += Compile (Join-Path $src 'app.cpp') 'app'
     $objects += Compile (Join-Path $src 'main.cpp') 'main'

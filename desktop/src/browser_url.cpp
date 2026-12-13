@@ -156,16 +156,31 @@ bool isHttpUrl(const std::wstring& lowerUrl) {
     return startsWith(lowerUrl, L"http://") || startsWith(lowerUrl, L"https://");
 }
 
+// The chart viewer is the only native surface that needs a radar-origin
+// document. It may read a published SVG plate and nothing else: the app shell,
+// the API and every HTML page stay blocked in ATC24Browser.
+bool isChartAssetUrl(const std::wstring& lowerUrl) {
+    const size_t scheme = lowerUrl.find(L"://");
+    if (scheme == std::wstring::npos) return false;
+    const size_t slash = lowerUrl.find(L'/', scheme + 3);
+    if (slash == std::wstring::npos) return false;
+    size_t end = lowerUrl.find_first_of(L"?#", slash);
+    const std::wstring path = lowerUrl.substr(slash, end == std::wstring::npos ? std::wstring::npos : end - slash);
+    return startsWith(path, L"/public/assets/maps/") && path.size() > 4 &&
+           path.compare(path.size() - 4, 4, L".svg") == 0;
+}
+
 } // namespace
 
 bool browserUrlBlocked(const std::wstring& url) {
     const std::wstring lowerUrl = lowerAscii(trim(url));
     if (!isHttpUrl(lowerUrl)) return false;
     const std::wstring host = hostOf(lowerUrl);
-    if (host == BLOCKED_HOST) return true;
     const std::wstring suffix = std::wstring(L".") + BLOCKED_HOST;
-    return host.size() > suffix.size() &&
-           host.compare(host.size() - suffix.size(), suffix.size(), suffix) == 0;
+    const bool blockedHost = host == BLOCKED_HOST ||
+        (host.size() > suffix.size() && host.compare(host.size() - suffix.size(), suffix.size(), suffix) == 0);
+    if (!blockedHost) return false;
+    return !isChartAssetUrl(lowerUrl);
 }
 
 bool browserUrlNavigable(const std::wstring& url) {

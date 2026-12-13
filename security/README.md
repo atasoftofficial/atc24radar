@@ -19,7 +19,9 @@ Two layers protect the site:
 - Blocks high-confidence probes: dot paths, `.env`/`.git`/backup/SQL files,
   `wp-admin`, `phpmyadmin`, WebDAV/TRACE/PUT-style methods, request-smuggling
   header pairs, scanner user agents, SQL injection, XSS, traversal, wrapper
-  and command-injection signatures.
+  and command-injection signatures. Search-crawler names are not trusted from
+  the User-Agent: Googlebot, Bingbot and YandexBot pass only from a published
+  IP range or after a forward-confirmed reverse DNS check.
 - Refuses AI crawlers and training/answer bots by name (GPTBot, OAI-SearchBot,
   ChatGPT-User, ClaudeBot, CCBot, PerplexityBot, Bytespider, Amazonbot,
   meta-externalagent, Google-Extended and the rest of a fixed list) while
@@ -46,21 +48,24 @@ Two layers protect the site:
   inherits a stale ban.
 - Exempts loopback and `ATASOFT_WAF_ALLOWLIST` entries, so local previews,
   health checks and the test suite are not rate-limited.
-- Logs a JSON line per action to `storage/waf/waf.log` with a hashed IP, the
-  method, the path and a reason. It never stores the query string, body,
-  cookie or raw address. The log rotates at 2 MiB; throttle markers stop one
-  blocked flood from becoming a disk-write flood.
+- Logs a JSON line per action to `storage/waf/waf.log` with the raw IP, a
+  stable IP hash, the method, the path, a query-preserving URL and a reason.
+  Password/token/OAuth-code/session values in that URL are replaced with
+  `[redacted]`; bodies and cookies are never stored. The file is trimmed above
+  2 MiB back to roughly 512 KiB, and throttle markers stop one blocked flood
+  from becoming a disk-write flood.
 - Prose fields (chat, remarks, descriptions, callsigns, URLs) are deliberately
   not scanned for SQL/XSS words. The endpoints escape output and use prepared
   statements; blocking the word "select" in a chat message would be a bug.
 
 ### AI crawlers
 
-The rule is a named list, not "anything with bot in its name". Googlebot
-(including Image/News/InspectionTool), Bingbot and browser traffic pass
-untouched, because the site is meant to be found by search. Blocking is
-checked before the injection and rate-limit work, so an AI crawler costs one
-string comparison and never reaches SQLite or an upstream fetch.
+The rule is a named list, not "anything with bot in its name". Googlebot (including Image/News/InspectionTool), Bingbot and YandexBot pass
+after IP verification, because the site is meant to be found by search. Other
+named crawlers (SEO, social preview and non-search Google fetchers) are
+refused. Blocking is checked before the injection and rate-limit work, so an
+AI crawler costs one string comparison and never reaches SQLite or an upstream
+fetch.
 
 `Google-Extended` and `Applebot-Extended` are robots.txt tokens in practice:
 they opt a site out of Gemini / Apple model training and are not normally sent
@@ -92,10 +97,13 @@ Both layers now keep verified search crawlers out of that one budget:
   Bingbot by IP/rDNS, so a client that only copies the user-agent gets no
   exemption. Verified AI crawlers (GPTBot, ClaudeBot, ...) are still blocked by
   the AI custom rule, which runs before any rate limit.
-- **Origin** - `atasoft_waf_is_search_bot()` raises the auth budget from 30 to
-  `ATASOFT_WAF_AUTH_BOT_LIMIT` (default 600/min) for known search user agents.
-  The global flood ceiling, every signature rule and the ban escalation stay
-  unchanged; the budget is still a fixed window, never unlimited.
+- **Origin** - `atasoft_waf_verify_search_bot()` checks a published range or
+  a forward-confirmed reverse DNS result before it raises the auth budget from
+  30 to `ATASOFT_WAF_AUTH_BOT_LIMIT` (default 600/min) and the page budget from
+  120 to 3,000/min. A fake `Googlebot` User-Agent gets `403` reason
+  `unverified_search_bot`. The global flood ceiling, every signature rule and
+  the ban escalation stay unchanged; the budget is still a fixed window, never
+  unlimited.
 
 A 403 can also come from Browser Integrity Check, Bot Fight Mode or a managed
 rule challenging the crawler. **Security → Events** names the feature that
@@ -121,6 +129,15 @@ The integrations are already in the tree. Upload:
 ```
 inc/waf.php
 inc/waf-boot.php
+security/waf-rules.php
+security/cloudflare-waf.json
+inc/public-shell.php
+robots.php
+api-status.php
+api/v24/installer.php
+api/v24/auth.php
+api/v24/update.php
+api/v24/status.php
 inc/auth/bootstrap.php
 api/config/bootstrap.php
 status/index.php
@@ -155,6 +172,9 @@ values:
 | `ATASOFT_WAF_WRITE_LIMIT` | `1200` | form POST requests per 60 s per session |
 | `ATASOFT_WAF_AI_BLOCK` | `1` | `0` lets AI crawlers back in (the rest of the gate stays on) |
 | `ATASOFT_WAF_AI_BOTS` | empty | extra AI user-agent tokens, comma/space separated |
+| `ATASOFT_WAF_BOT_VERIFIED_IPS` | empty | test/operator IPs or CIDRs treated as verified crawler sources; leave unset in production |
+| `ATASOFT_WAF_BOT_DNS_LOOKUP` | `1` | `0` disables the crawler PTR/forward check (offline tests only) |
+| `ATASOFT_WAF_AUTH_BOT_LIMIT` | `600` | login/consent budget for a verified search crawler |
 
 Loopback (`127.0.0.0/8`, `::1`) is always exempt. Never add a whole public
 range to the allowlist to "make a problem go away"; that removes the rate limit
@@ -165,8 +185,8 @@ PHP, add its networks to `ATASOFT_TRUSTED_PROXIES` (read by
 ### Verify
 
 ```bash
-php tools/verify-waf.php          # 102 offline checks, no live request
-php tools/waf-report.php          # actions, reasons, top hashed IPs/paths
+php tools/verify-waf.php          # 134 offline checks, no live request
+php tools/waf-report.php          # actions, reasons, top IPs/paths
 php tools/waf-report.php --tail=30
 php tools/waf-report.php --unban=203.0.113.10
 ```
@@ -177,9 +197,10 @@ From a non-loopback address, after deployment:
 curl -i -A 'sqlmap/1.8' https://atc24radar.atasoft.xyz/          # 403
 curl -i -X TRACE https://atc24radar.atasoft.xyz/                # 403/405
 curl -i 'https://atc24radar.atasoft.xyz/data?q=1%20UNION%20SELECT%20x'  # 403
-curl -i https://atc24radar.atasoft.xyz/privacy                  # 200
+curl -i -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/141 Safari/537.36' https://atc24radar.atasoft.xyz/privacy  # 200
+curl -i https://atc24radar.atasoft.xyz/privacy                  # 403: curl is a page automation client
 curl -i -A 'Mozilla/5.0 (compatible; GPTBot/1.2)' https://atc24radar.atasoft.xyz/          # 403
-curl -i -A 'Mozilla/5.0 (compatible; Googlebot/2.1)' https://atc24radar.atasoft.xyz/      # 200/302, not 403
+curl -i -A 'Mozilla/5.0 (compatible; Googlebot/2.1)' https://atc24radar.atasoft.xyz/      # 403 from a normal client (UA is not proof); use the verifier for the simulated Google range
 ```
 
 ### Rollback
@@ -191,17 +212,18 @@ bans and the audit log.
 
 ## Cloudflare edge
 
-The template in `cloudflare-waf.json` contains six custom rules and four rate
+The template in `cloudflare-waf.json` contains eight custom rules and five rate
 limits. It is a template, not an auto-deployed resource. Apply it in the
 Cloudflare dashboard:
 
 1. **Security → WAF → Managed rules** — enable the Cloudflare Managed Ruleset
    and the OWASP Core Ruleset; start at the default sensitivity and review
    false positives for a day.
-2. **Security → WAF → Custom rules** — create the six rules from
+2. **Security → WAF → Custom rules** — create the eight rules from
    `custom_rules.rules`. The expressions are already in Cloudflare syntax. The
    AI rule blocks `GPTBot`, `ClaudeBot`, `CCBot`, `PerplexityBot`, `Bytespider`
-   and peers while leaving Googlebot and Bingbot exempt.
+   and peers while leaving Googlebot and Bingbot exempt. The origin gate still
+   verifies the search-crawler IP; an edge exemption is not authentication.
 3. **Security → WAF → Rate limiting rules** — create the rules from
    `rate_limit_rules.rules`.
 4. Keep `/.well-known/` exempt from challenges: the public API proves domain

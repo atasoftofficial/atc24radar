@@ -2,6 +2,8 @@
 
 #include "browser.h"
 #include "client.h"
+#include "extras.h"
+#include "runway_queue.h"
 #include "traffic.h"
 #include "media.h"
 #include "ui.h"
@@ -61,6 +63,11 @@ struct Snapshot {
     // /api/radar-tools, shared by the RADAR TOOLS page. It is a normal worker
     // result, not a UI-thread network call.
     RadarTools radarTools;
+    // Approach chart filenames, fetched by the worker for the page.
+    std::vector<std::string> approachCharts;
+    std::string approachChartAirport;
+    std::string approachChartError;
+    bool approachChartsLoaded = false;
     std::string radarToolsError;
     std::string radarToolsAirport;
     long long radarToolsAt = 0;
@@ -96,10 +103,11 @@ struct SharedState {
     std::shared_ptr<Snapshot> snap = std::make_shared<Snapshot>();
 };
 
-// The 1 Hz live half of the app. Three dedicated workers own it (aircraft,
-// controllers+ATIS, SSE) so the main worker's chat, board, status and update
-// calls can never hold the scope back. The UI thread merges this into the
-// snapshot it draws; no other thread touches App::renderSnapshot.
+// The 1 Hz live half of the app. Four dedicated workers own it (aircraft,
+// controllers+ATIS, SSE, visible trail history) so the main worker's chat,
+// board, status and update calls can never hold the scope back. The UI thread
+// merges this into the snapshot it draws; no other thread touches
+// App::renderSnapshot.
 struct LiveFeed {
     std::mutex mutex;
     std::vector<Aircraft> aircraft;
@@ -164,6 +172,9 @@ struct App {
     std::thread feedAircraftThread;
     std::thread feedMetaThread;
     std::thread feedStreamThread;
+    // Visible/selected history reader. It never sits in front of the 1 Hz
+    // aircraft poll: one slow 24 h query cannot hold the scope still.
+    std::thread feedTrailThread;
     // start/stop run on the worker and on the UI shutdown path. One lock keeps
     // a join from racing a new thread assignment.
     std::mutex liveThreadMutex;
@@ -175,7 +186,8 @@ struct App {
 
     // 0 ATIS, 1 BOARD, 2 APPROACHES, 3 PLANNER, 4 REPLAY, 5 STATUS, 6 TUTORIALS,
     // 7 UPDATES, 8 ACCOUNT, 9 SETTINGS, 10 CHAT, 11 CENTRE, 12 TRACKED,
-    // 13 ONLINE ATCS, 14 APP SETTINGS, 15 ATC24BROWSER, 16 RADAR TOOLS
+    // 13 ONLINE ATCS, 14 APP SETTINGS, 15 ATC24BROWSER, 16 RADAR TOOLS,
+    // 17 OPS, 18 PILOT / FOLLOW / SKY ART, 19 SOUNDS
     int page = 0;
     // The website's three screen layouts: radar only, radar + page (split),
     // page only. `split` is kept as the second case so every existing draw
@@ -222,6 +234,9 @@ struct App {
     int vectorMinutes = 1;
     bool windArrow = true;
     int trailMode = 2; // 0 off, 1 last 60 s, 2 full flight
+    // Trail scope. True (default) is the requested selected + every on-screen
+    // aircraft rule; false narrows it to the selected aircraft only. The saved
+    // registry key stays TrailSelected for existing installs.
     bool trailSelectedOnly = true;
     // Radar Tools ghost track: an independent 30 s faint overlay. It does not
     // change trailMode or the controller's existing trail selection.
@@ -471,6 +486,9 @@ struct App {
     std::string boardType = "dep";
     std::string replaySelected;
     DWORD replayListAt = 0;
+    // Native parity surfaces: OPS, Centre routes, planner session, sound log,
+    // Pilot board, Follow Flight, Sky Art, replay window and chart viewer.
+    ExtraState extras;
     // RADAR TOOLS page state. The watchlist is a plain text file in app data,
     // one entry per line, so it survives updates without a database.
     std::vector<std::string> watchlist;
@@ -535,6 +553,15 @@ struct App {
     std::unordered_map<std::string, std::vector<std::array<double, 4>>> lastTrails;
     long long trailDataAt = -1;
     std::string trailAirport;
+    // The scope publishes the selected + on-screen callsigns here. The worker
+    // reads a copy and requests history only for those keys, never the whole
+    // fleet. trailWantedVersion changes when the set or the selected aircraft
+    // changes, so a pan or a new selection refreshes the history.
+    std::mutex trailWantedMutex;
+    std::unordered_set<std::string> trailWanted;
+    std::string trailWantedSelected;
+    long long trailWantedVersion = 0;
+    size_t trailWantedSignature = 0;
     // Set by the ATIS approach cue: a visual/VFR report hides the centreline
     // and cone while Follow ATIS is on, an instrument report shows them.
     bool atisApproachAllowed = true;
@@ -549,6 +576,11 @@ struct App {
     };
     std::deque<ToastCard> toasts;
     TrafficEngine trafficEngine;
+    // Native runway queue for the OPS SEQUENCE and TRAFFIC tabs. Its result
+    // is refreshed with the live snapshot, never in a background thread, so
+    // the table and the cards always describe the same frame.
+    runwayqueue::Queue opsRunwayQueue;
+    runwayqueue::Result opsRunwayResult;
     std::vector<TrafficCard> trafficCards;
     std::vector<TrafficMarker> trafficMarkers;
     std::unordered_set<std::string> trafficDismissed;
@@ -651,6 +683,7 @@ struct App {
     void startLiveFeed();
     void stopLiveFeed();
     void applyLiveAircraft(std::vector<Aircraft> aircraft, bool appendTrail);
+    void applyLiveTrails(const std::unordered_map<std::string, std::vector<std::array<double, 4>>>& trails);
     void applyLiveAtis(std::vector<AtisReport> atis);
     void applyLiveControllers(std::vector<Controller> controllers);
     void applyLiveEmergencies(const std::vector<EmergencyMark>& marks);
@@ -676,6 +709,17 @@ struct App {
     void runSearchResult(int index);    void scanChatNotifications(const Snapshot& snap);
     void drawOnlineAtcs(Rect rect);
     void drawCentre(Rect rect);
+    void drawOps(Rect rect);
+    void drawPilot(Rect rect);
+    void drawSounds(Rect rect);
+    void drawCharts(Rect rect);
+    bool handleExtraAction(const std::string& id);
+    void loadExtras();
+    void saveCentreRoutes();
+    void saveSkyArt();
+    void savePlannerSession();
+    void updatePlannerSession(const Snapshot& snap);
+    bool scopeToWorld(float sx, float sy, double& wx, double& wy) const;
     void drawTracked(Rect rect);
     void drawLogin(Rect rect);
     void drawPane(Rect rect);

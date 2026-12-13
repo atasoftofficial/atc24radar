@@ -24,6 +24,45 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.9.0',
+            'date' => '13 December 2026',
+            'title' => 'SECURITY, OVERLOAD CONTROL AND WEB-TO-DESKTOP PARITY',
+            'summary' => 'v8.9.0 hardens the shared tools, adds overload protection and brings the web and Windows scopes back into step.',
+            'sections' => [
+                ['heading' => 'Security', 'items' => [
+                    'Flight-board writes now use the signed-in controller, so a body name cannot borrow another controller seat.',
+                    'Go-arounds require a fresh controller position at the airport or at its covering centre.',
+                    'Centre Mode traffic and route text is escaped before it reaches the page.',
+                    'Guest replay traffic stays inside the shared recording.',
+                    'Desktop stream frames are capped at 8 MB.',
+                ]],
+                ['heading' => 'Performance and overload', 'items' => [
+                    'Trail data is kept when the store is busy instead of returning an empty set.',
+                    'The API detects overload, opens one status incident and announces recovery.',
+                    'Replay records have retention, thinning and per-account rate limits.',
+                ]],
+                ['heading' => 'Web and Windows parity', 'items' => [
+                    'The Windows client carries the same traffic list, runway queue and runway data as the web scope.',
+                    'One generated traffic rule source keeps both scopes aligned.',
+                ]],
+                ['heading' => 'SEO', 'items' => [
+                    'Canonical URLs, a generated sitemap, a public 404 page and structured data are in place.',
+                    'Public page titles, descriptions and robots rules follow one origin.',
+                ]],
+                ['heading' => 'WAF', 'items' => [
+                    'WAF rules live in one editable file.',
+                    'Go-around writes are POST-only and crawler checks use published ranges.',
+                ]],
+                ['heading' => 'UI and traffic', 'items' => [
+                    'Traffic cards, the Centre airspace list, replay controls and queue feedback are refreshed.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    '8.9.0 is a full package: app, updater, installer and uninstaller are rebuilt together.',
+                    'Version 8.9.0.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.8.0',
             'date' => '13 December 2026',
             'title' => 'RADAR TOOLS: SEQUENCE, WATCHLIST, WEATHER, REPLAY AND GO-AROUNDS',

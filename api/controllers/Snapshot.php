@@ -338,7 +338,7 @@ function atasoft_api_prepared_aircraft_payload(): array
     $cacheHit = false;
     $cachedPayload = atasoft_api_cache_get('snapshot', 'prepared:aircraft', $cacheHit);
     if ($cacheHit && is_array($cachedPayload)
-        && (time() - (int) ($cachedPayload['built_at'] ?? 0)) <= 1
+        && (time() - (int) ($cachedPayload['built_at'] ?? 0)) < 1
         && is_array($cachedPayload['data'] ?? null)) {
         return $cachedPayload['data'];
     }
@@ -355,47 +355,79 @@ function atasoft_api_prepared_aircraft_payload(): array
     };
 
     $cached = $read();
-    if (is_array($cached) && (time() - (int) ($cached['built_at'] ?? 0)) <= 1) {
+    if (is_array($cached) && (time() - (int) ($cached['built_at'] ?? 0)) < 1) {
         atasoft_api_cache_set('snapshot', 'prepared:aircraft', $cached, 5);
         return $cached['data'];
     }
 
     $lock = @fopen($file . '.lock', 'c');
-    $locked = $lock && flock($lock, LOCK_EX);
-    try {
-        if ($locked) {
-            $again = $read();
-            if (is_array($again) && (time() - (int) ($again['built_at'] ?? 0)) <= 1) {
-                atasoft_api_cache_set('snapshot', 'prepared:aircraft', $again, 5);
-                return $again['data'];
-            }
-            $data = atasoft_api_aircraft_with_plans();
-            if ($data !== []) {
-                $body = json_encode(
-                    ['built_at' => time(), 'data' => $data],
-                    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
-                );
-                if (is_string($body)) {
-                    $tmp = $file . '.' . getmypid() . '.tmp';
-                    if (@file_put_contents($tmp, $body, LOCK_EX) !== false) {
-                        if (!@rename($tmp, $file)) {
-                            @file_put_contents($file, $body, LOCK_EX);
-                            @unlink($tmp);
-                        }
-                        @chmod($file, 0600);
-                    }
+    if (!$lock) {
+        $stale = $read();
+        return is_array($stale) ? $stale['data'] : [];
+    }
+    // Never block a PHP worker behind another one that is building the same
+    // payload. A cold cache under a burst used to stack every request on this
+    // lock. The loser waits briefly for the winner's file and otherwise falls
+    // back to the last good copy; it does not queue up.
+    $locked = flock($lock, LOCK_EX | LOCK_NB);
+    if (!$locked) {
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            usleep(100000);
+            $waiting = $read();
+            if (is_array($waiting) && (time() - (int) ($waiting['built_at'] ?? 0)) <= 5) {
+                atasoft_api_cache_set('snapshot', 'prepared:aircraft', $waiting, 5);
+                if ($lock) {
+                    @fclose($lock);
                 }
-                atasoft_api_cache_set('snapshot', 'prepared:aircraft', ['built_at' => time(), 'data' => $data], 5);
-                return $data;
+                return $waiting['data'];
             }
         }
-    } finally {
-        if ($lock) {
-            if ($locked) {
-                flock($lock, LOCK_UN);
+        $stale = $read();
+        if (is_array($stale)) {
+            atasoft_api_cache_set('snapshot', 'prepared:aircraft', $stale, 5);
+            if ($lock) {
+                @fclose($lock);
             }
+            return $stale['data'];
+        }
+        if ($lock) {
             @fclose($lock);
         }
+        return [];
+    }
+    try {
+        $again = $read();
+        if (is_array($again) && (time() - (int) ($again['built_at'] ?? 0)) < 1) {
+            atasoft_api_cache_set('snapshot', 'prepared:aircraft', $again, 5);
+            return $again['data'];
+        }
+        $data = atasoft_api_aircraft_with_plans();
+        if ($data !== []) {
+            $body = json_encode(
+                ['built_at' => time(), 'data' => $data],
+                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
+            );
+            if (is_string($body)) {
+                $tmp = $file . '.' . getmypid() . '.tmp';
+                if (@file_put_contents($tmp, $body, LOCK_EX) !== false) {
+                    if (!@rename($tmp, $file)) {
+                        @file_put_contents($file, $body, LOCK_EX);
+                        @unlink($tmp);
+                    }
+                    @chmod($file, 0600);
+                }
+            }
+            // This is the desktop and SSE writer. Before this call, only the
+            // web data.php path recorded flight_tracks, so an app-only session
+            // left the archive empty. The record is once per fresh upstream
+            // second; the replay store dedupes a second data.php writer.
+            atasoft_trails_record_snapshot($data);
+            atasoft_api_cache_set('snapshot', 'prepared:aircraft', ['built_at' => time(), 'data' => $data], 5);
+            return $data;
+        }
+    } finally {
+        flock($lock, LOCK_UN);
+        @fclose($lock);
     }
 
     // Upstream is unavailable right now: a recently prepared copy is still a

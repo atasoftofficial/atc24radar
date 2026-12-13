@@ -901,7 +901,9 @@ async function pollFeed() {
     let ok = false;
     let fresh = false;
     try {
-        const response = await fetch(`${apiBase}/data.php`, { cache: 'no-store' });
+        // The server renders data.php once per second; let the browser reuse
+        // that private one-second body instead of paying another worker.
+        const response = await fetch(`${apiBase}/data.php`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const raw = await response.text();
         if (raw !== lastFeedRaw) {

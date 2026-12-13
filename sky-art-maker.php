@@ -29,6 +29,7 @@ require_once __DIR__ . '/inc/update-guard.php';
 
 <head>
     <meta charset="UTF-8" />
+    <meta name="robots" content="noindex, nofollow" />
     <title>Sky Art Maker - ATC24 Radar - ATASOFT</title>
     <meta name="description" content="Draw a picture in the sky: click points on the radar to build a temporary waypoint route and fly it with a live direct-to-waypoint heading." />
     <meta name="theme-color" content="#0a0803" />
@@ -56,7 +57,7 @@ require_once __DIR__ . '/inc/update-guard.php';
 
 <body class="fp-body sa-body" data-radar-mode="gold-transparent" data-surface-map="gold">
     <div id="top-bar" class="fp-topbar">
-        <a id="name" class="atasoft-page-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" /></a>
+        <a id="name" class="atasoft-page-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" width="2172" height="724" decoding="async" /></a>
         <div class="fp-nav">
             <a class="menu-button fp-navlink" href="index.php">&larr; RADAR</a>
             <a class="menu-button fp-navlink" href="flight-planner.php">FLIGHT PLANNER</a>

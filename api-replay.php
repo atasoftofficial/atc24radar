@@ -4,10 +4,11 @@ declare(strict_types=1);
 /**
  * ATASOFT ATC24 Radar - flight replay archive (v7.0.4).
  *
- * While a radar client is open it posts one compact snapshot per second (the
- * same picture the scope just drew), including ground samples so a replay can
- * run from takeoff to landing. This endpoint stores those samples and reads
- * them back as scrubbable flights:
+ * The server records one compact snapshot per second from data.php (the same
+ * picture the scope just drew), including ground samples so a replay can run
+ * from takeoff to landing. This endpoint also accepts a POST batch from
+ * desktop/legacy clients; the browser keeps a ten-second fallback. It reads
+ * the samples back as scrubbable flights:
  *
  *   GET  ?recent=1                    the callsigns with the newest samples
  *   GET  ?q=QFA                       callsign search, grouped into flights
@@ -26,12 +27,15 @@ declare(strict_types=1);
  * link may name either callsign: ?call= resolves a filed callsign to the
  * newest recording that carried it.
  *
- * Retention: none. v7.0.4 removes the seven-day window and the one-in-ten
- * thinning. Every recorded aircraft stays in the database indefinitely, so a
- * flight that has already landed can still be opened months later.
+ * Retention (enforced by inc/replay-store.php): the last 24 hours keep every
+ * recorded second, 24 hours to 30 days keep one second in ten, and anything
+ * older than 30 days is removed. The live/recent window is never thinned or
+ * deleted. The same policy runs from data.php and from the maintenance tool.
+ * A shared replay link still opens for any flight inside that window.
  */
 
 require_once __DIR__ . '/inc/auth/bootstrap.php';
+require_once __DIR__ . '/inc/replay-store.php';
 
 const ATASOFT_REPLAY_MAX_BATCH = 300;
 const ATASOFT_REPLAY_MAX_POINTS = 7200;
@@ -59,14 +63,31 @@ atasoft_auth_no_store();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
-// A shared link (?call=) and its surrounding-traffic snapshot (?traffic=) are
-// read-only and deliberately public: a controller must be able to hand a
-// recording to someone without an account. Recording and browsing the whole
-// archive stay behind the sign-in wall.
+// A shared link (?call=) is read-only and deliberately public: a controller
+// must be able to hand a recording to someone without an account. Recording
+// and browsing the whole archive stay behind the sign-in wall. A guest's
+// surrounding-traffic read (?traffic=) must name that shared flight in ?call=
+// and fall inside its recording, so the public path cannot scan the archive.
 $method = atasoft_auth_require_method_get_or_post();
 $auth = null;
 if ($method === 'POST' || (!isset($_GET['call']) && !isset($_GET['traffic']))) {
     $auth = atasoft_auth_require_api();
+}
+// Shared links stay public, but they are still an unauthenticated read of the
+// archive. A per-IP budget keeps a script from walking every recorded second.
+if ($auth === null && !atasoft_auth_rate_limit('replay-public:' . atasoft_auth_ip_hash(), 240, 60)) {
+    atasoft_auth_json_error('rate_limited', 'Too many replay reads. Wait a minute.', 429, ['retry_after' => 60]);
+}
+// The recorder and the archive reader are both bounded per account. A signed-in
+// script could otherwise turn a 300-sample POST into repeated megabyte writes,
+// or walk every callsign in the archive, without meeting the WAF on a host that
+// runs PHP alone.
+if ($auth !== null && !atasoft_auth_rate_limit(
+    ($method === 'POST' ? 'replay-record:' : 'replay-read:') . (int) ($auth['user']['id'] ?? 0),
+    $method === 'POST' ? 120 : 240,
+    60
+)) {
+    atasoft_auth_json_error('rate_limited', 'Too many replay requests. Wait a minute.', 429, ['retry_after' => 60]);
 }
 
 /**
@@ -164,6 +185,9 @@ function atasoft_replay_group_rows(array $rows): array
 /** @return array<int, array<string, mixed>> */
 function atasoft_replay_sessions_for(string $callsign, int $since): array
 {
+    // A read must honour the same window as the cleanup, even when a pruning
+    // pass is behind: no retired sample leaks back into a share link.
+    $since = max($since, time() - ATASOFT_REPLAY_RETENTION_SECONDS);
     $pdo = atasoft_auth_db();
     // Newest first inside the limit, then back into time order. With one
     // sample per second a callsign can have years of rows, and "Recent" has to
@@ -260,8 +284,9 @@ function atasoft_replay_resolve_callsign(string $requested): string
 {
     $requested = strtoupper(trim($requested));
     $pdo = atasoft_auth_db();
-    $stmt = $pdo->prepare('SELECT callsign FROM flight_tracks WHERE callsign = ? LIMIT 1');
-    $stmt->execute([$requested]);
+    $cutoff = time() - ATASOFT_REPLAY_RETENTION_SECONDS;
+    $stmt = $pdo->prepare('SELECT callsign FROM flight_tracks WHERE callsign = ? AND ts >= ? LIMIT 1');
+    $stmt->execute([$requested, $cutoff]);
     $found = $stmt->fetchColumn();
     if ($found !== false && $found !== null) {
         return (string) $found;
@@ -269,8 +294,8 @@ function atasoft_replay_resolve_callsign(string $requested): string
     // Filed callsigns are normally uppercase, and the (fpl_callsign, ts)
     // index answers that equality directly. Only a mixed-case legacy row needs
     // the UPPER() fallback, which cannot use the index.
-    $stmt = $pdo->prepare('SELECT callsign FROM flight_tracks WHERE fpl_callsign = ? ORDER BY ts DESC LIMIT 1');
-    $stmt->execute([$requested]);
+    $stmt = $pdo->prepare('SELECT callsign FROM flight_tracks WHERE fpl_callsign = ? AND ts >= ? ORDER BY ts DESC LIMIT 1');
+    $stmt->execute([$requested, $cutoff]);
     $found = $stmt->fetchColumn();
     if ($found !== false && $found !== null) {
         return (string) $found;
@@ -425,6 +450,11 @@ if ($method === 'POST') {
         atasoft_auth_json_error('store_failed', 'The replay sample could not be stored.', 500);
     }
 
+    // Apply the retention window at most once per five minutes. It is bounded
+    // and separate from the insert above, so a busy archive never makes the
+    // recorder wait for a large delete.
+    atasoft_replay_prune_tracks($pdo);
+
     atasoft_auth_json(['ok' => true, 'stored' => $stored, 'server_time' => $now]);
 }
 
@@ -433,6 +463,60 @@ if (isset($_GET['traffic'])) {
     if ($target <= 0) {
         atasoft_auth_json_error('invalid_time', 'Send the recorded second to inspect.', 422);
     }
+    $retentionCutoff = time() - ATASOFT_REPLAY_RETENTION_SECONDS;
+    $span = isset($_GET['span']) ? (int) $_GET['span'] : 0;
+    $span = $span > 0 ? min(ATASOFT_REPLAY_TRAFFIC_SPAN, $span) : 0;
+    $rangeTo = isset($_GET['to']) ? (int) $_GET['to'] : 0;
+    if ($rangeTo > 0 && $rangeTo < $target) {
+        atasoft_auth_json_error('invalid_range', 'The end of the traffic range must not be before its start.', 422);
+    }
+    // Compute the exact window the query below will use once. The guest share
+    // check must see these clamped values, not a second calculation.
+    $seriesFrom = $rangeTo > 0 ? max(min($target, $rangeTo), $retentionCutoff) : 0;
+    $seriesTo = $rangeTo > 0 ? max($target, $rangeTo) : 0;
+    if ($rangeTo > 0 && $seriesTo - $seriesFrom > ATASOFT_REPLAY_TRAFFIC_RANGE_MAX) {
+        $seriesFrom = $seriesTo - ATASOFT_REPLAY_TRAFFIC_RANGE_MAX;
+    }
+
+    if ($target < $retentionCutoff) {
+        atasoft_auth_json([
+            'ok' => true,
+            'requested_ts' => $target,
+            'ts' => 0,
+            'traffic' => [],
+            'server_time' => time(),
+        ]);
+    }
+
+    // A guest may only ask for the traffic around a flight that was actually
+    // shared with them. Without this, ?traffic=<any second> was a public API
+    // for scanning the whole archive. The share callsign has to exist inside
+    // the retention window and overlap the exact range the query will read.
+    if ($auth === null) {
+        $share = strtoupper(trim((string) ($_GET['call'] ?? '')));
+        if (preg_match(ATASOFT_REPLAY_FPL_CALLSIGN, $share) !== 1) {
+            atasoft_auth_json_error('share_required', 'Open a shared replay link to view its surrounding traffic.', 403);
+        }
+        try {
+            $shareCallsign = atasoft_replay_resolve_callsign($share);
+            $probe = atasoft_auth_db()->prepare('SELECT MIN(ts) AS first_ts, MAX(ts) AS last_ts
+                FROM flight_tracks WHERE callsign = ? AND ts >= ?');
+            $probe->execute([$shareCallsign, $retentionCutoff]);
+            $bounds = $probe->fetch() ?: [];
+        } catch (Throwable $e) {
+            atasoft_auth_json_error('read_failed', 'The replay archive could not be read.', 500);
+        }
+        $shareFirst = (int) ($bounds['first_ts'] ?? 0);
+        $shareLast = (int) ($bounds['last_ts'] ?? 0);
+        $requestedFrom = $rangeTo > 0 ? $seriesFrom : $target;
+        $requestedTo = $rangeTo > 0 ? $seriesTo : $target;
+        if ($shareFirst <= 0
+            || $requestedTo < $shareFirst - ATASOFT_REPLAY_TRAFFIC_SPAN
+            || $requestedFrom > $shareLast + ATASOFT_REPLAY_TRAFFIC_SPAN) {
+            atasoft_auth_json_error('share_required', 'Open a shared replay link to view its surrounding traffic.', 403);
+        }
+    }
+
     $exclude = strtoupper(trim((string) ($_GET['exclude'] ?? '')));
     if ($exclude !== '' && preg_match(ATASOFT_REPLAY_CALLSIGN, $exclude) !== 1) {
         $exclude = '';
@@ -441,8 +525,6 @@ if (isset($_GET['traffic'])) {
     // newest sample at or before the replay clock plus the next one it has -
     // so the player can glide between them. Without a span the answer stays the
     // exact-second snapshot older clients expect.
-    $span = isset($_GET['span']) ? (int) $_GET['span'] : 0;
-    $span = $span > 0 ? min(ATASOFT_REPLAY_TRAFFIC_SPAN, $span) : 0;
     $trafficColumns = 'callsign, x, y, altitude, groundspeed, heading, aircraft, player, dep, arr, ground, fpl, fpl_callsign, status, emergency, ts';
     try {
         $pdo = atasoft_auth_db();
@@ -450,13 +532,7 @@ if (isset($_GET['traffic'])) {
         // own samples across the window ([ts, x, y, alt, gs, hdg, ground]). The
         // player glides along this absolute timeline, so the ghost layer never
         // waits for a per-second answer or jumps when one arrives late.
-        $rangeTo = isset($_GET['to']) ? (int) $_GET['to'] : 0;
         if ($rangeTo > 0) {
-            $seriesFrom = min($target, $rangeTo);
-            $seriesTo = max($target, $rangeTo);
-            if ($seriesTo - $seriesFrom > ATASOFT_REPLAY_TRAFFIC_RANGE_MAX) {
-                $seriesFrom = $seriesTo - ATASOFT_REPLAY_TRAFFIC_RANGE_MAX;
-            }
             $stmt = $pdo->prepare('SELECT ' . $trafficColumns . ' FROM flight_tracks
                 WHERE ts BETWEEN ? AND ? AND callsign <> ?
                 ORDER BY ts ASC, callsign ASC LIMIT ' . ATASOFT_REPLAY_TRAFFIC_RANGE_ROWS);
@@ -594,6 +670,8 @@ if (isset($_GET['call'])) {
     $callsign = atasoft_replay_resolve_callsign($requested);
     $from = isset($_GET['from']) && is_numeric($_GET['from']) ? max(0, (int) $_GET['from']) : 0;
     $to = isset($_GET['to']) && is_numeric($_GET['to']) ? max(0, (int) $_GET['to']) : 0;
+    // The archive no longer serves a row older than its retention window.
+    $from = max($from, time() - ATASOFT_REPLAY_RETENTION_SECONDS);
     // Newest points first inside the limit, then back into flight order: a
     // shared link that names only the aircraft must show the latest part of the
     // recording, not the first two hours of a long day.
@@ -713,23 +791,24 @@ if (isset($_GET['recent']) || $query === '') {
         // summary through its own index. Bounded work, whatever the age.
         // Measured: this 13-query shape is faster than one grouped query with
         // correlated COUNT/MAX for the 12 callsigns, so it stays.
+        $recentCutoff = time() - ATASOFT_REPLAY_RETENTION_SECONDS;
         $stmt = $pdo->prepare('SELECT callsign, MAX(ts) AS last_ts FROM (
-                SELECT callsign, ts FROM flight_tracks ORDER BY ts DESC LIMIT 4000
+                SELECT callsign, ts FROM flight_tracks WHERE ts >= ? ORDER BY ts DESC LIMIT 4000
             ) GROUP BY callsign ORDER BY last_ts DESC LIMIT 12');
-        $stmt->execute();
+        $stmt->execute([$recentCutoff]);
         $latest = $stmt->fetchAll() ?: [];
         $summary = $pdo->prepare('SELECT COUNT(*) AS samples,
                 MAX(player) AS player, MAX(dep) AS dep, MAX(arr) AS arr, MAX(aircraft) AS aircraft,
                 MAX(fpl) AS fpl,
                 (SELECT f.fpl_callsign FROM flight_tracks f
-                    WHERE f.callsign = t.callsign AND f.fpl_callsign <> \'\'
+                    WHERE f.callsign = t.callsign AND f.ts >= ? AND f.fpl_callsign <> \'\'
                     ORDER BY f.ts DESC LIMIT 1) AS fpl_callsign,
                 MAX(status) AS status, MAX(wind) AS wind, MAX(emergency) AS emergency
-            FROM flight_tracks t WHERE t.callsign = ?');
+            FROM flight_tracks t WHERE t.callsign = ? AND t.ts >= ?');
         $recent = [];
         foreach ($latest as $row) {
             $callsign = (string) $row['callsign'];
-            $summary->execute([$callsign]);
+            $summary->execute([$recentCutoff, $callsign, $recentCutoff]);
             $stats = $summary->fetch() ?: [];
             $recent[] = [
                 'callsign' => $callsign,
@@ -762,14 +841,17 @@ try {
     // and arrival airports and the aircraft type, so a controller can find a
     // flight without knowing its callsign. v7.0.3 adds the filed plan callsign:
     // searching "DLH6700" finds a flight the game displays as "Lifthansa-6715".
+    // A leading % cannot use a text index; the time bound keeps this scan
+    // inside the retained 30-day window and lets the (ts, callsign) index help.
+    $cutoff = time() - ATASOFT_REPLAY_RETENTION_SECONDS;
     $stmt = atasoft_auth_db()->prepare('SELECT DISTINCT callsign FROM flight_tracks
-        WHERE (
+        WHERE ts >= ? AND (
             callsign LIKE ? ESCAPE \'\\\' OR player LIKE ? ESCAPE \'\\\'
             OR dep LIKE ? ESCAPE \'\\\' OR arr LIKE ? ESCAPE \'\\\'
             OR aircraft LIKE ? ESCAPE \'\\\' OR fpl_callsign LIKE ? ESCAPE \'\\\'
         )
         ORDER BY callsign ASC LIMIT 8');
-    $stmt->execute([$like, $like, $like, $like, $like, $like]);
+    $stmt->execute([$cutoff, $like, $like, $like, $like, $like, $like]);
     $callsigns = array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN) ?: []);
 } catch (Throwable $e) {
     atasoft_auth_json_error('read_failed', 'The replay archive could not be searched.', 500);

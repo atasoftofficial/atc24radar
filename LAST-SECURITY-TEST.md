@@ -1,4 +1,6 @@
-# Last security test — ATC24 Radar 8.7.6
+# Last security test — ATC24 Radar 8.7.6 (historical)
+
+This file records the 8.7.6 pass and is superseded by `SECURITY_TEST_890.md`.
 
 Date: 13 December 2026
 Version: 8.7.6
@@ -12,7 +14,7 @@ Scope: public site, admin panel, sign-in, public API, WAF, rate limits, secret e
 
 | Area | Check | Result |
 | --- | --- | --- |
-| WAF | `php tools/verify-waf.php` | 107 checks, 0 failed |
+| WAF | `php tools/verify-waf.php` | 134 checks, 0 failed |
 | Admin password | `node tools/verify-admin-auth.mjs` | 12 checks, 0 failed |
 | API over HTTP | `bash tools/verify-api-http.sh` (seeded store) | 60 passed, 0 failed |
 | Public access | `node tools/verify-public-access.mjs` | PASS |
@@ -34,7 +36,7 @@ Scope: public site, admin panel, sign-in, public API, WAF, rate limits, secret e
 | `?q=1 UNION SELECT x` | 403 |
 | `?q=<script>alert(1)</script>` | 403 |
 | GPTBot user agent | 403 |
-| Googlebot user agent | 200 |
+| Googlebot user agent from a normal probe | 403 (unverified; a published range or forward-confirmed PTR is required) |
 | API without a token | 401 |
 | API with a bogus token | 401 |
 | API unknown endpoint | 404 |
@@ -48,9 +50,9 @@ Present on the live site:
 - `Strict-Transport-Security: max-age=31536000; includeSubDomains`
 - `Content-Security-Policy` (self, Tailwind, Cloudflare Insights, Wikipedia, AWDEV WebSocket)
 - `X-Content-Type-Options: nosniff`
-- `X-Frame-Options: SAMEORIGIN`
+- `X-Frame-Options: DENY`
 - `Referrer-Policy: strict-origin-when-cross-origin`
-- `Permissions-Policy: geolocation=(), microphone=(), camera=()`
+- `Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=()`
 
 Admin session cookie: `path=/; secure; HttpOnly; SameSite=Lax`.
 

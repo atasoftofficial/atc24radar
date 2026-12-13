@@ -101,6 +101,55 @@ function atasoft_api_memory_ratio(): float
     return min(1.0, memory_get_usage(true) / $bytes);
 }
 
+/**
+ * The number of CPUs this account can really use.
+ *
+ * NUMBER_OF_PROCESSORS is a Windows variable. On Linux the old fallback of 2
+ * divided a host-wide load average by the wrong number, so a busy neighbour
+ * could look like our own overload. Read the cgroup quota first, then
+ * /proc/cpuinfo, then keep 2 as the last resort.
+ */
+function atasoft_api_cpu_count(): int
+{
+    static $cpus = null;
+    if (is_int($cpus) && $cpus > 0) {
+        return $cpus;
+    }
+    $env = (int) (getenv('NUMBER_OF_PROCESSORS') ?: 0);
+    if ($env <= 0) {
+        $env = (int) (getenv('ATASOFT_API_CPU_COUNT') ?: 0);
+    }
+    if ($env > 0) {
+        return $cpus = $env;
+    }
+
+    // cgroup v2: "<quota> <period>" ("max 100000" means unlimited).
+    $max = @file_get_contents('/sys/fs/cgroup/cpu.max');
+    if (is_string($max) && preg_match('/^\s*(\d+)\s+(\d+)/', $max, $m) === 1) {
+        $quota = (int) $m[1];
+        $period = max(1, (int) $m[2]);
+        $fromQuota = max(1, (int) ceil($quota / $period));
+        return $cpus = $fromQuota;
+    }
+    // cgroup v1 quota/period pair.
+    $quota = @file_get_contents('/sys/fs/cgroup/cpu/cpu.cfs_quota_us');
+    $period = @file_get_contents('/sys/fs/cgroup/cpu/cpu.cfs_period_us');
+    if (is_string($quota) && is_string($period) && (int) $quota > 0 && (int) $period > 0) {
+        return $cpus = max(1, (int) ceil((int) $quota / max(1, (int) $period)));
+    }
+    // /proc/cpuinfo reports the host's CPUs, which is still better than a
+    // hard-coded 2 on a dedicated machine. A shared host is protected by the
+    // congestion gate below, not by this number alone.
+    $info = @file_get_contents('/proc/cpuinfo');
+    if (is_string($info) && $info !== '') {
+        $count = preg_match_all('/^processor\s*:/m', $info);
+        if (is_int($count) && $count > 0) {
+            return $cpus = $count;
+        }
+    }
+    return $cpus = 2;
+}
+
 function atasoft_api_load_ratio(): float
 {
     if (!function_exists('sys_getloadavg')) {
@@ -110,11 +159,7 @@ function atasoft_api_load_ratio(): float
     if (!is_array($load) || !isset($load[0])) {
         return 0.0;
     }
-    $cpus = (int) (getenv('NUMBER_OF_PROCESSORS') ?: 0);
-    if ($cpus <= 0) {
-        $cpus = 2;
-    }
-    return min(10.0, ((float) $load[0]) / max(1, $cpus));
+    return min(10.0, ((float) $load[0]) / max(1, atasoft_api_cpu_count()));
 }
 
 /** @return array<string, mixed> */
@@ -125,22 +170,29 @@ function atasoft_api_pressure_summary(): array
     $sse = function_exists('atasoft_api_active_sse_count') ? atasoft_api_active_sse_count() : 0;
     $memory = atasoft_api_memory_ratio();
     $load = atasoft_api_load_ratio();
+    $maxRequests = max(1, (int) $config['limits']['max_concurrent_requests']);
     $reasons = [];
     if ($memory >= (float) $config['pressure']['memory_ratio']) {
         $reasons[] = 'memory';
     }
-    if ($load >= (float) $config['pressure']['load_per_cpu']) {
+    // A host-wide load average is not proof that THIS account is overloaded.
+    // Only count CPU when our own worker pool is also busy. A single noisy
+    // neighbour or one heavy request must not open a Discord incident.
+    $httpBusy = $state['active'] >= max(2, intdiv($maxRequests, 2))
+        || $state['queued'] > 0;
+    if ($httpBusy && $load >= (float) $config['pressure']['load_per_cpu']) {
         $reasons[] = 'cpu';
     }
-    if ($state['active'] >= (int) $config['limits']['max_concurrent_requests']) {
+    if ($state['active'] >= $maxRequests) {
         $reasons[] = 'requests';
     }
     if ($state['queued'] >= (int) $config['limits']['max_queue']) {
         $reasons[] = 'queue';
     }
-    if ($sse >= (int) $config['limits']['max_sse_connections']) {
-        $reasons[] = 'sse';
-    }
+    // A full SSE budget is a stream quota, not HTTP overload. stream.php
+    // answers the next stream and polling keeps its own slots; a few open
+    // streams must never turn healthy JSON requests into SERVER_OVERLOADED.
+    // active_sse is still reported for the operator.
     return [
         'overloaded' => $reasons !== [],
         'reasons' => $reasons,
@@ -228,7 +280,13 @@ function atasoft_api_admission(): bool
             return true;
         });
     }
-    atasoft_api_overload_watch(true, atasoft_api_pressure_summary() + ['reason' => 'queue_full']);
+    // A single slot race can exhaust the short queue while the server is
+    // healthy. Re-read the measured state before opening an incident, so only
+    // genuine pressure produces a status record and a Discord ping.
+    $after = atasoft_api_pressure_summary();
+    if (!empty($after['overloaded'])) {
+        atasoft_api_overload_watch(true, $after + ['reason' => 'queue_full']);
+    }
     return false;
 }
 
@@ -321,7 +379,8 @@ function atasoft_api_authorize(string $endpoint, bool $sse = false): array
         $minute = intdiv($now, 60) * 60;
         $global = atasoft_api_rate_bucket('global:' . $minute, $minute, (int) $config['limits']['global_per_minute']);
         if (!$global['allowed']) {
-            atasoft_api_error('SERVER_OVERLOADED', 'The API is at its global request ceiling. Please retry shortly.', 429, [
+            // Quota, not overload: no status record and no Discord ping.
+            atasoft_api_error('RATE_LIMITED', 'The API is at its global request ceiling. Please retry shortly.', 429, [
                 'retry_after' => max(1, ($minute + 60) - $now),
             ]);
         }
@@ -413,8 +472,10 @@ function atasoft_api_authorize(string $endpoint, bool $sse = false): array
         $global = atasoft_api_rate_bucket('global:' . $minute, $minute, (int) $config['limits']['global_per_minute']);
         if (!$global['allowed']) {
             atasoft_api_usage_record($app, $endpoint, 429, 0, 'http', $method);
-            atasoft_api_overload_watch(true, ['reason' => 'global_limit'] + atasoft_api_pressure_summary());
-            atasoft_api_error('SERVER_OVERLOADED', 'The API is at its global request ceiling. Please retry shortly.', 429, [
+            // The per-minute ceiling is a quota, not proof of resource
+            // exhaustion. Opening an overload incident here made ordinary
+            // client bursts send Discord pings while the server was healthy.
+            atasoft_api_error('RATE_LIMITED', 'The API is at its global request ceiling. Please retry shortly.', 429, [
                 'retry_after' => max(1, ($minute + 60) - $now),
             ]);
         }
@@ -488,8 +549,8 @@ function atasoft_api_authorize(string $endpoint, bool $sse = false): array
     $minute = intdiv($now, 60) * 60;
     $global = atasoft_api_rate_bucket('global:' . $minute, $minute, (int) $config['limits']['global_per_minute']);
     if (!$global['allowed']) {
-        atasoft_api_overload_watch(true, ['reason' => 'global_limit'] + atasoft_api_pressure_summary());
-        atasoft_api_error('SERVER_OVERLOADED', 'The API is at its global request ceiling. Please retry shortly.', 429, [
+        // Quota, not overload: no status record and no Discord ping.
+        atasoft_api_error('RATE_LIMITED', 'The API is at its global request ceiling. Please retry shortly.', 429, [
             'retry_after' => max(1, ($minute + 60) - $now),
         ]);
     }
@@ -515,7 +576,7 @@ function atasoft_api_authorize(string $endpoint, bool $sse = false): array
 
 /**
  * Re-check an already-open stream. The initial connection check is not enough
- * for a five-minute stream: a revoke, ban or expired temporary grant must stop
+ * for a one-minute stream: a revoke, ban or expired temporary grant must stop
  * the next frame instead of surviving until the client reconnects.
  *
  * @param array<string, mixed> $app

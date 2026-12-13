@@ -21,12 +21,26 @@ foreach ([$dbPath, $capture, $fixture, $statusFile] as $file) {
         @unlink($file);
     }
 }
+// A scratch database is only deterministic when every sidecar and migration
+// marker from an earlier run is gone too. A kept -wal/-shm pair or a kept
+// schema marker can otherwise change the first connection's behaviour.
+foreach ([$dbPath . '-wal', $dbPath . '-shm', $dbPath . '-journal',
+    $dbPath . '.schema', $dbPath . '.retention', $dbPath . '.health',
+    $dbPath . '.rollback-journal', $dbPath . '.pre-rollback.bak'] as $sidecar) {
+    if (is_file($sidecar)) {
+        @unlink($sidecar);
+    }
+}
 @mkdir(dirname($fixture), 0750, true);
 
 putenv('ATASOFT_ENV=test');
 putenv('ATASOFT_DB_PATH=' . $dbPath);
 putenv('ATASOFT_API_VERIFY_BASE=http://127.0.0.1:8138');
 putenv('ATASOFT_DISCORD_CAPTURE_PATH=' . $capture);
+// The capture path still needs a syntactically valid webhook URL: the product
+// guard must keep refusing an unconfigured webhook. The URL is never contacted
+// because the capture path short-circuits the HTTP branch.
+putenv('ATASOFT_OPERATOR_WEBHOOK=https://example.invalid/test-webhook');
 putenv('ATASOFT_STATUS_PATH=' . $root . '/storage/api-verify-status.json');
 putenv('ATASOFT_API_PUBLIC_ORIGIN=http://127.0.0.1:8137');
 
@@ -57,7 +71,10 @@ foreach (['api_apps', 'api_usage_minute', 'api_request_log', 'api_rate_limits', 
     check(in_array($table, $tables, true), "table $table exists");
 }
 check((int) $pdo->query('PRAGMA user_version')->fetchColumn() === ATASOFT_API_SCHEMA_VERSION, 'schema version recorded');
-check(strtolower((string) $pdo->query('PRAGMA journal_mode')->fetchColumn()) === 'wal', 'SQLite WAL journal mode');
+// The auth store deliberately uses SQLite's rollback journal, not WAL: this
+// host has killed PHP workers when WAL switched a network-backed database
+// header. The check protects that decision, not an obsolete WAL expectation.
+check(strtolower((string) $pdo->query('PRAGMA journal_mode')->fetchColumn()) === 'delete', 'SQLite rollback journal mode (WAL disabled deliberately)');
 check((int) $pdo->query('PRAGMA synchronous')->fetchColumn() === 1, 'SQLite synchronous=NORMAL');
 $indexes = $pdo->query("SELECT name FROM sqlite_master WHERE type = 'index'")->fetchAll(PDO::FETCH_COLUMN);
 check(in_array('api_request_log_app_status_idx', $indexes, true), 'request log status index exists');
@@ -195,9 +212,12 @@ if ($matched === []) {
 }
 
 section('Overload incident and Discord');
-foreach (['overload_incident_id', 'overload_checked_at', 'overload_notified_id', 'overload_healthy_since', 'overload_recovery_pending'] as $key) {
+foreach (['overload_incident_id', 'overload_checked_at', 'overload_notified_id', 'overload_healthy_since', 'overload_recovery_pending', 'overload_streak'] as $key) {
     atasoft_api_kv_delete($key);
 }
+// The watchdog requires two sustained checks before it opens a record.
+atasoft_api_overload_watch(true, ['reason' => 'verify-script']);
+atasoft_api_kv_delete('overload_checked_at');
 atasoft_api_overload_watch(true, ['reason' => 'verify-script']);
 $incidentId = (string) atasoft_api_kv_get('overload_incident_id', '');
 check($incidentId !== '' && (bool) preg_match(ATASOFT_STATUS_ID_PATTERN, $incidentId), 'overload opened a status incident', $incidentId);
@@ -241,6 +261,13 @@ foreach ($payloads as $payload) {
 }
 check($emergencyFound, 'emergency Discord payload captured with public incident URL');
 check(!str_contains((string) file_get_contents($capture), 'discord.com/api/webhooks'), 'captured payload contains no webhook URL');
+$captureEnv = getenv('ATASOFT_DISCORD_CAPTURE_PATH');
+putenv('ATASOFT_DISCORD_CAPTURE_PATH=');
+$unconfigured = atasoft_discord_webhook('', ['content' => 'must not be captured']);
+putenv('ATASOFT_DISCORD_CAPTURE_PATH=' . (string) $captureEnv);
+check(($unconfigured['ok'] ?? true) === false
+    && str_contains((string) ($unconfigured['error'] ?? ''), 'not configured'),
+    'empty webhook without a capture path is refused');
 
 atasoft_api_kv_set('overload_healthy_since', (string) (time() - 120));
 atasoft_api_kv_set('overload_checked_at', '0');

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../inc/waf-boot.php';
 require_once __DIR__ . '/../inc/status.php';
+require_once __DIR__ . '/../inc/public-shell.php';
 
 atasoft_status_sync_maintenance();
 
@@ -38,11 +39,10 @@ function atasoft_status_number(?int $value): string
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="robots" content="index, follow" />
-    <title>ATC24 Radar Status · ATASOFT</title>
-    <meta name="description" content="Live operational status of ATC24 Radar: current maintenance, incidents and degraded periods, with a permanent public record for each one." />
+    <title>ATC24 Radar Status | Live Service &amp; Incident History</title>
+    <meta name="description" content="Live operational status for ATC24 Radar: current maintenance, open incidents, degraded services and a permanent public record for every event." />
+    <?php atasoft_public_meta('/status', 'ATC24 Radar Status | Live Service & Incident History', 'Live operational status for ATC24 Radar: current maintenance, open incidents, degraded services and a permanent public record for every event.'); ?>
     <meta name="theme-color" content="#0a0803" />
-    <link rel="canonical" href="https://atc24radar.atasoft.xyz/status" />
     <link rel="icon" type="image/svg+xml" href="../public/assets/favicon.svg?v=8.1.0" />
     <link rel="apple-touch-icon" href="../public/assets/apple-touch-icon.png?v=8.1.0" />
     <?php require __DIR__ . '/../inc/fonts.php'; ?>
@@ -65,7 +65,7 @@ function atasoft_status_number(?int $value): string
         </nav>
     </header>
 
-    <main class="status-main">
+    <main class="status-main" id="public-content">
         <section class="status-hero status-tone-<?= $e($summary['tone']) ?>" aria-live="polite">
             <div class="status-hero-copy">
                 <p class="status-kicker"><span class="status-dot" aria-hidden="true"></span> ATC24 Radar · live service status</p>

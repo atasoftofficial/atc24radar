@@ -654,6 +654,7 @@ $sessionOverview = atasoft_is_logged_in()
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
 <title>ATASOFT ATC24 Radar - Admin</title>
 <?php require_once __DIR__ . '/inc/asset-version.php'; ?>
 <meta name="atasoft-asset-version" content="<?= htmlspecialchars(atasoft_asset_version()) ?>">

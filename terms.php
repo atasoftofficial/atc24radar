@@ -20,9 +20,9 @@ function atasoft_terms_e(string $value): string
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="The terms that govern ATC24 Radar: eligibility, acceptable use, chat and moderation, simulator-only limits, replay, emergency marks and the developer API." />
-    <?php atasoft_public_meta('/terms', 'Terms of Service - ATC24 Radar', 'The terms that govern ATC24 Radar: eligibility, acceptable use, chat and moderation, simulator-only limits, replay, emergency marks and the developer API.'); ?>
-    <title>Terms of Service · ATC24 Radar</title>
+    <meta name="description" content="ATC24 Radar terms: eligibility, acceptable use, Discord and Roblox accounts, chat moderation, simulator-only limits, replay and the developer API." />
+    <?php atasoft_public_meta('/terms', 'ATC24 Radar Terms of Service | Rules and Acceptable Use', 'ATC24 Radar terms: eligibility, acceptable use, Discord and Roblox accounts, chat moderation, simulator-only limits, replay and the developer API.'); ?>
+    <title>ATC24 Radar Terms of Service | Rules and Acceptable Use</title>
     <meta name="theme-color" content="#0a0803" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.2.0.1" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>

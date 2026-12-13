@@ -41,6 +41,9 @@ struct Aircraft {
     std::string callsign;
     std::string filedCallsign;
     std::string type;
+    // Filed registration/tail. The web watchlist matches this as well as the
+    // callsign; older feeds leave it empty.
+    std::string registration;
     std::string player;
     std::string dep;
     std::string arr;
@@ -301,6 +304,13 @@ struct ReplayTrack {
     std::vector<ReplayPoint> points;
 };
 
+// A bounded server history for the visible scope. Keys are live feed keys
+// (Aircraft::key), not filed callsigns, because flight_tracks uses the live
+// callsign as its archive key.
+struct TrailHistory {
+    std::unordered_map<std::string, std::vector<std::array<double, 4>>> trails;
+};
+
 struct UpdateFile {
     std::string path;
     std::string url;
@@ -383,6 +393,11 @@ public:
     // the public API first and falls back to data.php only when that API route
     // is not deployed on the host.
     Res<std::vector<Aircraft>> fetchAircraftLive();
+    // Last 24 h from flight_tracks for the selected + visible aircraft only.
+    // limit is the visible budget, selectedLimit the selected aircraft budget.
+    Res<TrailHistory> fetchTrails(const std::vector<std::string>& callsigns,
+                                  const std::string& selected,
+                                  int limit = 600, int selectedLimit = 3000);
     Res<std::vector<AtisReport>> fetchAtisLive();
     Res<std::vector<Controller>> fetchControllersLive();
     Res<TrackedSnapshot> fetchTracked();
@@ -409,6 +424,8 @@ public:
     // Radar Tools (v8.8.0). GET is public like the live feed; the go-around
     // write uses the session CSRF exactly like chat and 7700.
     Res<RadarTools> fetchRadarTools(const std::string& icao);
+    // /approaches.php?icao=... returns the SVG chart filenames for the field.
+    Res<std::vector<std::string>> fetchApproachCharts(const std::string& icao);
     Res<bool> recordGoAround(const std::string& airport, const std::string& runway,
                              const std::string& callsign, const std::string& type);
     Res<UpdateInfo> fetchUpdate();

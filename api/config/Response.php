@@ -57,7 +57,7 @@ function atasoft_api_not_modified_response(string $etag, int $lastModified = 0):
         if ($lastModified > 0) {
             header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $lastModified) . ' GMT');
         }
-        header('Cache-Control: no-cache, must-revalidate, max-age=0');
+        header('Cache-Control: private, no-cache, must-revalidate, max-age=0');
         header('Vary: Origin, Accept-Encoding');
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: no-referrer');
@@ -86,8 +86,10 @@ function atasoft_api_json($data, int $status = 200, string $etag = '', int $last
         if ($cacheable) {
             // no-store forbade every client from keeping the body, so a
             // conditional request could never be made. no-cache keeps the
-            // body but requires revalidation on every use.
-            header('Cache-Control: no-cache, must-revalidate, max-age=0');
+            // body but requires revalidation on every use. `private` keeps a
+            // shared proxy/CDN from storing an authenticated response.
+            header('Cache-Control: private, no-cache, must-revalidate, max-age=0');
+            header('Vary: Origin, Accept-Encoding');
             header('ETag: ' . $etag);
             if ($lastModified > 0) {
                 header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $lastModified) . ' GMT');

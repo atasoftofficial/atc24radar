@@ -63,6 +63,7 @@ $map = [
     'api/controllers' => 'api/index.php',
     'api/atis' => 'api/index.php',
     'api/fpls' => 'api/index.php',
+    'api/trails' => 'api/index.php',
     'api/sse/acft-data' => 'api/index.php',
     'api/status' => 'api-status.php',
     'api/track' => 'api-track.php',
@@ -88,6 +89,7 @@ $map = [
     'atis.php' => 'atis.php',
     // ATASOFT v8.1.0: desktop distribution and device approval.
     'download' => 'download.php',
+    'sitemap.xml' => 'sitemap.php',
     'download/latest-version' => '@installer-download',
     'desktop-auth' => 'desktop-auth.php',
     'account' => 'account.php',
@@ -150,4 +152,13 @@ if ($clean !== '' && preg_match('/^[A-Za-z0-9_-]+$/', $clean)) {
 }
 
 // Let the built-in server serve the real asset (js, css, svg, mp3, png, ...).
+$asset = $root . (string) $path;
+if ($path !== '/' && !is_file($asset) && !is_dir($asset)) {
+    // Same contract as ErrorDocument 404 in .htaccess: a real 404 status with
+    // the public error page, not a 200 fallback to the landing page.
+    http_response_code(404);
+    header('Content-Type: text/html; charset=utf-8');
+    require $root . '/404.html';
+    return true;
+}
 return false;

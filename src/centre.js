@@ -218,6 +218,15 @@ function formatReqHeading(heading, turn) {
     return turn ? `${turn} ${num}` : num;
 }
 
+// The route panel is inserted with innerHTML by main.js. Every value that can
+// originate in the live feed (callsigns, filed airports, route reasons) must be
+// escaped before it is put in that markup.
+function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[ch]));
+}
+
 function distNM(x1, y1, x2, y2) {
     return Math.hypot(x2 - x1, y2 - y1) / NM_TO_UNITS;
 }
@@ -1687,7 +1696,10 @@ function renderCentreAirspaceList(aircraftData, currentSelectedId) {
     if (!body) return;
     const center = centreState.airspaceIcao ? getAirportPoint(centreState.airspaceIcao) : null;
     if (!center) {
-        body.innerHTML = `<div style="padding:12px; font-size:.8em; opacity:.7;">Pick a Centre airspace above.</div>`;
+        const empty = document.createElement('div');
+        empty.style.cssText = 'padding:12px; font-size:.8em; opacity:.7;';
+        empty.textContent = 'Pick a Centre airspace above.';
+        body.replaceChildren(empty);
         return;
     }
 
@@ -1714,19 +1726,48 @@ function renderCentreAirspaceList(aircraftData, currentSelectedId) {
     rows.sort((a, b) => (a.cls === b.cls ? a.d - b.d : (a.cls === 'INSIDE' ? -1 : 1)));
 
     if (rows.length === 0) {
-        body.innerHTML = `<div style="padding:12px; font-size:.8em; opacity:.7;">No airborne traffic in or near ${centreState.airspaceIcao} right now.</div>`;
+        const empty = document.createElement('div');
+        empty.style.cssText = 'padding:12px; font-size:.8em; opacity:.7;';
+        empty.textContent = `No airborne traffic in or near ${centreState.airspaceIcao} right now.`;
+        body.replaceChildren(empty);
         return;
     }
 
-    body.innerHTML = rows.map(r => `
-        <div class="centre-ac-row ${r.cls === 'BUFFER' ? 'centre-ac-buffer' : ''} ${r.id === currentSelectedId ? 'centre-ac-selected' : ''}" data-id="${r.id}">
-            <span class="centre-ac-callsign">${currentCallsign(r.id)}</span>
-            <span>${r.fp ? `${r.fp.departing || '----'} → ${r.fp.arriving || '----'}` : 'NO FPL'}</span>
-            <span>${Math.round(r.ac.altitude || 0)}ft</span>
-            <span>${r.cls === 'BUFFER' ? 'NEARBY' : r.status}</span>
-            <span>${r.hasRoute ? `${r.routeRunway ? 'RWY ' + r.routeRunway + ' ' : ''}${r.routeState}${r.goAround ? ' (GA)' : ''}` : ''}</span>
-        </div>
-    `).join('');
+    // Feed callsigns, pilots' filed airports and route state are external data.
+    // Build the rows as DOM nodes so none of them can become markup: the old
+    // innerHTML template put every value straight into the panel's HTML.
+    const fragment = document.createDocumentFragment();
+    for (const r of rows) {
+        const row = document.createElement('div');
+        row.className = 'centre-ac-row'
+            + (r.cls === 'BUFFER' ? ' centre-ac-buffer' : '')
+            + (r.id === currentSelectedId ? ' centre-ac-selected' : '');
+        row.dataset.id = String(r.id);
+
+        const callsign = document.createElement('span');
+        callsign.className = 'centre-ac-callsign';
+        callsign.textContent = currentCallsign(r.id);
+
+        const route = document.createElement('span');
+        route.textContent = r.fp
+            ? `${r.fp.departing || '----'} → ${r.fp.arriving || '----'}`
+            : 'NO FPL';
+
+        const altitude = document.createElement('span');
+        altitude.textContent = `${Math.round(r.ac.altitude || 0)}ft`;
+
+        const status = document.createElement('span');
+        status.textContent = r.cls === 'BUFFER' ? 'NEARBY' : r.status;
+
+        const routeState = document.createElement('span');
+        routeState.textContent = r.hasRoute
+            ? `${r.routeRunway ? 'RWY ' + r.routeRunway + ' ' : ''}${r.routeState}${r.goAround ? ' (GA)' : ''}`
+            : '';
+
+        row.append(callsign, route, altitude, status, routeState);
+        fragment.appendChild(row);
+    }
+    body.replaceChildren(fragment);
 
     body.querySelectorAll('.centre-ac-row').forEach(row => {
         row.addEventListener('click', () => {
@@ -2207,14 +2248,16 @@ export function redrawCentreRouteMap() {
 }
 
 function centreRouteShell(route, stateLabel, body) {
-    const runway = route.runwayInfo && route.runwayInfo.name ? `RWY ${route.runwayInfo.name}` : 'NO RWY';
+    const runway = route.runwayInfo && route.runwayInfo.name
+        ? `RWY ${escapeHtml(route.runwayInfo.name)}`
+        : 'NO RWY';
     const emergency = route.emergency ? ' is-emergency' : '';
     return `
     <div class="centre-route-shell${emergency}">
         <button type="button" class="centre-route-toggle" data-centre-action="toggle-route-panel"
             aria-expanded="${centreRouteOpen ? 'true' : 'false'}">
             <span class="centre-route-toggle-title">CENTRE ROUTE</span>
-            <span class="centre-route-toggle-meta">${stateLabel} · ${runway}</span>
+            <span class="centre-route-toggle-meta">${escapeHtml(stateLabel)} · ${runway}</span>
             <span class="centre-route-toggle-action">${centreRouteOpen ? 'HIDE' : 'SHOW'}</span>
         </button>
         <div class="centre-route-expanded"${centreRouteOpen ? '' : ' hidden'}>${body}</div>
@@ -2233,62 +2276,64 @@ export function getCentreRoutePanelHtml(id) {
     }[route.state] || route.state;
 
     const runwayLine = route.runwayInfo && route.runwayInfo.name
-        ? `${route.runwayInfo.name} (${route.runwayInfo.source})`
+        ? `${escapeHtml(route.runwayInfo.name)} (${escapeHtml(route.runwayInfo.source)})`
         : 'UNVERIFIED (no ATIS/wind data)';
     const advice = getCentreTrafficAdvice(id);
     const adviceLine = advice
-        ? `<span class="fp-highlight${advice.kind === 'IMMEDIATE' ? ' is-critical' : ''}">${advice.kind === 'ALT' ? 'AUTO ALTITUDE' : (advice.kind === 'IMMEDIATE' ? 'IMMEDIATE ACTION' : 'AUTO HEADING')} : ${commandLinesSafe(advice).join(' | ')}</span>`
-            + `<span style="opacity:.8;">${advice.text}</span>`
+        ? `<span class="fp-highlight${advice.kind === 'IMMEDIATE' ? ' is-critical' : ''}">${advice.kind === 'ALT' ? 'AUTO ALTITUDE' : (advice.kind === 'IMMEDIATE' ? 'IMMEDIATE ACTION' : 'AUTO HEADING')} : ${escapeHtml(commandLinesSafe(advice).join(' | '))}</span>`
+            + `<span style="opacity:.8;">${escapeHtml(advice.text)}</span>`
         : '';
     const currentRunway = route.runwayInfo && route.runwayInfo.name;
     const alternateRunway = ((route.runwayInfo && route.runwayInfo.candidates) || [])
         .find(rwy => rwy !== currentRunway) || null;
     const goAroundButton = route.goAround
-        ? `<button type="button" class="menu-button" data-centre-action="go-around" data-id="${route.aircraftId}" style="margin-top:4px; border-color:#ff5f6d; color:#ff8f98;">REQ GO AROUND · ACK &amp; REROUTE${alternateRunway ? ' RWY ' + alternateRunway : ' (NO ALTERNATE)'}</button>`
+        ? `<button type="button" class="menu-button" data-centre-action="go-around" data-id="${escapeHtml(route.aircraftId)}" style="margin-top:4px; border-color:#ff5f6d; color:#ff8f98;">REQ GO AROUND · ACK &amp; REROUTE${alternateRunway ? ' RWY ' + escapeHtml(alternateRunway) : ' (NO ALTERNATE)'}</button>`
         : '';
     const seq = route.sequence;
     const entry = describeRouteEntry(route);
     const plan = route.destinationIcao ? getTrafficPlanFor(route.destinationIcao) : null;
     const seqLine = seq
-        ? `#${seq.seq} of ${seq.total} on RWY ${seq.rwy}`
+        ? `#${escapeHtml(seq.seq)} of ${escapeHtml(seq.total)} on RWY ${escapeHtml(seq.rwy)}`
             + (seq.behindId
-                ? `, ${seq.spacingNM != null ? seq.spacingNM.toFixed(1) + ' NM' : '?'} / ${seq.spacingSec != null ? Math.round(seq.spacingSec) + ' s' : '?'} behind ${currentCallsign(seq.behindId)}`
+                ? `, ${seq.spacingNM != null ? seq.spacingNM.toFixed(1) + ' NM' : '?'} / ${seq.spacingSec != null ? Math.round(seq.spacingSec) + ' s' : '?'} behind ${escapeHtml(currentCallsign(seq.behindId))}`
                 : ', first in sequence')
         : null;
     const entryLine = entry
-        ? `${entry.id} at ${entry.nm.toFixed(1)} NM`
+        ? `${escapeHtml(entry.id)} at ${entry.nm.toFixed(1)} NM`
             + (seq && seq.seq > 1 ? ` (own entry, ${seq.seq - 1} in trail ahead)` : '')
         : null;
     const depHere = plan ? plan.departures.length : 0;
     const depRwy = plan && plan.depRunwayRow ? plan.depRunwayRow.name : null;
-    const occHere = plan ? plan.occupancy.map(o => `RWY ${o.rwy}: ${o.ids.map(id => currentCallsign(id)).join(', ')}`) : [];
+    const occHere = plan ? plan.occupancy.map(o => `RWY ${escapeHtml(o.rwy)}: ${o.ids.map(id => escapeHtml(currentCallsign(id))).join(', ')}`) : [];
 
         if (route.state === 'INVALID') {
         return centreRouteShell(route, stateLabel, `
         <div id="centre-route-block">
             <span class="fp-highlight">CENTRE ROUTE⠀: INVALID</span>
-            <span>Reason⠀⠀⠀⠀⠀⠀⠀: ${route.invalidReason || 'Unknown'}</span>
+            <span>Reason⠀⠀⠀⠀⠀⠀⠀: ${escapeHtml(route.invalidReason || 'Unknown')}</span>
         </div>`);
     }
 
 
-    const destLine = route.destinationIcao ? `${route.destinationIcao}${route.emergency ? ' (EMERGENCY DIVERT)' : ''}` : '—';
+    const destLine = route.destinationIcao
+        ? `${escapeHtml(route.destinationIcao)}${route.emergency ? ' (EMERGENCY DIVERT)' : ''}`
+        : '—';
     return centreRouteShell(route, route.emergency ? 'EMERGENCY' : stateLabel, `
     <div id="centre-route-block"${route.emergency ? ' style="border-left:3px solid #ff5f6d; padding-left:6px;"' : ''}>
-        <span class="fp-highlight"${route.emergency ? ' style="color:#ff5f6d;"' : ''}>CENTRE ROUTE⠀: ${route.emergency ? '⚠ EMERGENCY' : stateLabel}</span>
+        <span class="fp-highlight"${route.emergency ? ' style="color:#ff5f6d;"' : ''}>CENTRE ROUTE⠀: ${route.emergency ? '⚠ EMERGENCY' : escapeHtml(stateLabel)}</span>
         <span>Destination⠀⠀⠀: ${destLine}</span>
         <span>Runway⠀⠀⠀⠀⠀⠀⠀: ${runwayLine}</span>
         ${adviceLine}
-        <span>Req. Heading⠀: ${formatReqHeading(route.reqHeading, route.reqTurn)}${route.reqHeading != null ? '°' : ''}</span>
-        <span>Req. Altitude : ${route.reqAlt != null ? '~' + route.reqAlt + 'ft' : 'UNAVAILABLE'} <span style="opacity:.6;">(3° advisory)</span></span>
+        <span>Req. Heading⠀: ${escapeHtml(formatReqHeading(route.reqHeading, route.reqTurn))}${route.reqHeading != null ? '°' : ''}</span>
+        <span>Req. Altitude : ${route.reqAlt != null ? '~' + escapeHtml(route.reqAlt) + 'ft' : 'UNAVAILABLE'} <span style="opacity:.6;">(3° advisory)</span></span>
         ${seqLine ? `<span>Sequence⠀⠀⠀⠀⠀: ${seqLine}${seq && seq.conflict ? ' <span style="color:var(--danger);">⚠ CLOSE IN TRAIL</span>' : ''}</span>` : ''}
         ${entryLine ? `<span>Entry⠀⠀⠀⠀⠀⠀⠀⠀: ${entryLine}</span>` : ''}
-        ${depHere ? `<span>Field traffic⠀: ${plan.arrivals.length} arrival(s)${depRwy ? `, ${depHere} dep queued on RWY ${depRwy}` : ''}</span>` : ''}
+        ${depHere ? `<span>Field traffic⠀: ${plan.arrivals.length} arrival(s)${depRwy ? `, ${depHere} dep queued on RWY ${escapeHtml(depRwy)}` : ''}</span>` : ''}
         ${occHere.length ? `<span style="color:var(--danger);">Runway busy⠀⠀: ${occHere.join(' | ')}</span>` : ''}
-        ${route.goAround ? `<span style="color:var(--danger);">⚠ GO AROUND⠀: ${route.goAround}</span>` : ''}
-        ${route.goAround ? `<span style="color:var(--danger); opacity:.9;">Suggested call: "GO AROUND, climb runway heading, expect vectors${alternateRunway ? ' to RWY ' + alternateRunway : ''}."</span>` : ''}
+        ${route.goAround ? `<span style="color:var(--danger);">⚠ GO AROUND⠀: ${escapeHtml(route.goAround)}</span>` : ''}
+        ${route.goAround ? `<span style="color:var(--danger); opacity:.9;">Suggested call: "GO AROUND, climb runway heading, expect vectors${alternateRunway ? ' to RWY ' + escapeHtml(alternateRunway) : ''}."</span>` : ''}
         ${goAroundButton}
-        ${route.runwayInfo && route.runwayInfo.reason ? `<span style="opacity:.75;">Runway choice: ${route.runwayInfo.reason}</span>` : ''}
+        ${route.runwayInfo && route.runwayInfo.reason ? `<span style="opacity:.75;">Runway choice: ${escapeHtml(route.runwayInfo.reason)}</span>` : ''}
     </div>`);
 }
 

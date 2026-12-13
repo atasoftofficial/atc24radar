@@ -94,7 +94,7 @@ function atasoft_cache_failed_recently(string $cacheFile, int $seconds): bool {
  * after the response instead of in front of it.
  */
 function atasoft_can_defer_refresh(): bool {
-    return function_exists('fastcgi_finish_request');
+    return function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request');
 }
 
 /**
@@ -112,8 +112,18 @@ function atasoft_finish_response(): bool {
         @ob_end_flush();
     }
     @flush();
-    fastcgi_finish_request();
-    return true;
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+        return true;
+    }
+    // The live host reports php_sapi=litespeed, where the FastCGI function
+    // does not exist. Its LSAPI equivalent flushes the response just the same,
+    // so the replay write and retention pass are not charged to the browser.
+    if (function_exists('litespeed_finish_request')) {
+        litespeed_finish_request();
+        return true;
+    }
+    return false;
 }
 
 function atasoft_fetch_upstream(string $url, int $attempts = 2, int $timeoutPerAttempt = 4, int $retryDelayMs = 350, ?string $ipFamily = null) {

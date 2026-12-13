@@ -1,10 +1,12 @@
 /**
  * ATASOFT ATC24 Radar - the v6.1.8 additions to the scope (src/radarExtras.js)
  *
- * Four things that all read from the live scope rather than re-fetching it:
+ * Five things that all read from the live scope rather than re-fetching it:
  *
  *   • Live status tiles  - aircraft, ATC positions and open status records,
  *                          each one a button that opens a small table.
+ *   • Live traffic       - the Aircraft panel: urgency ranking, filters kept in
+ *                          the URL, stable rows and an empty/stale state.
  *   • Most Tracked Aircraft - the callsigns other controllers are watching,
  *                          with a live viewer count; a callsign click selects
  *                          the aircraft on the map. The panel closes and the
@@ -21,8 +23,53 @@
 import { createReplayPlayer, formatReplayClock, formatReplayStamp } from './replay.js?v=7041';
 import { startReplayScope, stopReplayScope } from './replayScope.js?v=7072';
 import AcftTypeMap from './data/AcftTypeMap.js';
+import GroundOffsets from './data/GroundOffsets.js?v=2';
+import AirportInfo from './data/AirportInfo.js';
+import RunwayThresholds from './data/RunwayThresholds.js?v=4';
+import { createRunwayQueue, missingRunwayData } from './runwayQueue.js?v=1';
+import {
+    ALTITUDE_BANDS,
+    FLIGHT_KINDS,
+    applyTrafficFilters,
+    buildTrafficRows,
+    filterTraffic,
+    formatAltitude,
+    formatDistance,
+    formatHeading,
+    formatRoute,
+    formatSpeed,
+    formatTrailAge,
+    hasTrafficFilters,
+    parseTrafficFilters,
+} from './trafficList.js?v=1';
 
 const TYPE_CODES = new Map(Object.entries(AcftTypeMap));
+
+// One queue engine per browser tab. It remembers each aircraft's runway so a
+// later poll cannot make the runway jump; the wind comes from main.js's
+// existing field resolver through the read-only bridge above.
+const runwayQueue = createRunwayQueue({
+    airportInfo: AirportInfo,
+    thresholds: RunwayThresholds,
+    airports: GroundOffsets,
+});
+let liveThresholdSignature = '';
+
+// main.js publishes calibration overrides after its own setup. Merge them at
+// most once per change; the queue then uses the same threshold that the scope
+// and the approach lines draw.
+function syncLiveRunwayThresholds() {
+    if (typeof window === 'undefined' || typeof window.__atasoftRunwayThresholds !== 'function') return;
+    const live = window.__atasoftRunwayThresholds() || {};
+    const signature = JSON.stringify(live);
+    if (signature === liveThresholdSignature) return;
+    liveThresholdSignature = signature;
+    const merged = { ...RunwayThresholds };
+    for (const [key, value] of Object.entries(live)) {
+        if (value && typeof value === 'object') merged[key] = { ...(merged[key] || {}), ...value };
+    }
+    runwayQueue.refresh(merged);
+}
 
 function typeCodeFor(...values) {
     for (const value of values) {
@@ -37,8 +84,10 @@ const TRACKED_POLL_MS = 6000;
 const TRACKED_HEARTBEAT_MS = 18000;
 const STATUS_POLL_MS = 20000;
 const CONTROLLERS_POLL_MS = 30000;
-// ATASOFT replay: one snapshot per second for every aircraft in the feed.
-const RECORD_MS = 1000;
+// ATASOFT replay: the server records one snapshot per second from data.php.
+// This browser recorder is now only a low-rate safety net, so a field of open
+// tabs no longer sends the same aircraft every second. The archive dedupes.
+const RECORD_MS = 10000;
 // One tab per browser does the recording; the lease lets a closed tab hand
 // over to another open tab within a few seconds.
 const RECORDER_LEASE_MS = 4000;
@@ -47,7 +96,7 @@ const RECORDER_STORAGE_KEY = 'atasoft_replay_recorder';
 // on all 3,600 samples an hour would dominate the permanent archive, so they
 // go out when they change and once a minute as a checkpoint. The archive
 // reads the newest non-empty row for the flight.
-const PLAN_CHECKPOINT_TICKS = 60;
+const PLAN_CHECKPOINT_TICKS = 6; // one 10 s fallback sample per minute
 const planSendState = new Map();
 const RECORDER_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -64,6 +113,15 @@ const state = {
     replay: null,
     lastRecordAt: 0,
     recording: false,
+    // ATASOFT v7.0.5: the live Aircraft panel. The list is reconciled against
+    // these nodes instead of rebuilding the panel on every feed, so focus,
+    // scroll and the entry/exit animations survive a one-second update.
+    trafficFilters: null,
+    trafficLastFeedAt: 0,
+    trafficNodes: new Map(),
+    trafficOrder: '',
+    trafficHasRendered: false,
+    trafficRenderQueued: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -331,10 +389,15 @@ function setStat(name, value) {
 
 function closeTable() {
     state.openTable = '';
+    document.body.classList.remove('traffic-panel-open');
+    state.trafficNodes.clear();
+    state.trafficOrder = '';
+    state.trafficHasRendered = false;
     const panel = el('scope-stats-panel');
     if (panel) {
         panel.classList.remove('is-open');
         panel.innerHTML = '';
+        delete panel.dataset.trafficShell;
     }
     document.querySelectorAll('#scope-stats [data-table]').forEach((button) => button.classList.remove('is-active'));
 }
@@ -348,6 +411,7 @@ function openTable(kind) {
     }
     state.openTable = kind;
     panel.classList.add('is-open');
+    document.body.classList.toggle('traffic-panel-open', kind === 'aircraft');
     document.querySelectorAll('#scope-stats [data-table]').forEach((button) => {
         button.classList.toggle('is-active', button.dataset.table === kind);
     });
@@ -357,28 +421,21 @@ function openTable(kind) {
 function renderTable(kind) {
     const panel = el('scope-stats-panel');
     if (!panel || state.openTable !== kind) return;
+    if (kind === 'aircraft') {
+        renderTrafficPanel();
+        return;
+    }
+    // The other two tables rebuild their own small body. Release the traffic
+    // row cache so a later Aircraft open starts from a clean shell.
+    document.body.classList.remove('traffic-panel-open');
+    state.trafficNodes.clear();
+    state.trafficOrder = '';
+    state.trafficHasRendered = false;
 
     let title = '';
     let body = '';
 
-    if (kind === 'aircraft') {
-        const rows = aircraftRows();
-        const airborne = rows.filter((row) => !row.ground);
-        title = `Aircraft · ${rows.length} in feed · ${airborne.length} airborne`;
-        body = rows.length
-            ? `<div class="scope-table-wrap"><table class="scope-table">
-                 <thead><tr><th>Callsign</th><th>Type</th><th>Alt</th><th>GS</th></tr></thead>
-                 <tbody>${rows.slice(0, 80).map((row) => `
-                   <tr data-select="${escapeHtml(row.id)}" class="${row.ground ? 'is-ground' : ''}">
-                     <td><button type="button" class="scope-callsign">${escapeHtml(row.callsign || row.id)}</button></td>
-                     <td>${escapeHtml(row.type || '—')}</td>
-                     <td>${row.ground ? 'GND' : Math.round(row.altitude).toLocaleString() + "'"}</td>
-                     <td>${Math.round(row.groundSpeed)}</td>
-                   </tr>`).join('')}</tbody>
-               </table></div>
-               <p class="scope-table-note">${rows.length > 80 ? 'Showing the first 80 callsigns alphabetically. ' : ''}A callsign opens the aircraft on the map.</p>`
-            : '<p class="scope-table-empty">The live feed has not delivered an aircraft yet.</p>';
-    } else if (kind === 'atc') {
+    if (kind === 'atc') {
         const list = activeControllers();
         title = `Online ATCs · ${list.length}`;
         body = list.length
@@ -476,7 +533,543 @@ async function refreshControllers() {
 function refreshAircraftStats() {
     const rows = aircraftRows();
     setStat('aircraft', rows.length ? rows.filter((row) => !row.ground).length : 0);
-    if (state.openTable === 'aircraft') renderTable('aircraft');
+    if (state.openTable === 'aircraft' && !document.hidden) scheduleTrafficPanelUpdate();
+}
+
+/* -------------------------------------------------------------------------
+ * Live traffic - the Aircraft panel
+ * ---------------------------------------------------------------------- */
+
+function currentTrafficStation() {
+    try {
+        if (typeof window.__atasoftMainAirportValue === 'function') {
+            const value = String(window.__atasoftMainAirportValue() || '').trim().toUpperCase();
+            if (value) return value;
+        }
+    } catch (_) { /* fall back to the selector below */ }
+    const select = el('airport-dropdown');
+    return String((select && select.value) || '').trim().toUpperCase();
+}
+
+function trafficStationPoint(station) {
+    const entry = station ? GroundOffsets[String(station).toUpperCase()] : null;
+    return entry ? { x: Number(entry.x), y: Number(entry.y) } : null;
+}
+
+function activeTrafficFilters() {
+    if (!state.trafficFilters) {
+        state.trafficFilters = parseTrafficFilters(window.location.search || '');
+    }
+    return state.trafficFilters;
+}
+
+function filterCount(filters) {
+    return [filters.q, filters.airport, filters.altitude, filters.kind].filter(Boolean).length;
+}
+
+function persistTrafficFilters(filters) {
+    try {
+        const url = new URL(window.location.href);
+        applyTrafficFilters(url.searchParams, filters);
+        const next = `${url.pathname}${url.search}${url.hash}`;
+        const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+        if (next !== current) window.history.replaceState(window.history.state, '', next);
+    } catch (_) { /* a blocked history API must not stop the list */ }
+}
+
+function setTrafficFilter(key, value) {
+    const next = { ...activeTrafficFilters() };
+    next[key] = String(value == null ? '' : value);
+    state.trafficFilters = next;
+    persistTrafficFilters(next);
+    renderTrafficPanel();
+}
+
+function resetTrafficFilters() {
+    state.trafficFilters = { q: '', airport: '', altitude: '', kind: '' };
+    persistTrafficFilters(state.trafficFilters);
+    syncTrafficControlValues();
+    renderTrafficPanel();
+}
+
+function scheduleTrafficPanelUpdate() {
+    if (state.trafficRenderQueued) return;
+    state.trafficRenderQueued = true;
+    const run = () => {
+        state.trafficRenderQueued = false;
+        if (state.openTable !== 'aircraft' || document.hidden) return;
+        renderTrafficPanel();
+    };
+    if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(run);
+    else window.setTimeout(run, 80);
+}
+
+function trafficAirportOptions(rows, filters) {
+    const station = currentTrafficStation();
+    const set = new Set();
+    for (const row of rows) {
+        if (row.dep) set.add(row.dep);
+        if (row.arr) set.add(row.arr);
+    }
+    if (station) set.add(station);
+    if (filters.airport) set.add(filters.airport);
+    return [...set].sort((a, b) => {
+        if (a === station && b !== station) return -1;
+        if (b === station && a !== station) return 1;
+        return a.localeCompare(b);
+    });
+}
+
+function fillTrafficAirportOptions(panel, rows, filters) {
+    const select = panel.querySelector('[data-traffic-control="airport"]');
+    if (!select) return;
+    const airports = trafficAirportOptions(rows, filters);
+    const signature = `${airports.join('|')}#${filters.airport}`;
+    if (select.dataset.signature !== signature) {
+        select.dataset.signature = signature;
+        select.innerHTML = '<option value="">All airports</option>'
+            + airports.map((code) => `<option value="${escapeHtml(code)}">${escapeHtml(code)}</option>`).join('');
+    }
+    if (select.value !== (filters.airport || '')) select.value = filters.airport || '';
+}
+
+function syncTrafficControlValues() {
+    const panel = el('scope-stats-panel');
+    if (!panel || state.openTable !== 'aircraft') return;
+    const filters = activeTrafficFilters();
+    const q = panel.querySelector('[data-traffic-control="q"]');
+    if (q && document.activeElement !== q && q.value !== filters.q) q.value = filters.q;
+    const altitude = panel.querySelector('[data-traffic-control="altitude"]');
+    if (altitude && altitude.value !== filters.altitude) altitude.value = filters.altitude;
+    const kind = panel.querySelector('[data-traffic-control="kind"]');
+    if (kind && kind.value !== filters.kind) kind.value = filters.kind;
+}
+
+function ensureTrafficShell(panel) {
+    if (panel.dataset.trafficShell === '1' && panel.querySelector('[data-traffic-list]')) return;
+    panel.dataset.trafficShell = '1';
+    state.trafficNodes.clear();
+    state.trafficOrder = '';
+    state.trafficHasRendered = false;
+    const filters = activeTrafficFilters();
+    panel.innerHTML = `
+        <div class="scope-stats-panel-head">
+            <h2 class="traffic-title" data-traffic-title>Live traffic</h2>
+            <button type="button" class="scope-stats-panel-close" aria-label="Close live traffic">×</button>
+        </div>
+        <div class="traffic-panel">
+            <div class="traffic-filters" role="search" aria-label="Filter live traffic">
+                <label class="traffic-filter traffic-search">
+                    <span>Callsign</span>
+                    <input type="search" data-traffic-control="q" value="${escapeHtml(filters.q)}" placeholder="Search callsign…" autocomplete="off" spellcheck="false" maxlength="24">
+                </label>
+                <label class="traffic-filter">
+                    <span>Airport</span>
+                    <select data-traffic-control="airport"><option value="">All airports</option></select>
+                </label>
+                <label class="traffic-filter">
+                    <span>Level</span>
+                    <select data-traffic-control="altitude">
+                        ${ALTITUDE_BANDS.map((band) => `<option value="${escapeHtml(band.id)}"${band.id === filters.altitude ? ' selected' : ''}>${escapeHtml(band.label)}</option>`).join('')}
+                    </select>
+                </label>
+                <label class="traffic-filter">
+                    <span>Type</span>
+                    <select data-traffic-control="kind">
+                        ${FLIGHT_KINDS.map((kind) => `<option value="${escapeHtml(kind.id)}"${kind.id === filters.kind ? ' selected' : ''}>${escapeHtml(kind.label)}</option>`).join('')}
+                    </select>
+                </label>
+            </div>
+            <div class="traffic-livebar">
+                <span data-traffic-count role="status" aria-live="polite">Waiting for the live feed…</span>
+                <span class="traffic-live" data-traffic-live>WAITING</span>
+            </div>
+            <p class="traffic-delay" data-traffic-delay hidden></p>
+            <ul class="traffic-list" data-traffic-list aria-label="Live traffic, most urgent first"></ul>
+            <div class="traffic-empty" data-traffic-empty></div>
+            <p class="traffic-note">Ranked by emergency, conflict, approach and descent, then distance. Runway queue is local; a 3 NM / 1,000 ft spacing gap is marked. Uses the radar's existing feed; this panel sends no extra requests.</p>
+        </div>
+    `;
+    panel.querySelector('.scope-stats-panel-close').addEventListener('click', closeTable);
+    const search = panel.querySelector('[data-traffic-control="q"]');
+    let searchTimer = 0;
+    search.addEventListener('input', () => {
+        window.clearTimeout(searchTimer);
+        searchTimer = window.setTimeout(() => setTrafficFilter('q', search.value), 140);
+    });
+    panel.querySelectorAll('select[data-traffic-control]').forEach((select) => {
+        select.addEventListener('change', () => setTrafficFilter(select.dataset.trafficControl, select.value));
+    });
+    const empty = panel.querySelector('[data-traffic-empty]');
+    empty.addEventListener('click', (event) => {
+        if (event.target.closest('[data-traffic-reset]')) resetTrafficFilters();
+    });
+    const list = panel.querySelector('[data-traffic-list]');
+    list.addEventListener('click', (event) => {
+        const card = event.target.closest('.traffic-card');
+        if (!card || !card.dataset.select) return;
+        selectAircraft(card.dataset.select);
+    });
+    list.addEventListener('keydown', (event) => {
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+        const cards = [...list.querySelectorAll('.traffic-card:not([tabindex="-1"])')];
+        if (!cards.length) return;
+        const at = cards.indexOf(document.activeElement);
+        let next = at;
+        if (event.key === 'ArrowDown') next = at < 0 ? 0 : (at + 1) % cards.length;
+        else if (event.key === 'ArrowUp') next = at < 0 ? cards.length - 1 : (at - 1 + cards.length) % cards.length;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = cards.length - 1;
+        event.preventDefault();
+        cards[next].focus();
+    });
+    panel.dataset.trafficShell = '1';
+}
+
+function trafficStateText(row) {
+    const priority = row.priority;
+    if (priority.key === 'conflict' && Number.isFinite(priority.seconds)) {
+        return `${priority.label} ${priority.seconds}s`;
+    }
+    return priority.label;
+}
+
+function trafficAriaLabel(row) {
+    const bits = [row.callsign];
+    if (row.type) bits.push(row.type);
+    bits.push(row.priority.key === 'conflict' && Number.isFinite(row.priority.seconds)
+        ? `conflict in ${row.priority.seconds} seconds`
+        : row.priority.label.toLowerCase());
+    bits.push(row.flightType === 'ARR' ? 'arrival'
+        : row.flightType === 'DEP' ? 'departure'
+            : row.flightType === 'OVER' ? 'overflight' : 'flight type not filed');
+    bits.push(formatRoute(row));
+    if (row.rwy && row.runwaySeq) {
+        bits.push(`runway ${row.rwy}, number ${row.runwaySeq} of ${row.runwayTotal}`);
+    }
+    if (row.runwayConflict) bits.push(`runway spacing warning: ${row.runwayConflictReason}`);
+    bits.push(`altitude ${row.ground ? 'on ground' : formatAltitude(row)}`);
+    bits.push(`speed ${formatSpeed(row)} knots`);
+    bits.push(`heading ${formatHeading(row)}`);
+    bits.push(`distance ${formatDistance(row)}`);
+    bits.push(`trail age ${formatTrailAge(row.trailAgeSec)}`);
+    return bits.join(', ');
+}
+
+function setNodeText(node, selector, value) {
+    const field = node.querySelector(selector);
+    if (field && field.textContent !== String(value)) field.textContent = String(value);
+}
+
+function createTrafficNode(row) {
+    const node = document.createElement('li');
+    node.className = 'traffic-item';
+    node.dataset.trafficId = row.id;
+    node.innerHTML = `
+        <button type="button" class="traffic-card" data-select="${escapeHtml(row.id)}">
+            <span class="traffic-card-top">
+                <span class="traffic-identity">
+                    <strong class="traffic-callsign" data-traffic-callsign></strong>
+                    <span class="traffic-type" data-traffic-type></span>
+                </span>
+                <span class="traffic-state" data-traffic-state>
+                    <span aria-hidden="true" data-traffic-state-icon></span>
+                    <span data-traffic-state-label></span>
+                </span>
+            </span>
+            <span class="traffic-route-line">
+                <span class="traffic-kind" data-traffic-kind></span>
+                <span class="traffic-route" data-traffic-route></span>
+                <span class="traffic-runway" data-traffic-runway hidden></span>
+            </span>
+            <span class="traffic-metrics">
+                <span class="traffic-metric"><small>ALT</small><b data-traffic-alt></b></span>
+                <span class="traffic-metric"><small>GS</small><b data-traffic-speed></b></span>
+                <span class="traffic-metric"><small>HDG</small><b data-traffic-heading></b></span>
+                <span class="traffic-metric"><small>DIST</small><b data-traffic-distance></b></span>
+                <span class="traffic-metric"><small>TRL</small><b data-traffic-trail></b></span>
+            </span>
+        </button>
+    `;
+    return node;
+}
+
+function updateTrafficNode(node, row, selected) {
+    const button = node.querySelector('.traffic-card');
+    button.dataset.select = row.id;
+    button.setAttribute('aria-label', trafficAriaLabel(row));
+    button.setAttribute('aria-current', selected ? 'true' : 'false');
+    node.classList.toggle('is-selected', selected);
+    node.classList.toggle('is-ground', row.ground);
+    node.classList.toggle('is-emergency', row.emergency);
+    setNodeText(node, '[data-traffic-callsign]', row.callsign || row.id);
+    setNodeText(node, '[data-traffic-type]', row.type || '—');
+    const stateEl = node.querySelector('[data-traffic-state]');
+    if (stateEl) {
+        stateEl.className = `traffic-state is-${row.priority.tone}`;
+        stateEl.title = row.priority.detail || '';
+    }
+    setNodeText(node, '[data-traffic-state-icon]', row.priority.icon || '');
+    setNodeText(node, '[data-traffic-state-label]', trafficStateText(row));
+    const kind = node.querySelector('[data-traffic-kind]');
+    if (kind) {
+        kind.textContent = row.flightType || '—';
+        kind.className = `traffic-kind is-${row.flightType ? row.flightType.toLowerCase() : 'unknown'}`;
+        kind.title = row.flightType === 'ARR' ? 'Arrival'
+            : row.flightType === 'DEP' ? 'Departure'
+                : row.flightType === 'OVER' ? 'Overflight' : 'Flight type not filed';
+    }
+    setNodeText(node, '[data-traffic-route]', formatRoute(row));
+    const runway = node.querySelector('[data-traffic-runway]');
+    if (runway) {
+        const hasRunway = !!(row.rwy && row.runwaySeq);
+        runway.hidden = !hasRunway;
+        runway.classList.toggle('is-conflict', !!row.runwayConflict);
+        runway.textContent = hasRunway
+            ? `RWY ${row.rwy} · #${row.runwaySeq}/${row.runwayTotal}${row.runwayConflict ? ' ⚠' : ''}`
+            : '';
+        runway.title = row.runwayConflict
+            ? (row.runwayConflictReason || 'Runway spacing warning')
+            : (hasRunway ? `Runway queue #${row.runwaySeq} of ${row.runwayTotal} at ${row.runwayAirport || row.arr}` : '');
+    }
+    node.classList.toggle('is-runway-conflict', !!row.runwayConflict);
+    setNodeText(node, '[data-traffic-alt]', row.ground ? 'GND' : formatAltitude(row));
+    setNodeText(node, '[data-traffic-speed]', formatSpeed(row));
+    setNodeText(node, '[data-traffic-heading]', formatHeading(row));
+    setNodeText(node, '[data-traffic-distance]', formatDistance(row));
+    setNodeText(node, '[data-traffic-trail]', formatTrailAge(row.trailAgeSec));
+    const alt = node.querySelector('[data-traffic-alt]');
+    if (alt) alt.title = row.ground ? 'On the ground' : 'Altitude';
+    const dist = node.querySelector('[data-traffic-distance]');
+    if (dist) dist.title = 'Distance to the selected field';
+    const trail = node.querySelector('[data-traffic-trail]');
+    if (trail) trail.title = 'Approximate age of the oldest server trail point (about 3 s per point)';
+}
+
+function beginTrafficLeave(node, id) {
+    if (node._leaving) return;
+    const button = node.querySelector('.traffic-card');
+    // Never hide an element that still holds focus: the browser blocks
+    // aria-hidden in that case and a keyboard user loses their place. Move to
+    // the next card (or the search field) before the row fades out.
+    if (button && node.contains(document.activeElement)) {
+        const list = node.parentNode;
+        const cards = list ? [...list.querySelectorAll('.traffic-card:not([tabindex="-1"])')] : [];
+        const at = cards.indexOf(button);
+        const next = cards[at + 1] || cards[at - 1]
+            || (list && list.closest('.scope-stats-panel')?.querySelector('[data-traffic-control="q"]'));
+        if (next) next.focus({ preventScroll: true });
+        else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    }
+    node._leaving = true;
+    node.classList.add('is-leaving');
+    node.setAttribute('aria-hidden', 'true');
+    if (button) button.tabIndex = -1;
+    window.clearTimeout(node._leaveTimer);
+    node._leaveTimer = window.setTimeout(() => {
+        node.remove();
+        if (state.trafficNodes.get(id) === node) state.trafficNodes.delete(id);
+    }, 320);
+}
+
+function cancelTrafficLeave(node) {
+    if (!node._leaving) return;
+    node._leaving = false;
+    window.clearTimeout(node._leaveTimer);
+    node.classList.remove('is-leaving');
+    node.removeAttribute('aria-hidden');
+    const button = node.querySelector('.traffic-card');
+    if (button) button.tabIndex = 0;
+}
+
+function reorderTrafficNodes(list, rows) {
+    const active = rows.map((row) => state.trafficNodes.get(row.id)).filter(Boolean);
+    const reduceMotion = typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // FLIP: remember where each settled row was, reorder, then run the visual
+    // difference off with a transform. The rows keep their identity and the
+    // list settles smoothly instead of swapping places between two frames.
+    const before = new Map();
+    if (!reduceMotion) {
+        for (const node of active) {
+            if (!node.classList.contains('is-entering')) before.set(node, node.getBoundingClientRect().top);
+        }
+    }
+
+    let cursor = list.firstChild;
+    for (const node of active) {
+        while (cursor && cursor !== node && cursor._leaving) cursor = cursor.nextSibling;
+        if (cursor !== node) list.insertBefore(node, cursor || null);
+        cursor = node.nextSibling;
+    }
+    for (const node of state.trafficNodes.values()) {
+        if (node._leaving && node.parentNode === list) list.appendChild(node);
+    }
+
+    if (!before.size) return;
+    const moved = [];
+    for (const [node, top] of before) {
+        const delta = top - node.getBoundingClientRect().top;
+        if (Math.abs(delta) < 0.5) continue;
+        node.style.transition = 'none';
+        node.style.transform = `translateY(${delta}px)`;
+        moved.push(node);
+    }
+    if (!moved.length) return;
+    void list.offsetHeight; // commit the start position before the transition
+    for (const node of moved) {
+        node.style.transition = '';
+        node.style.transform = '';
+    }
+}
+
+function renderTrafficRows(panel, rows, total, filters) {
+    const list = panel.querySelector('[data-traffic-list]');
+    const empty = panel.querySelector('[data-traffic-empty]');
+    if (!list || !empty) return;
+    const selected = selectedCallsign();
+    const active = new Set(rows.map((row) => row.id));
+
+    for (const row of rows) {
+        let node = state.trafficNodes.get(row.id);
+        if (!node) {
+            node = createTrafficNode(row);
+            state.trafficNodes.set(row.id, node);
+            list.appendChild(node);
+            if (state.trafficHasRendered) {
+                node.classList.add('is-entering');
+                window.requestAnimationFrame(() => window.requestAnimationFrame(() => node.classList.remove('is-entering')));
+            }
+        } else {
+            cancelTrafficLeave(node);
+        }
+        updateTrafficNode(node, row, selected === row.id);
+    }
+
+    for (const [id, node] of state.trafficNodes) {
+        if (!active.has(id)) beginTrafficLeave(node, id);
+    }
+
+    const order = rows.map((row) => row.id).join('|');
+    if (order !== state.trafficOrder) {
+        state.trafficOrder = order;
+        reorderTrafficNodes(list, rows);
+    }
+    state.trafficHasRendered = true;
+
+    const filterActive = filterCount(filters) > 0;
+    const hasFeed = state.trafficLastFeedAt > 0;
+    const signature = `${total}|${rows.length}|${filterActive}|${hasFeed ? 1 : 0}`;
+    if (empty.dataset.signature !== signature) {
+        empty.dataset.signature = signature;
+        if (!total && !hasFeed) {
+            empty.innerHTML = `
+                <span class="traffic-empty-icon" aria-hidden="true">◎</span>
+                <strong>Waiting for the live feed</strong>
+                <span>The panel will fill automatically with the first radar snapshot. It stays in place rather than going blank.</span>
+            `;
+        } else if (!total) {
+            empty.innerHTML = `
+                <span class="traffic-empty-icon" aria-hidden="true">◎</span>
+                <strong>No aircraft in the live feed</strong>
+                <span>The list will fill automatically when the radar receives traffic. The last update time stays visible above.</span>
+            `;
+        } else if (!rows.length) {
+            empty.innerHTML = `
+                <span class="traffic-empty-icon" aria-hidden="true">⌕</span>
+                <strong>No aircraft match these filters</strong>
+                <span>Try another callsign, airport or level.</span>
+                <button type="button" class="traffic-reset" data-traffic-reset>Clear filters</button>
+            `;
+        } else {
+            empty.innerHTML = '';
+        }
+    }
+    empty.hidden = rows.length > 0;
+}
+
+function updateTrafficClock() {
+    if (state.openTable !== 'aircraft' || document.hidden) return;
+    const panel = el('scope-stats-panel');
+    if (!panel) return;
+    const live = panel.querySelector('[data-traffic-live]');
+    if (!live) return;
+    const last = state.trafficLastFeedAt;
+    const age = last ? Math.max(0, Math.floor((Date.now() - last) / 1000)) : null;
+    const stamp = last ? `${new Date(last).toISOString().slice(11, 19)}Z` : '—';
+    const delayed = age === null || age > 15;
+    live.textContent = age === null
+        ? 'WAITING'
+        : `${delayed ? 'DELAYED' : 'LIVE'} · ${stamp}`;
+    live.classList.toggle('is-delayed', delayed);
+    live.title = last
+        ? `Last radar update ${new Date(last).toLocaleTimeString()} (${age}s ago)`
+        : 'No radar snapshot has arrived yet';
+    const note = panel.querySelector('[data-traffic-delay]');
+    if (note) {
+        note.hidden = !delayed;
+        note.textContent = age === null
+            ? 'Waiting for the first live update. The panel stays in place rather than going blank.'
+            : `Live feed delayed. Last update ${age}s ago — showing the last received snapshot.`;
+    }
+}
+
+function renderTrafficPanel() {
+    if (state.openTable !== 'aircraft') return;
+    const panel = el('scope-stats-panel');
+    if (!panel) return;
+    ensureTrafficShell(panel);
+    syncLiveRunwayThresholds();
+    const filters = activeTrafficFilters();
+    const station = filters.airport || currentTrafficStation();
+    const all = buildTrafficRows(aircraftMap(), {
+        station,
+        stationPoint: trafficStationPoint(station),
+    });
+    // Runway assignment and the airport queue are computed once per snapshot.
+    // They read the same rows the list already built, so this adds no request
+    // and no server work. Wind is cached per airport for this render.
+    const windCache = new Map();
+    const queue = runwayQueue.update(all, {
+        windFor: (icao) => {
+            const key = String(icao || '').toUpperCase();
+            if (!windCache.has(key)) {
+                const b = bridge();
+                windCache.set(key, b && typeof b.getAirportWind === 'function'
+                    ? b.getAirportWind(key) : null);
+            }
+            return windCache.get(key);
+        },
+    });
+    for (const row of all) {
+        const assignment = queue.byId.get(row.id);
+        if (assignment) Object.assign(row, assignment);
+    }
+    const runwayGaps = missingRunwayData(runwayQueue.data);
+    const note = panel.querySelector('.traffic-note');
+    if (note) {
+        note.title = runwayGaps.length
+            ? `Runway data gaps: ${runwayGaps.map(issue => `${issue.icao}${issue.runway ? `-${issue.runway}` : ''} (${issue.reason})`).join(', ')}`
+            : '';
+    }
+    if (!state.trafficLastFeedAt && all.length) state.trafficLastFeedAt = Date.now();
+    const filtered = filterTraffic(all, filters);
+    fillTrafficAirportOptions(panel, all, filters);
+    syncTrafficControlValues();
+
+    const airborne = all.filter((row) => !row.ground).length;
+    const title = panel.querySelector('[data-traffic-title]');
+    if (title) title.textContent = all.length ? `Live traffic · ${all.length}` : 'Live traffic';
+    panel.setAttribute('aria-label', `Live traffic, ${all.length} aircraft`);
+    const count = panel.querySelector('[data-traffic-count]');
+    if (count) {
+        const summary = filtered.length === all.length
+            ? `${all.length} aircraft · ${airborne} airborne`
+            : `Showing ${filtered.length} of ${all.length} · ${airborne} airborne`;
+        if (count.textContent !== summary) count.textContent = summary;
+    }
+    renderTrafficRows(panel, filtered, all.length, filters);
+    updateTrafficClock();
 }
 
 /* -------------------------------------------------------------------------
@@ -1026,6 +1619,7 @@ function init() {
 
     window.addEventListener('atasoft:feed', (event) => {
         state.feed = event.detail || null;
+        state.trafficLastFeedAt = Date.now();
         // ATASOFT replay: this is the opening picture of a freshly loaded
         // scope. Record every aircraft on it right now - waiting for the first
         // RECORD_MS tick lost the positions at the moment the radar opened.
@@ -1042,9 +1636,25 @@ function init() {
         if (!callsign) return;
         state.selected = callsign;
         heartbeat(callsign);
+        // Keep the row highlight in step with a selection made on the map.
+        if (state.openTable === 'aircraft') renderTrafficPanel();
     });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden || state.openTable !== 'aircraft') return;
+        // A requestAnimationFrame scheduled just before the tab was hidden can
+        // be held by the browser. Clear the guard and paint synchronously so a
+        // returning tab never sits on an old snapshot.
+        state.trafficRenderQueued = false;
+        renderTrafficPanel();
+    });
+    // The clock is a text update only - it never sends a request. It is paused
+    // while the tab is hidden so a background tab stays completely quiet.
+    window.setInterval(updateTrafficClock, 1000);
 
     refreshAircraftStats();
+    // A reload keeps the filters (tl_* in the URL); reopen the list they belong
+    // to instead of leaving the controller to click Aircraft again.
+    if (hasTrafficFilters(window.location.search || '')) openTable('aircraft');
     if (hasAccount()) {
         refreshStatus();
         refreshControllers();

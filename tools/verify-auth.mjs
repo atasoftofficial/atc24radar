@@ -41,6 +41,7 @@ const flightboardPath = path.join(tmp, 'flightboard.json');
 const secretsPath = path.join(tmp, 'credentials.php');
 const phpLogPath = path.join(tmp, 'php-server.log');
 const mailPath = path.join(tmp, 'mail.jsonl');
+const consentVersion = '2026-12-10';
 
 fs.rmSync(tmp, { recursive: true, force: true });
 fs.mkdirSync(tmp, { recursive: true });
@@ -308,6 +309,18 @@ function csrfOf(payload) {
     return payload && payload.csrf ? payload.csrf : '';
 }
 
+// Redirects now preserve the requested destination as ?next=/. Compare the
+// path and the query values we care about instead of one brittle full string;
+// a missing or wrong destination still fails the check.
+function redirectsTo(response, pathname, params = {}) {
+    if (response.status !== 302) return false;
+    const value = String(response.headers.get('location') || '');
+    if (value === '') return false;
+    const target = new URL(value, origin);
+    if (target.pathname !== pathname) return false;
+    return Object.entries(params).every(([key, expected]) => target.searchParams.get(key) === expected);
+}
+
 function capturedMails() {
     try {
         return fs.readFileSync(mailPath, 'utf8')
@@ -419,7 +432,7 @@ async function main() {
     const replayedHtml = await replayedCallback.text();
     check(
         'a replayed OAuth state is rejected and leaves a reference id',
-        replayedCallback.status === 200 && replayedHtml.includes('expired') && replayedHtml.includes('Reference:'),
+        replayedCallback.status === 200 && replayedHtml.includes('expired') && /Reference\s*<code>/.test(replayedHtml),
         `${replayedCallback.status} ${replayedHtml.slice(0, 120)}`
     );
 
@@ -519,8 +532,7 @@ async function main() {
     const allOriginsCallsBeforeProxy = allOriginsCalls;
     const proxyVerified = await verifyPost();
     check('a mirror profile verifies the account without AllOrigins',
-        proxyVerified.status === 302
-        && String(proxyVerified.headers.get('location')) === '/verify-email?send=1'
+        redirectsTo(proxyVerified, '/verify-email', { send: '1', next: '/' })
         && proxyCalls > proxyCallsBefore
         && allOriginsCalls === allOriginsCallsBeforeProxy,
         `${proxyVerified.status} ${proxyVerified.headers.get('location')} proxy=${proxyCalls - proxyCallsBefore} allorigins=${allOriginsCalls - allOriginsCallsBeforeProxy}`);
@@ -535,8 +547,7 @@ async function main() {
     const verified = await verifyPost();
     const fallbackElapsed = Date.now() - fallbackStarted;
     check('AllOrigins is the last resort and retries once after every mirror fails',
-        verified.status === 302
-        && String(verified.headers.get('location')) === '/verify-email?send=1'
+        redirectsTo(verified, '/verify-email', { send: '1', next: '/' })
         && allOriginsCalls - allOriginsCallsBeforeFallback === 2
         && fallbackElapsed >= 30,
         `${verified.status} ${verified.headers.get('location')} allorigins=${allOriginsCalls - allOriginsCallsBeforeFallback} elapsed=${fallbackElapsed}ms`);
@@ -551,7 +562,7 @@ async function main() {
         `${emailPage.status} ${emailHtml.slice(0, 160)}`);
     const emailSend = await request('/verify-email?send=1');
     check('the first email gateway visit sends the OTP once',
-        emailSend.status === 302 && String(emailSend.headers.get('location')) === '/verify-email?sent=1',
+        redirectsTo(emailSend, '/verify-email', { sent: '1', next: '/' }),
         `${emailSend.status} ${emailSend.headers.get('location')}`);
     const otpMail = latestMailContaining('verification code');
     const otpCode = otpMail ? (String(otpMail.html || '').match(/font-size:\d+px[^>]*>\s*(\d{6})/) || [])[1] : '';
@@ -597,7 +608,7 @@ async function main() {
     // the POST records the accepted revision on the account.
     const consentGate = await request('/');
     check('a verified account must accept the terms before the radar',
-        consentGate.status === 302 && String(consentGate.headers.get('location')) === '/consent',
+        redirectsTo(consentGate, '/consent', { next: '/' }),
         `${consentGate.status} ${consentGate.headers.get('location')}`);
     const consentPage = await request('/consent');
     const consentHtml = await consentPage.text();
@@ -620,15 +631,17 @@ async function main() {
         `${consentPost.status} ${consentPost.headers.get('location')}`);
     const consentRows = JSON.parse(phpDb('echo json_encode($pdo->query("SELECT tos_version, tos_accepted_at FROM users LIMIT 1")->fetchAll(PDO::FETCH_ASSOC));'));
     check('the accepted revision is stored on the account',
-        (consentRows[0] || {}).tos_version === '2026-12-06' && Number((consentRows[0] || {}).tos_accepted_at) > 0,
-        JSON.stringify(consentRows[0] || {}));
+        consentVersion !== ''
+        && (consentRows[0] || {}).tos_version === consentVersion
+        && Number((consentRows[0] || {}).tos_accepted_at) > 0,
+        `configured=${consentVersion} ${JSON.stringify(consentRows[0] || {})}`);
 
     // ATASOFT v6.1.3: a newly verified account has not opened the current
     // release notes yet, so the first radar request must go to /update. Opening
     // that page records the receipt; the next radar request must pass.
     const releaseGate = await request('/');
     check('an unread release redirects the verified account to /update',
-        releaseGate.status === 302 && String(releaseGate.headers.get('location')) === '/update',
+        redirectsTo(releaseGate, '/update', { next: '/' }),
         `${releaseGate.status} ${releaseGate.headers.get('location')}`);
     const releasePage = await request('/update');
     const releaseHtml = await releasePage.text();
@@ -764,6 +777,20 @@ async function main() {
     check('squawk without a position is refused by the server', boardBlocked.status === 403 && Array.isArray(boardBlockedBody.blocked) && boardBlockedBody.blocked.includes('squawk'), JSON.stringify(boardBlockedBody));
     const boardAfter = await (await request('/flightboard.php')).json();
     check('a refused squawk does not overwrite the stored one', ((boardAfter.flights || {}).TEST123 || {}).squawk === '4271');
+
+    // The "by" body field is display data, never authority. The signed-in
+    // account here is dorukbabapro2025; naming the other holder must not borrow
+    // that controller's IRFD seat.
+    writeControllers([{ holder: 'someoneelse', airport: 'IRFD', position: 'GND', queue: [], heldSince: 1 }]);
+    const boardSpoof = await request('/flightboard.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Origin': origin, 'X-ATASOFT-CSRF': csrfNow },
+        body: JSON.stringify({
+            action: 'set', key: 'TEST123', by: 'someoneelse',
+            fields: { squawk: '4273' },
+        }),
+    });
+    check('a body-supplied by cannot borrow another controller seat', boardSpoof.status === 403, `${boardSpoof.status} ${await boardSpoof.text()}`);
 
     console.log('5. Queue');
     writeControllers([{ holder: 'someoneelse', airport: 'IRFD', position: 'GND', queue: ['dorukbabapro2025'], heldSince: 1 }]);

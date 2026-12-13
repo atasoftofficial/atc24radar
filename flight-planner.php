@@ -21,6 +21,7 @@ require_once __DIR__ . '/inc/update-guard.php';
 
 <head>
     <meta charset="UTF-8" />
+    <meta name="robots" content="noindex, nofollow" />
     <title>Flight Planner - ATC24 Radar - ATASOFT</title>
     <meta name="description" content="Flight planner for ATC24 Radar by ATASOFT - build a route from the real Fixes table, read the published ATIS, and generate the ATC24 Discord flight-plan command." />
     <meta name="theme-color" content="#0a0803" />
@@ -46,7 +47,7 @@ require_once __DIR__ . '/inc/update-guard.php';
 
 <body class="fp-body" data-radar-mode="gold-transparent" data-surface-map="gold">
     <div id="top-bar" class="fp-topbar">
-        <a id="name" class="atasoft-page-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" /></a>
+        <a id="name" class="atasoft-page-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" width="2172" height="724" decoding="async" /></a>
         <div class="fp-nav">
             <a class="menu-button fp-navlink" href="index.php">&larr; RADAR</a>
             <span class="menu-button fp-navlink fp-navlink-active">FLIGHT PLANNER</span>

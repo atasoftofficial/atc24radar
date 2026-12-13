@@ -20,8 +20,8 @@ require_once __DIR__ . '/public-shell.php';
 require_once __DIR__ . '/version.php';
 
 $landingOrigin = atasoft_public_origin();
-$landingTitle = 'ATC24 Radar | Live ATC Radar & Flight Tracking for Roblox PTFS';
-$landingDescription = 'ATC24 Radar is a free live radar for Roblox PTFS and ATC24. Track aircraft, active ATC positions, ATIS reports and flight plans on one scope. Sign in with Discord, or open the public boards without an account.';
+$landingTitle = 'ATC24 Radar | Live ATC & Flight Tracking for Roblox';
+$landingDescription = 'Live ATC radar for Roblox PTFS and ATC24. Track aircraft, active controllers, ATIS reports and flight plans on one free scope, with no install needed.';
 $landingCanonical = $landingOrigin . '/';
 $landingImage = $landingOrigin . '/public/assets/apple-touch-icon.png';
 $landingSchema = [

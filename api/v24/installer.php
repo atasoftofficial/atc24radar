@@ -17,6 +17,7 @@ declare(strict_types=1);
  * served, so traversal and arbitrary storage reads are impossible.
  */
 
+require_once __DIR__ . '/../../inc/waf-boot.php';
 require_once __DIR__ . '/../../inc/desktop.php';
 
 header('X-Content-Type-Options: nosniff');

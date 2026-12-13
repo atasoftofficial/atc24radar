@@ -262,6 +262,19 @@ void drawGroundCharts(App& app, Ui& ui, const Projection& p) {
     }
 }
 
+} // namespace
+
+bool App::scopeToWorld(float sx, float sy, double& wx, double& wy) const {
+    if (!radarRect.valid() || !radarRect.contains(sx, sy)) return false;
+    Projection projection = makeProjection(const_cast<App&>(*this), radarRect);
+    if (projection.scale <= 0.0f) return false;
+    wx = projection.airportWorldX + (sx - projection.cx) / projection.scale;
+    wy = projection.airportWorldY + (sy - projection.cy) / projection.scale;
+    return true;
+}
+
+namespace {
+
 void drawMap(App& app, Ui& ui, const Projection& p) {
     const float ox = p.cx - p.airportWorldX * p.scale;
     const float oy = p.cy - p.airportWorldY * p.scale;
@@ -295,6 +308,34 @@ void drawMap(App& app, Ui& ui, const Projection& p) {
         const float px = std::max(4.0f, label.size * p.scale);
         ui.textOutlinedRotated(screen.x, screen.y, utf8ToWide(label.text), palette::BOUNDARY_LABEL,
                                px, palette::HALO, label.rotate, false, true);
+    }
+
+    // Controller-drawn Centre airways. They are deliberately drawn after the
+    // chart boundaries so a workshop route is never mistaken for airspace.
+    for (size_t i = 0; i < app.extras.routes.size(); ++i) {
+        const auto& route = app.extras.routes[i];
+        if (!route.visible || route.airport != app.airport || route.points.size() < 2) continue;
+        std::vector<float> xy;
+        int key = 700000 + (int)i * 17;
+        for (const auto& point : route.points) {
+            xy.push_back(point.x);
+            xy.push_back(point.y);
+            key = key * 31 + (int)std::lround(point.x + point.y * 3.0f);
+        }
+        ui.worldShape(key, xy.data(), (int)route.points.size(), false,
+                      Color(0, 0, 0, 0), centreRouteColor(route.color),
+                      (int)i == app.extras.suggestedRoute ? 3.0f : 1.6f);
+    }
+    if (app.extras.routeDrawing && app.extras.routeDraft.size() >= 2) {
+        std::vector<float> xy;
+        int key = 710000;
+        for (const auto& point : app.extras.routeDraft) {
+            xy.push_back(point.x);
+            xy.push_back(point.y);
+            key = key * 31 + (int)std::lround(point.x + point.y * 3.0f);
+        }
+        ui.worldShape(key, xy.data(), (int)app.extras.routeDraft.size(), false,
+                      Color(0, 0, 0, 0), palette::TEXT_COLOR, 1.4f);
     }
 
     // The selected sector, shaded exactly like the website's
@@ -676,7 +717,62 @@ constexpr float LABEL_MIN_STEP_PX = 18.0f;
 // covered. A few pixels of drift must never flip two tags back and forth.
 constexpr float LABEL_IMPROVE_FRACTION = 0.20f;
 
+// Keep the history request bounded to what the controller can actually see.
+// "Only selected trail" still means the selected aircraft plus everything on
+// screen; off-screen fleet history is never requested or drawn. The cached
+// signature makes this pass run once per data frame or view change, not every
+// paint.
+void updateTrailWanted(App& app, const Snapshot& snap, const Projection& p) {
+    size_t signature = std::hash<std::string>{}(app.airport);
+    auto mix = [&signature](long long value) {
+        signature ^= std::hash<long long>{}(value) + 0x9e3779b97f4a7c15ULL + (signature << 6) + (signature >> 2);
+    };
+    mix((long long)std::lround(app.range * 1000.0f));
+    mix((long long)std::lround(app.panX * 100.0f));
+    mix((long long)std::lround(app.panY * 100.0f));
+    mix((long long)app.trailMode);
+    mix(app.ghostTracks ? 1 : 0);
+    mix(app.trailSelectedOnly ? 1 : 0);
+    mix(app.showGroundAircraft ? 1 : 0);
+    mix(snap.dataAt);
+    signature ^= std::hash<std::string>{}(app.selected);
+    if (signature == app.trailWantedSignature) return;
+    app.trailWantedSignature = signature;
+
+    std::unordered_set<std::string> wanted;
+    std::string selectedKey;
+    if (app.trailMode != 0 || app.ghostTracks) {
+        for (const auto& ac : snap.aircraft) {
+            if (!app.showGroundAircraft && ac.ground) continue;
+            const std::string key = ac.key.empty() ? ac.callsign : ac.key;
+            if (key.empty()) continue;
+            const bool selected = !app.selected.empty() &&
+                (ac.callsign == app.selected || ac.key == app.selected);
+            if (selected) selectedKey = key;
+            // False narrows the scope back to the selected aircraft only; true
+            // is the default selected + visible rule. Do not request history
+            // for aircraft whose trails will not be drawn.
+            if (!selected && !app.trailSelectedOnly) continue;
+            // 23 non-selected visible keys leave one slot for a selected
+            // aircraft that is outside the viewport (the endpoint accepts 24).
+            if (wanted.size() >= 23 && !selected) continue;
+            const auto point = toScreen(p, ac.x, ac.y);
+            if (!p.rect.inset(-40).contains(point.x, point.y)) continue;
+            wanted.insert(key);
+        }
+        if (!selectedKey.empty()) wanted.insert(selectedKey);
+    }
+
+    std::lock_guard<std::mutex> lock(app.trailWantedMutex);
+    if (wanted != app.trailWanted || selectedKey != app.trailWantedSelected) {
+        app.trailWanted = std::move(wanted);
+        app.trailWantedSelected = selectedKey;
+        ++app.trailWantedVersion;
+    }
+}
+
 void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
+    updateTrailWanted(app, snap, p);
     D2D1_POINT_2F mouse = D2D1::Point2F(app.mouseX, app.mouseY);
     app.hoverCallsign.clear();
     const bool pointerOnScope = p.rect.contains(mouse.x, mouse.y) &&
@@ -726,9 +822,20 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
                 it = app.fadingTrails.erase(it);
                 continue;
             }
+            // The selected + visible scope switch also applies to a track that
+            // has just left the feed; otherwise a narrowed scope would keep
+            // drawing every other aircraft's fade for a minute.
+            if (!app.trailSelectedOnly &&
+                (app.selected.empty() || it->first != app.selected)) {
+                ++it;
+                continue;
+            }
             const float life = (float)(it->second.until - now) / 60000.0f;
             const auto& points = it->second.points;
-            size_t start = points.size() > 240 ? points.size() - 240 : 1;
+            // The live trail keeps up to 3000 points; the fade must not cut it
+            // shorter than the trail it replaces (the browser fades the whole
+            // SVG group).
+            size_t start = points.size() > 3000 ? points.size() - 3000 : 1;
             for (size_t i = std::max<size_t>(1, start); i < points.size(); ++i) {
                 const auto& a4 = points[i - 1];
                 const auto& b4 = points[i];
@@ -814,20 +921,43 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
 
         // src/main.js altitudeToColor + trailSegmentColor: each segment is
         // coloured by the midpoint of its altitude change, ground roll is the
-        // grey dashed reference, and the line is one screen pixel wide.
-        if (app.trailMode != 0 && (!app.trailSelectedOnly || selected) && !ac.trail.empty()) {
+        // grey dashed reference, and the line is one screen pixel wide. Every
+        // aircraft in this loop is already on screen (the inset test above),
+        // so the default selected + visible rule only has to honour the scope
+        // switch: off means selected only. The selected trail is wider and
+        // fully opaque; the older part of every track fades so it is
+        // distinguishable from the newest part.
+        if (app.trailMode != 0 && (selected || app.trailSelectedOnly) && !ac.trail.empty()) {
             size_t start = 1;
             if (app.trailMode == 1 && ac.trail.size() > 60) start = ac.trail.size() - 60;
+            // A busy scope can show twenty-three visible tracks. Keep the
+            // selected one at the full 3000 points and each other visible track
+            // at the last ten minutes; the history endpoint uses the same budget.
+            else if (!selected && ac.trail.size() > 600) start = ac.trail.size() - 600;
+            const size_t span = ac.trail.size() > start ? ac.trail.size() - start : 0;
             for (size_t i = start; i < ac.trail.size(); ++i) {
                 const auto& a4 = ac.trail[i - 1];
                 const auto& b4 = ac.trail[i];
                 auto a = toScreen(p, a4[0], a4[1]);
                 auto b = toScreen(p, b4[0], b4[1]);
+                // A long off-screen track must not consume a draw call per
+                // segment. Both ends outside the same edge means the segment
+                // cannot cross the scope.
+                const float margin = 8.0f;
+                if ((a.x < p.rect.x - margin && b.x < p.rect.x - margin) ||
+                    (a.x > p.rect.right() + margin && b.x > p.rect.right() + margin) ||
+                    (a.y < p.rect.y - margin && b.y < p.rect.y - margin) ||
+                    (a.y > p.rect.bottom() + margin && b.y > p.rect.bottom() + margin)) {
+                    continue;
+                }
                 const bool ground = a4[3] > 0.5 || b4[3] > 0.5;
                 Color trailColor = ground
                     ? Color(0.604f, 0.639f, 0.788f, 0.45f)
                     : altitudeTrailColor((a4[2] + b4[2]) * 0.5);
                 trailColor.a *= dim ? 0.22f : (selected ? 1.0f : 0.78f);
+                const float age = span > 0 ? (float)(i - start) / (float)span : 1.0f;
+                trailColor.a *= (selected ? 0.55f : 0.35f) +
+                    (selected ? 0.45f : 0.65f) * std::min(1.0f, age * 3.0f);
                 const float width = selected ? 1.6f : 1.0f;
                 if (ground) dashedScreenLine(ui, a.x, a.y, b.x, b.y, trailColor, width);
                 else ui.line(a.x, a.y, b.x, b.y, trailColor, width);
@@ -945,10 +1075,10 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
 
         // Predicted track: a dashed 2-minute projection from the current
         // heading and GROUND speed, in the same map units as the speed vector.
-        // It follows the trail's selected-only rule, so the default scope stays
-        // quiet until an aircraft is selected. Ground traffic is skipped.
+        // It follows the trail scope: selected + visible by default, selected
+        // only when that switch is off. Ground traffic is skipped.
         if (app.predictedTrack && !ac.ground && !dim &&
-            (!app.trailSelectedOnly || selected)) {
+            (app.trailSelectedOnly || selected)) {
             const int gs = ac.groundspeed > 0 ? ac.groundspeed : ac.speed;
             if (gs >= 30) {
                 const float length = ((float)gs / 60.0f) * 2.0f * NM * p.scale;
@@ -1460,7 +1590,7 @@ void App::drawRadar(Rect rect) {
 
 void App::drawReplayOverlay(Rect rect) {
     auto snap = snapshot();
-    const auto& points = snap->replay.points;
+    const auto points = replayWindow(snap->replay, extras.replayMinutes);
     if (points.empty()) return;
     Projection projection = makeProjection(*this, rect);
     for (size_t i = 1; i < points.size(); ++i) {

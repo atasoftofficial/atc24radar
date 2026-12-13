@@ -8,6 +8,11 @@ declare(strict_types=1);
  * starts a session and never calls the auth bootstrap; it only renders links.
  */
 
+// The gate runs on public pages too. They used to load only the public shell,
+// so a host that ignored .htaccess had no origin WAF at all on /about,
+// /download, the ATIS board or the sitemap. CLI tools are skipped by the gate.
+require_once __DIR__ . '/waf-boot.php';
+
 if (!function_exists('atasoft_public_e')) {
     function atasoft_public_e(string $value): string
     {
@@ -56,17 +61,40 @@ if (!function_exists('atasoft_public_meta')) {
         $e = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $schema = [
             '@context' => 'https://schema.org',
-            '@type' => 'WebPage',
-            'url' => $canonical,
-            'name' => $title,
-            'description' => $description,
-            'inLanguage' => 'en',
-            'isPartOf' => [
-                '@type' => 'WebSite',
-                '@id' => $origin . '/#website',
-                'name' => 'ATC24 Radar',
-                'alternateName' => 'ATASOFT ATC24 Radar',
-                'url' => $origin . '/',
+            '@graph' => [
+                [
+                    '@type' => 'WebSite',
+                    '@id' => $origin . '/#website',
+                    'name' => 'ATC24 Radar',
+                    'alternateName' => 'ATASOFT ATC24 Radar',
+                    'url' => $origin . '/',
+                    'inLanguage' => 'en',
+                ],
+                [
+                    '@type' => 'SoftwareApplication',
+                    '@id' => $origin . '/#app',
+                    'name' => 'ATC24 Radar',
+                    'alternateName' => 'ATASOFT ATC24 Radar',
+                    'url' => $origin . '/',
+                    'applicationCategory' => 'GameApplication',
+                    'operatingSystem' => 'Web, Windows 10, Windows 11',
+                    'isAccessibleForFree' => true,
+                    'offers' => [
+                        '@type' => 'Offer',
+                        'price' => '0',
+                        'priceCurrency' => 'USD',
+                    ],
+                ],
+                [
+                    '@type' => 'WebPage',
+                    '@id' => $canonical . '#webpage',
+                    'url' => $canonical,
+                    'name' => $title,
+                    'description' => $description,
+                    'inLanguage' => 'en',
+                    'isPartOf' => ['@id' => $origin . '/#website'],
+                    'about' => ['@id' => $origin . '/#app'],
+                ],
             ],
         ];
         ?>
@@ -81,11 +109,15 @@ if (!function_exists('atasoft_public_meta')) {
     <meta property="og:description" content="<?= $e($description) ?>" />
     <meta property="og:url" content="<?= $e($canonical) ?>" />
     <meta property="og:image" content="<?= $e($image) ?>" />
+    <meta property="og:image:width" content="180" />
+    <meta property="og:image:height" content="180" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:alt" content="ATASOFT ATC24 Radar icon" />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="<?= $e($title) ?>" />
     <meta name="twitter:description" content="<?= $e($description) ?>" />
     <meta name="twitter:image" content="<?= $e($image) ?>" />
+    <meta name="twitter:image:alt" content="ATASOFT ATC24 Radar icon" />
     <script type="application/ld+json"><?= json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
         <?php
     }
@@ -152,7 +184,7 @@ if (!function_exists('atasoft_api_header')) {
 <header class="api-shell">
     <div class="api-shell__inner">
         <a class="api-shell__brand" href="/api" aria-label="ATC24 Radar API by ATASOFT">
-            <img src="/logo.png" alt="ATC24 Radar by ATASOFT" width="1200" height="300" />
+            <img src="/logo.png" alt="ATC24 Radar by ATASOFT" width="2172" height="724" decoding="async" />
             <span class="api-shell__tag">API</span>
         </a>
         <nav class="api-shell__nav" aria-label="API pages">
@@ -196,7 +228,7 @@ if (!function_exists('atasoft_console_header')) {
 <header class="console-head">
     <div class="console-head__inner">
         <a class="console-brand" href="/" aria-label="ATC24 Radar by ATASOFT">
-            <img src="/logo.png?v=<?= rawurlencode($logoVersion) ?>" alt="ATC24 Radar by ATASOFT" width="2172" height="724" />
+            <img src="/logo.png?v=<?= rawurlencode($logoVersion) ?>" alt="ATC24 Radar by ATASOFT" width="2172" height="724" decoding="async" />
             <span class="console-brand__by">ATASOFT</span>
         </a>
         <nav class="console-nav" aria-label="Public pages">

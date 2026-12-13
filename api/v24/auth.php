@@ -18,6 +18,7 @@ declare(strict_types=1);
  * No password, OAuth token or Discord secret is ever sent to the app.
  */
 
+require_once __DIR__ . '/../../inc/waf-boot.php';
 require_once __DIR__ . '/../../inc/desktop.php';
 
 header('X-Content-Type-Options: nosniff');

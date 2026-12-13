@@ -9,4 +9,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/waf.php';
 
+// Headers are independent of the request gate: a host that ignores .htaccess
+// still gets the browser protections, and ATASOFT_WAF_MODE=off only disables
+// request blocking, not transport/frame policy.
+atasoft_waf_security_headers();
+
 atasoft_waf_boot();

@@ -513,7 +513,10 @@ async function pollFeed() {
     feedInFlight = true;
     let ok = false;
     try {
-        const response = await fetch(`${apiBase}/data.php`, { cache: 'no-store' });
+        // data.php is rendered at most once a second and serves a private
+        // one-second cache, so the browser can reuse the same body instead of
+        // starting another PHP worker for the same snapshot.
+        const response = await fetch(`${apiBase}/data.php`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('unexpected payload');

@@ -365,9 +365,16 @@ std::vector<Aircraft> Client::parseAircraft(const J& data) {
             if (!ac.filedCallsign.empty()) ac.callsign = ac.filedCallsign;
             ac.dep = str(plan, "departing");
             ac.arr = str(plan, "arriving");
+            ac.registration = str(plan, "registration",
+                                    str(plan, "reg", str(plan, "tailNumber", str(plan, "tail"))));
             ac.route = str(plan, "route");
             ac.level = str(plan, "flightlevel");
             ac.rules = str(plan, "flightrules");
+        }
+        if (ac.registration.empty()) {
+            // A record without a plan still carries its registration at the
+            // top level; the web watchlist matches that too.
+            ac.registration = str(value, "registration", str(value, "reg", str(value, "tail")));
         }
         const J& pos = value["position"];
         ac.x = dbl(pos, "x") / 100.0;
@@ -506,6 +513,67 @@ Res<std::vector<AtisReport>> Client::fetchAtis() {
         return result;
     }
     result.value = parseAtis(data);
+    result.ok = true;
+    return result;
+}
+
+Res<TrailHistory> Client::fetchTrails(const std::vector<std::string>& callsigns,
+                                      const std::string& selected,
+                                      int limit, int selectedLimit) {
+    Res<TrailHistory> result;
+    if (callsigns.empty()) {
+        result.error = "No visible aircraft to read.";
+        return result;
+    }
+    std::string list;
+    for (const auto& callsign : callsigns) {
+        if (callsign.empty()) continue;
+        if (!list.empty()) list.push_back(',');
+        list += callsign;
+    }
+    if (list.empty()) {
+        result.error = "No visible aircraft to read.";
+        return result;
+    }
+    limit = std::clamp(limit, 60, 3000);
+    selectedLimit = std::clamp(selectedLimit, limit, 3000);
+    const long long to = epochNow();
+    std::wstring endpoint = L"/api/trails?callsigns=" + utf8ToWide(urlEncode(list)) +
+        L"&from=" + std::to_wstring(to - 86400) +
+        L"&to=" + std::to_wstring(to) +
+        L"&limit=" + std::to_wstring(limit) +
+        L"&selected_limit=" + std::to_wstring(selectedLimit);
+    if (!selected.empty()) {
+        endpoint += L"&selected=" + utf8ToWide(urlEncode(selected));
+    }
+    HttpResponse response = httpGetAuth(url(endpoint), cookieHeader(), token, 12000);
+    result.status = response.status;
+    if (!response.ok()) {
+        result.error = errorFrom(response);
+        return result;
+    }
+    J data = response.json();
+    const J& trails = data["trails"];
+    if (!trails.isObject()) {
+        result.error = "The trail endpoint returned an invalid frame.";
+        return result;
+    }
+    for (const auto& field : trails.fields) {
+        const J& rows = field.second;
+        if (!rows.isArray()) continue;
+        std::vector<std::array<double, 4>> points;
+        const size_t start = rows.size() > 3000 ? rows.size() - 3000 : 0;
+        for (size_t i = start; i < rows.size(); ++i) {
+            const J& point = rows[i];
+            if (!point.isArray() || point.size() < 4) continue;
+            points.push_back({point[0].num() / 100.0, point[1].num() / 100.0,
+                              point[2].num(), point[3].num()});
+        }
+        // A one-point track has no segment to draw. Leaving it out also makes
+        // the worker retry a new flight's empty history instead of caching a
+        // successful empty answer for a minute.
+        if (points.size() >= 2) result.value.trails[field.first] = std::move(points);
+    }
     result.ok = true;
     return result;
 }
@@ -1187,6 +1255,36 @@ Res<RadarTools> Client::fetchRadarTools(const std::string& icao) {
     }
 
     result.value = std::move(tools);
+    result.ok = true;
+    return result;
+}
+
+Res<std::vector<std::string>> Client::fetchApproachCharts(const std::string& icao) {
+    Res<std::vector<std::string>> result;
+    const std::string code = upper(trim(icao));
+    if (code.size() != 4) {
+        result.error = "A four-letter airport code is required.";
+        return result;
+    }
+    HttpResponse response = httpGetAuth(url(L"/approaches.php?icao=" + utf8ToWide(urlEncode(code))),
+                                        cookieHeader(), token, 10000);
+    result.status = response.status;
+    if (!response.ok()) {
+        result.error = errorFrom(response);
+        return result;
+    }
+    J data = response.json();
+    if (!data.isArray()) {
+        result.error = "The chart list was not an array.";
+        return result;
+    }
+    for (const J& item : data.items) {
+        if (!item.isString()) continue;
+        std::string file = item.text;
+        if (file.size() > 4 && lower(file.substr(file.size() - 4)) == ".svg") {
+            result.value.push_back(std::move(file));
+        }
+    }
     result.ok = true;
     return result;
 }

@@ -8,6 +8,8 @@ declare(strict_types=1);
  * /robots.txt and the body is the committed robots.txt, so there is one copy
  * to maintain.
  */
+require_once __DIR__ . '/inc/waf-boot.php';
+
 header('Content-Type: text/plain; charset=utf-8');
 header('Cache-Control: public, max-age=3600');
 

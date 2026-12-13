@@ -113,6 +113,14 @@ function atasoft_api_config(): array
     $root = atasoft_api_root();
     $project = dirname($root);
 
+    // When the host exposes its PHP child count, use the real pool instead of a
+    // guessed target. Four slots are left for the site itself; SSE gets at most
+    // a third of the pool. Hosts that do not expose it keep the documented 32
+    // and 12 defaults, both overridable with the ATASOFT_API_MAX_* variables.
+    $apiChildren = (int) (getenv('PHP_LSAPI_CHILDREN') ?: getenv('PHP_FCGI_CHILDREN') ?: 0);
+    $apiDefaultHttp = $apiChildren > 0 ? max(8, min(200, $apiChildren - 4)) : 32;
+    $apiDefaultSse = $apiChildren > 0 ? max(2, min(12, intdiv($apiChildren, 3))) : 12;
+
     $config = [
         'root' => $root,
         'project_root' => $project,
@@ -171,26 +179,30 @@ function atasoft_api_config(): array
             // The public contract: at most one normal request every second per
             // endpoint per approved website. An administrator can extend it per app.
             'request_interval' => 1,
-            // A second ceiling across every approved website, so a handful of
-            // apps cannot consume the whole PHP worker pool by themselves.
-            'global_per_minute' => 1200,
+            // A second ceiling across every approved website. This is a quota
+            // safety net, not a pressure signal: reaching it must not open an
+            // overload incident. 6000/min leaves room for several desktop
+            // clients (four endpoints each at 1 Hz) before it is reached.
+            'global_per_minute' => 6000,
             'health_per_minute' => 60,
-            // The HTTP admission pool is separate from the SSE pool. 60 is a
-            // target for an FPM pool sized for it (at least 64 children); the
-            // runtime still sheds load when the actual host cannot keep up.
-            'max_concurrent_requests' => max(24, min(200, (int) atasoft_api_env('ATASOFT_API_MAX_CONCURRENT', '60'))),
-            'max_queue' => max(8, min(100, (int) atasoft_api_env('ATASOFT_API_MAX_QUEUE', '24'))),
+            // The HTTP admission pool is separate from the SSE pool. The old
+            // 60 matched a theoretical FPM pool, but a shared host usually has
+            // far fewer workers; 32 keeps room for real traffic instead of
+            // queueing until LiteSpeed answers 503. The env var can raise it.
+            'max_concurrent_requests' => max(8, min(200, (int) atasoft_api_env('ATASOFT_API_MAX_CONCURRENT', (string) $apiDefaultHttp))),
+            'max_queue' => max(8, min(100, (int) atasoft_api_env('ATASOFT_API_MAX_QUEUE', '16'))),
             'queue_wait_ms' => 800,
-            // SSE is a separate pool from the HTTP admission count. Tune it
-            // below the number of PHP-FPM children so polling always has room.
-            'max_sse_connections' => max(1, min(100, (int) atasoft_api_env('ATASOFT_API_MAX_SSE', '40'))),
-            'max_sse_per_app' => 3,
+            // SSE is a separate pool from the HTTP admission count. Every open
+            // stream still holds one worker, so the budget stays small and the
+            // hold time is short. A client reconnects cheaply after 60 s.
+            'max_sse_connections' => max(1, min(100, (int) atasoft_api_env('ATASOFT_API_MAX_SSE', (string) $apiDefaultSse))),
+            'max_sse_per_app' => 2,
             // How often an open stream re-reads the application/temporary
             // grant. A revoke or ban is enforced without waiting for reconnect;
             // the shared app cache is also explicitly invalidated by admin.
-            'sse_recheck_seconds' => 5,
-            'sse_hold_seconds' => 300,
-            'sse_heartbeat_seconds' => 15,
+            'sse_recheck_seconds' => 15,
+            'sse_hold_seconds' => 60,
+            'sse_heartbeat_seconds' => 10,
             'registration_per_ip_per_day' => 8,
             'max_apps_per_user' => 10,
         ],

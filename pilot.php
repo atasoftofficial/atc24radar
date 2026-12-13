@@ -11,28 +11,7 @@ require_once __DIR__ . '/inc/maintenance.php';
 require_once __DIR__ . '/inc/public-shell.php';
 atasoft_maintenance_guard();
 
-$airports = [
-    'IBLT' => 'Boltic',
-    'IBTH' => 'Saint Barthélemy',
-    'IDCS' => 'Saba',
-    'IGAR' => 'Garry',
-    'IGRV' => 'Grindavik',
-    'IHEN' => 'Henstridge',
-    'IIAB' => 'McConnell',
-    'IJAF' => 'Al Najaf',
-    'ILAR' => 'Larnaca',
-    'ILKL' => 'Lukla',
-    'IMLR' => 'Mellor',
-    'IPAP' => 'Paphos',
-    'IPPH' => 'Perth',
-    'IRFD' => 'Rockford',
-    'ISAU' => 'Sauthamptona',
-    'ISCM' => 'RAF Scampton',
-    'ISKP' => 'Skopelos',
-    'ITKO' => 'Tokyo',
-    'ITRC' => 'Trench',
-    'IZOL' => 'Izolirani',
-];
+$airports = require __DIR__ . '/inc/pilot-airports.php';
 
 $icao = strtoupper(trim((string) ($_GET['airport'] ?? 'IRFD')));
 if (!preg_match('/^[A-Z]{4}$/', $icao) || !isset($airports[$icao])) {
@@ -40,23 +19,19 @@ if (!preg_match('/^[A-Z]{4}$/', $icao) || !isset($airports[$icao])) {
 }
 $airportName = $airports[$icao];
 
-$scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-$host = (string) ($_SERVER['HTTP_HOST'] ?? 'atc24radar.atasoft.xyz');
-if (!preg_match('/^[A-Za-z0-9.-]+(?::\d+)?$/', $host)) {
-    $host = 'atc24radar.atasoft.xyz';
-}
-$shareUrl = $scheme . '://' . $host . '/pilot?airport=' . $icao;
+$shareUrl = atasoft_public_origin() . '/pilot?airport=' . $icao;
 $qrUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=' . rawurlencode($shareUrl);
-$title = 'Pilot Board — ' . $airportName . ' (' . $icao . ') — ATC24 Radar';
+$title = 'Live Departures & Arrivals | ' . $icao . ' Pilot Board | ATC24 Radar';
+$description = 'Free public pilot board for ' . $airportName . ' (' . $icao . '): live departures and arrivals, published ATIS, runway and weather status, plus a share link. No sign-in.';
 ?>
 <!doctype html>
 <html lang="en">
 
 <head>
     <meta charset="UTF-8" />
-    <title><?= htmlspecialchars($title, ENT_QUOTES, 'UTF-8') ?></title>
-    <meta name="description" content="Public pilot board: filed departures and arrivals, published ATIS, runway and weather status, and a share link for <?= htmlspecialchars($icao, ENT_QUOTES, 'UTF-8') ?>." />
-    <?php atasoft_public_meta('/pilot?airport=' . $icao, $title, 'Public pilot board for ' . $airportName . ' (' . $icao . '): filed departures and arrivals, published ATIS, runway and weather status, and a share link.'); ?>
+    <title><?= htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></title>
+    <meta name="description" content="<?= htmlspecialchars($description, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
+    <?php atasoft_public_meta('/pilot?airport=' . $icao, $title, $description); ?>
     <meta name="theme-color" content="#0a0803" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
@@ -71,23 +46,23 @@ $title = 'Pilot Board — ' . $airportName . ' (' . $icao . ') — ATC24 Radar';
 </head>
 
 <body class="fp-body pb-body" data-radar-mode="gold-transparent" data-airport="<?= htmlspecialchars($icao, ENT_QUOTES, 'UTF-8') ?>">
-    <div id="top-bar" class="fp-topbar">
-        <a id="name" class="atasoft-page-brand" href="/" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" /></a>
-        <div class="fp-nav">
+    <header id="top-bar" class="fp-topbar">
+        <a id="name" class="atasoft-page-brand" href="/" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" width="2172" height="724" decoding="async" /></a>
+        <nav class="fp-nav" aria-label="Pilot pages">
             <a class="menu-button fp-navlink" href="/">RADAR</a>
             <a class="menu-button fp-navlink" href="/atis">ATIS BOARD</a>
             <a class="menu-button fp-navlink" href="/flight-planner">FLIGHT PLANNER</a>
             <span class="menu-button fp-navlink fp-navlink-active">PILOT BOARD</span>
             <a class="menu-button fp-navlink" href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener" title="Complete source code - GPL-3.0">SOURCE</a>
-        </div>
+        </nav>
         <div class="fp-topbar-spacer"></div>
         <div id="pb-status" class="atasoft-status" title="Public pilot data connection status">
             <span class="atasoft-status__dot" data-state="connecting"></span>
             <span class="atasoft-status__label">LOADING</span>
         </div>
-    </div>
+    </header>
 
-    <main class="pb-main">
+    <main class="pb-main" id="public-content">
         <section class="pb-hero">
             <div class="pb-hero-copy">
                 <p class="pb-kicker">PUBLIC · READ ONLY · NO SIGN-IN</p>
@@ -198,7 +173,7 @@ $title = 'Pilot Board — ' . $airportName . ' (' . $icao . ') — ATC24 Radar';
                 </div>
             </div>
             <div class="pb-qr-wrap">
-                <img id="pb-qr" class="pb-qr" src="<?= htmlspecialchars($qrUrl, ENT_QUOTES, 'UTF-8') ?>" width="220" height="220" loading="lazy" referrerpolicy="no-referrer" alt="QR code for the public pilot board" />
+                <img id="pb-qr" class="pb-qr" src="<?= htmlspecialchars($qrUrl, ENT_QUOTES, 'UTF-8') ?>" width="220" height="220" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="QR code for the public pilot board at <?= htmlspecialchars($icao, ENT_QUOTES, 'UTF-8') ?>" />
                 <span id="pb-qr-note" class="pb-qr-note" hidden>QR image unavailable; use the link.</span>
             </div>
         </section>

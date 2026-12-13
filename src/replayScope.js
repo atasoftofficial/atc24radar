@@ -968,7 +968,10 @@ export async function startReplayScope(flight) {
         trafficRequestedAt = now;
         const controller = new AbortController();
         trafficRequest = controller;
-        fetch(`${apiBase()}/api-replay?traffic=${windowInfo.from}&to=${windowInfo.to}&exclude=${encodeURIComponent(liveCallsign)}`, {
+        // The callsign is the public share this replay is playing; the server
+        // uses it to allow a guest's surrounding-traffic read only for that
+        // shared flight, instead of any second in the archive.
+        fetch(`${apiBase()}/api-replay?traffic=${windowInfo.from}&to=${windowInfo.to}&call=${encodeURIComponent(liveCallsign)}&exclude=${encodeURIComponent(liveCallsign)}`, {
             credentials: 'same-origin',
             cache: 'no-store',
             signal: controller.signal,

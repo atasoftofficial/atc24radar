@@ -339,26 +339,28 @@ same-origin, so the supported deployment does not split them across domains.
 
 ## 6. API 7.0.1 performance and PHP-FPM sizing
 
-The API has a 60-request HTTP admission target and a separate SSE pool. The
-admission values are in `api/config/config.php` and can be overridden without
-editing code:
+The API has a bounded HTTP admission target and a separate SSE pool. When the
+host exposes `PHP_LSAPI_CHILDREN` or `PHP_FCGI_CHILDREN`, the default target is
+the pool minus four slots (8 minimum, 200 maximum); SSE gets at most a third of
+the pool (2 minimum, 12 maximum). Without that variable the defaults are 32
+HTTP, 16 queued and 12 SSE. All values live in `api/config/config.php` and can
+be overridden without editing code:
 
 ```bash
-ATASOFT_API_MAX_CONCURRENT=60
-ATASOFT_API_MAX_QUEUE=24
-ATASOFT_API_MAX_SSE=24
+ATASOFT_API_MAX_CONCURRENT=32
+ATASOFT_API_MAX_QUEUE=16
+ATASOFT_API_MAX_SSE=12
 ATASOFT_API_USAGE_FLUSH_SECONDS=5
 ATASOFT_API_APP_CACHE_SECONDS=5
 ```
 
-These are targets, not a substitute for the PHP-FPM pool. A 60-HTTP target needs
-at least 64 PHP-FPM children for headroom; at roughly 20 MB per worker that is
-about 1.3 GB of worker memory, so a 1 GB server cannot honestly claim 60. Size
-`pm.max_children` from measured worker RSS and available RAM, not from this
-number alone. SSE workers hold a child for the stream lifetime, so keep
-`ATASOFT_API_MAX_SSE` below the pool size and leave room for `/api/health` and
-polling. A separate FPM pool for SSE is preferable when cPanel allows it; the
-code already accounts for SSE in a different budget from HTTP admission.
+These are safety targets, not a substitute for the PHP-FPM pool. A 32-HTTP
+target needs about 36 children for headroom; at roughly 20 MB per worker that is
+more than 700 MB of worker memory. Size `pm.max_children` from measured worker
+RSS and available RAM, not from this number alone. SSE workers hold a child for
+60 seconds at most, so keep `ATASOFT_API_MAX_SSE` below the pool size and leave
+room for `/api/health` and polling. A separate FPM pool for SSE is preferable
+when cPanel allows it.
 
 The API expects APCu for the full in-memory path. When APCu is absent it falls
 back to SQLite authorization/rate counters and a locked JSONL accounting queue;
@@ -370,12 +372,18 @@ SQLite read/write timings under `performance`.
 
 The origin gate is already wired in: `inc/auth/bootstrap.php` and
 `api/config/bootstrap.php` include `inc/waf-boot.php` before sessions, SQLite
-or upstream work. Upload `inc/waf.php`, `inc/waf-boot.php` and the touched
-bootstrap/status files with the rest of the tree; `storage/` must be writable
-for `storage/waf/`. The default is `ATASOFT_WAF_MODE=enforce`; run a day in
-`monitor` first if you want to review false positives, then switch. Full
-variables, log commands, Cloudflare rules and rollback are in
-[`security/README.md`](./security/README.md).
+or upstream work. Upload `inc/waf.php`, `inc/waf-boot.php`,
+`security/waf-rules.php` and the touched bootstrap/status files with the rest
+of the tree; `storage/` must be writable for `storage/waf/`. The rule set is
+editable without touching the engine: crawler ranges, bot names, signatures,
+POST-only endpoints and page budgets live in `security/waf-rules.php`. The
+default is `ATASOFT_WAF_MODE=enforce`; run a day in `monitor` first if you want
+to review false positives, then switch. Crawler verification uses published
+ranges plus forward-confirmed reverse DNS; `ATASOFT_WAF_BOT_VERIFIED_IPS` is a
+test-only override. Full variables, log commands, Cloudflare rules and rollback
+are in [`security/README.md`](./security/README.md). Live Googlebot range/DNS
+and LiteSpeed `.htaccess` behavior cannot be tested from this checkout; use
+the offline verifier and the post-deploy curl checks there.
 
 ## Checks before and after uploading
 

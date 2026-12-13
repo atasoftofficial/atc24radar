@@ -17,10 +17,10 @@
 
 <head>
     <meta charset="UTF-8" />
-    <title>Docs - ATC24 Radar - ATASOFT</title>
+    <title>ATC24 Radar Technical Docs | API, Data and Architecture</title>
     <meta name="description"
-        content="Technical reference for ATC24 Radar by ATASOFT: architecture, PHP endpoints and caches, data shapes, navigation maths, the flight-plan command contract, aircraft silhouettes and verification tools." />
-    <?php atasoft_public_meta('/docs', 'Docs - ATC24 Radar - ATASOFT', 'Technical reference for ATC24 Radar by ATASOFT: architecture, PHP endpoints and caches, data shapes, navigation maths, the flight-plan command contract, aircraft silhouettes and verification tools.'); ?>
+        content="Technical reference for ATC24 Radar: architecture, PHP endpoints, caches, data shapes, navigation maths, flight-plan commands, silhouettes and verification." />
+    <?php atasoft_public_meta('/docs', 'ATC24 Radar Technical Docs | API, Data and Architecture', 'Technical reference for ATC24 Radar: architecture, PHP endpoints, caches, data shapes, navigation maths, flight-plan commands, silhouettes and verification.'); ?>
     <meta name="theme-color" content="#0a0803" />
 
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />

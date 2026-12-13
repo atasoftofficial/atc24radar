@@ -232,9 +232,10 @@ function atasoft_api_landing(): void
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#060814">
-<title>ATC24Radar API · ATASOFT</title>
-<?php atasoft_public_meta('/api', 'ATC24 Radar API - Live aircraft, ATC, ATIS and flight plans', 'The public ATC24 Radar API: live aircraft, active ATC positions, ATIS reports and flight plans for approved domains, with JSON endpoints and one SSE stream.'); ?>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/api/assets/dashboard.css"><link rel="stylesheet" href="/public/style-api.css?v=<?= rawurlencode(ATASOFT_VERSION) ?>">
+<title>ATC24 Radar API | Live Aircraft, ATC and Flight Plans</title>
+<meta name="description" content="The public ATC24 Radar API: live aircraft, ATC positions, ATIS and flight plans for approved domains, with JSON endpoints and one live SSE stream.">
+<?php atasoft_public_meta('/api', 'ATC24 Radar API | Live Aircraft, ATC and Flight Plans', 'The public ATC24 Radar API: live aircraft, ATC positions, ATIS and flight plans for approved domains, with JSON endpoints and one live SSE stream.'); ?>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'"><noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript><link rel="stylesheet" href="/api/assets/dashboard.css"><link rel="stylesheet" href="/public/style-api.css?v=<?= rawurlencode(ATASOFT_VERSION) ?>">
 </head>
 <body class="api-body public-body public-api">
 <?php atasoft_api_header('overview'); ?>
@@ -365,6 +366,12 @@ if ($atasoftApiRoute === 'acft-data') {
         // An empty live map is still an object in JSON, never an array.
         return new stdClass();
     }, '/api/acft-data', false, 'atasoft_api_aircraft_version');
+}
+
+if ($atasoftApiRoute === 'trails') {
+    atasoft_api_serve(static function (): array {
+        return atasoft_trails_payload($_GET);
+    }, '/api/trails');
 }
 
 if ($atasoftApiRoute === 'controllers') {
@@ -528,12 +535,43 @@ if ($atasoftApiRoute === 'goarounds') {
     if (!atasoft_auth_rate_limit('goaround:' . (int) ($atasoftApiAuth['user']['id'] ?? 0), 30, 60)) {
         atasoft_api_error('RATE_LIMITED', 'Too many go-around events. Wait a minute.', 429, ['retry_after' => 60]);
     }
+    // A go-around is an observation made by the controller working the field.
+    // Without this check any signed-in account could add events for any airport
+    // and poison that field's public statistics. The roster has to be fresh.
+    // A CTR seat counts only when its published region covers this airport; a
+    // CTR at an unrelated centre must not write another field's statistics.
+    $atasoftApiRosterAge = atasoft_auth_controllers_age();
+    $atasoftApiOwnsAirport = false;
+    $atasoftApiAirportGroup = atasoft_auth_airport_group($atasoftApiAirport);
+    if ($atasoftApiRosterAge !== null && $atasoftApiRosterAge <= 900) {
+        foreach (atasoft_auth_claims_for_user((array) $atasoftApiAuth['user']) as $atasoftApiClaim) {
+            $atasoftApiClaimAirport = (string) ($atasoftApiClaim['airport'] ?? '');
+            if ($atasoftApiClaimAirport === $atasoftApiAirport) {
+                $atasoftApiOwnsAirport = true;
+                break;
+            }
+            if ((string) ($atasoftApiClaim['position'] ?? '') === 'CTR'
+                && $atasoftApiAirportGroup !== ''
+                && atasoft_auth_airport_group($atasoftApiClaimAirport) === $atasoftApiAirportGroup) {
+                $atasoftApiOwnsAirport = true;
+                break;
+            }
+        }
+    }
+    if (!$atasoftApiOwnsAirport) {
+        atasoft_api_error(
+            'POSITION_REQUIRED',
+            'You do not hold a controlling position at this airport.',
+            403
+        );
+    }
     $atasoftApiRecorded = atasoft_radar_tools_goaround_add([
         'ts' => $atasoftApiTs,
         'airport' => $atasoftApiAirport,
         'runway' => $atasoftApiRunway,
         'callsign' => $atasoftApiCallsign,
         'type' => substr($atasoftApiType, 0, 8),
+        'user_id' => (int) ($atasoftApiAuth['user']['id'] ?? 0),
     ]);
     if (!$atasoftApiRecorded) {
         atasoft_api_log('api', 'goaround_store_failed', ['airport' => $atasoftApiAirport]);

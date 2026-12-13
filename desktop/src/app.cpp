@@ -697,6 +697,7 @@ void App::create(HWND window) {
     }
     loadUiPrefs();
     loadWatchlist();
+    loadExtras();
     introSuppressed = !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Page").empty() ||
                       !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"TutorialProgress").empty() ||
                       !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Station").empty() ||
@@ -763,6 +764,9 @@ void App::shutdown() {
         rpc = nullptr;
     }
     browser.shutdown();
+    saveCentreRoutes();
+    saveSkyArt();
+    savePlannerSession();
     shutdownNotifications();
     ui.shutdown();
 }
@@ -1036,6 +1040,19 @@ void App::startWorker() {
                         }
                         publish(work);
                     }
+                } else if (command.rfind("charts:", 0) == 0) {
+                    const std::string icao = command.substr(7);
+                    auto result = client.fetchApproachCharts(icao);
+                    if (result.ok) {
+                        work.approachCharts = std::move(result.value);
+                        work.approachChartAirport = icao;
+                        work.approachChartError.clear();
+                        work.approachChartsLoaded = true;
+                    } else {
+                        work.approachChartError = result.error;
+                        work.approachChartsLoaded = true;
+                    }
+                    publish(work);
                 } else if (command == "replaylist") {
                     auto result = client.fetchReplayRecent();
                     if (result.ok) {
@@ -1424,6 +1441,26 @@ void App::applyLiveAircraft(std::vector<Aircraft> aircraft, bool appendTrail) {
     liveFeed.dataStatus = 200;
 }
 
+void App::applyLiveTrails(
+    const std::unordered_map<std::string, std::vector<std::array<double, 4>>>& trails) {
+    std::lock_guard<std::mutex> lock(liveFeed.mutex);
+    for (const auto& entry : trails) {
+        if (entry.first.empty() || entry.second.size() < 2) continue;
+        // The server answer is authoritative for the flight boundary: its
+        // 900 s session split must replace a longer local vector, otherwise a
+        // reused callsign could be joined across two flights. The live poll
+        // appends the newest point again on its next frame.
+        liveFeed.trails[entry.first] = entry.second;
+    }
+    for (auto& ac : liveFeed.aircraft) {
+        const std::string key = ac.key.empty() ? ac.callsign : ac.key;
+        auto stored = liveFeed.trails.find(key);
+        if (stored != liveFeed.trails.end()) {
+            ac.trail = stored->second;
+        }
+    }
+}
+
 void App::applyLiveAtis(std::vector<AtisReport> atis) {
     std::lock_guard<std::mutex> lock(liveFeed.mutex);
     liveFeed.atis = std::move(atis);
@@ -1508,6 +1545,66 @@ void App::startLiveFeed() {
             next += std::chrono::seconds(1);
             if (next < now - std::chrono::seconds(2)) next = now + std::chrono::seconds(1);
             std::this_thread::sleep_until(next);
+        }
+    });
+
+    // Visible/selected history gets its own worker. It requests only the
+    // scope's own callsigns, at most once every five seconds, so a 24 h query
+    // can never sit in front of the 1 Hz aircraft poll.
+    feedTrailThread = std::thread([this, makeClient] {
+        Client net = makeClient();
+        long long lastVersion = -1;
+        long long lastAttempt = 0;
+        long long lastSuccess = 0;
+        while (liveRunning && running) {
+            std::unordered_set<std::string> wanted;
+            std::string selected;
+            long long version = 0;
+            {
+                std::lock_guard<std::mutex> lock(trailWantedMutex);
+                wanted = trailWanted;
+                selected = trailWantedSelected;
+                version = trailWantedVersion;
+            }
+            const long long now = (long long)time(nullptr);
+            const bool changed = version != lastVersion;
+            const bool refresh = lastSuccess > 0 && now - lastSuccess >= 60;
+            if (!wanted.empty() && (changed || refresh) && now - lastAttempt >= 5) {
+                std::vector<std::string> list;
+                list.reserve(wanted.size() + 1);
+                if (!selected.empty() && wanted.count(selected)) list.push_back(selected);
+                for (const auto& callsign : wanted) {
+                    if (!selected.empty() && callsign == selected) continue;
+                    list.push_back(callsign);
+                }
+                if (list.size() > 24) list.resize(24);
+                auto result = net.fetchTrails(list, selected);
+                lastAttempt = now;
+                if (result.ok) {
+                    bool any = false;
+                    for (const auto& entry : result.value.trails) {
+                        if (entry.second.size() >= 2) {
+                            any = true;
+                            break;
+                        }
+                    }
+                    if (any) {
+                        applyLiveTrails(result.value.trails);
+                        lastVersion = version;
+                        lastSuccess = now;
+                    } else {
+                        // A new flight may have no archive rows for a second or
+                        // two. Do not treat the empty answer as a 60 s success;
+                        // retry on the normal five second cadence.
+                        lastVersion = -1;
+                    }
+                } else {
+                    // A transient 429/5xx must not wait for the one-minute
+                    // refresh; retry on the same bounded cadence.
+                    lastVersion = -1;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
         }
     });
 
@@ -1618,8 +1715,15 @@ void App::stopLiveFeed() {
     std::lock_guard<std::mutex> life(liveThreadMutex);
     liveRunning = false;
     if (feedAircraftThread.joinable()) feedAircraftThread.join();
+    if (feedTrailThread.joinable()) feedTrailThread.join();
     if (feedMetaThread.joinable()) feedMetaThread.join();
     if (feedStreamThread.joinable()) feedStreamThread.join();
+    {
+        std::lock_guard<std::mutex> wanted(trailWantedMutex);
+        trailWanted.clear();
+        trailWantedSelected.clear();
+        ++trailWantedVersion;
+    }
     // A signed-out window must not keep drawing the previous account's last
     // frame. Clear every dataset, not just the stream flag.
     std::lock_guard<std::mutex> lock(liveFeed.mutex);
@@ -1847,7 +1951,7 @@ void App::loadUiPrefs() {
         if (raw.empty()) return;
         try { target = std::max(0.0f, std::stof(raw)); } catch (...) {}
     };
-    number(L"Page", resumePage, 0, 0, 16);
+    number(L"Page", resumePage, 0, 0, 19);
     number(L"TutorialLesson", tutorialLesson, 0, 0, 5);
     number(L"TutorialStep", tutorialStep, 0, 0, 2);
     toggle(L"IntroDismissed", introDismissed, false);
@@ -2133,6 +2237,7 @@ void App::setRpcPrivacy(int mode) {
 void App::tick() {
     if (rpc) rpc->tick();
     auto snap = snapshot();
+    updatePlannerSession(*snap);
     // The selected sector is static chart geometry, not traffic data: build
     // and shade it on selection even with an empty feed, like the website.
     refreshAirspaceZone();
@@ -2180,7 +2285,7 @@ void App::tick() {
     if (replayPlaying && snap->replay.points.size() > 1) {
         DWORD now = GetTickCount();
         if (replayLastTick == 0) replayLastTick = now;
-        const auto& points = snap->replay.points;
+        const auto points = replayWindow(snap->replay, extras.replayMinutes);
         // Web replay plays the recording's own clock. A long flight therefore
         // takes its real duration instead of every clip being squeezed into
         // the old fixed 120 seconds.
@@ -2481,6 +2586,15 @@ void App::alertTone(int kind) {
     DWORD now = GetTickCount();
     if (now - lastAlertSound < 900) return;
     lastAlertSound = now;
+    static const char* soundNames[] = {
+        "Position set up", "Airspace entry", "Airspace exit", "ATIS change", "Emergency entry",
+        "ILS cone entry", "Established on the approach", "Handoff due", "Landed", "ATC position ended",
+        "Traffic alert", "Flight plan filed",
+    };
+    if (kind >= 0 && kind <= 11) {
+        extras.sounds.push_back({kind, soundNames[kind], (DWORD)time(nullptr)});
+        if (extras.sounds.size() > 100) extras.sounds.erase(extras.sounds.begin());
+    }
     // src/scopeAlerts.js CHIME_SPECS. 0 claim, 1 enter, 2 exit, 3 atis,
     // 4 emergency, 5 cone, 6 approach, 7 handoff, 8 landed, 9 lost,
     // 10 traffic nudge, 11 flight plan filed.
@@ -2840,11 +2954,8 @@ void App::checkWatchlistAlerts(const Snapshot& snap) {
     for (const auto& ac : snap.aircraft) {
         const std::string id = ac.key.empty() ? ac.callsign : ac.key;
         if (id.empty()) continue;
-        const std::string callsign = lower(ac.callsign);
-        const std::string filed = lower(ac.filedCallsign);
         for (const auto& entry : watchlist) {
-            const std::string wanted = lower(entry);
-            if (wanted.empty() || (callsign != wanted && filed != wanted)) continue;
+            if (!watchEntryMatches(entry, ac)) continue;
             const std::string key = entry + "|" + id;
             present.insert(key);
             if (!watchSeen.insert(key).second) continue;
@@ -3542,6 +3653,7 @@ void App::runSearchResult(int index) {
 }
 
 void App::handleAction(const std::string& id) {
+    if (handleExtraAction(id)) return;
     // Settings is the website's docked overlay. The status-bar gear toggles
     // it without moving the radar into a split workspace.
     if (id == "notepad:toggle") {
@@ -3641,7 +3753,7 @@ void App::handleAction(const std::string& id) {
         return;
     }
     if (id == "resume:open") {
-        if (resumePage >= 0 && resumePage <= 16) {
+        if (resumePage >= 0 && resumePage <= 19) {
             page = resumePage;
             split = true;
             pageOnly = false;
@@ -3822,7 +3934,7 @@ void App::handleAction(const std::string& id) {
         if (id == "stats:aircraft") page = 12;
         else if (id == "stats:atc") page = 13;
         else if (id == "stats:issues") page = 5;
-        else if (id.rfind("nav:page:", 0) == 0) page = std::clamp(std::stoi(id.substr(9)), 0, 16);
+        else if (id.rfind("nav:page:", 0) == 0) page = std::clamp(std::stoi(id.substr(9)), 0, 19);
         else return;
         split = true;
         pageOnly = false;
@@ -3830,7 +3942,7 @@ void App::handleAction(const std::string& id) {
         airportMenu = false;
         if (page == 4) replayListRequested = false;
         if (page == 16) radarToolsRequestAt = 0;
-        if (page == 1) lastBoardRequest.clear();
+        if (page == 1 || page == 18) lastBoardRequest.clear();
         if (page == 10) { chatPollAt = 0; focusField = 20; }
         introDismissed = true;
         saveUiPrefs();
@@ -4085,6 +4197,14 @@ void App::handleAction(const std::string& id) {
             atisDepRunways.clear();
             atisArrRunways.clear();
             atisGeneratedAirport.clear();
+            // A workshop draft belongs to the field it was started on.
+            extras.routeDrawing = false;
+            extras.routeDraft.clear();
+            extras.suggestedRoute = -1;
+            extras.suggestedText.clear();
+            extras.chartSelected = -1;
+            extras.chartViewer = false;
+            extras.chartLoaded.clear();
             saveUiPrefs();
             invalidate();
         }
@@ -4116,6 +4236,8 @@ void App::handleAction(const std::string& id) {
         else if (fieldName == "ops-sid") focusField = 32;
         else if (fieldName == "ops-stand") focusField = 33;
         else if (fieldName == "ops-rmk") focusField = 34;
+        else if (fieldName == "route-name") focusField = 43;
+        else if (fieldName == "watch-add") focusField = 44;
         else if (fieldName == "notepad") {
             focusField = 24;
             notepadFollow = true;
@@ -5104,6 +5226,8 @@ void App::handleChar(wchar_t character) {
     else if (focusField == 32) { target = &panelOpsDrafts[selected].sid; limit = 12; }
     else if (focusField == 33) { target = &panelOpsDrafts[selected].stand; limit = 10; }
     else if (focusField == 34) { target = &panelOpsDrafts[selected].rmk; limit = 40; }
+    else if (focusField == 43) { target = &extras.routeName; limit = 20; }
+    else if (focusField == 44) { target = &extras.watchDraft; limit = 64; }
     if (!target) return;
     if (focusField == 20) chatError.clear();
     if (character == 8) {
@@ -5115,6 +5239,8 @@ void App::handleChar(wchar_t character) {
         } else if (focusField == 30) {
             regenerateAtis();
             focusField = 0;
+        } else if (focusField == 44) {
+            handleAction("radartools:watchtext:add");
         } else if ((focusField >= 22 && focusField <= 23) || (focusField >= 31 && focusField <= 34)) {
             savePanelOps();
             focusField = 0;
@@ -5128,7 +5254,8 @@ void App::handleChar(wchar_t character) {
         if (focusField == 30 && !std::isdigit((unsigned char)c)) return;
         if (focusField >= 3 && focusField != 20) c = (char)std::toupper((unsigned char)c);
         if (focusField >= 3 && focusField != 20 &&
-            !(std::isalnum((unsigned char)c) || c == ' ' || c == '-' || c == '.' || c == '/')) {
+            !(std::isalnum((unsigned char)c) || c == ' ' || c == '-' || c == '.' || c == '/' ||
+              (focusField == 44 && (c == '*' || c == ',')))) {
             return;
         }
         target->push_back(c);
@@ -5153,6 +5280,13 @@ void App::handleKey(WPARAM key) {
     }
     if (shortcutsOpen) {
         if (key == VK_ESCAPE) { shortcutsOpen = false; invalidate(); }
+        return;
+    }
+    if (key == VK_ESCAPE && extras.routeDrawing) {
+        extras.routeDrawing = false;
+        extras.routeDraft.clear();
+        toastMessage("Route drawing cancelled.");
+        invalidate();
         return;
     }
     if ((GetKeyState(VK_CONTROL) & 0x8000) != 0 && key == 'K') {
@@ -5370,6 +5504,7 @@ void App::wheel(float delta, float x, float y) {
         else if (page == 6) scrollGuide = std::max(0.0f, scrollGuide + amount);
         else if (page == 7) scrollUpdates = std::max(0.0f, scrollUpdates + amount);
         else if (page == 16) scrollRadarTools = std::max(0.0f, scrollRadarTools + amount);
+        else if (page == 11) extras.scrollRoutes = std::max(0.0f, extras.scrollRoutes - amount / 64.0f);
         invalidate();
     } else if (radarRect.contains(x, y)) {
         // The website applies a fixed 10% step per notch (main.js wheel:
@@ -5870,6 +6005,24 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             app->downY = (float)GET_Y_LPARAM(lParam) / s;
             app->mouseX = app->downX;
             app->mouseY = app->downY;
+            if (app->extras.routeDrawing && app->radarRect.contains(app->mouseX, app->mouseY)) {
+                // A data block owns its click, like the website: drawing only
+                // appends on empty map. Otherwise a route would steal selection.
+                bool onAircraft = false;
+                for (const auto& hit : app->hits) {
+                    if (hit.rect.contains(app->mouseX, app->mouseY) && hit.id.rfind("ac:", 0) == 0) {
+                        onAircraft = true;
+                        break;
+                    }
+                }
+                double wx = 0.0, wy = 0.0;
+                if (!onAircraft && app->scopeToWorld(app->mouseX, app->mouseY, wx, wy) && app->extras.routeDraft.size() < 64) {
+                    app->extras.routeDraft.push_back({(float)wx, (float)wy});
+                    app->toastMessage(std::to_string(app->extras.routeDraft.size()) + " point(s) - FINISH on the Centre page to save.");
+                    app->invalidate();
+                    return 0;
+                }
+            }
             if (app->settingsGearRect.contains(app->mouseX, app->mouseY)) {
                 app->settingsGearPressed = true;
                 app->handleAction("settings:open");
@@ -5993,6 +6146,8 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     if (!nearest.empty()) action = nearest;
                 }
                 if (!action.empty()) {
+                    app->lastClickX = x;
+                    app->lastClickY = y;
                     app->handleAction(action);
                 } else if (wasRadar && app->hdgTool && !app->selected.empty()) {
                     // Keep the vector-to-point tool working. Every other

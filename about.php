@@ -6,14 +6,15 @@ require_once __DIR__ . '/inc/public-shell.php';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>About, Credits &amp; License · ATC24 Radar · ATASOFT</title>
-    <meta name="description" content="ATC24 Radar is a free, open-source radar for PTFS/ATC24 controllers by ATASOFT. Credits, license, data sources and the AWDEV ATIS feed.">
-    <?php atasoft_public_meta('/about', 'About, Credits & License - ATC24 Radar - ATASOFT', 'ATC24 Radar is a free, open-source radar for PTFS/ATC24 controllers by ATASOFT. Credits, license, data sources and the AWDEV ATIS feed.'); ?>
+    <title>About ATC24 Radar | Free, Open-Source Radar by ATASOFT</title>
+    <meta name="description" content="ATC24 Radar is a free, open-source Roblox PTFS and ATC24 radar by ATASOFT. Read the project story, data credits, license and the AWDEV ATIS feed.">
+    <?php atasoft_public_meta('/about', 'About ATC24 Radar | Free, Open-Source Radar by ATASOFT', 'ATC24 Radar is a free, open-source Roblox PTFS and ATC24 radar by ATASOFT. Read the project story, data credits, license and the AWDEV ATIS feed.'); ?>
     <meta name="theme-color" content="#f3efe6">
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.7.7">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"></noscript>
     <link rel="stylesheet" href="public/style-public.css?v=<?= @filemtime(__DIR__ . '/public/style-public.css') ?: time() ?>">
 </head>
 <body class="public-body public-about">

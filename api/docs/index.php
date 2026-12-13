@@ -20,17 +20,18 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#060814">
-<title>ATC24Radar API Documentation · ATASOFT</title>
-<meta name="description" content="Complete integration guide for the ATC24Radar public API: registration, domain approval, aircraft, controllers, ATIS, flight plans, health, SSE and rate limits.">
-<?php atasoft_public_meta('/api/docs', 'ATC24 Radar API Documentation', 'Complete integration guide for the ATC24Radar public API: registration, domain approval, aircraft, controllers, ATIS, flight plans, health, SSE and rate limits.', 'article'); ?>
+<title>ATC24 Radar API Docs | Endpoints, Auth and Rate Limits</title>
+<meta name="description" content="Integrate the ATC24 Radar API: registration, domain approval, authentication, aircraft, controllers, ATIS, flight plans, health, SSE and rate limits.">
+<?php atasoft_public_meta('/api/docs', 'ATC24 Radar API Docs | Endpoints, Auth and Rate Limits', 'Integrate the ATC24 Radar API: registration, domain approval, authentication, aircraft, controllers, ATIS, flight plans, health, SSE and rate limits.', 'article'); ?>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
 <link rel="stylesheet" href="/api/assets/dashboard.css">
 <style>
     .docs-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 34px; max-width: 1180px; margin: 0 auto; padding: 30px 24px 70px; }
     .docs-nav { position: sticky; top: 78px; align-self: start; font-size: .85rem; }
-    .docs-nav h2 { font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; color: var(--api-dim); margin: 0 0 10px; }
+    .docs-nav h2, .docs-nav .docs-nav-title { font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; color: var(--api-dim); margin: 0 0 10px; }
     .docs-nav a { display: block; color: var(--api-dim); padding: 5px 0; }
     .docs-nav a:hover { color: var(--api-text); text-decoration: none; }
     .docs-body { min-width: 0; }
@@ -55,9 +56,9 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
 <body class="api-body public-body public-api">
 <?php atasoft_api_header('docs'); ?>
 
-<div class="docs-layout" id="public-content">
+<div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation sections">
-        <h2>Guide</h2>
+        <p class="docs-nav-title">Guide</p>
         <a href="#overview">Overview</a>
         <a href="#access">Getting access</a>
         <a href="#temporary-access">Temporary localhost access</a>
@@ -76,7 +77,7 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
         <a href="#best-practices">Best practices</a>
     </nav>
 
-    <main class="docs-body">
+    <main class="docs-body" id="public-content">
         <section id="overview">
             <h1>ATC24Radar API</h1>
             <p>The ATC24Radar API publishes the same live data the radar shows to its controllers:
@@ -425,14 +426,14 @@ data: [{"callsign":"THY1",...}]
                 <li><code>atis</code>: same array as <code>GET /api/atis</code>.</li>
                 <li><code>flightplans</code>: same array as <code>GET /api/fpls</code>.</li>
                 <li><code>status</code>: sent when the feed state changes. <code>{"upstream":false,"code":"UPSTREAM_UNAVAILABLE","message":"..."}</code> means retry quietly; the stream stays open.</li>
-                <li><code>: heartbeat</code>: an SSE comment every 15 seconds. It carries no data; ignore it.</li>
+                <li><code>: heartbeat</code>: an SSE comment every 10 seconds. It carries no data; ignore it.</li>
             </ul>
             <h3>Connection lifecycle</h3>
             <ul>
-                <li>The server closes a stream after about 5 minutes. Reconnect; do not treat it as an error.</li>
-                <li>At most 3 concurrent streams per approved website and 2 per Windows app, with 40 platform-wide. The next stream answers
+                <li>The server closes a stream after about 60 seconds. Reconnect; do not treat it as an error.</li>
+                <li>At most 2 concurrent streams per approved website and 2 per Windows app, with 12 platform-wide. The next stream answers
                     <code>429 RATE_LIMITED</code> with <code>retry_after</code>.</li>
-                <li>The stream is authorised at connect time and re-checked every five seconds. A revoke, ban or expired temporary grant stops the stream without waiting for a reconnect.</li>
+                <li>The stream is authorised at connect time and re-checked every 15 seconds. A revoke, ban or expired temporary grant stops the stream without waiting for a reconnect.</li>
                 <li>SSE updates are not HTTP requests for rate-limiting purposes; only the connection itself is counted.</li>
             </ul>
         </section>
@@ -485,7 +486,8 @@ data: [{"callsign":"THY1",...}]
                     <tr><td>404</td><td><code>NOT_FOUND</code></td><td>No endpoint matches the path.</td></tr>
                     <tr><td>405</td><td><code>INVALID_REQUEST</code></td><td>Method other than GET, HEAD or OPTIONS.</td></tr>
                     <tr><td>429</td><td><code>RATE_LIMITED</code></td><td>This endpoint's 1 second interval, the health limit or the SSE connection limit was exceeded.</td></tr>
-                    <tr><td>429</td><td><code>SERVER_OVERLOADED</code></td><td>The platform is shedding load or at its global ceiling.</td></tr>
+                    <tr><td>429</td><td><code>SERVER_OVERLOADED</code></td><td>The platform is shedding load because its worker pool is under pressure.</td></tr>
+                    <tr><td>429</td><td><code>RATE_LIMITED</code></td><td>The global per-minute request ceiling was reached. This is a quota, not an incident.</td></tr>
                     <tr><td>500</td><td><code>INTERNAL_ERROR</code></td><td>Unexpected server failure. No internal detail is returned.</td></tr>
                     <tr><td>503</td><td><code>UPSTREAM_UNAVAILABLE</code></td><td>The live feed cannot be read right now.</td></tr>
                 </tbody>

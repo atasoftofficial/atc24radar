@@ -16,10 +16,10 @@
 
 <head>
     <meta charset="UTF-8" />
-    <title>Guide - ATC24 Radar - ATASOFT</title>
+    <title>ATC24 Radar User Guide | Every Page, Panel and Tool</title>
     <meta name="description"
-        content="How to use ATC24 Radar by ATASOFT: the radar scope, aircraft tags, DEP/ARR boards, ATIS, the flight planner, follow flight, Centre mode, settings and troubleshooting." />
-    <?php atasoft_public_meta('/guide', 'Guide - ATC24 Radar - ATASOFT', 'How to use ATC24 Radar by ATASOFT: the radar scope, aircraft tags, DEP/ARR boards, ATIS, the flight planner, follow flight, Centre mode, settings and troubleshooting.'); ?>
+        content="How to use ATC24 Radar: the radar scope, aircraft tags, departure and arrival boards, ATIS, flight planner, replay, Centre mode, settings and troubleshooting." />
+    <?php atasoft_public_meta('/guide', 'ATC24 Radar User Guide | Every Page, Panel and Tool', 'How to use ATC24 Radar: the radar scope, aircraft tags, departure and arrival boards, ATIS, flight planner, replay, Centre mode, settings and troubleshooting.'); ?>
     <meta name="theme-color" content="#0a0803" />
 
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />

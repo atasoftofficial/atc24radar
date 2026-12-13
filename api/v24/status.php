@@ -9,4 +9,5 @@ declare(strict_types=1);
  * or a maintenance window is reported identically in both places.
  */
 
+require_once __DIR__ . '/../../inc/waf-boot.php';
 require __DIR__ . '/../../api-status.php';

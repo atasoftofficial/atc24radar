@@ -94,6 +94,7 @@ function atasoft_api_sse_stream(array $app): void
     $sentStatus = '';
     $sentEvents = [];
     $lastBeat = 0;
+    $lastPing = 0;
     $lastTouch = 0;
     $lastAuthCheck = 0;
     $frames = 0;
@@ -183,6 +184,18 @@ function atasoft_api_sse_stream(array $app): void
                 echo ': heartbeat ' . $now . "\n\n";
                 @flush();
                 $lastBeat = $now;
+            }
+            // A closed tab or a dead mobile link must free its worker within a
+            // few seconds, not at the end of the hold window. connection_aborted()
+            // only changes after a write, so a tiny comment frame every five
+            // seconds is the cheapest reliable probe.
+            if ($now - $lastPing >= 5) {
+                echo ": ping\n\n";
+                @flush();
+                $lastPing = $now;
+                if (connection_aborted()) {
+                    break;
+                }
             }
             if ($now - $lastTouch >= 10) {
                 try {

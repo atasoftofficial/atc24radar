@@ -24,6 +24,7 @@ function atasoft_api_page_start(string $title, string $active = '', string $user
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#060814">
+<meta name="robots" content="noindex, nofollow">
 <title><?= atasoft_api_e($title) ?> · ATC24Radar API</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

@@ -20,9 +20,9 @@ function atasoft_privacy_e(string $value): string
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="How ATC24 Radar collects, uses, shares and retains Discord account data, Roblox links, session security data, chat, replay samples and developer API records." />
-    <?php atasoft_public_meta('/privacy', 'Privacy Policy - ATC24 Radar', 'How ATC24 Radar collects, uses, shares and retains Discord account data, Roblox links, session security data, chat, replay samples and developer API records.'); ?>
-    <title>Privacy Policy · ATC24 Radar</title>
+    <meta name="description" content="How ATC24 Radar collects, uses, shares and retains Discord account data, Roblox links, session records, chat, replay samples and API usage data." />
+    <?php atasoft_public_meta('/privacy', 'ATC24 Radar Privacy Policy | Data, Discord and Retention', 'How ATC24 Radar collects, uses, shares and retains Discord account data, Roblox links, session records, chat, replay samples and API usage data.'); ?>
+    <title>ATC24 Radar Privacy Policy | Data, Discord and Retention</title>
     <meta name="theme-color" content="#0a0803" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.2.0.1" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>

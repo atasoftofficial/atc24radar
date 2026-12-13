@@ -197,6 +197,10 @@ void App::drawPane(Rect rect) {
         case 14: title = "APP SETTINGS"; break;
         case 15: title = "ATC24BROWSER"; break;
         case 16: title = "RADAR TOOLS"; break;
+        case 17: title = "OPS DESK"; break;
+        case 18: title = "PILOT / FOLLOW / SKY ART"; break;
+        case 19: title = "SOUNDS"; break;
+        case 20: title = "APPROACH CHARTS"; break;
         default: title = "WORKSPACE"; break;
     }
     ui.text(Rect(rect.x + 20, rect.y + 14, rect.w - 40, 13), utf8ToWide(kicker), palette::CYAN, 8.5f, true, Align::Leading, true);
@@ -615,7 +619,7 @@ void App::drawPane(Rect rect) {
             hit(chip, "approach:" + runways[i]);
         }
         Rect charts(body.x, body.bottom() - 34, 148, 30);
-        button(charts, "OPEN CHARTS", "open:approaches", false, true);
+        button(charts, "OPEN CHARTS", "charts:open", false, true);
         Rect web(body.x + 158, body.bottom() - 34, 170, 30);
         button(web, "APPROACHES ON WEB", "open:web-approaches", false, true);
     } else if (page == 3) {
@@ -779,6 +783,48 @@ void App::drawPane(Rect rect) {
             button(web, "OPEN WEB", "open:planner", false, true);
         }
         y += 40;
+
+        // src/flightPlanner.js live session: START / PAUSE / END with exact
+        // callsign matching against the live feed, then a Follow Flight view.
+        Rect live(body.x, y, body.w, 128);
+        if (visible(live)) {
+            panel(live, 8.0f);
+            ui.fill({live.x, live.y + 7, 3, 20}, palette::ACCENT, 1.5f);
+            ui.text(Rect(live.x + 12, live.y + 7, 220, 20), L"LIVE SESSION", palette::TEXT_COLOR,
+                    10.5f, true, Align::Leading, true, false, Align::Center);
+            const auto& session = extras.planner;
+            const std::string liveCallsign = session.callsign.empty() ? upper(trim(planCallsign)) : session.callsign;
+            ui.text(Rect(live.x + 136, live.y + 7, live.w - 148, 20),
+                    utf8ToWide(liveCallsign.empty() ? "No callsign" : liveCallsign + "  ·  " +
+                               (session.ended ? "ENDED" : session.active ? (session.paused ? "PAUSED" : "FOLLOWING") : "READY")),
+                    session.active ? palette::CYAN : palette::FAINT, 8.6f, true, Align::Leading, true, false, Align::Center);
+            if (!session.callsign.empty() && session.active) {
+                wchar_t info[128];
+                swprintf(info, 128, L"%d ft · %d kt · HDG %03d · next %d/%d · %.0f%%",
+                         session.altitude, session.speed, session.heading,
+                         std::min((int)planFixes.size(), session.fixIndex + 1), (int)planFixes.size(), session.progress * 100.0f);
+                ui.text(Rect(live.x + 12, live.y + 34, live.w - 24, 18), info, palette::DIM, 8.8f, false,
+                        Align::Leading, true);
+            } else {
+                ui.text(Rect(live.x + 12, live.y + 34, live.w - 24, 18),
+                        L"The session follows the exact callsign on the live feed and keeps the planned fixes.",
+                        palette::FAINT, 8.4f, false, Align::Leading, true);
+            }
+            button(Rect(live.x + 12, live.y + 66, 104, 28), session.active ? "RESTART" : "START SESSION",
+                   "plan:live:start", false, true);
+            button(Rect(live.x + 124, live.y + 66, 90, 28), session.paused ? "RESUME" : "PAUSE",
+                   "plan:live:pause", false, true, !session.active);
+            button(Rect(live.x + 222, live.y + 66, 80, 28), "END", "plan:live:end", false, true, !session.active);
+            button(Rect(live.x + 310, live.y + 66, 124, 28), "FOLLOW ON RADAR", "plan:live:radar",
+                   !session.matchedKey.empty(), true, session.matchedKey.empty());
+            ui.text(Rect(live.x + 12, live.y + 102, live.w - 24, 18),
+                    session.active ? (session.matchedKey.empty() ? L"Waiting for the callsign on the feed..." : L"FOLLOW FLIGHT tab keeps the strip and route progress.")
+                                   : L"START uses the CALLSIGN field above, exactly like the website.",
+                    session.active && session.matchedKey.empty() ? palette::WARNING : palette::FAINT, 7.8f, false,
+                    Align::Leading, true);
+        }
+        y += 138;
+
         float total = (y + scrollPlanner) - body.y;
         scrollPlanner = std::clamp(scrollPlanner, 0.0f, std::max(0.0f, total - body.h));
         ui.clipPop();
@@ -836,17 +882,20 @@ void App::drawPane(Rect rect) {
         if (!snap->replay.points.empty()) {
             Rect card(body.x, body.bottom() - 152, body.w, 144);
             panel(card, 8.0f);
-            ui.text(Rect(card.x + 12, card.y + 8, card.w - 24, 18),
+            ui.text(Rect(card.x + 12, card.y + 8, card.w - 240, 18),
                     ui.ellipsis(utf8ToWide(snap->replay.callsign + "  ·  " + snap->replay.aircraft),
-                                card.w - 24.0f, 11.0f, true, false),
+                                card.w - 240.0f, 11.0f, true, false),
                     palette::TEXT_COLOR, 11.0f, true, Align::Leading, true);
+            button(Rect(card.right() - 204, card.y + 6, 96, 22), "2 HOURS", "replay:window:120", extras.replayMinutes == 120, true);
+            button(Rect(card.right() - 102, card.y + 6, 90, 22), "FULL", "replay:window:0", extras.replayMinutes == 0, true);
+            const auto points = replayWindow(snap->replay, extras.replayMinutes);
             ui.text(Rect(card.x + 12, card.y + 26, card.w - 24, 14),
-                    utf8ToWide(snap->replay.dep + " → " + snap->replay.arr + "  ·  " + std::to_string(snap->replay.points.size()) + " points"),
+                    utf8ToWide(snap->replay.dep + " → " + snap->replay.arr + "  ·  " + std::to_string(points.size()) + " points" +
+                               (extras.replayMinutes > 0 ? "  ·  last " + std::to_string(extras.replayMinutes / 60) + " h" : std::string("  ·  full archive"))),
                     palette::DIM, 9.0f, false, Align::Leading, true);
             // Same track the scope draws, scaled into the card. This is the
             // native answer to the website's replay mini-map: a click shows
             // the recording even when the page is not split next to the radar.
-            const auto& points = snap->replay.points;
             double minX = points.front().x, maxX = minX, minY = points.front().y, maxY = minY;
             for (const auto& point : points) {
                 minX = std::min(minX, point.x);
@@ -1450,7 +1499,7 @@ void App::drawPane(Rect rect) {
         {
             const bool tight = content.w < 520.0f;
             const int rows = std::min<int>(6, (int)watchlist.size());
-            const float h = 42.0f + std::max(1, rows) * 24.0f;
+            const float h = 76.0f + std::max(1, rows) * 24.0f;
             Rect card(content.x, y, content.w, h);
             panel(card);
             ui.text(Rect(card.x + 14, card.y + 10, 230, 18), L"WATCHLIST", palette::ACCENT,
@@ -1461,17 +1510,23 @@ void App::drawPane(Rect rect) {
                                                      : std::to_string((int)watchlist.size()) + " watched"),
                         palette::FAINT, 8.0f, false, Align::Trailing, true);
             }
+            {
+                const float addW = card.w > 430 ? 72.0f : 54.0f;
+                field(Rect(card.x + 14, card.y + 30, card.w - 28 - addW - 8, 26), extras.watchDraft,
+                      "DAL*  /  DAL123  /  N12345  /  tail", "field:watch-add", 44, false);
+                button(Rect(card.right() - 14 - addW, card.y + 30, addW, 26), "ADD", "radartools:watchtext:add", false, true);
+            }
             if (watchlist.empty()) {
-                ui.text(Rect(card.x + 14, card.y + 30, card.w - 28, 20),
-                        L"A new match gives a scope card and a spoken 'watchlist' call.",
-                        palette::DIM, 8.6f, false, Align::Leading, true);
+                ui.text(Rect(card.x + 14, card.y + 62, card.w - 28, 20),
+                        L"Type DAL* for a prefix, or a callsign, registration or tail. A match gives a scope card and a spoken call.",
+                        palette::DIM, 8.4f, false, Align::Leading, true);
             } else {
                 for (int i = 0; i < rows; ++i) {
                     const std::string& entry = watchlist[(size_t)i];
-                    const float ry = card.y + 31.0f + i * 24.0f;
+                    const float ry = card.y + 64.0f + i * 24.0f;
                     bool live = false;
                     for (const auto& ac : snap->aircraft) {
-                        if (upper(ac.callsign) == entry || upper(ac.filedCallsign) == entry) { live = true; break; }
+                        if (watchEntryMatches(entry, ac)) { live = true; break; }
                     }
                     ui.circle(card.x + 20, ry + 7, 3.2f, live ? palette::SUCCESS : palette::FAINT);
                     ui.text(Rect(card.x + 30, ry, tight ? 140 : 160, 16), utf8ToWide(entry),
@@ -1484,7 +1539,7 @@ void App::drawPane(Rect rect) {
                            "radartools:watch:remove:" + std::to_string(i), false, true);
                 }
                 if ((int)watchlist.size() > rows) {
-                    ui.text(Rect(card.x + 14, card.y + 31.0f + rows * 24.0f, card.w - 28, 14),
+                    ui.text(Rect(card.x + 14, card.y + 64.0f + rows * 24.0f, card.w - 28, 14),
                             utf8ToWide("+" + std::to_string((int)watchlist.size() - rows) + " more in the file"),
                             palette::FAINT, 7.6f, false, Align::Leading, true);
                 }
@@ -1500,6 +1555,14 @@ void App::drawPane(Rect rect) {
         }
         scrollRadarTools = std::clamp(scrollRadarTools, 0.0f, std::max(0.0f, used - content.h));
         ui.clipPop();
+    } else if (page == 17) {
+        drawOps(body);
+    } else if (page == 18) {
+        drawPilot(body);
+    } else if (page == 19) {
+        drawSounds(body);
+    } else if (page == 20) {
+        drawCharts(body);
     } else if (page == 11) {
         drawCentre(body);
     } else if (page == 12) {
@@ -1855,6 +1918,62 @@ void App::drawCentre(Rect body) {
     button(Rect(card.x + 222, card.y + 70, 120, 22), "REGENERATE", "centre:regenerate", false, true);
     button(Rect(card.x + 350, card.y + 70, 130, 22), "EMERGENCY DIVERT", "centre:emergency", false, true);
     y += 126;
+
+    // src/centre.js Route Workshop: ARR / DEP / OFT, storage, visibility and
+    // a vector suggestion for the selected aircraft. Draft points are clicked
+    // on the radar itself, in map units, so pan and zoom do not move them.
+    {
+        Rect shop(body.x, y, body.w, 174);
+        ui.fill(shop, palette::PANEL, 9.0f);
+        ui.stroke(shop, extras.routeDrawing ? palette::ACCENT : palette::BORDER, 1.0f, 9.0f);
+        ui.text(Rect(shop.x + 12, shop.y + 8, 190, 18), L"ROUTE WORKSHOP", palette::ACCENT, 9.0f, true, Align::Leading, true);
+        ui.text(Rect(shop.x + 150, shop.y + 8, shop.w - 162, 18),
+                utf8ToWide(extras.routeDrawing ? "DRAWING · " + std::to_string(extras.routeDraft.size()) + " points on the scope"
+                                               : std::to_string(extras.routes.size()) + " saved routes"),
+                extras.routeDrawing ? palette::CYAN : palette::FAINT, 7.8f, true, Align::Trailing, true);
+        const char* kinds[] = {"ARR", "DEP", "OFT"};
+        for (int i = 0; i < 3; ++i) {
+            Rect chip(shop.x + 12 + i * 48.0f, shop.y + 32, 44, 24);
+            const bool active = extras.routeKind == kinds[i];
+            ui.fill(chip, active ? palette::ACCENT.withAlpha(0.2f) : palette::CONTROL, 5.0f);
+            ui.stroke(chip, active ? palette::ACCENT : palette::BORDER, 1.0f, 5.0f);
+            ui.text(chip, utf8ToWide(kinds[i]), active ? palette::TEXT_COLOR : palette::DIM, 8.2f, true, Align::Center, true, false, Align::Center);
+            hit(chip, std::string("route:kind:") + kinds[i]);
+        }
+        const float right = shop.right() - 12;
+        button(Rect(right - 72, shop.y + 32, 72, 24), extras.routeDrawing ? "FINISH" : "DRAW",
+               extras.routeDrawing ? "route:finish" : "route:draw", extras.routeDrawing, true);
+        if (extras.routeDrawing) button(Rect(right - 148, shop.y + 32, 68, 24), "CANCEL", "route:cancel", false, true);
+        button(Rect(right - 250, shop.y + 32, 94, 24), "SUGGEST HDG", "route:suggest", false, true);
+        field(Rect(shop.x + 164, shop.y + 32, std::max(80.0f, shop.w - 164 - 260), 24), extras.routeName,
+              "Route name (e.g. KNIFE1)", "field:route-name", 43, false);
+        float ry = shop.y + 64;
+        if (extras.routes.empty()) {
+            ui.text(Rect(shop.x + 12, ry + 4, shop.w - 24, 18),
+                    L"No native routes yet. Pick a kind, press DRAW, then click the scope to place points. Freeform routes do not need a fix.",
+                    palette::DIM, 8.4f, false, Align::Leading, true);
+        } else {
+            const int maxFirst = std::max(0, (int)extras.routes.size() - 4);
+            const int first = std::clamp((int)extras.scrollRoutes, 0, maxFirst);
+            extras.scrollRoutes = (float)first;
+            for (int i = first; i < (int)extras.routes.size() && i < first + 4; ++i) {
+                const auto& route = extras.routes[(size_t)i];
+                Rect row(shop.x + 8, ry, shop.w - 16, 24);
+                ui.fill(row, palette::PANEL_SOFT, 5.0f);
+                ui.circle(row.x + 10, row.cy(), 3.2f, route.visible ? centreRouteColor(route.color) : palette::FAINT);
+                ui.text(Rect(row.x + 20, row.y, 46, row.h), utf8ToWide(route.kind), palette::FAINT, 7.6f, true, Align::Leading, true, false, Align::Center);
+                ui.text(Rect(row.x + 68, row.y, row.w - 240, row.h),
+                        ui.ellipsis(utf8ToWide(route.name + "  ·  " + std::to_string(route.points.size()) + " pts  ·  " + route.airport),
+                                    row.w - 250.0f, 8.4f, true, false),
+                        route.visible ? palette::TEXT_COLOR : palette::FAINT, 8.4f, route.visible, Align::Leading, true, false, Align::Center);
+                button(Rect(row.right() - 90, row.y + 2, 60, 20), route.visible ? "HIDE" : "SHOW",
+                       "route:visible:" + std::to_string(i), route.visible, true);
+                button(Rect(row.right() - 26, row.y + 2, 22, 20), "×", "route:delete:" + std::to_string(i), false, true);
+                ry += 26;
+            }
+        }
+        y += 182;
+    }
 
     if (centreDebug) {
         Rect debug(body.x, y, body.w, 86);
@@ -2896,12 +3015,12 @@ void App::drawSettingsOverlay() {
     toggleRow(L"Predicted Track (2 min)", predictedTrack, "settings:predictedtrack");
     toggleRow(L"Wind Arrow (selected airport)", windArrow, "settings:wind");
     selectRow(L"Flight Trails", "trail", trailMode == 0 ? L"Off" : trailMode == 1 ? L"Last 60 s" : L"Full flight");
-    toggleRow(L"Only Selected Trail", trailSelectedOnly, "settings:trailselected");
+    toggleRow(L"Selected + Visible Trails", trailSelectedOnly, "settings:trailselected");
     toggleRow(L"Approach Centerlines", approachLines, "settings:approach");
     toggleRow(L"ILS Cones", ilsCones, "settings:ils");
     toggleRow(L"Follow ATIS (auto show/hide)", followAtis, "settings:followatis");
     note("Centerlines and ILS cones toggled separately. Follow ATIS also picks the arrival runway from the report; a manual tick always wins.");
-    note("Trails show the last 60 seconds, the full flight, or only the selected aircraft.");
+    note("Trails show the last 60 seconds or the full flight. The trail switch includes every on-screen aircraft, or narrows the scope to the selected aircraft only.");
 
     section(L"ALERTS & AUDIO");
     selectRow(L"Alert Scope", "alertscope",

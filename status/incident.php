@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../inc/waf-boot.php';
 require_once __DIR__ . '/../inc/status.php';
+require_once __DIR__ . '/../inc/public-shell.php';
 
 atasoft_status_sync_maintenance();
 
@@ -30,6 +31,26 @@ $version = atasoft_version();
 $logoVersion = @filemtime(__DIR__ . '/../logo.png') ?: time();
 $open = $event !== null && ($event['state'] ?? '') !== 'resolved';
 $updates = $event !== null && is_array($event['updates'] ?? null) ? array_reverse($event['updates']) : [];
+if ($event !== null) {
+    $recordTitle = trim((string) $event['title']);
+    $recordType = atasoft_status_type_label((string) $event['type']);
+    $recordState = atasoft_status_state_label((string) $event['state']);
+    $metaTitleBase = 'ATC24 Radar Status | ' . $recordTitle . ' | ' . $recordType . ' ' . $recordState;
+    if (mb_strlen($metaTitleBase) < 50) {
+        $metaTitleBase .= ' | ATASOFT';
+    }
+    $metaTitle = mb_strimwidth($metaTitleBase, 0, 60, '');
+    $metaDescription = mb_strimwidth(
+        'ATC24 Radar public status record for ' . $recordTitle . ' (' . $recordType . ', ' . $recordState
+            . '). Read the affected systems, key timings and the full update timeline for this event. Updated by ATASOFT.',
+        0,
+        160,
+        ''
+    );
+} else {
+    $metaTitle = 'Status Record Not Found | ATC24 Radar Public Status';
+    $metaDescription = 'The ATC24 Radar status record you requested does not exist. It may be an old or mistyped reference. Open the status page to see current service updates.';
+}
 ?>
 <!doctype html>
 <html lang="en">
@@ -37,12 +58,14 @@ $updates = $event !== null && is_array($event['updates'] ?? null) ? array_revers
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="robots" content="<?= $event !== null ? 'index, follow' : 'noindex, nofollow' ?>" />
-    <title><?= $event !== null ? $e((string) $event['title']) . ' · ATC24 Radar Status' : 'Status record not found · ATC24 Radar' ?></title>
-    <meta name="theme-color" content="#0a0803" />
+    <title><?= $e($metaTitle) ?></title>
+    <meta name="description" content="<?= $e($metaDescription) ?>" />
     <?php if ($event !== null): ?>
-    <link rel="canonical" href="https://atc24radar.atasoft.xyz/status/<?= rawurlencode($id) ?>/" />
+        <?php atasoft_public_meta('/status/' . $id, $metaTitle, $metaDescription, 'article'); ?>
+    <?php else: ?>
+    <meta name="robots" content="noindex, nofollow" />
     <?php endif; ?>
+    <meta name="theme-color" content="#0a0803" />
     <link rel="icon" type="image/svg+xml" href="../public/assets/favicon.svg?v=8.1.0" />
     <link rel="apple-touch-icon" href="../public/assets/apple-touch-icon.png?v=8.1.0" />
     <?php require __DIR__ . '/../inc/fonts.php'; ?>
@@ -62,7 +85,7 @@ $updates = $event !== null && is_array($event['updates'] ?? null) ? array_revers
         </nav>
     </header>
 
-    <main class="status-main">
+    <main class="status-main" id="public-content">
         <?php if ($event === null): ?>
             <section class="status-hero status-tone-info">
                 <div class="status-hero-copy">

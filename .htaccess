@@ -9,6 +9,21 @@
 
 DirectoryIndex index.php
 
+# One public origin: HTTPS and the non-www host. These redirects run before any
+# page rule, so a crawler sees one canonical URL and never a protocol or host
+# duplicate. The query string is preserved by both rules.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP_HOST} ^www\.atc24radar\.atasoft\.xyz(?::\d+)?$ [NC]
+    RewriteRule ^ https://atc24radar.atasoft.xyz%{REQUEST_URI} [R=301,L]
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !^https$ [NC]
+    RewriteRule ^ https://atc24radar.atasoft.xyz%{REQUEST_URI} [R=301,L]
+</IfModule>
+
+# A missing address answers the public 404 page with a real 404 status.
+ErrorDocument 404 /404.html
+
 # Don't let people browse folders that don't have an index file.
 Options -Indexes
 
@@ -30,15 +45,57 @@ Options -Indexes
     # crawler still sees /robots.txt; robots.php reads the same static file.
     RewriteRule ^robots\.txt$ robots.php [L]
 
+    # The sitemap is generated from the same public page list the site renders,
+    # so a new public page cannot be forgotten here. The URL stays /sitemap.xml.
+    RewriteRule ^sitemap\.xml$ sitemap.php [L]
+
     RewriteRule ^\.well-known(/|$) - [L]
     RewriteRule (^|/)\. - [F,L]
 
-    # ATASOFT WAF: this app serves pages and JSON over GET/HEAD/POST only, plus
-    # CORS preflight OPTIONS. Refuse WebDAV/TRACE/PUT-style methods at the
-    # server before PHP starts a worker. The PHP gate in inc/waf.php repeats
-    # this check so a host that ignores .htaccess is still covered.
+    # ATASOFT WAF: GET/HEAD/POST everywhere; OPTIONS only as an API CORS
+    # preflight. The PHP gate in inc/waf.php returns the exact 405 for a host
+    # that ignores .htaccess; this server rule stops the worker earlier.
+    RewriteCond %{REQUEST_METHOD} =OPTIONS
+    RewriteCond %{REQUEST_URI} !^/api/ [NC]
+    RewriteRule ^ - [R=405,L]
     RewriteCond %{REQUEST_METHOD} !^(GET|HEAD|POST|OPTIONS)$ [NC]
+    RewriteRule ^ - [R=405,L]
+
+    # ATASOFT WAF: named scanner, SEO and automation user agents. curl/wget
+    # stay allowed on /api/ because the public API is a machine interface;
+    # every page path refuses them. The PHP gate repeats this with the same
+    # rule file, so a host that ignores .htaccess is still covered.
+    RewriteCond %{HTTP_USER_AGENT} (sqlmap|nikto|nmap|masscan|dirbuster|gobuster|ffuf|feroxbuster|nuclei|wpscan|acunetix|nessus|openvas|zgrab|w3af|arachni|skipfish|semrush|ahrefs|mj12bot) [NC]
     RewriteRule ^ - [F,L]
+    # HTTP libraries are API clients, not page visitors. The API exemption is
+    # deliberate; the PHP gate makes the same exception.
+    RewriteCond %{HTTP_USER_AGENT} (curl|wget|python-requests|python-urllib|go-http-client|java/|okhttp|libwww-perl|headlesschrome|phantomjs|puppeteer|playwright|selenium) [NC]
+    RewriteCond %{REQUEST_URI} !^/api/ [NC]
+    RewriteCond %{REQUEST_URI} !^/download/latest-version/?$ [NC]
+    RewriteRule ^ - [F,L]
+    # An empty UA is normal for an API client, health check or ACME agent,
+    # never for a browser navigation.
+    RewriteCond %{HTTP_USER_AGENT} ^$
+    RewriteCond %{REQUEST_URI} !^/api/ [NC]
+    RewriteCond %{REQUEST_URI} !^/download/latest-version/?$ [NC]
+    RewriteCond %{REQUEST_URI} !^/\.well-known/ [NC]
+    RewriteRule ^ - [F,L]
+
+    # ATASOFT WAF: high-confidence query signatures. These are deliberately
+    # small and named; a prose field is not inspected at this layer. The same
+    # decisions are made in PHP with a decoded pass, so an encoded form that
+    # Apache does not decode is still caught there.
+    RewriteCond %{QUERY_STRING} (union(?:[[:space:]+]|%20)+select|information_schema|sleep[[:space:]]*\(|benchmark[[:space:]]*\() [NC,OR]
+    RewriteCond %{QUERY_STRING} (['\"]?[[:space:]]*(or|and)[[:space:]]+['\"]?[0-9]+['\"]?[[:space:]]*=[[:space:]]*['\"]?[0-9]+) [NC,OR]
+    RewriteCond %{QUERY_STRING} (^|&|%26)[^&]*(--|%2d%2d) [NC,OR]
+    RewriteCond %{QUERY_STRING} (<script|%3cscript|javascript:|%6aavascript%3a|onerror=|onload=|document\.cookie) [NC,OR]
+    RewriteCond %{QUERY_STRING} (\.\./|%2e%2e%2f|%2e%2e%5c|etc/passwd|etc%2fpasswd|win\.ini) [NC,OR]
+    RewriteCond %{QUERY_STRING} (;wget|;curl|%3bwget|\$\(|`|%60|\|sh) [NC]
+    RewriteRule ^ - [F,L]
+
+    # ATASOFT WAF: sensitive file names that are not already covered by the
+    # extension and dot-path rules above.
+    RewriteRule (^|/)(backup\.sql|config\.php~|\.env|\.git|wp-admin|wp-login\.php|xmlrpc\.php|phpmyadmin|etc/passwd|proc/self/(environ|cmdline))(/|$) - [F,L,NC]
 
     # ATASOFT WAF: common scanner and build-artefact paths. This is what
     # catches a request that names a file which does not exist (so no PHP
@@ -78,7 +135,7 @@ AddDefaultCharset UTF-8
 
 # ATASOFT security: release archives and their checksums are build artefacts,
 # not site content. Nothing in the app fetches them, so they are refused.
-<FilesMatch "\.(zip|sha256|7z|rar|tar|tgz|gz|sql|sqlite|db|dump|bak|old|orig|rej|swp|swo|env)$">
+<FilesMatch "\.(zip|sha256|7z|rar|tar|tgz|gz|sql|sqlite|db|dump|bak|old|orig|rej|swp|swo|env|php~)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -130,8 +187,16 @@ AddType application/json .json
 # ETag/Last-Modified, so this costs almost nothing. src/assetUrl.js adds a
 # version query to those fetches as a second line of defence.
 <IfModule mod_headers.c>
-    <FilesMatch "\.(js|mjs|css|svg|json|png|jpe?g|gif|webp|ico|mp3|woff2?)$">
+    <FilesMatch "\.(js|mjs|css|json|mp3)$">
         Header set Cache-Control "no-cache, must-revalidate"
+        Header unset Expires
+    </FilesMatch>
+
+    # Artwork and fonts change rarely. A one-hour browser reuse window removes
+    # repeat image/font requests from the critical path; every later request is
+    # still revalidated, so an upload is visible within an hour or on reload.
+    <FilesMatch "\.(svg|png|jpe?g|gif|webp|ico|woff2?)$">
+        Header set Cache-Control "public, max-age=3600, must-revalidate"
         Header unset Expires
     </FilesMatch>
 
@@ -158,12 +223,16 @@ AddType application/json .json
 # (upload.wikimedia.org) need no entry here: no img-src/default-src is set in
 # this policy, so plain <img> loads are already unrestricted.
 <IfModule mod_headers.c>
-    # The edge already sends this; the origin repeats it so a direct request or
-    # a removed proxy rule cannot downgrade a browser that has seen HTTPS.
+    # The edge already sends these; the origin repeats them so a direct request
+    # or a removed proxy rule cannot downgrade a browser that has seen HTTPS.
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=(), payment=(), usb=()"
     # Do not advertise the PHP build on any response, including errors.
     Header always unset X-Powered-By
-    Header set Content-Security-Policy "script-src 'self' https://cdn.tailwindcss.com https://static.cloudflareinsights.com 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https://cloudflareinsights.com https://en.wikipedia.org https://ws.awdevsoftware.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;"
+    Header set Content-Security-Policy "script-src 'self' https://cdn.tailwindcss.com https://static.cloudflareinsights.com 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https://cloudflareinsights.com https://en.wikipedia.org https://ws.awdevsoftware.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 </IfModule>
 
 # ATASOFT: the original Flight Planner pretty URL.

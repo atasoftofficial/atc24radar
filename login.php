@@ -222,7 +222,7 @@ $accessRequired = in_array($loginError, ['roblox_not_linked', 'not_linked', 'not
 
 $seoOrigin = rtrim((string) ($config['app_origin'] ?? 'https://atc24radar.atasoft.xyz'), '/');
 $seoTitle = 'ATC24 Radar Sign In | Live Roblox ATC & Flight Tracking';
-$seoDescription = 'Track live Roblox PTFS/ATC24 flights, active ATC positions and queue updates in one tactical radar. Sign in with Discord and Bloxlink to join the ATASOFT network.';
+$seoDescription = 'Sign in with Discord and Bloxlink to track live Roblox PTFS and ATC24 flights, active ATC positions, ATIS reports and flight plans on one radar scope.';
 $seoCanonical = $seoOrigin . '/login';
 $seoImage = $seoOrigin . '/public/assets/apple-touch-icon.png';
 $seoSchema = [
@@ -261,7 +261,7 @@ $seoSchema = [
             'inLanguage' => 'en',
         ],
         [
-            '@type' => 'WebApplication',
+            '@type' => 'SoftwareApplication',
             '@id' => $seoOrigin . '/#app',
             'name' => 'ATASOFT ATC24 Radar',
             'alternateName' => 'ATC24 Radar',

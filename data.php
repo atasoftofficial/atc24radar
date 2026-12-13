@@ -13,17 +13,52 @@ require_once __DIR__ . '/inc/auth/api-guard.php';
 // GET /acft-data.
 
 header('Content-Type: application/json; charset=utf-8');
-// This endpoint is a live snapshot - never let a browser, proxy or CDN keep
-// a copy of it (see also the .php rule in .htaccess).
-header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+// This endpoint is a live snapshot. The server renders at most one body per
+// second, so a browser may reuse that body for the same second: several
+// radar modules polling data.php no longer cost one PHP worker each. `private`
+// keeps the authenticated body out of every shared proxy/CDN cache.
+header('Cache-Control: private, max-age=1, stale-while-revalidate=2');
+header_remove('Pragma');
+header_remove('Expires');
 require_once __DIR__ . '/inc/upstream.php';
 require_once __DIR__ . '/inc/fpl-match.php';
+require_once __DIR__ . '/inc/replay-store.php';
 
 // ATASOFT: ?status=1 answers "is the host itself getting the plan feed, and
 // how many aircraft did it match?" from the same code path the radar uses -
 // without exposing a path, a response body or anything secret. This is what
 // tells a stale deployment apart from a host that cannot reach AWDEV.
 $atasoftDiag = isset($_GET['status']);
+
+// ATASOFT: a live endpoint needs its own ceiling, not only the public API's.
+// APCu keeps this counter out of SQLite, so the guard costs no disk write.
+// 25 requests/second from one address leaves room for several tabs and the
+// planner/follow panes, while a script that hammers data.php is stopped before
+// it can occupy every PHP worker. Without APCu the endpoint stays available:
+// the file cache and the client cadence are still the primary protection.
+if (function_exists('apcu_enabled') && apcu_enabled()) {
+    // Key by session, not by IP: several controllers behind one NAT must not
+    // share a ceiling, while one scripted session still cannot hammer the
+    // endpoint. A request without a session falls back to the address hash.
+    $rateOwner = 'ip' . atasoft_auth_ip_hash();
+    if (function_exists('atasoft_auth_current')) {
+        $rateAuth = atasoft_auth_current();
+        $rateSession = (int) ($rateAuth['session']['id'] ?? 0);
+        if ($rateSession > 0) {
+            $rateOwner = 's' . $rateSession;
+        }
+    }
+    $rateKey = 'atasoft-data-rate:' . $rateOwner . ':' . time();
+    $rateOk = false;
+    $rateCount = apcu_inc($rateKey, 1, $rateOk, 2);
+    if ($rateOk && is_int($rateCount) && $rateCount > 25) {
+        http_response_code(429);
+        header('Retry-After: 1');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        echo json_encode(['error' => 'rate_limited', 'retry_after' => 1]);
+        exit;
+    }
+}
 
 const UPSTREAM_URL   = 'https://24data.ptfs.app/acft-data';
 const CACHE_FILE     = __DIR__ . '/cache/acft-data.json';
@@ -285,9 +320,40 @@ function atasoft_update_trails(string $trailFile, bool $isFreshFetch, array $air
         @mkdir($dir, 0755, true);
     }
 
+    // Reading the current store is always safe; only the write needs the
+    // exclusive lock. A concurrent request used to make LOCK_NB fail and this
+    // function returned [], which briefly erased every aircraft's trail on
+    // that client. Wait for the short write instead, and if the lock file
+    // itself cannot be opened, still serve what is already on disk.
+    $readCurrent = static function () use ($trailFile): array {
+        // A writer may be between truncate and write on a filesystem where the
+        // lock file is unavailable. Re-read briefly instead of returning a
+        // half-written JSON document as an empty trail set.
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $raw = @file_get_contents($trailFile);
+            if (is_string($raw) && $raw !== '') {
+                $decoded = json_decode($raw, true);
+                if (is_array($decoded) && is_array($decoded['trails'] ?? null)) {
+                    return $decoded['trails'];
+                }
+            }
+            if ($attempt < 4) {
+                usleep(20000);
+            }
+        }
+        return [];
+    };
+
     $lockHandle = @fopen($trailFile . '.lock', 'c');
-    $trails = [];
-    if ($lockHandle && flock($lockHandle, LOCK_EX | LOCK_NB)) {
+    if (!$lockHandle) {
+        return $readCurrent();
+    }
+    if (!flock($lockHandle, LOCK_EX)) {
+        @fclose($lockHandle);
+        return $readCurrent();
+    }
+
+    try {
         $raw = file_exists($trailFile) ? file_get_contents($trailFile) : null;
         $store = $raw ? json_decode($raw, true) : null;
         if (!is_array($store) || !isset($store['trails'])) {
@@ -325,12 +391,11 @@ function atasoft_update_trails(string $trailFile, bool $isFreshFetch, array $air
             file_put_contents($trailFile, json_encode($store), LOCK_EX);
         }
 
-        $trails = $store['trails'] ?? [];
+        return $store['trails'] ?? [];
+    } finally {
         flock($lockHandle, LOCK_UN);
-        fclose($lockHandle);
+        @fclose($lockHandle);
     }
-
-    return $trails;
 }
 
 // ATASOFT: on PHP-FPM / LiteSpeed (cPanel's normal setup) the response is sent
@@ -690,7 +755,31 @@ if (is_string($atasoftPayload) && strlen($atasoftPayload) > 2) {
 // poll will read - nobody waits for them. Each of these is lock-guarded and
 // attempt-throttled, so concurrent polls do not stack up here; the one worker
 // that wins a lock does the fetch while the scope keeps updating at full rate.
-if ($atasoftDeferRefresh && atasoft_finish_response()) {
+$atasoftFinished = $atasoftDeferRefresh && atasoft_finish_response();
+
+// ATASOFT: the replay archive is recorded HERE, once per fresh upstream
+// snapshot, not once per open browser. Previously every radar client POSTed
+// the same aircraft every second, so N clients meant N PHP requests and N
+// SQLite write transactions for one shared picture. The response is already
+// on its way; this write only holds the worker for a few milliseconds.
+if (!$atasoftDiag && $isFreshFetch && is_string($atasoftPayload) && strlen($atasoftPayload) > 2) {
+    try {
+        $atasoftReplayPdo = atasoft_auth_db();
+        // Never let a clock-skewed future mtime block later recordings.
+        $atasoftRecordTs = $cacheMtime > 0 ? min(time(), $cacheMtime) : time();
+        atasoft_replay_store_tracks($atasoftReplayPdo, $enriched, $atasoftRecordTs);
+        // Once per five minutes at most. Ten batches per phase keep up with a
+        // full 300-aircraft scope; one batch is used when the SAPI cannot hand
+        // the response over first, so the browser is not held for the pass.
+        atasoft_replay_prune_tracks($atasoftReplayPdo, false, $atasoftFinished ? 10 : 1);
+    } catch (Throwable $e) {
+        // Recording and retention are best effort: the live scope must not
+        // fail because the archive is busy.
+        @error_log('ATASOFT replay recorder: ' . $e->getMessage());
+    }
+}
+
+if ($atasoftFinished) {
     atasoft_get_cached(CACHE_FILE, UPSTREAM_URL, CACHE_MAX_AGE);
     atasoft_get_cached_curl(
         FPLS_CACHE_FILE,

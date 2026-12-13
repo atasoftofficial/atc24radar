@@ -10,6 +10,7 @@ declare(strict_types=1);
  * differs. The server never sends a full reinstall for a one-file change.
  */
 
+require_once __DIR__ . '/../../inc/waf-boot.php';
 require_once __DIR__ . '/../../inc/desktop.php';
 
 header('Content-Type: application/json; charset=utf-8');

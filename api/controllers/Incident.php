@@ -83,11 +83,29 @@ function atasoft_api_overload_watch(bool $overloaded, array $metrics = []): void
 {
     try {
         $now = time();
+        // A healthy observation must reset the streak even when it lands inside
+        // the 15-second recovery throttle. Otherwise true -> false (throttled)
+        // -> true could open an incident after an intervening healthy sample.
+        if (!$overloaded && (string) atasoft_api_kv_get('overload_streak', '0') !== '0') {
+            atasoft_api_kv_delete('overload_streak');
+        }
         $last = (int) atasoft_api_kv_get('overload_checked_at', '0');
         if ($now - $last < ($overloaded ? 5 : 15)) {
             return;
         }
         atasoft_api_kv_set('overload_checked_at', (string) $now);
+
+        // One sampled spike is not an incident. Require two throttled checks in
+        // a row (about five seconds apart) before opening a record or sending a
+        // Discord ping; any healthy check resets the streak. Genuine overload
+        // keeps rejecting requests and passes this gate immediately after.
+        if ($overloaded) {
+            $streak = (int) atasoft_api_kv_get('overload_streak', '0') + 1;
+            atasoft_api_kv_set('overload_streak', (string) min(10, $streak), 60);
+            if ($streak < 2) {
+                return;
+            }
+        }
 
         // A recovery announcement can fail after the status record is already
         // resolved (Discord 5xx, timeout, temporary webhook outage). Keep the

@@ -11,6 +11,7 @@ declare(strict_types=1);
  * serves, never an account, a session or a secret.
  */
 
+require_once __DIR__ . '/inc/waf-boot.php';
 require_once __DIR__ . '/inc/status.php';
 
 header('Content-Type: application/json; charset=utf-8');

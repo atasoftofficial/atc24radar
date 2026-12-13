@@ -7,6 +7,15 @@ const ATASOFT_CHAT_RETENTION_SECONDS = 86400;
 /** Accounts with no sign-in for this long and no live session are erased. */
 const ATASOFT_ACCOUNT_RETENTION_SECONDS = 15 * 86400;
 
+/**
+ * Bump this when the schema below changes. The signature deliberately does not
+ * include ATASOFT_VERSION: a CLI tool that never loads version.php must write
+ * the same marker as a web request, or the two flip it back and forth and the
+ * full DDL block runs again on every request. After the first request the
+ * marker makes the migration a one-time cost.
+ */
+const ATASOFT_AUTH_SCHEMA_VERSION = 1;
+
 /** A session may never outlive 15 days, including rows issued before 8.7.1. */
 const ATASOFT_SESSION_MAX_SECONDS = 15 * 86400;
 
@@ -265,6 +274,25 @@ function atasoft_auth_user_column_definitions(): array
 
 function atasoft_auth_db_migrate(PDO $pdo): void
 {
+    // The DDL block below is large (tables, indexes and column checks). It used
+    // to run on EVERY request that opened the store - every radar poll, every
+    // API call - even though the schema had not changed. A marker keyed by the
+    // release and this schema version makes it a one-time deploy cost.
+    $marker = '';
+    $signature = 'schema:' . ATASOFT_AUTH_SCHEMA_VERSION;
+    $dbSchema = (int) $pdo->query('PRAGMA schema_version')->fetchColumn();
+    $path = atasoft_auth_db_path();
+    if ($path !== ':memory:') {
+        $marker = $path . '.schema';
+        clearstatcache(true, $marker);
+        $cached = is_file($marker) ? json_decode((string) @file_get_contents($marker), true) : null;
+        if (is_array($cached)
+            && (string) ($cached['signature'] ?? '') === $signature
+            && (int) ($cached['db_schema'] ?? -1) === $dbSchema) {
+            return;
+        }
+    }
+
     $pdo->exec(<<<'SQL'
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -603,6 +631,31 @@ SQL);
         }
     } catch (Throwable $e) {
         // Leaving it in place is correct, just slower.
+    }
+
+    // A swallowed index-creation failure used to be invisible forever after
+    // the marker was written. Name the critical replay indexes in the log so
+    // the operator can rebuild them instead of discovering a slow archive.
+    foreach (['flight_track_ts_callsign_idx', 'flight_track_point_idx'] as $requiredIndex) {
+        try {
+            $indexStmt = $pdo->prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?");
+            $indexStmt->execute([$requiredIndex]);
+            if ($indexStmt->fetchColumn() === false) {
+                error_log('ATASOFT: replay index is missing: ' . $requiredIndex);
+            }
+        } catch (Throwable $e) {
+            // The store is still usable; the report tool shows the query plan.
+        }
+    }
+
+    if ($marker !== '') {
+        $finalSchema = (int) $pdo->query('PRAGMA schema_version')->fetchColumn();
+        @file_put_contents($marker, json_encode([
+            'signature' => $signature,
+            'db_schema' => $finalSchema,
+            'at' => time(),
+        ]), LOCK_EX);
+        @chmod($marker, 0600);
     }
 }
 

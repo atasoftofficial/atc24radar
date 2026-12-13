@@ -29,11 +29,10 @@ const apiBase = (typeof window !== 'undefined' && window.ATASOFT_API_HOST && win
     ? `${window.location.protocol}//${window.ATASOFT_API_HOST.trim()}`
     : '';
 
-const LIST_URL = `${apiBase}/atis-list.php?max_age=1`;
-// What the page promises: the published list, once a second. The server's own
-// cache (atis-list.php?max_age=1) is the same second, so this poll is the
-// upstream fetch rate and not a burst of duplicate requests.
-const POLL_MS = 1000;
+const LIST_URL = `${apiBase}/atis-list.php?max_age=5`;
+// ATIS is a published text, not a moving target. Five seconds keeps every
+// letter current while the server reuses one upstream read for all viewers.
+const POLL_MS = 5000;
 const BACKOFF_MS = 4000;
 
 const $ = id => document.getElementById(id);

@@ -14,8 +14,20 @@
       {
         "action": "block",
         "enabled": true,
-        "description": "ATASOFT WAF: known attack tools",
-        "expression": "(lower(http.user_agent) matches \"(sqlmap|nikto|nmap|masscan|dirbuster|gobuster|ffuf|feroxbuster|nuclei|wpscan|acunetix|nessus|openvas|zgrab|w3af|arachni|skipfish)\")"
+        "description": "ATASOFT WAF: known attack tools and SEO scrapers",
+        "expression": "(lower(http.user_agent) matches \"(sqlmap|nikto|nmap|masscan|dirbuster|gobuster|ffuf|feroxbuster|nuclei|wpscan|acunetix|nessus|openvas|zgrab|w3af|arachni|skipfish|semrush|ahrefs|mj12bot)\")"
+      },
+      {
+        "action": "block",
+        "enabled": true,
+        "description": "ATASOFT WAF: browser automation and HTTP libraries outside the API/well-known proofs",
+        "expression": "(lower(http.user_agent) matches \"(curl|wget|python-requests|python-urllib|go-http-client|java/|okhttp|libwww-perl|headlesschrome|phantomjs|puppeteer|playwright|selenium)\" and not starts_with(http.request.uri.path, \"/api/\") and not starts_with(http.request.uri.path, \"/download/latest-version\") and not starts_with(http.request.uri.path, \"/.well-known/\"))"
+      },
+      {
+        "action": "block",
+        "enabled": true,
+        "description": "ATASOFT WAF: empty user agent outside API and ownership proofs",
+        "expression": "(http.user_agent eq \"\" and not starts_with(http.request.uri.path, \"/api/\") and not starts_with(http.request.uri.path, \"/download/latest-version\") and not starts_with(http.request.uri.path, \"/.well-known/\"))"
       },
       {
         "action": "block",
@@ -27,13 +39,13 @@
         "action": "block",
         "enabled": true,
         "description": "ATASOFT WAF: SQL injection, XSS and wrapper probes in the query string",
-        "expression": "(http.request.uri.query matches \"(?i)(union\\s+select|information_schema|sleep\\s*\\(|benchmark\\s*\\(|load_file\\s*\\(|into\\s+(out|dump)file|xp_cmdshell|<script|javascript:|on(error|load|click|mouseover)\\s*=|document\\.cookie|php://|data://|expect://)\")"
+        "expression": "(http.request.uri.query matches \"(?i)(union\\s+select|information_schema|sleep\\s*\\(|benchmark\\s*\\(|load_file\\s*\\(|into\\s+(out|dump)file|xp_cmdshell|<script|javascript:|on(error|load|click|mouseover)\\s*=|document\\.cookie|php://|data://|expect://|--|;wget|;curl|\\$\\(|\\|sh)\")"
       },
       {
         "action": "block",
         "enabled": true,
-        "description": "ATASOFT WAF: traversal and methods this app never serves",
-        "expression": "(http.request.uri.path contains \"../\" or http.request.uri.path contains \"..%2f\" or http.request.uri.path contains \"..%5c\" or http.request.method in {\"TRACE\" \"TRACK\" \"CONNECT\" \"PUT\" \"DELETE\" \"PATCH\" \"PROPFIND\" \"MKCOL\" \"COPY\" \"MOVE\"})"
+        "description": "ATASOFT WAF: traversal and sensitive file names (methods are answered 405 by the origin)",
+        "expression": "(http.request.uri.path contains \"../\" or http.request.uri.path contains \"..%2f\" or http.request.uri.path contains \"..%5c\" or http.request.uri.path contains \"/etc/passwd\" or http.request.uri.path contains \"config.php~\" or http.request.uri.path contains \"backup.sql\")"
       },
       {
         "action": "managed_challenge",
@@ -63,8 +75,20 @@
       {
         "action": "block",
         "enabled": true,
+        "description": "ATASOFT WAF: HTML page navigations per IP (120/min; search crawlers and verified bots exempt)",
+        "expression": "(http.request.method eq \"GET\" and http.request.headers[\"accept\"] contains \"text/html\" and not starts_with(http.request.uri.path, \"/api/\") and not starts_with(http.request.uri.path, \"/public/\") and not starts_with(http.request.uri.path, \"/src/\") and not cf.bot_management.verified_bot and not (lower(http.user_agent) matches \"(googlebot|bingbot|yandexbot|yandeximages)\"))",
+        "ratelimit": {
+          "characteristics": ["ip.src"],
+          "period": 60,
+          "requests_per_period": 120,
+          "mitigation_timeout": 300
+        }
+      },
+      {
+        "action": "block",
+        "enabled": true,
         "description": "ATASOFT WAF: sign-in, consent and admin per IP - verified search bots exempt (every page redirects to /login, so a normal crawl looks like a sign-in burst)",
-        "expression": "(http.request.uri.path in {\"/login\" \"/logout\" \"/consent\" \"/verify\" \"/admin\"} or starts_with(http.request.uri.path, \"/auth/\") or starts_with(http.request.uri.path, \"/api/register\") or starts_with(http.request.uri.path, \"/api/my-apps\") or starts_with(http.request.uri.path, \"/api/playground\")) and not cf.bot_management.verified_bot",
+        "expression": "(http.request.uri.path in {\"/login\" \"/logout\" \"/consent\" \"/verify\" \"/admin\"} or starts_with(http.request.uri.path, \"/auth/\") or starts_with(http.request.uri.path, \"/api/register\") or starts_with(http.request.uri.path, \"/api/my-apps\") or starts_with(http.request.uri.path, \"/api/playground\")) and not cf.bot_management.verified_bot and not (lower(http.user_agent) matches \"(googlebot|bingbot|yandexbot|yandeximages)\")",
         "ratelimit": {
           "characteristics": ["ip.src"],
           "period": 60,
@@ -88,7 +112,7 @@
         "action": "block",
         "enabled": true,
         "description": "ATASOFT WAF: dynamic page and endpoint ceiling per IP (several tabs share one address), verified search bots exempt",
-        "expression": "(not starts_with(http.request.uri.path, \"/public/\") and not starts_with(http.request.uri.path, \"/src/\") and not starts_with(http.request.uri.path, \"/api/assets/\")) and not cf.bot_management.verified_bot",
+        "expression": "(not starts_with(http.request.uri.path, \"/public/\") and not starts_with(http.request.uri.path, \"/src/\") and not starts_with(http.request.uri.path, \"/api/assets/\")) and not cf.bot_management.verified_bot and not (lower(http.user_agent) matches \"(googlebot|bingbot|yandexbot|yandeximages)\")",
         "ratelimit": {
           "characteristics": ["ip.src"],
           "period": 60,

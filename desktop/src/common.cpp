@@ -639,6 +639,9 @@ int SseStream::read(std::string& eventName, std::string& data, std::wstring& err
     eventName.clear();
     data.clear();
     if (!request) { error = L"The live stream is closed"; return -1; }
+    // One frame is a compact JSON dataset. A server or proxy that never sends
+    // the frame terminator must not grow this buffer until the process dies.
+    constexpr size_t kMaxSseBuffer = 8u * 1024u * 1024u;
 
     auto takeFrame = [&]() -> bool {
         // A heartbeat is a comment frame with no data. Consume it and look at
@@ -687,6 +690,10 @@ int SseStream::read(std::string& eventName, std::string& data, std::wstring& err
             error = L"The live stream closed";
             return -1;
         }
+        if (buffer.size() > kMaxSseBuffer || available > kMaxSseBuffer - buffer.size()) {
+            error = L"The live stream frame is larger than 8 MB";
+            return -1;
+        }
         size_t offset = buffer.size();
         buffer.resize(offset + available);
         DWORD read = 0;
@@ -698,6 +705,10 @@ int SseStream::read(std::string& eventName, std::string& data, std::wstring& err
             return -1;
         }
         buffer.resize(offset + read);
+        if (buffer.size() > kMaxSseBuffer) {
+            error = L"The live stream frame is larger than 8 MB";
+            return -1;
+        }
         // Keep the frame parser on one newline form.
         if (buffer.find('\r') != std::string::npos) {
             buffer.erase(std::remove(buffer.begin(), buffer.end(), '\r'), buffer.end());

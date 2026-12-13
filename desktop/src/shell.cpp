@@ -26,6 +26,9 @@ std::string navLabel(int page) {
         case 14: return "APP SETTINGS";
         case 15: return "BROWSER";
         case 16: return "RADAR TOOLS";
+        case 17: return "OPS";
+        case 18: return "PILOT";
+        case 19: return "SOUNDS";
         default: return "";
     }
 }
@@ -722,6 +725,11 @@ void App::drawNav() {
     // tab after CHAT so SPLIT -> BROWSER is a single click.
     tab("BROWSER", !pageOnly && split && page == 15, "nav:page:15");
     tab("TOOLS", !pageOnly && split && page == 16, "nav:page:16");
+    // Native parity surfaces. They sit after TOOLS so the website order above
+    // is untouched; the nav scrolls horizontally only on very narrow windows.
+    tab("OPS", !pageOnly && split && page == 17, "nav:page:17");
+    tab("PILOT", !pageOnly && split && page == 18, "nav:page:18");
+    tab("SOUNDS", !pageOnly && split && page == 19, "nav:page:19");
 
     // The website's display control has three states: the scope alone, the
     // scope with a page beside it, and the page alone (radar closed).

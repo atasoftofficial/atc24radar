@@ -22,6 +22,7 @@ require_once $atasoftApiProjectRoot . '/inc/upstream.php';
 require_once $atasoftApiProjectRoot . '/inc/fpl-match.php';
 require_once $atasoftApiProjectRoot . '/inc/maintenance.php';
 require_once $atasoftApiProjectRoot . '/inc/status.php';
+require_once $atasoftApiProjectRoot . '/inc/replay-store.php';
 require_once $atasoftApiProjectRoot . '/inc/auth/config.php';
 require_once $atasoftApiProjectRoot . '/inc/auth/http.php';
 require_once $atasoftApiProjectRoot . '/inc/auth/db.php';
@@ -33,6 +34,7 @@ require_once $atasoftApiProjectRoot . '/inc/desktop.php';
 
 require_once dirname(__DIR__) . '/controllers/Domains.php';
 require_once dirname(__DIR__) . '/controllers/Snapshot.php';
+require_once dirname(__DIR__) . '/controllers/Trails.php';
 require_once dirname(__DIR__) . '/controllers/RadarTools.php';
 require_once dirname(__DIR__) . '/controllers/Usage.php';
 require_once dirname(__DIR__) . '/controllers/TempAccess.php';

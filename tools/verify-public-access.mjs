@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 // Source-level guard: the reference pages stay public, the ATIS JSON stays
 // authenticated, and the public shell is used by every redesigned surface.
@@ -64,7 +65,7 @@ check('the console header is one owner and carries the radar logo',
 check('the console skin defines the radar palette',
     read('public/style-console.css').includes('--c-accent: #8b7dff') && read('public/style-console.css').includes('--c-bg: #060814'));
 check('about credits AWDEV', read('about.php').includes('AWDEV'));
-check('version is 8.8.0', read('inc/version.php').includes("'8.8.0'"));
+check('version is 8.9.0', read('inc/version.php').includes("'8.9.0'"));
 
 // ATASOFT v8.7.7: the root is the public front page for a visitor without a
 // session. The radar keeps its gate, and the front page carries the SEO tags.
@@ -81,7 +82,9 @@ const publicRobots = read('robots.txt');
 check('robots.txt keeps the API portal crawlable', !/^Disallow: \/api\/$/m.test(publicRobots) && publicRobots.includes('Disallow: /api/v24/'));
 check('robots.txt does not block the guide or the docs',
     !/^Disallow: \/(guide|docs|about|atis|pilot)$/m.test(publicRobots));
-const sitemap = read('sitemap.xml');
+// The sitemap is generated from sitemap.php; reading the old static XML file
+// would pass only until the generated route replaced it.
+const sitemap = execFileSync(process.env.PHP_BIN || 'php', ['sitemap.php'], { cwd: root, encoding: 'utf8' });
 for (const path of ['/', '/login', '/atis', '/pilot?airport=IRFD', '/pilot?airport=ITKO', '/guide', '/docs', '/api', '/api/docs', '/terms', '/privacy']) {
     const url = 'https://atc24radar.atasoft.xyz' + path;
     check(`sitemap lists ${path}`, sitemap.includes(`<loc>${url}</loc>`));

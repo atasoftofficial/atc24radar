@@ -35,8 +35,10 @@ require_once __DIR__ . '/inc/auth/api-guard.php';
 //   below).
 //   Everything writable here is operator annotation for a callsign - never the
 //   live feed, never another user's data. The README says so.
-// - The gate proves POSSESSION of a position, not identity: the ATC24 name in
-//   the write is taken at face value, exactly like the upstream feed does.
+// - The gate proves BOTH identity and possession: the ATC24 name is derived
+//   from the signed-in account's verified Roblox link, and the position must be
+//   one that the live roster reports for that same name. A client-supplied
+//   "by" value is never trusted.
 // - Writes are bounded: known field names only, each value length-limited and
 //   stripped, and records older than ENTRY_TTL are pruned (a filed plan only
 //   lives ~30 min, so 12h is already generous). The file therefore cannot be
@@ -330,8 +332,20 @@ if ($key === null) {
     exit;
 }
 
-$by = board_key($payload['by'] ?? '') ?? '';
-
+// The writer's name comes from the session, not from the request body. A
+// hand-made POST used to be able to name any controller in the roster and
+// borrow that person's seat; the board now records the verified Roblox name
+// of the account that is actually signed in.
+$sessionUser = (array) ($atasoftUser['user'] ?? []);
+$sessionIdentity = trim((string) ($sessionUser['roblox_name'] ?? ''));
+if ($sessionIdentity === '') {
+    $sessionIdentity = trim((string) ($sessionUser['username'] ?? ''));
+}
+$by = '';
+if ($sessionIdentity !== '' && mb_strlen($sessionIdentity) <= 24
+    && preg_match('/^[A-Za-z0-9_. -]+$/', $sessionIdentity) === 1) {
+    $by = $sessionIdentity;
+}
 if ($action === 'delete') {
     // Deleting a shared record is an amendment like any other: a signed-in
     // spectator must not be able to erase another controller's work. A missing

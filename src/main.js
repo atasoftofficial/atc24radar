@@ -1640,11 +1640,13 @@ const scopeMarks = new Map(); // callsign -> { kind: 'in' | 'out', until: epoch 
 // seen (asked for explicitly - the ring itself stays at five seconds).
 const SCOPE_MARK_MS = 5000;
 const SCOPE_MARK_RADIUS_PX = 20; // screen radius of the ring, independent of zoom
-const SCOPE_ATIS_POLL_MS = 1000;
-// The same full-list endpoint the /atis board polls. Asking for max_age=1
-// keeps both views on the one-second cache; the old per-airport atis.php was
-// cached for 6s and could answer with the letter before the one being heard.
-const SCOPE_ATIS_LIST_PATH = 'atis-list.php?max_age=1';
+// ATIS changes when a controller publishes an update, not every second. A
+// five-second poll keeps the letter current without spending one PHP worker
+// per radar tab per second on a value that rarely moves.
+const SCOPE_ATIS_POLL_MS = 5000;
+// The same full-list endpoint the /atis board polls. Both now share the
+// five-second cache, so their requests collapse into one upstream read.
+const SCOPE_ATIS_LIST_PATH = 'atis-list.php?max_age=5';
 let atisInstantPollInFlight = false;
 let atisWatchField = '';
 let atisRequestSeq = 0;
@@ -2995,6 +2997,10 @@ window.ATC24RadarBridge = {
     getAircraft: () => aircraftData,
     getSelectedId: () => curentAircraftId,
     select: (id) => selectAircraftById(id),
+    // Read-only field wind for the live runway queue. It uses the same
+    // resolver as the top-bar readout, so the queue and the wind badge cannot
+    // disagree, and it sends no request.
+    getAirportWind: (icao) => getAirportWind(icao),
     // ATASOFT v8.8.0: TOOLS -> GHOST 30 S. A separate faint layer; the normal
     // Trail mode keeps its own setting and drawing path.
     setGhostTrack: (on) => {
@@ -6264,21 +6270,22 @@ let isFetchingData = false;
 // costing a PHP worker each. On a shared host that is exactly what turns a
 // busy scope into 502/524 for everybody. One second is still real-time radar
 // (the symbol is interpolated between reports), so the fast rate IS the normal
-// rate; a failing request slows it to 2 s, and repeated failures to 3 s.
+// rate; a failing request slows to 2 s, then doubles to 4, 8 and 15 s. A run of
+// clean replies halves the interval back down, so a short blip does not leave
+// the scope at the outage rate for half a minute.
 const DATA_POLL_FAST_MS = 1000;
 const DATA_POLL_SLOW_MS = 2000;
-const DATA_POLL_BACKOFF_MS = 3000;
+const DATA_POLL_BACKOFF_MAX_MS = 15000;
 // ATASOFT: a tab in the background keeps its scope frozen anyway (the frame
-// loop is paused), so it has no reason to ask the server twice a second. That
-// load is what fills a shared host's PHP worker pool and comes back as 502/524
-// for everyone - including the controller who is actually looking at it. Five
-// seconds still keeps a background tab warm enough that switching back to it
-// needs no catch-up, and the visibility handler below refreshes at once.
+// loop is paused), so it sends no request at all. That load is what fills a
+// shared host's PHP worker pool and comes back as 502/524 for everyone -
+// including the controller who is actually looking at it. This timer only
+// checks whether the tab has returned; the visibility handler below refreshes
+// at once when it has.
 const DATA_POLL_HIDDEN_MS = 5000;
 const DATA_POLL_RECOVERY_OK_COUNT = 30; // clean slow-rate cycles before retrying fast
 let dataPollIntervalMs = DATA_POLL_FAST_MS;
 let dataPollOkStreak = 0;
-let dataPollErrorStreak = 0;
 
 // ATASOFT: a poll that never answers must not hold the radar hostage. A slow
 // origin used to leave this promise pending for as long as the host took (10 s
@@ -6458,23 +6465,27 @@ async function dataPollLoop() {
     }
     const ok = await fetchData();
     if (ok === true) {
-        dataPollErrorStreak = 0;
         dataPollOkStreak++;
         if (dataPollIntervalMs !== DATA_POLL_FAST_MS && dataPollOkStreak >= DATA_POLL_RECOVERY_OK_COUNT) {
             dataPollIntervalMs = DATA_POLL_FAST_MS;
             dataPollOkStreak = 0;
             console.info(`[ATASOFT] polling stable - back to ${DATA_POLL_FAST_MS} ms`);
-        } else if (dataPollIntervalMs === DATA_POLL_BACKOFF_MS) {
-            dataPollIntervalMs = DATA_POLL_SLOW_MS;
+        } else if (dataPollIntervalMs > DATA_POLL_SLOW_MS) {
+            // A clean cycle is a reason to probe sooner, but not to jump from a
+            // 15 s outage interval straight back to 1 s and add a burst.
+            dataPollIntervalMs = Math.max(DATA_POLL_SLOW_MS, Math.floor(dataPollIntervalMs / 2));
         }
     } else if (ok === false) {
         dataPollOkStreak = 0;
-        dataPollErrorStreak++;
         if (dataPollIntervalMs === DATA_POLL_FAST_MS) {
             console.warn(`[ATASOFT] ${DATA_POLL_FAST_MS} ms polling failed - falling back to ${DATA_POLL_SLOW_MS} ms`);
             dataPollIntervalMs = DATA_POLL_SLOW_MS;
-        } else if (dataPollErrorStreak >= 3) {
-            dataPollIntervalMs = DATA_POLL_BACKOFF_MS;
+        } else if (dataPollIntervalMs < DATA_POLL_BACKOFF_MAX_MS) {
+            const next = Math.min(DATA_POLL_BACKOFF_MAX_MS, dataPollIntervalMs * 2);
+            if (next !== dataPollIntervalMs) {
+                dataPollIntervalMs = next;
+                console.warn(`[ATASOFT] polling still failing - backing off to ${next} ms`);
+            }
         }
     }
     setTimeout(dataPollLoop, dataPollIntervalMs);

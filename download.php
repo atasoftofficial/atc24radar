@@ -22,9 +22,9 @@ function dlx(string $value): string
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Download ATC24 Radar for Windows — v<?= dlx($version) ?></title>
-    <meta name="description" content="Download the native Windows 10/11 x64 ATC24 Radar desktop app, its one-file installer and the background updater." />
-    <?php atasoft_public_meta('/download', 'Download ATC24 Radar for Windows — v' . $version, 'Download the native Windows 10/11 x64 ATC24 Radar desktop app, its one-file installer and the background updater.'); ?>
+    <title>Download ATC24 Radar v<?= dlx($version) ?> | Native Windows ATC App</title>
+    <meta name="description" content="Download the native Windows 10 and 11 ATC24 Radar app: live scope, ATIS board, flight planner, replay and automatic updates in one installer." />
+    <?php atasoft_public_meta('/download', 'Download ATC24 Radar v' . $version . ' | Native Windows ATC App', 'Download the native Windows 10 and 11 ATC24 Radar app: live scope, ATIS board, flight planner, replay and automatic updates in one installer.'); ?>
     <meta name="theme-color" content="#0a0803" />
     <link rel="icon" href="public/assets/favicon.svg?v=8.7.7" type="image/svg+xml" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
@@ -38,6 +38,7 @@ function dlx(string $value): string
             --data:"Cormorant Garamond",Georgia,"Times New Roman",serif;
         }
         * { box-sizing:border-box; }
+        .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
         body { margin:0; background:radial-gradient(1100px 620px at 50% -8%, #1a1305, var(--bg) 62%); color:var(--text);
             font-family:var(--ui); line-height:1.6; }
         a { color:var(--accent-2); }
@@ -96,7 +97,7 @@ function dlx(string $value): string
         .release:first-child { border-top:0; background:var(--panel-alt); }
         .release .v { font:600 13px/1 var(--data); color:var(--accent-2); }
         .release .v small { display:block; color:var(--dim); font-weight:400; margin-top:6px; font-size:10px; }
-        .release h4 { margin:0 0 4px; font-size:14px; }
+        .release h4, .release h3 { margin:0 0 4px; font-size:14px; }
         .release p { margin:0; color:var(--dim); font-size:12.5px; line-height:1.55; }
         .release .badge { font:600 9px/1 var(--data); letter-spacing:.1em; padding:5px 8px; border-radius:999px; border:1px solid var(--strong); color:var(--dim); }
         .release:first-child .badge { color:var(--success); border-color:rgba(147,217,160,.4); background:rgba(147,217,160,.08); }
@@ -109,8 +110,8 @@ function dlx(string $value): string
     </style>
 </head>
 <body>
-<nav class="nav">
-    <img class="nav-mark" src="/logo.png" alt="ATC24 Radar by ATASOFT" width="2172" height="724" />
+<nav class="nav" aria-label="Main navigation">
+    <img class="nav-mark" src="/logo.png" alt="ATC24 Radar by ATASOFT" width="2172" height="724" decoding="async" />
     <span class="nav-by">by ATASOFT</span>
     <div class="spacer"></div>
     <a class="link" href="/">RADAR</a>
@@ -122,6 +123,7 @@ function dlx(string $value): string
     <a class="link" href="/about">ABOUT</a>
 </nav>
 
+<main id="public-content">
 <header class="hero">
     <div>
         <div class="eyebrow">WINDOWS 10 &amp; 11 · x64 · NATIVE</div>
@@ -147,7 +149,8 @@ function dlx(string $value): string
     </div>
 </header>
 
-<section class="cards">
+<section class="cards" aria-labelledby="desktop-features-title">
+    <h2 class="sr-only" id="desktop-features-title">Desktop app features</h2>
     <div class="card"><div class="num">01 / SCOPE</div><h3>Native Direct2D radar</h3><p>Live traffic, trails, altitude colouring, airport diagrams, the published chart and a selectable aircraft card — drawn by the GPU, not a browser engine.</p></div>
     <div class="card"><div class="num">02 / WORKSPACE</div><h3>Split RADAR + ATIS</h3><p>Two independently updating panes with a divider you can drag. Widen the scope, shrink the ATIS board, or swap the second pane to board, replay or status.</p></div>
     <div class="card"><div class="num">03 / ACCOUNT</div><h3>Browser sign-in, app session</h3><p>Discord handles the account in your default browser. The app receives a revocable 15-day session through a one-time PKCE code — never your password.</p></div>
@@ -177,7 +180,7 @@ function dlx(string $value): string
             <div class="release">
                 <div class="v">v<?= dlx((string) $release['version']) ?><small><?= dlx((string) $release['date']) ?></small></div>
                 <div>
-                    <h4><?= dlx((string) $release['title']) ?></h4>
+                    <h3><?= dlx((string) $release['title']) ?></h3>
                     <p><?= dlx(mb_strimwidth((string) $release['summary'], 0, 230, '…')) ?></p>
                 </div>
                 <span class="badge"><?= $index === 0 ? 'LATEST' : 'ARCHIVE' ?></span>
@@ -185,6 +188,7 @@ function dlx(string $value): string
         <?php endforeach; ?>
     </div>
 </section>
+</main>
 
 <footer>
     <span>© <?= date('Y') ?> ATASOFT · ATC24 Radar v<?= dlx(atasoft_version()) ?> · GPL-3.0</span>

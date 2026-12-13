@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.8.0';
+$version = $argv[1] ?? '8.9.0';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -99,9 +99,9 @@ $manifest = [
         'Callsigns are read correctly: SB-78 is Sierra Bravo seven eight and N642AT is November six four two Alpha Tango, on the web and in Windows.',
         'The aircraft feed now matches flight plans the same way the website does: callsign, player identity, callsign core and flight number, plus the browser-posted plan list and the saved plan store when the live list is empty.',
         'Traffic announcements are read 0.5x faster than the other robot-voice events.',
-        '8.8.0 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        '8.9.0 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
         'The Windows zip installs from its own signed manifest and files when the live feed is unreachable. Run the bundled installer once to recover an older updater.',
-        'Version 8.8.0.',
+        'Version 8.9.0.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

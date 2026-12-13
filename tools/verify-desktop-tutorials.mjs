@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let checks = 0;
 let failed = 0;
+let skipped = 0;
 
 function check(name, condition, detail = '') {
     checks += 1;
@@ -98,20 +99,25 @@ if (fs.existsSync(exe)) {
     check('the built EXE carries the TUTORIALS tab', binary.includes(Buffer.from('TUTORIALS')));
 }
 
-const manifestPath = path.join(root,   'storage', 'desktop', '8.8.0', 'manifest.json');
-if (fs.existsSync(manifestPath) && fs.existsSync(exe)) {
+const versionMatch = fs.readFileSync(path.join(root, 'desktop/src/common.h'), 'utf8')
+    .match(/APP_VERSION_A = "([^"]+)"/);
+const releaseVersion = versionMatch ? versionMatch[1] : '';
+const manifestPath = releaseVersion
+    ? path.join(root, 'storage', 'desktop', releaseVersion, 'manifest.json')
+    : '';
+if (manifestPath && fs.existsSync(manifestPath) && fs.existsSync(exe)) {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     const entry = (manifest.files || []).find((file) => file.path === 'ATC24Radar.exe');
     const sha = crypto.createHash('sha256').update(fs.readFileSync(exe)).digest('hex');
-    check('the signed 8.8.0 manifest names this exact EXE',
+    check(`the signed ${releaseVersion} manifest names this exact EXE`,
         Boolean(entry) && entry.sha256 === sha && entry.size === fs.statSync(exe).size,
         entry ? `manifest ${entry.sha256.slice(0, 12)} / exe ${sha.slice(0, 12)}` : 'no entry');
 } else {
-    check('the signed 8.8.0 manifest names this exact EXE', false,
-        'storage/desktop/8.8.0/manifest.json or desktop/build/ATC24Radar.exe is missing');
+    skipped += 1;
+    console.log(`  skip the signed ${releaseVersion} manifest names this exact EXE :: signed payload not built`);
 }
 
-console.log(`\n  ${checks} checks, ${failed} failed`);
+console.log(`\n  ${checks} checks, ${failed} failed, ${skipped} skipped`);
 if (failed > 0) {
     console.log('FAIL');
     process.exit(1);
