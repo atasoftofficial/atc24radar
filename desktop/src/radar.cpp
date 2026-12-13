@@ -1350,6 +1350,18 @@ void App::drawRadar(Rect rect) {
     drawRoutePreviews(*this, ui, projection, *snap);
     drawAircraft(*this, ui, projection, *snap);
     drawScopeMarks(*this, ui, projection, *snap);
+    // The website's incident rings: one hollow ring at the pair's midpoint,
+    // amber for a Traffic Advisory and red for a confirmed Traffic Alert. They
+    // come from the engine's markers, so closing a card does not hide one.
+    const DWORD trafficNow = GetTickCount();
+    for (const auto& marker : trafficMarkers) {
+        if ((DWORD)(trafficNow - marker.at) > 3000) continue;
+        const D2D1_POINT_2F point = toScreen(projection, marker.midX, marker.midY);
+        const Color tone = marker.critical ? palette::DANGER : palette::WARNING;
+        ui.circle(point.x, point.y, 18.0f, tone, false, marker.critical ? 2.0f : 1.3f);
+        ui.text(Rect(point.x - 18.0f, point.y - 31.0f, 36.0f, 12.0f),
+                marker.critical ? L"RA" : L"TA", tone, 8.4f, true, Align::Center, true);
+    }
     drawHdgTool(*this, ui, projection, *snap);
 
     if (replayOnScope && !snap->replay.points.empty()) {

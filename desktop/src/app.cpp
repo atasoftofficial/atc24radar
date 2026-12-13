@@ -3027,50 +3027,87 @@ void App::checkLiveNotifications(const Snapshot& snap) {
         onlineSeeded = true;
     }
 
-    // Traffic advisory: the website warns when two airborne aircraft inside
-    // 5 NM are closing with less than 1,000 ft of vertical separation. Same
-    // geometry, same per-pair chime/volume and a 90 s per-pair cooldown.
-    // The Traffic advisory row silences the VOICE only: the card follows
-    // Pop-up Notifications and the tone follows Voice Alerts, as the
-    // Notifications note says. This block used to be gated on the voice row.
+    // Traffic detection engine: the website's two-tier TCAS logic, ported
+    // one-to-one from src/emergency.js (v2). Aircraft need two consecutive
+    // airborne frames; a Traffic Advisory is quieter than a confirmed Traffic
+    // Alert, which needs both speeds, no low-speed airport pair, 300 ft and a
+    // 1.2 s hold on two cycles. Cards stay until the pair separates.
     {
-        const long long nowSeconds = (long long)time(nullptr);
-        const size_t count = std::min<size_t>(snap.aircraft.size(), 60);
-        int announced = 0;
-        for (size_t i = 0; i < count && announced < 3; ++i) {
-            const Aircraft& a = snap.aircraft[i];
-            if (a.ground) continue;
-            for (size_t j = i + 1; j < count && announced < 3; ++j) {
-                const Aircraft& b = snap.aircraft[j];
-                if (b.ground || std::abs(a.altitude - b.altitude) >= 1000) continue;
-                const float dx = (float)(a.x - b.x), dy = (float)(a.y - b.y);
-                const float nm = std::sqrt(dx * dx + dy * dy) / 33.0714286f;
-                std::string key = a.key + "|" + b.key;
-                const auto previous = trafficDistance.find(key);
-                trafficDistance[key] = nm;
-                if (nm > 5.0f || previous == trafficDistance.end() || nm >= previous->second - 0.03f) continue;
-                const auto last = trafficAlertAt.find(key);
-                if (last != trafficAlertAt.end() && nowSeconds - last->second < 90) continue;
-                trafficAlertAt[key] = nowSeconds;
-                ++announced;
-                char nmBuffer[16];
-                std::snprintf(nmBuffer, sizeof nmBuffer, "%.1f", nm);
-                const std::string detail = a.callsign + " and " + b.callsign + " · " + nmBuffer +
-                                           " NM · " + std::to_string(std::abs(a.altitude - b.altitude)) + " ft apart";
-                if (scopeToasts) pushToast("TRAFFIC ADVISORY", detail, 0);
-                // The website's traffic nudge is two identical square beeps.
-                if (airspaceChime || voiceAlerts) alertTone(10);
-                if (notifyTraffic) {
-                    const std::string spoken = "Traffic advisory. " + spokenCallsign(a) + " and " +
-                                               spokenCallsign(b) + ", " + std::to_string((int)std::lround(nm)) +
-                                               " miles";
-                    speak(spoken, volumeTraffic);
-                }
-            }
+        std::vector<TrafficField> fields;
+        size_t fieldCount = 0;
+        const AirportPoint* airports = airportTable(fieldCount);
+        fields.reserve(fieldCount);
+        for (size_t i = 0; i < fieldCount; ++i) {
+            fields.push_back({airports[i].code, airports[i].x, airports[i].y});
         }
-        // Forget pairs that are no longer close so the map cannot grow forever.
-        if (trafficDistance.size() > 400) trafficDistance.clear();
-        if (trafficAlertAt.size() > 400) trafficAlertAt.clear();
+        const DWORD now = GetTickCount();
+        // The published polygon is the website's first area rule; the nearest
+        // field inside 25 NM is only the fallback when no sector is drawn.
+        std::vector<std::pair<float, float>> sector;
+        if (airspaceOutline.size() >= 3 && airspaceOutlineKey.rfind(airport + "#", 0) == 0) {
+            sector = airspaceOutline;
+        }
+        const auto conflicts = trafficEngine.update(snap.aircraft, fields, airport,
+                                                    sector.empty() ? nullptr : &sector,
+                                                    alertScope, now, trafficDismissed);
+        std::unordered_set<std::string> active;
+        for (const auto& conflict : conflicts) {
+            active.insert(conflict.key);
+            auto marker = std::find_if(trafficMarkers.begin(), trafficMarkers.end(),
+                                       [&](const TrafficMarker& item) { return item.key == conflict.key; });
+            if (marker == trafficMarkers.end()) {
+                trafficMarkers.push_back({conflict.key, conflict.midX, conflict.midY,
+                                          conflict.critical, now});
+            } else {
+                marker->midX = conflict.midX;
+                marker->midY = conflict.midY;
+                marker->critical = conflict.critical;
+                marker->at = now;
+            }
+            const bool dismissed = trafficDismissed.count(conflict.key) > 0;
+            auto card = std::find_if(trafficCards.begin(), trafficCards.end(),
+                                     [&](const TrafficCard& item) { return item.key == conflict.key; });
+            if (card == trafficCards.end()) {
+                if (!dismissed && scopeToasts) {
+                    trafficCards.push_back({conflict.key, conflict.title, conflict.detail,
+                                            conflict.critical, conflict.midX, conflict.midY, now});
+                    if (notifyTraffic) {
+                        // announceTraffic() uses a 20 s per-pair voice cooldown.
+                        const auto spoken = trafficSpokenAt.find(conflict.key);
+                        if (spoken == trafficSpokenAt.end()
+                            || (DWORD)(now - spoken->second) >= 20000) {
+                            speak(conflict.title + ". " + conflict.detail, volumeTraffic);
+                            trafficSpokenAt[conflict.key] = now;
+                        }
+                    }
+                }
+            } else if (!dismissed) {
+                card->title = conflict.title;
+                card->detail = conflict.detail;
+                card->critical = conflict.critical;
+                card->midX = conflict.midX;
+                card->midY = conflict.midY;
+                card->at = now;
+            }
+            if (conflict.alertSound && voiceAlerts) alertTone(4);
+            if (conflict.nudge && !dismissed && (airspaceChime || voiceAlerts)) alertTone(10);
+        }
+        // A pair that separated takes its card with it; a dismissed pair is
+        // forgotten once its conflict is over, so the next one can be shown.
+        trafficCards.erase(std::remove_if(trafficCards.begin(), trafficCards.end(),
+                                          [&](const TrafficCard& card) { return active.count(card.key) == 0; }),
+                           trafficCards.end());
+        trafficMarkers.erase(std::remove_if(trafficMarkers.begin(), trafficMarkers.end(),
+                                            [&](const TrafficMarker& marker) { return active.count(marker.key) == 0; }),
+                             trafficMarkers.end());
+        for (auto it = trafficDismissed.begin(); it != trafficDismissed.end();) {
+            if (active.count(*it) == 0) it = trafficDismissed.erase(it);
+            else ++it;
+        }
+        for (auto it = trafficSpokenAt.begin(); it != trafficSpokenAt.end();) {
+            if ((DWORD)(now - it->second) > 300000) it = trafficSpokenAt.erase(it);
+            else ++it;
+        }
     }
 
     // ATIS changes, station or network wide. The same pass ports the browser's
@@ -3672,6 +3709,16 @@ void App::handleAction(const std::string& id) {
             } catch (...) {}
         }
         if (toasts.empty()) toast.clear();
+        invalidate();
+        return;
+    }
+    if (id.rfind("traffic:close:", 0) == 0) {
+        const std::string prefix = "traffic:close:";
+        const std::string key = id.substr(prefix.size());
+        trafficDismissed.insert(key);
+        trafficCards.erase(std::remove_if(trafficCards.begin(), trafficCards.end(),
+                                          [&](const TrafficCard& card) { return card.key == key; }),
+                           trafficCards.end());
         invalidate();
         return;
     }

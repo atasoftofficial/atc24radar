@@ -2,6 +2,7 @@
 
 #include "browser.h"
 #include "client.h"
+#include "traffic.h"
 #include "media.h"
 #include "ui.h"
 
@@ -525,6 +526,12 @@ struct App {
         DWORD until = 0;
     };
     std::deque<ToastCard> toasts;
+    TrafficEngine trafficEngine;
+    std::vector<TrafficCard> trafficCards;
+    std::vector<TrafficMarker> trafficMarkers;
+    std::unordered_set<std::string> trafficDismissed;
+    std::unordered_map<std::string, DWORD> trafficSpokenAt;
+    Rect toastBlock_;
 
     // Data-block trend (the website's ↥ / ↧ fpm readout) and alert memory.
     struct AltSample { int alt = 0; DWORD at = 0; int fpm = 0; };
@@ -579,8 +586,6 @@ struct App {
     bool approachSeeded = false;
     std::unordered_map<std::string, bool> onlineSeen;
     bool onlineSeeded = false;
-    std::unordered_map<std::string, float> trafficDistance;
-    std::unordered_map<std::string, long long> trafficAlertAt;
     std::string lastPositionLabel;
     std::string lastQueueLabel;
     std::string lastQueueAirport;
@@ -628,6 +633,7 @@ struct App {
     void drawScopeBar();
     void drawStatusBar();
     void drawToasts();
+    void drawTrafficCards();
     void drawTooltip();
     void drawAirportMenu(Rect rect);
     void drawChatOverlay();

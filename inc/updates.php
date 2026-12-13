@@ -24,6 +24,31 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.6.1',
+            'date' => '13 December 2026',
+            'title' => 'TRAFFIC ADVISORIES AND ALERTS ARRIVE ON THE WINDOWS SCOPE',
+            'summary' => 'v8.7.6.1 ports the website\'s traffic detection engine to the Windows app. A quiet Traffic Advisory and a confirmed Traffic Alert now appear as sticky cards, with the clock position, distance and altitude difference of the other aircraft, a ring at the pair and the same station/all/off scope as the browser.',
+            'sections' => [
+                ['heading' => 'Traffic detection', 'items' => [
+                    'The engine uses the website\'s two-tier logic: a Traffic Advisory inside 1 NM or a 45 s closest approach below 1 NM, and a Traffic Alert inside 0.35 NM or a 30 s closest approach below 0.45 NM.',
+                    'A pair must appear on two polls and an Alert must hold for 1.2 s before it sounds. Ground aircraft need two consecutive airborne frames, so a parked target cannot become a conflict.',
+                    'Both aircraft need a real in-flight groundspeed for an Alert; a slow pair near an airport stays an Advisory.',
+                ]],
+                ['heading' => 'On the scope', 'items' => [
+                    'One sticky card per pair, updated live with both callsigns, the clock position from each aircraft and the current distance and altitude difference.',
+                    'An amber ring marks an Advisory and a red ring marks an Alert. The X closes the card and silences that pair until it separates.',
+                    'Alert Scope follows the existing This station / All stations / Off setting. This station uses the nearest field within 25 NM.',
+                ]],
+                ['heading' => 'Sound', 'items' => [
+                    'The traffic nudge is two short beeps per pair, at most every 10 s and at least 6 s apart. The Traffic advisory row controls the spoken readback.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    '8.7.6.1 is a full package: the app, updater, installer and uninstaller are rebuilt together.',
+                    'Version 8.7.6.1.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.6',
             'date' => '13 December 2026',
             'title' => 'CLEARER AIRCRAFT, A CLOSER GROUND VIEW AND A LIGHT CHART',

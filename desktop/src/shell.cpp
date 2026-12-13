@@ -504,6 +504,7 @@ void App::draw() {
     drawAtisReportOverlay();
     palette::applySurface(surfaceMode(4), palette::Surface::Toasts);
     drawToasts();
+    drawTrafficCards();
     palette::apply(theme);
     drawAirportMenu(contentRect);
     drawSearchOverlay();
@@ -939,6 +940,7 @@ void App::drawAirportMenu(Rect rect) {
 }
 
 void App::drawToasts() {
+    toastBlock_ = {};
     if (toasts.empty()) return;
     const int toastMode = surfaceMode(4);
     const bool toastShadow = toastMode == 1 || toastMode == 4;
@@ -1006,6 +1008,7 @@ void App::drawToasts() {
     // it; we keep top-right and draw last, which is the same result.
     if (!free) spot = spots[0];
 
+    toastBlock_ = Rect(spot.x, spot.y, width, stackH);
     float y = spot.y;
     for (auto it = ordered.begin(); it != ordered.end(); ++it) {
         const ToastCard& card = *it->card;
@@ -1041,6 +1044,61 @@ void App::drawToasts() {
         // the queue. The index walks from the newest card backwards.
         const size_t toastIndex = toasts.size() - 1 - (size_t)(it - ordered.begin());
         hit(close, "toast:close:" + std::to_string((int)toastIndex));
+    }
+}
+
+void App::drawTrafficCards() {
+    const DWORD now = GetTickCount();
+    trafficCards.erase(std::remove_if(trafficCards.begin(), trafficCards.end(),
+                                      [now](const TrafficCard& card) {
+                                          return (DWORD)(now - card.at) > 3000;
+                                      }),
+                       trafficCards.end());
+    if (trafficCards.empty()) return;
+    const float width = std::min(320.0f, (float)ui.width() * 0.42f);
+    const float padY = 8.8f;
+    const float textX = 12.0f;
+    const float textW = std::max(1.0f, width - textX - 34.0f);
+    const float titleSize = 12.0f;
+    const float bodySize = 11.5f;
+    // Top-left: the aircraft panel owns the right edge, and this stack is
+    // always visible even while that panel is open. When the toast stack had
+    // to take that corner too, it keeps the first rows and the traffic cards
+    // start below it instead of covering each other.
+    float y = 132.0f;
+    if (toastBlock_.w > 0 && toastBlock_.x < 16.0f + width) {
+        y = std::max(y, toastBlock_.bottom() + 8.0f);
+    }
+    int drawn = 0;
+    for (auto it = trafficCards.rbegin(); it != trafficCards.rend() && drawn < 4; ++it, ++drawn) {
+        const TrafficCard& card = *it;
+        const std::wstring title = utf8ToWide(card.title);
+        const std::wstring body = utf8ToWide(card.detail);
+        const float titleH = std::max(13.0f, ui.textHeight(title, textW, titleSize, true, false, true));
+        const float bodyH = body.empty() ? 0.0f : ui.textHeight(body, textW, bodySize, false, false, true);
+        const float height = std::max(46.0f, padY * 2.0f + titleH + (bodyH > 0 ? 2.0f + bodyH : 0.0f));
+        Rect box(16.0f, y, width, height);
+        y += height + 8.0f;
+        const Color tone = card.critical ? palette::DANGER : palette::WARNING;
+        ui.fill(box, palette::CARD, 8.0f);
+        ui.stroke(box, card.critical ? tone.withAlpha(0.62f) : palette::BORDER, 1.0f, 8.0f);
+        ui.fill({box.x, box.y, 4, box.h}, tone, 1.0f);
+        const Rect titleRect(box.x + textX, box.y + padY - 1.0f, textW, titleH);
+        const Rect bodyRect(box.x + textX, titleRect.bottom() + 2.0f, textW, bodyH);
+        ui.text(titleRect, title, card.critical ? tone : palette::TEXT_COLOR, titleSize,
+                true, Align::Leading, false, true);
+        ui.text(bodyRect, body, palette::TEXT_COLOR, bodySize, false, Align::Leading, false, true);
+        Rect close(box.right() - 28, box.y + 5, 22, 22);
+        const bool closeHover = hovered(close);
+        if (closeHover) ui.fill(close, palette::HOVER, 4.0f);
+        ui.text(close, L"×", closeHover ? palette::TEXT_COLOR : palette::DIM, 13.0f, false,
+                Align::Center, false, false, Align::Center);
+        hit(close, "traffic:close:" + card.key);
+    }
+    if (drawn < (int)trafficCards.size()) {
+        ui.text(Rect(16.0f, y, width, 14.0f),
+                L"+" + std::to_wstring(trafficCards.size() - (size_t)drawn) + L" more traffic",
+                palette::DIM, 10.0f, false, Align::Leading, false, false);
     }
 }
 

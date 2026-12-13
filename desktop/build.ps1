@@ -154,6 +154,7 @@ if ($Target -eq 'app' -or $Target -eq 'all') {
     $objects += Compile (Join-Path $src 'planner_data.cpp') 'planner_data'
     $objects += Compile (Join-Path $src 'flightplan.cpp') 'flightplan'
     $objects += Compile (Join-Path $src 'radar.cpp') 'radar'
+    $objects += Compile (Join-Path $src 'traffic.cpp') 'traffic'
     $objects += Compile (Join-Path $src 'pages.cpp') 'pages'
     $objects += Compile (Join-Path $src 'shell.cpp') 'shell'
     $objects += Compile (Join-Path $src 'app.cpp') 'app'

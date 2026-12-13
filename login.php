@@ -324,7 +324,7 @@ $seoSchema = [
     <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.1.0" />
     <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <!-- ATASOFT v8.7.6: the sign-in page uses the radar console skin, not the
+    <!-- ATASOFT v8.7.6.1: the sign-in page uses the radar console skin, not the
          light paper sheet. Same gold palette and display face as index.php. -->
     <link rel="stylesheet" href="public/style-console.css?v=<?= @filemtime(__DIR__ . '/public/style-console.css') ?: time() ?>">
 </head>
