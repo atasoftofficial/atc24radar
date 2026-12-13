@@ -47,6 +47,7 @@ const {
     CLOSING_MIN_KT,
     ESTABLISHED_PERP_NM,
     HANDOFF_NM,
+    GO_AROUND_MIN_RISE_FT,
     LANDING_MAX_ALT_FT,
     approachGeometry,
     headingDifference,
@@ -236,6 +237,55 @@ const poll = (watcher, feed) => watcher.update(feed, [runway()]);
 }
 
 // ---------------------------------------------------------------------------
+// 3c. A short +300 ft climb is a go-around, and correcting it stays quiet
+// ---------------------------------------------------------------------------
+{
+    ok(GO_AROUND_MIN_RISE_FT === 300, 'the go-around rise is not the requested 300 ft');
+    const watcher = createApproachWatcher();
+    watcher.setActive(true);
+    poll(watcher, {});
+
+    const setup = poll(watcher, { H: { ...at(10, 0.1), altitude: 3000, heading: 180, speed: 150, fpm: -700 } });
+    ok(setup.established.length === 1, 'the +300 ft test did not reach the established stage');
+
+    // 299 ft is still a normal approach bob; 300 ft is the go-around.
+    const under = poll(watcher, { H: { ...at(9.9, 0.1), altitude: 3299, heading: 180, speed: 150, fpm: 350 } });
+    ok(under.goAround.length === 0, 'a +299 ft climb was reported as a go-around');
+    const climb = poll(watcher, { H: { ...at(9.8, 0.1), altitude: 3300, heading: 180, speed: 150, fpm: 350 } });
+    ok(climb.goAround.length === 1 && climb.goAround[0].id === 'H',
+        'a +300 ft climb at a low rate was not reported as a go-around');
+    ok(climb.goAround[0].riseFt === 300, 'the go-around card lost the height rise');
+
+    // The crew corrects the go-around and descends back onto the same approach.
+    // This must NOT announce established again; the lock holds until it leaves.
+    const correction = poll(watcher, { H: { ...at(9.5, 0.1), altitude: 3200, heading: 180, speed: 150, fpm: -500 } });
+    ok(correction.established.length === 0 && correction.handoff.length === 0,
+        'a corrected go-around re-announced established on the same approach');
+
+    const leave = poll(watcher, { H: { ...at(3, 4), altitude: 3500, heading: 180, speed: 150, fpm: 500 } });
+    ok(leave.goAround.length === 0, 'leaving the corridor repeated the go-around');
+    const again = poll(watcher, { H: { ...at(12, 0.9), altitude: 4000, heading: 180, speed: 150, fpm: -700 } });
+    ok(again.cone.length === 1, 'a new approach after the go-around was swallowed');
+}
+
+// ---------------------------------------------------------------------------
+// 3d. A +300 ft climb after touchdown is a go-around too
+// ---------------------------------------------------------------------------
+{
+    const watcher = createApproachWatcher();
+    watcher.setActive(true);
+    poll(watcher, {});
+    const handoff = poll(watcher, { L: { ...at(5, 0.1), altitude: 2500, heading: 180, speed: 140, fpm: -700 } });
+    ok(handoff.handoff.length === 1, 'the landing test did not reach the Tower handoff');
+    const landed = poll(watcher, { L: { ...at(0.8, 0.2), altitude: 700, heading: 180, speed: 140, fpm: -600 } });
+    ok(landed.landed.length === 1, 'the landing test did not reach touchdown');
+    const low = poll(watcher, { L: { ...at(0.7, 0.2), altitude: 200, heading: 180, speed: 140, fpm: -300 } });
+    ok(low.goAround.length === 0, 'a normal rollout was reported as a go-around');
+    const bounce = poll(watcher, { L: { ...at(0.7, 0.2), altitude: 500, heading: 180, speed: 140, fpm: 0 } });
+    ok(bounce.goAround.length === 1, 'a +300 ft climb after touchdown was not a go-around');
+}
+
+// ---------------------------------------------------------------------------
 // 4. Departures, overflights, ground traffic and other runways
 // ---------------------------------------------------------------------------
 {
@@ -340,6 +390,13 @@ const poll = (watcher, feed) => watcher.update(feed, [runway()]);
         'main.js never turns a detected go-around into a notification');
     ok(/approachWatcher\.reset\(\)/.test(mainSrc) && /approachStation/.test(mainSrc),
         'changing the field does not re-arm the approach alerts quietly');
+    ok(/GO_AROUND_MIN_RISE_FT = 300/.test(approachSource),
+        'the web go-around is not the +300 ft rise rule');
+    const appSrc = read('desktop/src/app.cpp');
+    ok(/ac\.altitude - row\.minAltitude >= 300\.0/.test(appSrc),
+        'the Windows go-around is not the +300 ft rise rule');
+    ok(/if \(row\.goAround\) continue;/.test(appSrc),
+        'the Windows scope re-announces established after a go-around');
 
     // Only an APP or CTR hands arrivals over; a TWR is never told to call itself.
     ok(/const APPROACH_HANDOFF_POSITIONS = new Set\(\['APP', 'CTR'\]\)/.test(mainSrc),

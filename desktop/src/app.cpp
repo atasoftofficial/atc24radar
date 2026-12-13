@@ -2562,9 +2562,10 @@ void App::refreshAirspaceZone() {
 // watcher. It is seeded on the first populated frame so opening the scope
 // does not announce every aircraft already parked or rolling.
 // Port of src/approachAlerts.js: the four arrival stages the website cards
-// announce (cone, established, Tower handoff, touchdown) plus go-around. The
-// geometry and thresholds are the website's own; the vertical rate is the same
-// one-second altitude trend the scope tag already uses.
+// announce (cone, established, Tower handoff, touchdown), plus the go-around.
+// The geometry and thresholds are the website's own. A go-around is a +300 ft rise
+// above the lowest altitude seen on final, not a vertical-rate spike, and it
+// locks the arrival stages until the aircraft leaves the corridor.
 void App::checkApproachAlerts(const Snapshot& snap) {
     // The Runway / surface / handoff row is a VOICE switch. Keep the detector
     // alive when the cards and the chime are off, or that row would have
@@ -2650,16 +2651,19 @@ void App::checkApproachAlerts(const Snapshot& snap) {
             // A go-around is a final-approach event as much as a traffic one.
             // The website files it under traffic, but Suggested leaves that row
             // off, so a visible GO AROUND card was silent. Either row can read
-            // it; the louder of the two volumes is used.
+            // it; the louder of the two volumes is used. The web maps it to the
+            // traffic row, which is read 0.5x faster, so the native voice uses
+            // the same rate.
             if (notifyTraffic || notifySurface)
-                // The web maps go-around to the traffic row, which is read
-                // 0.5x faster; the native voice must match that rate.
                 speak(spokenCallsign(ac) + ", going around.", std::max(volumeTraffic, volumeSurface), false, 2);
         };
         auto previous = approachWatches.find(ac.key);
         if (!best.threshold) {
+            // The aircraft left the corridor. A +300 ft rise above the lowest
+            // altitude on final is still a go-around, even at a low climb rate.
             if (previous != approachWatches.end() && previous->second.stage >= 2 &&
-                !ac.ground && fpm > 400) {
+                previous->second.hasMinAltitude && ac.altitude > 0 &&
+                ac.altitude - previous->second.minAltitude >= 300.0) {
                 goAround(previous->second.runway.c_str(), 0.0);
             }
             approachWatches.erase(ac.key);
@@ -2669,11 +2673,26 @@ void App::checkApproachAlerts(const Snapshot& snap) {
         if (row.runway != best.runway) {
             row.runway = best.runway;
             row.stage = 0;
+            row.minAltitude = 0;
+            row.hasMinAltitude = false;
+            row.goAround = false;
         }
-        if (row.stage >= 2 && !ac.ground && fpm > 400) {
-            goAround(best.runway, best.distanceNm);
-            row.stage = 0;
-            continue;
+        // A corrected go-around stays in the corridor. Do not repeat the
+        // established or handoff stage until the aircraft leaves it.
+        if (row.goAround) continue;
+        if (row.stage >= 2 && ac.altitude > 0) {
+            if (!row.hasMinAltitude || ac.altitude < row.minAltitude) {
+                row.minAltitude = ac.altitude;
+                row.hasMinAltitude = true;
+            }
+            if (row.hasMinAltitude && ac.altitude - row.minAltitude >= 300.0) {
+                goAround(best.runway, best.distanceNm);
+                row.stage = 0;
+                row.minAltitude = 0;
+                row.hasMinAltitude = false;
+                row.goAround = true;
+                continue;
+            }
         }
         const bool looksLikeArrival = [&]() {
             if (fpm > 250) return false;
@@ -2703,6 +2722,10 @@ void App::checkApproachAlerts(const Snapshot& snap) {
         if (ac.ground && stage < 4) stage = 0;
         if (stage <= row.stage) continue;
         row.stage = stage;
+        if (stage >= 2 && ac.altitude > 0 && !row.hasMinAltitude) {
+            row.minAltitude = ac.altitude;
+            row.hasMinAltitude = true;
+        }
         if (seed) continue;
         const std::string prefix = ac.callsign + " ";
         if (stage == 1) {

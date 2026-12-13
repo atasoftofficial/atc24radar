@@ -4,7 +4,7 @@
 // ----------
 // A controller working APP or CTR does not only care about the sector boundary;
 // he cares about the arrivals inside it. This module follows every aircraft on
-// the drawn approach lines of the open field and reports the four moments that
+// the drawn approach lines of the open field and reports the five moments that
 // change what he has to do:
 //
 //   1. CONE        the aircraft entered the ILS cone (the chart's own +/-5 deg
@@ -13,9 +13,10 @@
 //                  and the Tower handoff is coming;
 //   3. HANDOFF     established and inside 6 NM: "advise contact Tower" time;
 //   4. LANDED      inside 1.5 NM of the threshold and low: the arrival is down;
-//   5. GO AROUND   a final that reverses into a sustained climb: the arrival is
-//                  going around, and the controller needs it as an event (the
-//                  reason is attached by main.js from the live runway state).
+//   5. GO AROUND   a final or a landing that climbs 300 ft above its lowest
+//                  altitude: the arrival is going around, and the controller
+//                  needs it as an event (the reason is attached by main.js from
+//                  the live runway state).
 //
 // WHY NOT "INSIDE THE CONE" ALONE
 // -------------------------------
@@ -116,8 +117,15 @@ export const APPROACH_MAX_HEADING_OFF_DEG = 35;
  * feed's speed, so it silences crossings without ever silencing an arrival.
  */
 export const CLOSING_MIN_KT = 15;
-/** A final that reverses into a climb this strong is a go-around, not noise. */
-export const GO_AROUND_MIN_CLIMB_FPM = 400;
+/**
+ * A final or landing that climbs this far above its lowest altitude is a
+ * go-around. This is a HEIGHT test, not a vertical-speed test: a short 300 ft
+ * bump is a go-around even when its rate is below any climb-rate threshold, and
+ * a one-frame rate spike cannot fire it. The reference is the lowest altitude
+ * seen since the aircraft became established, so a normal descent keeps moving
+ * the reference down and can never trigger it.
+ */
+export const GO_AROUND_MIN_RISE_FT = 300;
 /**
  * Inside this range the bearing to the threshold stops meaning anything (the
  * aircraft is on top of it), so closure is reported as unknown there and the
@@ -312,6 +320,9 @@ export function arrivalsForFields(feed, fields, lookup) {
  *     the localizer does not repeat itself every poll;
  *   - a target that leaves the feed, or leaves the cone, forgets its stage: a
  *     go-around that comes back is a new approach and gets heard again;
+ *   - after a go-around the aircraft is LOCKED out of the arrival stages while
+ *     it stays in the corridor, so correcting the go-around cannot announce
+ *     "established" again and again; leaving the corridor releases the lock;
  *   - the first update after setActive() only SEEDS the state - switching the
  *     alerts on must not announce every aircraft already on final;
  *   - one aircraft is tracked on one runway at a time (the cone it is closest
@@ -359,8 +370,9 @@ export function createApproachWatcher() {
          *
          * @param {object} feed   data.php map: id -> { position, altitude, heading, fpm, isOnGround }
          * @param {Array}  lines  [{ key, icao, rwy, inbound, line }] (src/approachLine.js lines)
-         * @returns {{ cone: Array, established: Array, handoff: Array, landed: Array }}
-         *          each entry: { id, icao, rwy, alongNM, perpNM, stage }
+         * @returns {{ cone: Array, established: Array, handoff: Array, landed: Array, goAround: Array }}
+         *          each entry: { id, icao, rwy, alongNM, perpNM, stage }; a
+         *          go-around also carries the height rise in riseFt
          */
         update(feed, lines) {
             const events = { cone: [], established: [], handoff: [], landed: [], goAround: [] };
@@ -375,7 +387,7 @@ export function createApproachWatcher() {
                 if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) continue;
                 present.add(id);
                 const previousBefore = state.get(id);
-                const fpm = finiteOrNaN(record && record.fpm);
+                const altitude = finiteOrNaN(record && record.altitude);
 
                 const x = position.x / FEED_POSITION_DIVISOR;
                 const y = position.y / FEED_POSITION_DIVISOR;
@@ -396,18 +408,22 @@ export function createApproachWatcher() {
                 if (!best) {
                     // A final that turns away while climbing is a go-around even
                     // though it has left the drawn corridor. Without this the
-                    // controller only saw the stage quietly disappear.
+                    // controller only saw the stage quietly disappear. The test
+                    // is the rise above the lowest altitude, not the climb rate:
+                    // a short +300 ft correction is enough.
+                    const riseFt = previousBefore && previousBefore.hasMinAltitude
+                        && Number.isFinite(altitude)
+                        ? altitude - previousBefore.minAltitude : NaN;
                     if (!seeding && previousBefore
                         && previousBefore.stage >= APPROACH_STAGES.ESTABLISHED
-                        && !(record && record.isOnGround)
-                        && Number.isFinite(fpm) && fpm > GO_AROUND_MIN_CLIMB_FPM) {
+                        && Number.isFinite(riseFt) && riseFt >= GO_AROUND_MIN_RISE_FT) {
                         events.goAround.push({
                             id,
                             icao: previousBefore.icao,
                             rwy: previousBefore.rwy,
                             alongNM: previousBefore.alongNM,
                             perpNM: previousBefore.perpNM,
-                            fpm,
+                            riseFt,
                             stage: 'GO_AROUND',
                         });
                     }
@@ -426,24 +442,36 @@ export function createApproachWatcher() {
                     previous = { key: entry.key, stage: APPROACH_STAGES.NONE };
                     state.set(id, previous);
                 }
+                // After a go-around the aircraft stays in the corridor while the
+                // crew corrects it. It must not be announced as established
+                // again. The lock clears only when it leaves the corridor (the
+                // state is then deleted) and comes back for a new approach.
+                if (previous.goAround) continue;
                 // Detect the reversal before the stage machine can call this a
                 // normal NONE (a climbing aircraft no longer looks like an
                 // arrival) and before it can repeat the previous handoff.
-                if (!seeding && previous.stage >= APPROACH_STAGES.ESTABLISHED
-                    && !(record && record.isOnGround)
-                    && Number.isFinite(fpm) && fpm > GO_AROUND_MIN_CLIMB_FPM) {
-                    events.goAround.push({
-                        id,
-                        icao: entry.icao,
-                        rwy: entry.rwy,
-                        alongNM: geometry.alongNM,
-                        perpNM: geometry.perpNM,
-                        fpm,
-                        stage: 'GO_AROUND',
-                    });
-                    previous.stage = APPROACH_STAGES.NONE;
-                    previous.goAround = true;
-                    continue;
+                if (previous.stage >= APPROACH_STAGES.ESTABLISHED
+                    && Number.isFinite(altitude)) {
+                    if (!previous.hasMinAltitude || altitude < previous.minAltitude) {
+                        previous.minAltitude = altitude;
+                        previous.hasMinAltitude = true;
+                    }
+                    const riseFt = altitude - previous.minAltitude;
+                    if (!seeding && riseFt >= GO_AROUND_MIN_RISE_FT) {
+                        events.goAround.push({
+                            id,
+                            icao: entry.icao,
+                            rwy: entry.rwy,
+                            alongNM: geometry.alongNM,
+                            perpNM: geometry.perpNM,
+                            riseFt,
+                            stage: 'GO_AROUND',
+                        });
+                        previous.stage = APPROACH_STAGES.NONE;
+                        previous.goAround = true;
+                        previous.hasMinAltitude = false;
+                        continue;
+                    }
                 }
 
                 previous.icao = entry.icao;
@@ -470,6 +498,11 @@ export function createApproachWatcher() {
                 }
                 if (stage <= previous.stage) continue;
                 previous.stage = stage;
+                if (stage >= APPROACH_STAGES.ESTABLISHED && !previous.hasMinAltitude
+                    && Number.isFinite(altitude)) {
+                    previous.minAltitude = altitude;
+                    previous.hasMinAltitude = true;
+                }
 
                 const kind = eventsFor(stage);
                 if (!kind || seeding) continue;

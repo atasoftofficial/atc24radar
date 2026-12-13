@@ -580,6 +580,13 @@ struct App {
     struct ApproachWatch {
         std::string runway;
         int stage = 0;
+        // The lowest altitude since the aircraft became established. A climb
+        // of 300 ft above it is a go-around (src/approachAlerts.js).
+        double minAltitude = 0;
+        bool hasMinAltitude = false;
+        // A go-around locks the arrival stages while the aircraft stays in the
+        // corridor, so a corrected go-around cannot re-announce "established".
+        bool goAround = false;
     };
     std::unordered_map<std::string, ApproachWatch> approachWatches;
     std::string approachWatchAirport;

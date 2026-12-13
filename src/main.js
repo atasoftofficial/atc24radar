@@ -63,7 +63,7 @@ import { claimsForName, claimKeys, newClaims, sameClaimKeys, lostClaims, claimRa
 // Tower, touchdown - as a pure stage machine over the drawn approach lines, so
 // a busy final reports each aircraft once and a departure along the same
 // centreline does not cry "arrival" (see that module's header).
-import { createApproachWatcher, arrivalsForFields } from './approachAlerts.js?v=3';
+import { createApproachWatcher, arrivalsForFields } from './approachAlerts.js?v=4';
 // ATASOFT: ...and the surface handoffs a ground/tower controller owes: an
 // aircraft that stopped at the holding point, one that vacated the runway after
 // landing, one that climbed through 1500 ft after departure (see that module).
