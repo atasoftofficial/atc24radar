@@ -30,7 +30,7 @@ function atasoft_update_releases(): array
             'summary' => 'v8.8.0 makes every traffic notification shorter and clearer. The card now says what is happening, gives the clock position, range, height, trend and the instruction, and marks a height answer with Vertical. A no-time-left pair starts with No turn time. Callsigns are read correctly (SB-78 is Sierra Bravo seven eight, N642AT is November six four two Alpha Tango). The aircraft feed matches flight plans the same way the website does, so the Windows scope shows the plan the web already shows. Traffic announcements are read 0.5x faster.',
             'sections' => [
                 ['heading' => 'Shorter traffic cards', 'items' => [
-                    'The card is now: other aircraft at 1 o\'clock, 2.4 NM, 86 ft. Closing 274 kt, CPA 0.2 NM in 32 s. Suggest: Lufthansa 414 left HDG 204, Uplift-4418 right HDG 191 -> 1.3 NM.',
+                    'The card is now: Uplift-4418 1 o\'clock of Lufthansa 414, 2.4 NM, 86 ft. Closing 274 kt, CPA 0.2 NM in 32 s. Suggest: left HDG 204.',
                     'The reverse clock position and the historical minimum separation are gone. They made the card longer without changing the next action.',
                     'The title names the situation: TRAFFIC ALERT - CONVERGING, TRAFFIC - CLOSE or TRAFFIC - PASSING. The no-time-left case starts with No turn time.',
                     'A height answer starts with Vertical, so the controller can see that the system no longer recommends a heading. The same word is spoken.',
@@ -45,10 +45,11 @@ function atasoft_update_releases(): array
                 ]],
                 ['heading' => 'Flight plans that match', 'items' => [
                     'The public API now matches a plan by callsign, normalized callsign, Roblox player identity, callsign core and flight number - the same matcher the website uses. The old API matched only by exact player name, so a plan shown on the web could be missing in the Windows app.',
-                    'When the host receives an empty plan list, the API falls back to the plan list a visitor\'s browser fetched. It also reuses the saved plan store, so a plan that drops out of the live feed mid-flight stays on the strip.',
+                    'When the host receives an empty plan list, the API falls back to the plan list a visitor\'s browser fetched. It also reuses the saved plan store, prefers a newer saved plan, and includes both files in the ETag, so a plan that drops out of the live feed mid-flight stays on the strip.',
                 ]],
                 ['heading' => 'Voice', 'items' => [
                     'Traffic announcements are read 0.5x faster than the other robot-voice events. ATIS, queue and online cards keep the slower voice.',
+                    'Traffic units are spoken as words: HDG 204 is heading two zero four, 1.3 NM is 1.3 nautical miles, 86 ft is 86 feet, 274 kt is 274 knots, and CPA is closest approach.',
                 ]],
                 ['heading' => 'Release', 'items' => [
                     '8.8.0 is a full package: the app, updater, installer and uninstaller are rebuilt together.',
