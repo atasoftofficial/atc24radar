@@ -21,6 +21,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/version.php';
+require_once __DIR__ . '/time.php';
 require_once __DIR__ . '/maintenance.php';
 
 const ATASOFT_STATUS_MAX_EVENTS = 250;
@@ -443,19 +444,7 @@ function atasoft_status_cut(string $value, int $length): string
 
 function atasoft_status_timestamp(string $value): int
 {
-    $value = trim($value);
-    if ($value === '') {
-        return 0;
-    }
-    if (preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/', $value) === 1) {
-        $parsed = strtotime($value);
-        return is_int($parsed) && $parsed > 0 ? $parsed : 0;
-    }
-    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1) {
-        $parsed = strtotime($value . ' 00:00:00 UTC');
-        return is_int($parsed) && $parsed > 0 ? $parsed : 0;
-    }
-    return 0;
+    return atasoft_time_parse($value);
 }
 
 /**
@@ -805,7 +794,12 @@ function atasoft_status_sync_maintenance_locked(): void
             $reason = 'Routine maintenance and service updates.';
         }
         $eta = trim((string) ($maintenance['eta'] ?? ''));
-        $expected = $eta !== '' ? atasoft_status_timestamp($eta) : 0;
+        $expected = 0;
+        if ($eta !== '') {
+            // A legacy date-only ETA means the end of that Pacific day, the
+            // same 11:59 PM the admin form shows for the stored value.
+            $expected = atasoft_status_timestamp(preg_match('/^\d{4}-\d{2}-\d{2}$/', $eta) === 1 ? $eta . 'T23:59' : $eta);
+        }
         if ($openAuto === null) {
             // A record for this exact window - open, or closed by the operator
             // - means the window is already published. Never open a copy on
@@ -886,18 +880,12 @@ function atasoft_status_sync_maintenance_locked(): void
 
 function atasoft_status_time_label(int $timestamp): string
 {
-    if ($timestamp <= 0) {
-        return 'Not recorded';
-    }
-    return gmdate('j M Y, H:i', $timestamp) . ' UTC';
+    return atasoft_time_label($timestamp);
 }
 
 function atasoft_status_date_label(int $timestamp): string
 {
-    if ($timestamp <= 0) {
-        return 'Not set';
-    }
-    return gmdate('j M Y, H:i', $timestamp) . ' UTC';
+    return atasoft_time_label($timestamp, 'Not set');
 }
 
 function atasoft_status_duration(int $from, int $to = 0): string

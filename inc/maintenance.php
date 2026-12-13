@@ -16,6 +16,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/version.php';
+require_once __DIR__ . '/time.php';
 
 /** Emergency / ATC24 Down ping role. */
 const ATASOFT_MAINTENANCE_ROLE_ID = '1568880382089101362';
@@ -280,11 +281,21 @@ function atasoft_maintenance_eta_label(string $eta): string
     if ($eta === '') {
         return 'To be confirmed';
     }
-    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $eta, new DateTimeZone('UTC'));
-    if (!$date || $date->format('Y-m-d') !== $eta) {
+    // Older states stored a date only; keep the day label for them.
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $eta) === 1) {
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $eta, atasoft_time_zone());
+        if (!$date || $date->format('Y-m-d') !== $eta) {
+            return $eta;
+        }
+        return $date->format('j F Y');
+    }
+    $timestamp = atasoft_time_parse($eta);
+    if ($timestamp <= 0) {
         return $eta;
     }
-    return $date->format('j F Y');
+    return (new DateTimeImmutable('@' . $timestamp))
+        ->setTimezone(atasoft_time_zone())
+        ->format('j F Y, g:i A T');
 }
 
 /** @return array<string, mixed> */
@@ -296,7 +307,7 @@ function atasoft_maintenance_notice_payload(array $state): array
     }
     $eta = atasoft_maintenance_eta_label((string) ($state['eta'] ?? ''));
     $started = (int) ($state['started_at'] ?? 0);
-    $startedLabel = $started > 0 ? gmdate('j F Y, H:i', $started) . ' UTC' : 'Just now';
+    $startedLabel = atasoft_time_label($started, 'Just now');
             $version = function_exists('atasoft_version') ? atasoft_version() : '7.0.1';
 
     return [
@@ -426,7 +437,7 @@ function atasoft_maintenance_restored_payload(array $state): array
                 ],
                 [
                     'name' => 'Reopened',
-                    'value' => gmdate('j F Y, H:i', $now) . ' UTC',
+                    'value' => atasoft_time_label($now),
                     'inline' => true,
                 ],
                 [
@@ -517,12 +528,12 @@ function atasoft_critical_emergency_payload(array $event): array
                 ],
                 [
                     'name' => 'Declared',
-                    'value' => gmdate('j F Y, H:i', $declared) . ' UTC',
+                    'value' => atasoft_time_label($declared),
                     'inline' => true,
                 ],
                 [
                     'name' => 'Mark expires',
-                    'value' => gmdate('j F Y, H:i', $expires) . ' UTC',
+                    'value' => atasoft_time_label($expires),
                     'inline' => true,
                 ],
             ],
@@ -750,7 +761,7 @@ function atasoft_maintenance_render(array $state, bool $json = false, ?int $stat
     }
     $eta = atasoft_maintenance_eta_label((string) ($state['eta'] ?? ''));
     $started = (int) ($state['started_at'] ?? 0);
-    $startedLabel = $started > 0 ? gmdate('j F Y, H:i', $started) . ' UTC' : 'Just now';
+    $startedLabel = atasoft_time_label($started, 'Just now');
             $version = function_exists('atasoft_version') ? atasoft_version() : '7.0.1';
 
     if ($json) {

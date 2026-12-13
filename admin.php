@@ -14,6 +14,47 @@ require_once __DIR__ . '/inc/admin-auth.php';
 // The public API's application lifecycle lives here, so the operator approves,
 // bans and rate-limits domains from this panel instead of a second admin app.
 require_once __DIR__ . '/api/config/bootstrap.php';
+
+/**
+ * Build a Pacific wall-clock value from the date + 12-hour time controls.
+ * The stored value is "YYYY-MM-DDTHH:MM" with a 24-hour hour; the label
+ * converts it back to 12-hour AM/PM with PST or PDT.
+ */
+function atasoft_admin_time_parts(string $prefix): string
+{
+    return atasoft_time_from_parts(
+        (string) ($_POST[$prefix . '_date'] ?? ''),
+        (int) ($_POST[$prefix . '_hour'] ?? 12),
+        (int) ($_POST[$prefix . '_minute'] ?? 0),
+        (string) ($_POST[$prefix . '_ampm'] ?? 'PM')
+    );
+}
+
+/** Echo the date + hour + minute + AM/PM controls for one Pacific time. */
+function atasoft_admin_time_controls(string $prefix, string $date = '', int $hour = 12, int $minute = 0, string $meridiem = 'PM'): void
+{
+    ?>
+    <div class="maintenance-time">
+        <input type="date" id="<?= htmlspecialchars($prefix) ?>-date" name="<?= htmlspecialchars($prefix) ?>_date" value="<?= htmlspecialchars($date) ?>">
+        <select name="<?= htmlspecialchars($prefix) ?>_hour" aria-label="Hour">
+            <?php for ($h = 1; $h <= 12; $h++): ?>
+                <option value="<?= $h ?>"<?= $h === $hour ? ' selected' : '' ?>><?= $h ?></option>
+            <?php endfor; ?>
+        </select>
+        <span aria-hidden="true">:</span>
+        <select name="<?= htmlspecialchars($prefix) ?>_minute" aria-label="Minute">
+            <?php for ($m = 0; $m < 60; $m++): ?>
+                <option value="<?= sprintf('%02d', $m) ?>"<?= $m === $minute ? ' selected' : '' ?>><?= sprintf('%02d', $m) ?></option>
+            <?php endfor; ?>
+        </select>
+        <select name="<?= htmlspecialchars($prefix) ?>_ampm" aria-label="AM or PM">
+            <option value="AM"<?= $meridiem === 'AM' ? ' selected' : '' ?>>AM</option>
+            <option value="PM"<?= $meridiem === 'PM' ? ' selected' : '' ?>>PM</option>
+        </select>
+    </div>
+    <?php
+}
+
 // ATASOFT ATC24 Radar - Admin panel.
 //
 // Lets an admin paste a logo URL in for each airline, without touching any
@@ -250,13 +291,13 @@ if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST'
         $wasEnabled = !empty($maintenance['enabled']);
         $enabled = isset($_POST['maintenance_enabled']);
         $reason = trim((string) ($_POST['maintenance_reason'] ?? ''));
-        $eta = trim((string) ($_POST['maintenance_eta'] ?? ''));
-        $etaDate = $eta !== '' ? DateTimeImmutable::createFromFormat('!Y-m-d', $eta) : null;
+        $eta = atasoft_admin_time_parts('maintenance_eta');
+        $etaValid = $eta === '' || (preg_match('/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$/', $eta) === 1
+            && atasoft_time_parse($eta) > 0);
         if (strlen($reason) > 500) {
             $error = 'The maintenance reason must be 500 characters or fewer.';
-        } elseif ($eta !== '' && (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $eta)
-            || !$etaDate || $etaDate->format('Y-m-d') !== $eta)) {
-            $error = 'Enter a valid estimated completion date as YYYY-MM-DD.';
+        } elseif (!$etaValid) {
+            $error = 'Enter a valid estimated completion date and time.';
         } elseif ($enabled && $reason === '') {
             $error = 'Add a reason before enabling maintenance mode.';
         } else {
@@ -306,8 +347,8 @@ if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST'
             'state' => (string) ($_POST['status_state'] ?? 'ongoing'),
             'summary' => (string) ($_POST['status_summary'] ?? ''),
             'affected' => (string) ($_POST['status_affected'] ?? ''),
-            'started_at' => (string) ($_POST['status_started'] ?? ''),
-            'expected_end' => (string) ($_POST['status_expected'] ?? ''),
+            'started_at' => atasoft_admin_time_parts('status_started'),
+            'expected_end' => atasoft_admin_time_parts('status_expected'),
         ]);
         $redirectAnchor = '#status-register';
         if ($result['ok'] && !empty($result['duplicate'])) {
@@ -338,8 +379,8 @@ if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST'
                 'state' => (string) ($_POST['status_state'] ?? $existing['state']),
                 'summary' => (string) ($_POST['status_summary'] ?? $existing['summary']),
                 'affected' => (string) ($_POST['status_affected'] ?? implode(', ', (array) $existing['affected'])),
-                'started_at' => (string) ($_POST['status_started'] ?? gmdate('Y-m-d\TH:i', (int) $existing['started_at'])),
-                'expected_end' => (string) ($_POST['status_expected'] ?? ((int) $existing['expected_end'] > 0 ? gmdate('Y-m-d\TH:i', (int) $existing['expected_end']) : '')),
+                'started_at' => (string) ($_POST['status_started'] ?? atasoft_time_input((int) $existing['started_at'])),
+                'expected_end' => (string) ($_POST['status_expected'] ?? atasoft_time_input((int) $existing['expected_end'])),
                 'note' => (string) ($_POST['status_note'] ?? ''),
             ]);
             if ($updated['ok']) {
@@ -680,6 +721,9 @@ $sessionOverview = atasoft_is_logged_in()
     .maintenance-state.off { color: var(--text-dim); background: var(--panel-hover); }
     .maintenance-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(160px, .7fr); gap: 12px; margin-bottom: 12px; }
     .maintenance-grid .field { min-width: 0; }
+    .maintenance-time { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .maintenance-time input[type="date"] { flex: 1 1 150px; min-width: 0; }
+    .maintenance-time select { width: auto; min-width: 62px; }
     .maintenance-note { color: var(--text-dim); font-size: 0.8em; line-height: 1.55; margin: 8px 0 0; }
     .announcement-version { font-family: var(--font-data); color: var(--accent-2); }
     .button-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
@@ -768,17 +812,41 @@ $sessionOverview = atasoft_is_logged_in()
                     <textarea id="maintenance-reason" name="maintenance_reason" maxlength="500" placeholder="e.g. Database migration and radar data upgrade"><?= htmlspecialchars((string) $maintenance['reason']) ?></textarea>
                 </div>
                 <div class="field">
-                    <label for="maintenance-eta">Estimated completion</label>
-                    <input type="date" id="maintenance-eta" name="maintenance_eta" value="<?= htmlspecialchars((string) $maintenance['eta']) ?>">
+                    <label for="maintenance-eta-date">Estimated completion (Pacific Time)</label>
+                    <?php
+                    $etaRaw = (string) $maintenance['eta'];
+                    $etaDate = '';
+                    $etaHour = 12;
+                    $etaMinute = 0;
+                    $etaMeridiem = 'PM';
+                    if (preg_match('/^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?/', $etaRaw, $etaMatch) === 1) {
+                        $etaDate = $etaMatch[1];
+                        if (isset($etaMatch[2]) && $etaMatch[2] !== '') {
+                            $etaHour24 = (int) $etaMatch[2];
+                            $etaMinute = (int) $etaMatch[3];
+                            $etaMeridiem = $etaHour24 >= 12 ? 'PM' : 'AM';
+                            $etaHour = $etaHour24 % 12;
+                            if ($etaHour === 0) {
+                                $etaHour = 12;
+                            }
+                        } else {
+                            $etaHour = 11;
+                            $etaMinute = 59;
+                            $etaMeridiem = 'PM';
+                        }
+                    }
+                    atasoft_admin_time_controls('maintenance_eta', $etaDate, $etaHour, $etaMinute, $etaMeridiem);
+                    ?>
+                    <span class="maintenance-note">The page shows PST or PDT automatically. Choose AM or PM.</span>
                 </div>
             </div>
             <div class="button-row">
                 <button type="submit">Save maintenance settings</button>
                 <?php if (!empty($maintenance['last_notice_at'])): ?>
-                    <span class="maintenance-note">Last Discord notice: <?= htmlspecialchars(gmdate('Y-m-d H:i', (int) $maintenance['last_notice_at'])) ?> UTC (<?= htmlspecialchars((string) $maintenance['last_notice_status']) ?>)</span>
+                    <span class="maintenance-note">Last Discord notice: <?= htmlspecialchars(atasoft_time_label((int) $maintenance['last_notice_at'])) ?> (<?= htmlspecialchars((string) $maintenance['last_notice_status']) ?>)</span>
                 <?php endif; ?>
                 <?php if (!empty($maintenance['last_restored_at'])): ?>
-                    <span class="maintenance-note">Last back-online notice: <?= htmlspecialchars(gmdate('Y-m-d H:i', (int) $maintenance['last_restored_at'])) ?> UTC (<?= htmlspecialchars((string) $maintenance['last_restored_status']) ?>)</span>
+                    <span class="maintenance-note">Last back-online notice: <?= htmlspecialchars(atasoft_time_label((int) $maintenance['last_restored_at'])) ?> (<?= htmlspecialchars((string) $maintenance['last_restored_status']) ?>)</span>
                 <?php endif; ?>
             </div>
         </form>
@@ -832,7 +900,7 @@ $sessionOverview = atasoft_is_logged_in()
                                     <span style="color:var(--text-dim); font-size:.9em;"><?= htmlspecialchars(atasoft_status_type_label((string) $statusEvent['type'])) ?> · <?= htmlspecialchars(atasoft_status_severity_label((string) $statusEvent['severity'])) ?><?= ($statusEvent['source'] ?? '') === 'maintenance' ? ' · from maintenance switch' : '' ?></span>
                                 </td>
                                 <td style="padding:8px; color:<?= ($statusEvent['state'] ?? '') === 'resolved' ? '#4fe6b3' : '#e0a23a' ?>;"><?= htmlspecialchars(atasoft_status_state_label((string) $statusEvent['state'])) ?></td>
-                                <td style="padding:8px; color:var(--text-dim);"><?= atasoft_status_hides_timing($statusEvent) ? 'Not published' : htmlspecialchars(gmdate('Y-m-d H:i', (int) $statusEvent['started_at'])) . ' UTC' ?></td>
+                                <td style="padding:8px; color:var(--text-dim);"><?= atasoft_status_hides_timing($statusEvent) ? 'Not published' : htmlspecialchars(atasoft_time_label((int) $statusEvent['started_at'])) ?></td>
                                 <td style="padding:8px;">
                                     <?php if (($statusEvent['state'] ?? '') !== 'resolved'): ?>
                                         <?php $statusManaged = ($statusEvent['source'] ?? '') === 'maintenance' && !empty($maintenance['enabled']); ?>
@@ -857,7 +925,7 @@ $sessionOverview = atasoft_is_logged_in()
                                             <?php endif; ?>
                                         </div>
                                     <?php else: ?>
-                                        <span style="color:var(--text-dim);">Closed <?= htmlspecialchars(gmdate('Y-m-d H:i', (int) $statusEvent['resolved_at'])) ?> UTC</span>
+                                        <span style="color:var(--text-dim);">Closed <?= htmlspecialchars(atasoft_time_label((int) $statusEvent['resolved_at'])) ?></span>
                                     <?php endif; ?>
                                     <?php if (($statusEvent['source'] ?? '') !== 'maintenance' || empty($maintenance['enabled'])): ?>
                                         <form method="post" style="margin-top:6px;">
@@ -990,14 +1058,15 @@ $sessionOverview = atasoft_is_logged_in()
                     </select>
                 </div>
                 <div class="field">
-                    <label for="status-started">Started (UTC, optional)</label>
-                    <input id="status-started" type="datetime-local" name="status_started">
+                    <label for="status_started-date">Started (Pacific Time, optional)</label>
+                    <?php atasoft_admin_time_controls('status_started'); ?>
                 </div>
                 <div class="field">
-                    <label for="status-expected">Expected end (UTC, optional)</label>
-                    <input id="status-expected" type="datetime-local" name="status_expected">
+                    <label for="status_expected-date">Expected end (Pacific Time, optional)</label>
+                    <?php atasoft_admin_time_controls('status_expected'); ?>
                 </div>
             </div>
+            <p class="maintenance-note">Times are Pacific Time (PST/PDT). The time field uses the 12-hour clock with AM/PM.</p>
             <div class="field" style="margin-top:10px;">
                 <label for="status-summary">What users see (public description)</label>
                 <textarea id="status-summary" name="status_summary" maxlength="2000" rows="3" placeholder="What is affected, what users should expect, and what to do meanwhile."></textarea>
@@ -1077,12 +1146,12 @@ $sessionOverview = atasoft_is_logged_in()
                                 <td>
                                     <b><?= htmlspecialchars((string) ($apiRow['name'] ?? '')) ?></b>
                                     <span class="admin-cell-sub api-admin-domain"><?= htmlspecialchars((string) ($apiRow['domain'] ?? '')) ?></span>
-                                    <span class="admin-cell-sub"><?= htmlspecialchars(gmdate('Y-m-d', (int) ($apiRow['created_at'] ?? 0))) ?> · <?= (int) ($apiRow['verified_at'] ?? 0) > 0 ? 'verified' : 'unverified' ?></span>
+                                    <span class="admin-cell-sub"><?= htmlspecialchars(atasoft_time_date((int) ($apiRow['created_at'] ?? 0))) ?> · <?= (int) ($apiRow['verified_at'] ?? 0) > 0 ? 'verified' : 'unverified' ?></span>
                                 </td>
                                 <td>
                                     <span class="api-admin-pill api-admin-<?= htmlspecialchars($apiRowState['key']) ?>"><?= htmlspecialchars($apiRowState['label']) ?></span>
                                     <?php if ($apiRowBanned): ?>
-                                        <span class="admin-cell-sub">until <?= htmlspecialchars(gmdate('Y-m-d H:i', (int) $apiRow['banned_until'])) ?> UTC</span>
+                                        <span class="admin-cell-sub">until <?= htmlspecialchars(atasoft_time_label((int) $apiRow['banned_until'])) ?></span>
                                     <?php endif; ?>
                                 </td>
                                 <td>
@@ -1091,7 +1160,7 @@ $sessionOverview = atasoft_is_logged_in()
                                 </td>
                                 <td>
                                     <b><?= number_format((int) ($apiRow['total_requests'] ?? 0)) ?></b>
-                                    <span class="admin-cell-sub">last <?= $apiRowLast > 0 ? htmlspecialchars(gmdate('Y-m-d H:i', $apiRowLast)) . ' UTC' : 'never' ?></span>
+                                    <span class="admin-cell-sub">last <?= $apiRowLast > 0 ? htmlspecialchars(atasoft_time_label($apiRowLast)) : 'never' ?></span>
                                     <span class="admin-cell-sub"><?= number_format((int) ($apiRow['total_failed'] ?? 0)) ?> failed · <?= number_format((int) ($apiRow['total_rate_limited'] ?? 0)) ?> rate-limited</span>
                                 </td>
                                 <td>
@@ -1166,11 +1235,11 @@ $sessionOverview = atasoft_is_logged_in()
         <?php else: ?>
             <div class="admin-table-wrap">
                 <table class="admin-table" style="min-width:640px;">
-                    <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Action</th><th scope="col">Application</th><th scope="col">Account</th></tr></thead>
+                    <thead><tr><th scope="col">Time (Pacific)</th><th scope="col">Action</th><th scope="col">Application</th><th scope="col">Account</th></tr></thead>
                     <tbody>
                         <?php foreach ($apiAudit as $auditRow): ?>
                             <tr>
-                                <td><?= htmlspecialchars(gmdate('Y-m-d H:i', (int) ($auditRow['ts'] ?? 0))) ?></td>
+                                <td><?= htmlspecialchars(atasoft_time_label((int) ($auditRow['ts'] ?? 0))) ?></td>
                                 <td><code><?= htmlspecialchars((string) ($auditRow['event'] ?? '')) ?></code></td>
                                 <td><?= (int) ($auditRow['app_id'] ?? 0) > 0 ? '#' . (int) $auditRow['app_id'] : '—' ?></td>
                                 <td><?= (int) ($auditRow['user_id'] ?? 0) > 0 ? '#' . (int) $auditRow['user_id'] : 'operator' ?></td>
@@ -1201,7 +1270,7 @@ $sessionOverview = atasoft_is_logged_in()
             </div>
         </form>
         <?php if (!empty($operatorState['last_announcement_at'])): ?>
-            <p class="maintenance-note">Last operator announcement: <?= htmlspecialchars(gmdate('Y-m-d H:i', (int) $operatorState['last_announcement_at'])) ?> UTC (<?= htmlspecialchars((string) $operatorState['last_announcement_status']) ?>)</p>
+            <p class="maintenance-note">Last operator announcement: <?= htmlspecialchars(atasoft_time_label((int) $operatorState['last_announcement_at'])) ?> (<?= htmlspecialchars((string) $operatorState['last_announcement_status']) ?>)</p>
         <?php endif; ?>
     </div>
 
@@ -1214,7 +1283,7 @@ $sessionOverview = atasoft_is_logged_in()
                 <span style="color:var(--text-dim); font-size:.86em;"> — <?= htmlspecialchars((string) ($latestRelease['title'] ?? 'Release')) ?> (<?= htmlspecialchars((string) ($latestRelease['date'] ?? '')) ?>)</span>
             </p>
             <?php if ($announcement['last_version'] === $latestReleaseVersion): ?>
-                <p class="maintenance-note">This version was announced <?= htmlspecialchars(gmdate('Y-m-d H:i', (int) $announcement['last_at'])) ?> UTC. A second send will ping the role again.</p>
+                <p class="maintenance-note">This version was announced <?= htmlspecialchars(atasoft_time_label((int) $announcement['last_at'])) ?>. A second send will ping the role again.</p>
             <?php endif; ?>
             <form method="post" onsubmit="return confirm('Post the v<?= htmlspecialchars($latestReleaseVersion) ?> announcement to Discord now?');">
                 <input type="hidden" name="action" value="announce_update">
@@ -1238,7 +1307,7 @@ $sessionOverview = atasoft_is_logged_in()
                     Active sessions are unexpired Discord sign-ins. <strong>Live</strong> means the
                     account made an authenticated request in the last two minutes.
                     <a class="admin-refresh" href="/admin">Refresh</a>
-                    <span style="display:block; margin-top:4px;">Snapshot: <?= htmlspecialchars(gmdate('Y-m-d H:i:s')) ?> UTC</span>
+                    <span style="display:block; margin-top:4px;">Snapshot: <?= htmlspecialchars(atasoft_time_label(time())) ?></span>
                 </p>
             </div>
             <span class="admin-build" title="ATASOFT ATC24 Radar build">v<?= htmlspecialchars($appVersion) ?></span>
@@ -1310,7 +1379,7 @@ $sessionOverview = atasoft_is_logged_in()
                                         <span class="session-live <?= $sessionLive ? 'is-live' : 'is-idle' ?>">
                                             <?= $sessionLive ? 'LIVE' : 'IDLE' ?>
                                         </span>
-                                        <span class="session-seen" title="<?= htmlspecialchars(gmdate('Y-m-d H:i:s', $sessionLastSeen)) ?> UTC">
+                                        <span class="session-seen" title="<?= htmlspecialchars(atasoft_time_label($sessionLastSeen)) ?>">
                                             <?= htmlspecialchars(atasoft_admin_relative_time($sessionLastSeen)) ?>
                                         </span>
                                     </td>

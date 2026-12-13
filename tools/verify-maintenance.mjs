@@ -66,6 +66,11 @@ echo json_encode([
     'default' => atasoft_maintenance_defaults(),
     'notice' => atasoft_maintenance_notice_payload($state),
     'eta' => atasoft_maintenance_eta_label('2026-11-18'),
+    'etaTimed' => atasoft_maintenance_eta_label('2026-11-18T20:30'),
+    'etaSummer' => atasoft_maintenance_eta_label('2026-07-04T20:30'),
+    'roundTrip' => atasoft_time_label(atasoft_time_parse('2026-11-18T20:30')),
+    'fromPartsAm' => atasoft_time_from_parts('2026-11-18', 12, 5, 'AM'),
+    'fromPartsPm' => atasoft_time_from_parts('2026-11-18', 12, 5, 'PM'),
     'written' => atasoft_maintenance_write($state),
     'read' => atasoft_maintenance_read(),
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -76,6 +81,11 @@ check('maintenance state can be written', data.written === true);
 check('the active state and reason are read back', data.read.enabled === true &&
     data.read.reason.includes('Database migration'));
 check('the estimated completion date is readable', data.eta === '18 November 2026');
+check('a timed estimate shows Pacific time with PST', data.etaTimed === '18 November 2026, 8:30 PM PST');
+check('the zone label follows daylight saving time', data.etaSummer === '4 July 2026, 8:30 PM PDT');
+check('a Pacific wall time round-trips through UTC', data.roundTrip === '18 Nov 2026, 8:30 PM PST');
+check('12 AM is stored as 00:xx', data.fromPartsAm === '2026-11-18T00:05');
+check('12 PM is stored as 12:xx', data.fromPartsPm === '2026-11-18T12:05');
 check('the maintenance embed pings the emergency role',
     data.notice.content === '<@&1568880382089101362>' &&
     data.notice.allowed_mentions.parse.includes('roles'));
