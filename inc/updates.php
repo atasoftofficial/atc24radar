@@ -24,6 +24,27 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.7',
+            'date' => '13 December 2026',
+            'title' => 'TRAFFIC ADVICE ON THE WEB AND THE WINDOWS SCOPE',
+            'summary' => 'v8.7.7 teaches the traffic engine to say what to do about a conflict, not only where it is. Every Traffic Advisory and Traffic Alert now ends with a resolution: a turn for traffic with room, a climb/descend split inside 1 NM. Very close pairs are marked acute and remind faster. The website and the Windows app use the same rule.',
+            'sections' => [
+                ['heading' => 'Resolution advice', 'items' => [
+                    'Outside 1 NM the advice is a turn. Each aircraft turns 30 degrees away from the other, so the two headings open the gap instead of crossing.',
+                    'Inside 1 NM a turn cannot open the gap in time, so the pair is split vertically. The higher aircraft climbs 1000 ft and the lower keeps its level; at the same level the first callsign climbs and the other descends 1000 ft.',
+                    'The card and the voice readback carry the same advice on both scopes. The wording comes from one rule in src/emergency.js and desktop/src/traffic.cpp.',
+                ]],
+                ['heading' => 'Very close traffic', 'items' => [
+                    'A pair inside 0.2 NM, or a closest approach inside 0.3 NM within 15 s, is marked acute. Its nudge repeats every 5 s instead of 10 s, with a 3 s floor across pairs.',
+                    'The two-cycle, 1.2 s confirmation and airborne guards are unchanged. Advice never replaces confirmation.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    '8.7.7 is a full package: the app, updater, installer and uninstaller are rebuilt together.',
+                    'Version 8.7.7.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.6.1',
             'date' => '13 December 2026',
             'title' => 'TRAFFIC ADVISORIES AND ALERTS ARRIVE ON THE WINDOWS SCOPE',

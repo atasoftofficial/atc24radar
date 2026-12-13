@@ -758,6 +758,12 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
             const isCriticalProximity = raEligible && distNM <= 0.35;
             const isCollisionCourse = raEligible && tcpa !== null && tcpa <= 30 && cpaDist < 0.45;
             const isRA = isCriticalProximity || isCollisionCourse;
+            // Acute: the pair is inside 0.2 NM, or the closest approach is
+            // inside 0.3 NM within 15 s. The nudge may then repeat faster
+            // (5 s instead of 10 s), because looking away for ten seconds is
+            // already too long at this range.
+            const isAcute = isRA && (distNM <= 0.2
+                || (tcpa !== null && tcpa <= 15 && cpaDist < 0.3));
 
             if (isRA) {
                 if (!pendingTrafficConflicts.has(key)) {
@@ -774,6 +780,7 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
                     const clock21 = clockPosition(a2, a1);
                     const name1 = callsignOf(a1.id, a1.ac);
                     const name2 = callsignOf(a2.id, a2.ac);
+                    const advice = trafficAdvice(a1, a2, distNM, altDiff);
 
                     // Confirmed on two+ cycles AND held for RA_CONFIRM_MS: escalate
                     // (or keep) the full "TRAFFIC ALERT" with sound.
@@ -783,7 +790,8 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
                         severity: 'CRITICAL',
                         title: 'TRAFFIC ALERT! CONVERGING PATHS',
                         description: `${name2} at ${clock12} o'clock of ${name1}, ${distNM.toFixed(1)} NM`
-                            + ` (${altDiff} ft apart). ${name1} at ${clock21} o'clock of ${name2}.`,
+                            + ` (${altDiff} ft apart). ${name1} at ${clock21} o'clock of ${name2}.`
+                            + ` Resolve: ${advice}`,
                         aircraft1: formatAcSnapshot(a1.id, a1.ac, a1.posX, a1.posY),
                         aircraft2: formatAcSnapshot(a2.id, a2.ac, a2.posX, a2.posY),
                         separationNM: distNM.toFixed(1),
@@ -803,7 +811,9 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
                     // ATASOFT: the nudge's sentence is also what the pop-up card
                     // says, so it carries WHERE to look (the clock position) and
                     // not just how far apart they are.
-                    nudgeTraffic(key, `${name2} at ${clock12} o'clock of ${name1} - ${distNM.toFixed(1)} NM, ${altDiff} ft apart`);
+                    nudgeTraffic(key, `${name2} at ${clock12} o'clock of ${name1} - ${distNM.toFixed(1)} NM, ${altDiff} ft apart`,
+                        isAcute ? TRAFFIC_NUDGE_URGENT_REPEAT_MS : TRAFFIC_NUDGE_REPEAT_MS,
+                        isAcute ? TRAFFIC_NUDGE_URGENT_GAP_MS : TRAFFIC_NUDGE_MIN_GAP_MS);
 
                     if (currentSelectedId === a1.id || currentSelectedId === a2.id) {
                         const selectedIsA1 = currentSelectedId === a1.id;
@@ -827,13 +837,15 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
             // "comprehensive" middle tier real TCAS also has, so a genuinely
             // converging pair is visible right away instead of only once/if
             // it escalates all the way to the critical alert.
+            const advice = trafficAdvice(a1, a2, distNM, altDiff);
             registerIncident({
                 key,
                 type: 'ATASOFT_TRAFFIC_ADVISORY',
                 severity: 'ADVISORY',
                 title: 'TRAFFIC ADVISORY',
                 description: `${callsignOf(a2.id, a2.ac)} at ${clockPosition(a1, a2)} o'clock of ${callsignOf(a1.id, a1.ac)},`
-                    + ` ${distNM.toFixed(1)} NM / ${altDiff} ft - monitor.`,
+                    + ` ${distNM.toFixed(1)} NM / ${altDiff} ft.`
+                    + ` Suggest: ${advice}`,
                 aircraft1: formatAcSnapshot(a1.id, a1.ac, a1.posX, a1.posY),
                 aircraft2: formatAcSnapshot(a2.id, a2.ac, a2.posX, a2.posY),
                 separationNM: distNM.toFixed(1),
@@ -1019,6 +1031,52 @@ function callsignOf(id, ac) {
     return filed || String(id);
 }
 
+// ATASOFT: the resolution the card gives, not just the warning.
+//
+// Inside 1 NM a turn cannot open the gap in time, so the pair is split in the
+// vertical: the higher aircraft climbs (the lower keeps its level); when both
+// are at the same level the first callsign climbs and the other descends.
+// Outside 1 NM there is room to turn, so each aircraft turns 30 degrees AWAY
+// from the other (a target on the right is passed by turning left; dead ahead
+// or astern both break right, the standard pass).
+//
+// The Windows engine (desktop/src/traffic.cpp) uses the same rule, so the two
+// scopes give the same instruction for the same geometry.
+function trafficAdvice(a, b, distNM, altDiff) {
+    const nameA = callsignOf(a.id, a.ac);
+    const nameB = callsignOf(b.id, b.ac);
+
+    if (distNM <= 1.0) {
+        if (altDiff >= 300) {
+            const aIsHigh = (a.alt ?? 0) >= (b.alt ?? 0);
+            const high = aIsHigh ? a : b;
+            const low = aIsHigh ? b : a;
+            const highName = callsignOf(high.id, high.ac);
+            const lowName = callsignOf(low.id, low.ac);
+            // Climbing into the other's level is only right when the higher
+            // one has room; near the ceiling the lower one goes down instead.
+            if ((high.alt ?? 0) < 40000) {
+                return `${highName} climb 1000 ft, ${lowName} maintain ${Math.round(low.alt ?? 0)} ft.`;
+            }
+            return `${lowName} descend 1000 ft, ${highName} maintain ${Math.round(high.alt ?? 0)} ft.`;
+        }
+        const climber = nameA <= nameB ? nameA : nameB;
+        const descender = nameA <= nameB ? nameB : nameA;
+        return `${climber} climb 1000 ft, ${descender} descend 1000 ft.`;
+    }
+
+    return `${nameA} ${turnInstruction(a, b)}, ${nameB} ${turnInstruction(b, a)}.`;
+}
+
+function turnInstruction(own, other) {
+    const clock = clockPosition(own, other);
+    // 1..6 o'clock is to the right of the nose, so the own ship turns left;
+    // 7..11 is on the left, so it turns right. 12 and 6 break right.
+    const left = clock !== null && clock >= 1 && clock <= 6;
+    const heading = ((Math.round(own.hdg ?? 0) + (left ? -30 : 30)) % 360 + 360) % 360;
+    return `turn ${left ? 'left' : 'right'} 30 to HDG ${String(heading).padStart(3, '0')}`;
+}
+
 // ATASOFT: the traffic nudge. Two short beeps, throttled per conflicting pair so
 // a conflict that lasts a minute taps the controller every few seconds instead
 // of turning into a siren - and it is independent of the voice clips. Ten
@@ -1027,6 +1085,10 @@ function callsignOf(id, ac) {
 // (see getActiveTrafficConflicts), so the tone is a reminder to look at a card
 // that is already there - not the only trace of it.
 const TRAFFIC_NUDGE_REPEAT_MS = 10000;
+// A very close pair (see isAcute) is reminded twice as often: at 0.2 NM the
+// situation can change inside the normal ten-second reminder gap.
+const TRAFFIC_NUDGE_URGENT_REPEAT_MS = 5000;
+const TRAFFIC_NUDGE_URGENT_GAP_MS = 3000;
 // ATASOFT: the throttle has to be per PAIR, and there is a floor across pairs
 // too. It used to remember only the LAST key, so with two close pairs
 // alternating (A, B, A, B ...) the "same key within ten seconds" test never
@@ -1052,7 +1114,7 @@ export function setTrafficNudgeGate(gate) {
     trafficNudgeGate = typeof gate === 'function' ? gate : null;
 }
 
-function nudgeTraffic(key, detail) {
+function nudgeTraffic(key, detail, repeatMs = TRAFFIC_NUDGE_REPEAT_MS, gapMs = TRAFFIC_NUDGE_MIN_GAP_MS) {
     const now = Date.now();
     if (trafficNudgeGate) {
         try {
@@ -1062,8 +1124,8 @@ function nudgeTraffic(key, detail) {
         }
     }
     const lastForPair = trafficNudgeAt.get(key) || 0;
-    if (now - lastForPair < TRAFFIC_NUDGE_REPEAT_MS) return;
-    if (now - lastTrafficNudgeAt < TRAFFIC_NUDGE_MIN_GAP_MS) return;
+    if (now - lastForPair < repeatMs) return;
+    if (now - lastTrafficNudgeAt < gapMs) return;
     trafficNudgeAt.set(key, now);
     lastTrafficNudgeAt = now;
     // Forget pairs the feed has not shown for a while, so the map cannot grow

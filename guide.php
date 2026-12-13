@@ -996,6 +996,11 @@
                         0.45 NM. This tier also plays the alarm clips, when Voice Alerts is on.</li>
                     <li>Both say <em>where</em> to look, in both directions: "BAW41H at 2 o'clock of QFA237,
                         1.2 NM, 400 ft apart. QFA237 at 8 o'clock of BAW41H."</li>
+                    <li>Both now end with the resolution. Outside 1 NM each aircraft turns 30 degrees away from
+                        the other. Inside 1 NM the pair is split vertically: the higher aircraft climbs 1000 ft
+                        and the lower keeps its level; at the same level the first callsign climbs and the other
+                        descends 1000 ft. A pair inside 0.2 NM, or a closest approach inside 0.3 NM within
+                        15 seconds, is <strong>acute</strong>: its nudge repeats every five seconds.</li>
                     <li>Both repeat a short two-beep nudge every ten seconds while they last - and the nudge
                         plays with Voice Alerts <em>off</em>, because it is generated rather than played from a
                         clip. Whenever it plays, its card is on screen: a tone with no card to read is worse

@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.7.6.1';
+$version = $argv[1] ?? '8.7.7';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -93,10 +93,11 @@ $manifest = [
         'The app reads the public API first with its own revocable session token, and falls back to data.php on a host that has not deployed the API yet.',
         'The API aircraft payload now carries the server trail, so a track is drawn from the first frame.',
         'Replay retries a failed archive read, shows the error and opens the recording on the scope with a track preview.',
-        'The traffic detection engine now runs on the Windows scope: Traffic Advisory and Traffic Alert cards, clock positions, distance and altitude, a 1.2 s confirmation and the same station/all/off scope as the website.',
-        '8.7.6.1 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        'The traffic detection engine now gives a resolution with every card: a 30 degree turn away from the other aircraft outside 1 NM, a climb/descend split inside 1 NM, the same rule as the website.',
+        'A very close pair is marked acute and its nudge repeats every 5 s instead of 10 s. The two-cycle and 1.2 s confirmation guards are unchanged.',
+        '8.7.7 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
         'The Windows zip installs from its own signed manifest and files when the live feed is unreachable. Run the bundled installer once to recover an older updater.',
-        'Version 8.7.6.1.',
+        'Version 8.7.7.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

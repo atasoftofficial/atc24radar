@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * ATASOFT v8.7.6.1 - the public front page at "/".
+ * ATASOFT v8.7.7 - the public front page at "/".
  *
  * Until this release a visitor without a session was redirected straight from
  * "/" to /login. A search engine therefore never saw the front page: the root
@@ -164,7 +164,7 @@ $landingSchema = [
     <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=<?= rawurlencode(ATASOFT_VERSION) ?>" />
     <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=<?= rawurlencode(ATASOFT_VERSION) ?>" />
     <?php require __DIR__ . '/fonts.php'; ?>
-    <!-- ATASOFT v8.7.6.1: the front page is a console surface, so it shares the
+    <!-- ATASOFT v8.7.7: the front page is a console surface, so it shares the
          gold radar skin with the sign-in page instead of the paper sheet. -->
     <link rel="stylesheet" href="public/style-console.css?v=<?= @filemtime(__DIR__ . '/../public/style-console.css') ?: time() ?>">
 </head>

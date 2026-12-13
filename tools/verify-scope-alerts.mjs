@@ -360,14 +360,25 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
     // that a conflict lasting a minute is re-announced while it lasts.
     ok(/const TRAFFIC_NUDGE_REPEAT_MS = 10000;/.test(emergencySrc) && /nudgeTraffic\(key,/.test(emergencySrc),
         'no throttled nudge is played for a confirmed traffic conflict');
-    ok(/function nudgeTraffic\(key, detail\)[\s\S]{0,1600}?playScopeChime\('traffic',/.test(emergencySrc),
+    ok(/function nudgeTraffic\(key, detail, repeatMs = TRAFFIC_NUDGE_REPEAT_MS, gapMs = TRAFFIC_NUDGE_MIN_GAP_MS\)[\s\S]{0,1600}?playScopeChime\('traffic',/.test(emergencySrc),
         'the traffic nudge is not the synthesized scope tone');
+    // A very close pair must be reminded faster, and both cards must say what
+    // to do: a turn while there is room, a climb/descend split inside 1 NM.
+    ok(/const TRAFFIC_NUDGE_URGENT_REPEAT_MS = 5000;/.test(emergencySrc)
+        && /const TRAFFIC_NUDGE_URGENT_GAP_MS = 3000;/.test(emergencySrc),
+        'a very close traffic pair has no faster reminder');
+    ok(/function trafficAdvice\(/.test(emergencySrc)
+        && /Resolve: \$\{advice\}/.test(emergencySrc)
+        && /Suggest: \$\{advice\}/.test(emergencySrc),
+        'the traffic cards do not give a resolution');
+    ok(/distNM <= 1\.0/.test(emergencySrc) && /turn \$\{left \? 'left' : 'right'\} 30 to HDG/.test(emergencySrc),
+        'the traffic advice does not split by distance or turn away from the other aircraft');
     // Throttled PER PAIR, with a floor across pairs: remembering only the last
     // key let two alternating conflicts bypass the ten-second test entirely and
     // the scope beeped on nearly every poll ("it goes dit dit over and over").
     ok(/const trafficNudgeAt = new Map\(\)/.test(emergencySrc) && /trafficNudgeAt\.get\(key\)/.test(emergencySrc),
         'the traffic nudge throttle is not keyed by the pair (alternating pairs beep every poll)');
-    ok(/TRAFFIC_NUDGE_MIN_GAP_MS/.test(emergencySrc) && /now - lastTrafficNudgeAt < TRAFFIC_NUDGE_MIN_GAP_MS/.test(emergencySrc),
+    ok(/TRAFFIC_NUDGE_MIN_GAP_MS/.test(emergencySrc) && /now - lastTrafficNudgeAt < gapMs/.test(emergencySrc),
         'two different pairs can beep back to back with no gap across pairs');
     ok(/export function setTrafficNudgeGate/.test(emergencySrc),
         'a closed traffic card cannot silence its own nudge');

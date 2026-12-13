@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * ATASOFT v8.7.6.1 - a store created by an older release must still sign in.
+ * ATASOFT v8.7.7 - a store created by an older release must still sign in.
  *
  * The live site keeps its SQLite file across uploads. The users table was
  * created before avatar_decoration, discord_created_at and the verification

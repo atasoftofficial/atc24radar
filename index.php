@@ -9,7 +9,7 @@ $atasoftAuth = atasoft_auth_current();
 if ($atasoftReplayPage) {
     $atasoftUser = $atasoftAuth['user'] ?? [];
 } elseif ($atasoftAuth === null) {
-    // ATASOFT v8.7.6.1: "\/" is the public front page for a visitor without a
+    // ATASOFT v8.7.7: "\/" is the public front page for a visitor without a
     // session, so search engines get a real 200 page at the root instead of a
     // 302 to the sign-in form. The radar below is still signed-in only: a
     // session keeps every check in atasoft_auth_require_page(), and this branch
@@ -918,10 +918,11 @@ $seoSchema = [
                 An aircraft that is already in an <strong>emergency</strong> and enters the airspace is not an
                 ordinary arrival: it gets a red flashing EM card, a heavy red ring and an urgent klaxon instead of
                 the green entry card and chime - and that happens whatever these switches say. Traffic conflicts
-                also name the clock position and distance ("2 o'clock, 1.2 NM") and keep their card
-                for as long as the pair is still converging, with a short synthesized nudge every ten
-                seconds even while Voice Alerts is switched off - closing that card silences the pair's
-                nudge too.
+                also name the clock position and distance ("2 o'clock, 1.2 NM") and give the resolution -
+                a turn away from the other aircraft, or a climb/descend split when they are inside 1 NM -
+                and keep their card for as long as the pair is still converging, with a short synthesized
+                nudge every ten seconds (five when the pair is acute) even while Voice Alerts is switched
+                off - closing that card silences the pair's nudge too.
                 If the name above holds no such position for the selected field, one card says so once
                 instead of leaving the scope unexplainedly silent.
                 <br><br>
