@@ -43,7 +43,7 @@ function atasoft_update_releases(): array
                 ['heading' => 'Quieter where nothing is wrong', 'items' => [
                     'A pair in trail on the same track is answered with spacing and speed, not a turn: DAL2 2.1 NM ahead - AAL1 reduce 20 kt.',
                     'A pair abeam on parallel tracks is parallel traffic - maintain heading and level. A pair that is already opening inside 0.35 NM is a passing card with no manoeuvre and no tone.',
-                    'The Alert tier has a release window (450 ft, 0.5 NM, CPA 0.6 NM), so baro jitter cannot blink it. The advice is latched while the tier and the manoeuvre stay the same, so the sentence no longer rewrites itself every poll.',
+                    'The Alert tier has a release window (450 ft, 0.5 NM, CPA 0.6 NM), so baro jitter cannot blink it. The advice is recomputed on every poll: the instruction stays the same while the plan does, and the numbers in the sentence (closing speed, closest approach, separation) follow the geometry.',
                 ]],
                 ['heading' => 'On the card', 'items' => [
                     'Every card carries the trend now: closing speed, closest approach and the time to it. The minimum separation reached during the conflict is recorded with the incident.',
