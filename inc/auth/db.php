@@ -405,38 +405,103 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE INDEX IF NOT EXISTS audit_ts_idx ON audit_log(ts);
 SQL);
 
-    // ATASOFT v6.1.8: older installs already have a users table, and CREATE
-    // TABLE IF NOT EXISTS cannot add a column. Add the consent receipt columns
-    // in place; an existing signed-in account simply has no receipt yet and is
-    // asked once on its next page load.
-    $columns = [];
-    foreach ($pdo->query('PRAGMA table_info(users)') ?: [] as $column) {
-        if (is_array($column) && isset($column['name'])) {
-            $columns[(string) $column['name']] = true;
+    // Older installs already have a users table, and CREATE TABLE IF NOT
+    // EXISTS cannot add a column. Every column the login path writes must be
+    // added in place, not only the last release's additions: a table created
+    // before v8.4.3 has no avatar_decoration or discord_created_at, and
+    // Discord sign-in then fails with "The account could not be saved."
+    // because the INSERT names a column the store does not have.
+    $addMissing = static function (string $table, array $definitions) use ($pdo): void {
+        $existing = [];
+        foreach ($pdo->query('PRAGMA table_info(' . $table . ')') ?: [] as $column) {
+            if (is_array($column) && isset($column['name'])) {
+                $existing[(string) $column['name']] = true;
+            }
         }
-    }
-    if (!isset($columns['tos_version'])) {
-        $pdo->exec("ALTER TABLE users ADD COLUMN tos_version TEXT NOT NULL DEFAULT ''");
-    }
-    if (!isset($columns['tos_accepted_at'])) {
-        $pdo->exec('ALTER TABLE users ADD COLUMN tos_accepted_at INTEGER NOT NULL DEFAULT 0');
-    }
+        foreach ($definitions as $name => $definition) {
+            if (!isset($existing[$name])) {
+                $pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN ' . $name . ' ' . $definition);
+            }
+        }
+    };
 
-    // ATASOFT v7.0.6: email ownership is proven separately from Discord's own
-    // email flag. Existing accounts start unconfirmed and are asked once, so a
-    // Discord-verified address cannot be used for radar notifications without
-    // entering the 6-digit code.
-    foreach ([
+    $addMissing('users', [
+        'username' => "TEXT NOT NULL DEFAULT ''",
+        'global_name' => 'TEXT',
+        'discriminator' => 'TEXT',
+        'avatar' => 'TEXT',
+        'avatar_url' => 'TEXT',
+        'avatar_decoration' => 'TEXT',
+        'email' => 'TEXT',
+        'email_verified' => 'INTEGER NOT NULL DEFAULT 0',
+        // Email ownership is proven separately from Discord's own flag:
+        // existing accounts start unconfirmed and are asked once.
         'email_confirmed_at' => 'INTEGER NOT NULL DEFAULT 0',
         'email_otp_hash' => 'TEXT',
         'email_otp_expires' => 'INTEGER NOT NULL DEFAULT 0',
         'email_otp_sent_at' => 'INTEGER NOT NULL DEFAULT 0',
         'email_otp_attempts' => 'INTEGER NOT NULL DEFAULT 0',
         'mail_notifications' => 'INTEGER NOT NULL DEFAULT 0',
-    ] as $name => $definition) {
-        if (!isset($columns[$name])) {
-            $pdo->exec('ALTER TABLE users ADD COLUMN ' . $name . ' ' . $definition);
+        'discord_created_at' => 'TEXT',
+        'roblox_id' => 'TEXT',
+        'roblox_name' => 'TEXT',
+        'roblox_display_name' => 'TEXT',
+        'roblox_created' => 'TEXT',
+        'roblox_banned' => 'INTEGER NOT NULL DEFAULT 0',
+        'roblox_verified_at' => 'INTEGER',
+        'verification_state' => "TEXT NOT NULL DEFAULT 'pending'",
+        'verification_error' => 'TEXT',
+        'last_verify_at' => 'INTEGER NOT NULL DEFAULT 0',
+        'tos_version' => "TEXT NOT NULL DEFAULT ''",
+        'tos_accepted_at' => 'INTEGER NOT NULL DEFAULT 0',
+        'last_login_at' => 'INTEGER',
+    ]);
+
+    // The session table grew the CSRF token, the device hashes and revocation
+    // after the first release. A store without them cannot create a session
+    // either, so add them the same way.
+    $addMissing('sessions', [
+        'csrf' => "TEXT NOT NULL DEFAULT ''",
+        'created_at' => 'INTEGER NOT NULL DEFAULT 0',
+        'expires_at' => 'INTEGER NOT NULL DEFAULT 0',
+        'last_seen_at' => 'INTEGER NOT NULL DEFAULT 0',
+        'ip_hash' => 'TEXT',
+        'ua_hash' => 'TEXT',
+        'revoked_at' => 'INTEGER',
+    ]);
+
+    $addMissing('oauth_states', [
+        'next_path' => "TEXT NOT NULL DEFAULT '/'",
+        'ip_hash' => 'TEXT',
+    ]);
+
+    // ON CONFLICT(discord_id) needs a UNIQUE key on that column. Very old
+    // stores may have been created without one; add it when the rows are
+    // unique, and leave the store untouched (with a log line) when they are
+    // not, because deleting accounts to satisfy a migration is not safe.
+    try {
+        $hasDiscordKey = false;
+        foreach ($pdo->query('PRAGMA index_list(users)') ?: [] as $index) {
+            if (!is_array($index) || (int) ($index['unique'] ?? 0) !== 1) {
+                continue;
+            }
+            $indexName = str_replace('"', '""', (string) ($index['name'] ?? ''));
+            $indexColumns = [];
+            foreach ($pdo->query('PRAGMA index_info("' . $indexName . '")') ?: [] as $info) {
+                if (is_array($info) && isset($info['name'])) {
+                    $indexColumns[] = (string) $info['name'];
+                }
+            }
+            if (in_array('discord_id', $indexColumns, true)) {
+                $hasDiscordKey = true;
+                break;
+            }
         }
+        if (!$hasDiscordKey) {
+            $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS users_discord_id_key ON users(discord_id)');
+        }
+    } catch (Throwable $e) {
+        error_log('ATASOFT: the account store has no unique Discord key: ' . $e->getMessage());
     }
 
     // ATASOFT v6.1.9: replay samples now carry the pilot, the filed route and
@@ -663,7 +728,14 @@ function atasoft_auth_purge_inactive_accounts(): int
                   WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > ?
               )
             ORDER BY u.id LIMIT 25');
-        $stmt->execute([$cutoff, $now]);
+        // PDO binds values as TEXT. The left side is a COALESCE expression,
+        // and an expression has no affinity, so SQLite compared an INTEGER
+        // value with a TEXT parameter by storage class: every integer sorts
+        // below every string, the comparison was always true, and the purge
+        // erased every account without a live session. Bind real integers.
+        $stmt->bindValue(1, $cutoff, PDO::PARAM_INT);
+        $stmt->bindValue(2, $now, PDO::PARAM_INT);
+        $stmt->execute();
         $erased = 0;
         foreach ((array) $stmt->fetchAll(PDO::FETCH_COLUMN) as $id) {
             if (atasoft_auth_erase_account((int) $id)) {

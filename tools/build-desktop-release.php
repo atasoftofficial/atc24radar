@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.7.5.1';
+$version = $argv[1] ?? '8.7.5.2';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -93,9 +93,9 @@ $manifest = [
         'The app reads the public API first with its own revocable session token, and falls back to data.php on a host that has not deployed the API yet.',
         'The API aircraft payload now carries the server trail, so a track is drawn from the first frame.',
         'Replay retries a failed archive read, shows the error and opens the recording on the scope with a track preview.',
-        '8.7.5.1 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        '8.7.5.2 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
         'The Windows zip installs from its own signed manifest and files when the live feed is unreachable. Run the bundled installer once to recover an older updater.',
-        'Version 8.7.5.1.',
+        'Version 8.7.5.2.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

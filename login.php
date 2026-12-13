@@ -115,6 +115,7 @@ if ($loginError === '' && ($code !== '' || $state !== '')) {
                     ], $loginTrace);
                     atasoft_auth_audit('oauth_profile_failed', null, $me['error']);
                 } else {
+                    $loginStep = 'discord_upsert';
                     try {
                         // The Bloxlink lookup must always use this OAuth response's
                         // snowflake. There is deliberately no static fallback.
@@ -133,7 +134,9 @@ if ($loginError === '' && ($code !== '' || $state !== '')) {
                         // The first sign-in checks immediately; every later OAuth
                         // does the same, so a changed Discord/Roblox link is picked
                         // up without waiting for the 25-second retry cooldown.
+                        $loginStep = 'verify_roblox';
                         $verification = atasoft_auth_verify_roblox((int) $user['id'], true);
+                        $loginStep = 'session_create';
                         $session = atasoft_auth_session_create((int) $user['id']);
                         atasoft_auth_audit('session_created', (int) $user['id'], 'expires=' . $session['expires_at']);
                         atasoft_auth_oauth_log('login_ok', [
@@ -152,10 +155,17 @@ if ($loginError === '' && ($code !== '' || $state !== '')) {
                         atasoft_auth_redirect('/verify?welcome=1&next=' . rawurlencode($resumePath));
                     } catch (Throwable $e) {
                         $loginError = 'account_store';
+                        // The signed diagnostic page shows this entry. The message
+                        // names the missing column or the unwritable store, which
+                        // is the only way to tell those failures apart without
+                        // server access. Secrets are scrubbed by the logger.
                         atasoft_auth_oauth_log('account_store_failed', [
                             'exception' => get_class($e),
+                            'exception_message' => substr($e->getMessage(), 0, 300),
+                            'exception_code' => (string) $e->getCode(),
+                            'step' => $loginStep,
                         ], $loginTrace);
-                        atasoft_auth_audit('account_store_failed', null, get_class($e));
+                        atasoft_auth_audit('account_store_failed', null, $loginStep . ':' . get_class($e));
                     }
                 }
             }
@@ -314,7 +324,7 @@ $seoSchema = [
     <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.1.0" />
     <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <!-- ATASOFT v8.7.5.1: the sign-in page uses the radar console skin, not the
+    <!-- ATASOFT v8.7.5.2: the sign-in page uses the radar console skin, not the
          light paper sheet. Same gold palette and display face as index.php. -->
     <link rel="stylesheet" href="public/style-console.css?v=<?= @filemtime(__DIR__ . '/public/style-console.css') ?: time() ?>">
 </head>

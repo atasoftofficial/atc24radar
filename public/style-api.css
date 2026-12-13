@@ -1373,6 +1373,24 @@ body.public-api kbd {
         overflow-x: auto;
         white-space: nowrap;
     }
+
+    /* The footer grid has four fixed columns on desktop. Below 780 the last
+       column started past the screen edge and the whole page scrolled sideways. */
+    .public-api .public-footer__inner {
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+    }
+
+    .public-api .public-footer__brand,
+    .public-api .public-footer__meta {
+        grid-column: 1 / -1;
+    }
+
+    .public-api .public-footer__meta {
+        flex-direction: row;
+        align-items: center;
+        flex-wrap: wrap;
+    }
 }
 
 @media (max-width: 520px) {
@@ -1395,5 +1413,15 @@ body.public-api kbd {
 
     .public-api .api-endpoint::after {
         display: none;
+    }
+
+    .public-api .public-footer__inner {
+        grid-template-columns: 1fr;
+        padding: 26px 18px;
+    }
+
+    .public-api .public-footer__meta {
+        flex-direction: column;
+        align-items: flex-start;
     }
 }

@@ -24,6 +24,32 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.5.2',
+            'date' => '12 December 2026',
+            'title' => 'SIGN-IN WORKS ON OLDER ACCOUNT STORES',
+            'summary' => 'v8.7.5.2 fixes the Discord callback on installations whose account database was created before v8.4.3. The store now gains every column the login path writes, so "The account could not be saved." no longer stops a sign-in. The OAuth diagnostic also shows every stored step and proves the store accepts a write.',
+            'sections' => [
+                ['heading' => 'Sign-in on an older store', 'items' => [
+                    'The account table, the session table and the OAuth state table are upgraded in place before the first query. Columns added by later releases, such as the avatar decoration, the Discord account date and the verification state, are added when they are missing.',
+                    'A store without a unique Discord key gets one. Existing accounts, sessions and read receipts are kept; the upgrade deletes no row.',
+                    'The 15-day cleanup also binds its cutoff as an integer. PDO sends every bound value as text, and an expression has no column affinity, so the old query compared an integer with text and treated every account as expired.',
+                    'The sign-in path now records which step failed (account save, Roblox check or session create) and the database message on the signed diagnostic page, so a future failure names its cause instead of only "The account could not be saved."',
+                ]],
+                ['heading' => 'The diagnostic tells the whole story', 'items' => [
+                    'The stored trace lists every step for the reference, oldest first. The last step is where the callback stopped.',
+                    'The page also shows the account columns and runs a rolled-back write lock, so a read-only store or a missing column is visible at a glance.',
+                ]],
+                ['heading' => 'The API footer fits a phone', 'items' => [
+                    'The /api footer keeps four columns on a desktop, wraps to two below 780 px and to one below 520 px. The version and stamp column no longer pushes the page sideways.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    '8.7.5.2 is a full package: the app, updater, installer and uninstaller are rebuilt together.',
+                    'Existing settings, sign-in, account data and saved preferences stay in place after the update.',
+                    'Version 8.7.5.2.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.5.1',
             'date' => '12 December 2026',
             'title' => 'A SEARCH-READY FRONT PAGE, RADAR-MATCHED API AND A DIRECT ATIS BOARD',

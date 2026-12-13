@@ -48,8 +48,15 @@ function oauth_diag_e($value): string
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-/** @return array<string,mixed>|null */
-function oauth_diag_log_entry(string $ref): ?array
+/**
+ * Every stored step for one trace, oldest first. The callback writes more than
+ * one entry (callback_received, token_exchange_ok, account_store_failed, ...),
+ * and the failure at the end is the one the operator needs; returning only the
+ * first match hid it behind "callback_received".
+ *
+ * @return list<array<string,mixed>>
+ */
+function oauth_diag_log_entries(string $ref): array
 {
     $allowed = array_flip([
         'ts', 'event', 'http_status', 'curl_errno', 'curl_error', 'transport',
@@ -59,7 +66,9 @@ function oauth_diag_log_entry(string $ref): ?array
         'has_state', 'method', 'path', 'host', 'forwarded_proto', 'https',
         'credentials_complete', 'has_client_id', 'next', 'scope', 'exception',
         'discord_api_problem', 'discord_oauth_problem', 'has_iss', 'issuer',
+        'exception_message', 'exception_code', 'step',
     ]);
+    $entries = [];
     foreach (['oauth-debug.log', 'oauth-debug.log.1'] as $name) {
         $file = __DIR__ . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . $name;
         if (!is_readable($file)) {
@@ -74,16 +83,57 @@ function oauth_diag_log_entry(string $ref): ?array
             if (!is_array($entry) || ($entry['trace'] ?? '') !== $ref) {
                 continue;
             }
-            fclose($handle);
-            return array_intersect_key($entry, $allowed);
+            $entries[] = array_intersect_key($entry, $allowed);
         }
         fclose($handle);
     }
-    return null;
+    return array_slice($entries, -10);
+}
+
+/**
+ * Proves the account store is writable and has every column the login path
+ * uses. This runs the same migration a sign-in runs, so an old store is
+ * repaired here as well, then acquires a write lock without changing a row.
+ *
+ * @return array{write:string, schema:string}
+ */
+function oauth_diag_store(): array
+{
+    $result = ['write' => 'not checked', 'schema' => 'not checked'];
+    $pdo = null;
+    try {
+        $pdo = atasoft_auth_db();
+        $expected = [
+            'global_name', 'avatar_url', 'avatar_decoration', 'discord_created_at',
+            'verification_state', 'tos_accepted_at', 'email_confirmed_at',
+        ];
+        $existing = [];
+        foreach ($pdo->query('PRAGMA table_info(users)') ?: [] as $column) {
+            if (is_array($column) && isset($column['name'])) {
+                $existing[(string) $column['name']] = true;
+            }
+        }
+        $missing = array_values(array_diff($expected, array_keys($existing)));
+        $result['schema'] = $missing === [] ? 'ok' : 'missing columns: ' . implode(', ', $missing);
+        $pdo->exec('BEGIN IMMEDIATE');
+        $pdo->exec('ROLLBACK');
+        $result['write'] = 'ok (write lock, rolled back)';
+    } catch (Throwable $e) {
+        $result['write'] = 'FAILED: ' . $e->getMessage();
+        try {
+            if ($pdo instanceof PDO && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+        } catch (Throwable $ignored) {
+            // The probe already failed; nothing else to roll back.
+        }
+    }
+    return $result;
 }
 
 $config = atasoft_auth_config();
-$entry = oauth_diag_log_entry($ref);
+$entries = oauth_diag_log_entries($ref);
+$store = oauth_diag_store();
 $probe = !empty($config['configured'])
     ? atasoft_auth_discord_token('oauth-diagnose-' . bin2hex(random_bytes(8)))
     : [
@@ -138,6 +188,8 @@ $rows = [
     'Configured' => !empty($config['configured']) ? 'yes' : 'no',
     'Client secret' => $config['discord_client_secret'] !== '' ? 'set (value not shown)' : 'MISSING',
     'Storage writable' => is_dir(__DIR__ . '/storage') && is_writable(__DIR__ . '/storage') ? 'yes' : 'no',
+    'Account store write' => $store['write'],
+    'Account store columns' => $store['schema'],
 ];
 ?>
 <!doctype html>
@@ -175,13 +227,16 @@ $rows = [
     </table>
 
     <h2>Stored trace</h2>
-    <?php if ($entry !== null): ?>
-        <table>
-            <tr><th>Trace</th><td><code><?= oauth_diag_e($ref) ?></code></td></tr>
-            <?php foreach ($entry as $key => $value): ?>
-                <tr><th><?= oauth_diag_e($key) ?></th><td><code><?= oauth_diag_e((is_scalar($value) || $value === null) ? (string) $value : (string) json_encode($value)) ?></code></td></tr>
-            <?php endforeach; ?>
-        </table>
+    <?php if ($entries !== []): ?>
+        <p><?= count($entries) ?> stored step<?= count($entries) === 1 ? '' : 's' ?> for this trace, oldest first. The last step is where it failed.</p>
+        <?php foreach ($entries as $index => $entry): ?>
+            <table style="margin-bottom: 12px;">
+                <tr><th>Step</th><td><code><?= $index + 1 ?> / <?= count($entries) ?></code></td></tr>
+                <?php foreach ($entry as $key => $value): ?>
+                    <tr><th><?= oauth_diag_e($key) ?></th><td><code><?= oauth_diag_e((is_scalar($value) || $value === null) ? (string) $value : (string) json_encode($value)) ?></code></td></tr>
+                <?php endforeach; ?>
+            </table>
+        <?php endforeach; ?>
     <?php else: ?>
         <p>No stored entry for this reference. The log may be empty, rotated, or storage may not be writable; the live probe above still ran.</p>
     <?php endif; ?>

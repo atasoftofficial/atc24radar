@@ -9,7 +9,7 @@ $atasoftAuth = atasoft_auth_current();
 if ($atasoftReplayPage) {
     $atasoftUser = $atasoftAuth['user'] ?? [];
 } elseif ($atasoftAuth === null) {
-    // ATASOFT v8.7.5.1: "\/" is the public front page for a visitor without a
+    // ATASOFT v8.7.5.2: "\/" is the public front page for a visitor without a
     // session, so search engines get a real 200 page at the root instead of a
     // 302 to the sign-in form. The radar below is still signed-in only: a
     // session keeps every check in atasoft_auth_require_page(), and this branch
