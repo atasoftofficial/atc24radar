@@ -269,7 +269,20 @@ const poll = (watcher, feed) => watcher.update(feed, [runway()]);
 }
 
 // ---------------------------------------------------------------------------
-// 3d. A +300 ft climb after touchdown is a go-around too
+// 3d. A +300 ft climb in the ILS cone is already a go-around
+// ---------------------------------------------------------------------------
+{
+    const watcher = createApproachWatcher();
+    watcher.setActive(true);
+    poll(watcher, {});
+    const cone = poll(watcher, { C: { ...at(12, 0.9), altitude: 6000, heading: 180, speed: 150, fpm: -700 } });
+    ok(cone.cone.length === 1, 'the cone go-around test did not enter the cone');
+    const climb = poll(watcher, { C: { ...at(11.9, 0.9), altitude: 6300, heading: 180, speed: 150, fpm: 350 } });
+    ok(climb.goAround.length === 1, 'a +300 ft climb in the ILS cone was not a go-around');
+}
+
+// ---------------------------------------------------------------------------
+// 3e. A +300 ft climb after touchdown is a go-around too
 // ---------------------------------------------------------------------------
 {
     const watcher = createApproachWatcher();
@@ -283,6 +296,20 @@ const poll = (watcher, feed) => watcher.update(feed, [runway()]);
     ok(low.goAround.length === 0, 'a normal rollout was reported as a go-around');
     const bounce = poll(watcher, { L: { ...at(0.7, 0.2), altitude: 500, heading: 180, speed: 140, fpm: 0 } });
     ok(bounce.goAround.length === 1, 'a +300 ft climb after touchdown was not a go-around');
+}
+
+// A touchdown at sea level (0 ft) must still seed the reference. The Windows
+// port used to require altitude > 0 and missed this exact case.
+{
+    const watcher = createApproachWatcher();
+    watcher.setActive(true);
+    poll(watcher, {});
+    const handoff = poll(watcher, { Z: { ...at(5, 0.1), altitude: 2500, heading: 180, speed: 140, fpm: -700 } });
+    ok(handoff.handoff.length === 1, 'the sea-level test did not reach the Tower handoff');
+    const touch = poll(watcher, { Z: { ...at(0.8, 0.1), altitude: 0, heading: 180, speed: 140, fpm: -300 } });
+    ok(touch.landed.length === 1, 'a touchdown at 0 ft was not a landing');
+    const climb = poll(watcher, { Z: { ...at(0.7, 0.1), altitude: 300, heading: 180, speed: 140, fpm: 0 } });
+    ok(climb.goAround.length === 1, 'a +300 ft climb from a 0 ft touchdown was not a go-around');
 }
 
 // ---------------------------------------------------------------------------
@@ -397,6 +424,10 @@ const poll = (watcher, feed) => watcher.update(feed, [runway()]);
         'the Windows go-around is not the +300 ft rise rule');
     ok(/if \(row\.goAround\) continue;/.test(appSrc),
         'the Windows scope re-announces established after a go-around');
+    ok(!/ac\.altitude > 0/.test(appSrc),
+        'the Windows watcher ignores a touchdown at 0 ft');
+    ok(/previous->second\.stage >= 1/.test(appSrc) && /row\.stage >= 1/.test(appSrc),
+        'the Windows watcher does not track the lowest altitude from the cone');
 
     // Only an APP or CTR hands arrivals over; a TWR is never told to call itself.
     ok(/const APPROACH_HANDOFF_POSITIONS = new Set\(\['APP', 'CTR'\]\)/.test(mainSrc),

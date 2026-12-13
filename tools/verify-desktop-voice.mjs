@@ -70,8 +70,8 @@ ok(/pushToast\("POSITION", "ATC position released"[\s\S]{0,500}?if \(notifyClaim
 // 6. The notification rows are voice-only, as the Settings note promises.
 ok(!/void App::checkSurfaceAlerts\(const Snapshot& snap\) \{\s*if \(!notifySurface\)/.test(app),
     'switching Runway / surface / handoff off removes its card along with its voice');
-ok(/const bool wanted = scopeToasts \|\| airspaceChime \|\| notifySurface;/.test(app),
-    'the approach detector dies when cards and chimes are off, leaving its voice row idle');
+ok(/const bool wanted = scopeToasts \|\| airspaceChime \|\| notifySurface \|\| notifyTraffic;/.test(app),
+    'the approach detector dies when cards, chimes and both go-around voice rows are off');
 ok(!/if \(notifyTraffic\) \{\s*const long long nowSeconds/.test(app),
     'the Traffic advisory row still gates the card and tone, not only the voice');
 ok(/Voice Alerts enables the emergency and traffic alert tones/.test(pages),

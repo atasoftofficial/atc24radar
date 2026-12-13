@@ -27,7 +27,7 @@ function atasoft_update_releases(): array
             'version' => '8.8.0',
             'date' => '13 December 2026',
             'title' => 'SHORT TRAFFIC CARDS, CORRECT CALLSIGNS, MATCHED FLIGHT PLANS',
-            'summary' => 'v8.8.0 makes every traffic notification shorter and clearer. The card now says what is happening, gives the clock position, range, height, trend and the instruction, and marks a height answer with Vertical. A no-time-left pair starts with No turn time. Callsigns are read correctly (SB-78 is Sierra Bravo seven eight, N642AT is November six four two Alpha Tango). A go-around fires on a 300 ft climb above the lowest altitude on final or after touchdown, and a corrected go-around no longer repeats established. The aircraft feed matches flight plans the same way the website does, so the Windows scope shows the plan the web already shows. Traffic announcements are read 0.5x faster.',
+            'summary' => 'v8.8.0 makes every traffic notification shorter and clearer. The card now says what is happening, gives the clock position, range, height, trend and the instruction, and marks a height answer with Vertical. A no-time-left pair starts with No turn time. Callsigns are read correctly (SB-78 is Sierra Bravo seven eight, N642AT is November six four two Alpha Tango). A go-around fires on a 300 ft climb above the lowest altitude on approach or after touchdown, and a corrected go-around no longer repeats established. The aircraft feed matches flight plans the same way the website does, so the Windows scope shows the plan the web already shows. Traffic announcements are read 0.5x faster.',
             'sections' => [
                 ['heading' => 'Shorter traffic cards', 'items' => [
                     'The card is now: Uplift-4418 1 o\'clock of Lufthansa 414, 2.4 NM, 86 ft. Closing 274 kt, CPA 0.2 NM in 32 s. Suggest: left HDG 204.',
@@ -36,7 +36,7 @@ function atasoft_update_releases(): array
                     'A height answer starts with Vertical, so the controller can see that the system no longer recommends a heading. The same word is spoken.',
                 ]],
                 ['heading' => 'Go-around on a 300 ft climb', 'items' => [
-                    'A go-around now fires when an aircraft on final, or after touchdown, climbs 300 ft above its lowest altitude. The old rule needed a climb rate above 400 ft/min, so a short climb could be missed. The new rule is a height test, not a rate test.',
+                    'A go-around now fires when an aircraft on approach, or after touchdown, climbs 300 ft above its lowest altitude. The old rule needed a climb rate above 400 ft/min, so a short climb could be missed. The new rule is a height test, not a rate test.',
                     'After the go-around call, the arrival stages stay quiet while the aircraft remains in the approach corridor. A corrected go-around cannot announce established again and again. Leaving the corridor arms a new approach.',
                 ]],
                 ['heading' => 'A stable decision, live numbers', 'items' => [

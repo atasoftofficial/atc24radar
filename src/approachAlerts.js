@@ -118,12 +118,13 @@ export const APPROACH_MAX_HEADING_OFF_DEG = 35;
  */
 export const CLOSING_MIN_KT = 15;
 /**
- * A final or landing that climbs this far above its lowest altitude is a
- * go-around. This is a HEIGHT test, not a vertical-speed test: a short 300 ft
- * bump is a go-around even when its rate is below any climb-rate threshold, and
- * a one-frame rate spike cannot fire it. The reference is the lowest altitude
- * seen since the aircraft became established, so a normal descent keeps moving
- * the reference down and can never trigger it.
+ * An aircraft on approach or landing that climbs this far above its lowest
+ * altitude is a go-around. This is a HEIGHT test, not a vertical-speed test: a
+ * short 300 ft bump is a go-around even when its rate is below any climb-rate
+ * threshold, and a one-frame rate spike cannot fire it. The reference is the
+ * lowest altitude seen since the aircraft entered the approach (cone,
+ * established, handoff or landing), so a normal descent keeps moving the
+ * reference down and can never trigger it.
  */
 export const GO_AROUND_MIN_RISE_FT = 300;
 /**
@@ -415,7 +416,7 @@ export function createApproachWatcher() {
                         && Number.isFinite(altitude)
                         ? altitude - previousBefore.minAltitude : NaN;
                     if (!seeding && previousBefore
-                        && previousBefore.stage >= APPROACH_STAGES.ESTABLISHED
+                        && previousBefore.stage >= APPROACH_STAGES.CONE
                         && Number.isFinite(riseFt) && riseFt >= GO_AROUND_MIN_RISE_FT) {
                         events.goAround.push({
                             id,
@@ -450,7 +451,7 @@ export function createApproachWatcher() {
                 // Detect the reversal before the stage machine can call this a
                 // normal NONE (a climbing aircraft no longer looks like an
                 // arrival) and before it can repeat the previous handoff.
-                if (previous.stage >= APPROACH_STAGES.ESTABLISHED
+                if (previous.stage >= APPROACH_STAGES.CONE
                     && Number.isFinite(altitude)) {
                     if (!previous.hasMinAltitude || altitude < previous.minAltitude) {
                         previous.minAltitude = altitude;
@@ -498,7 +499,7 @@ export function createApproachWatcher() {
                 }
                 if (stage <= previous.stage) continue;
                 previous.stage = stage;
-                if (stage >= APPROACH_STAGES.ESTABLISHED && !previous.hasMinAltitude
+                if (stage >= APPROACH_STAGES.CONE && !previous.hasMinAltitude
                     && Number.isFinite(altitude)) {
                     previous.minAltitude = altitude;
                     previous.hasMinAltitude = true;

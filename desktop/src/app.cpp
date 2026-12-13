@@ -2564,13 +2564,15 @@ void App::refreshAirspaceZone() {
 // Port of src/approachAlerts.js: the four arrival stages the website cards
 // announce (cone, established, Tower handoff, touchdown), plus the go-around.
 // The geometry and thresholds are the website's own. A go-around is a +300 ft rise
-// above the lowest altitude seen on final, not a vertical-rate spike, and it
+// above the lowest altitude seen on approach, not a vertical-rate spike, and it
 // locks the arrival stages until the aircraft leaves the corridor.
 void App::checkApproachAlerts(const Snapshot& snap) {
     // The Runway / surface / handoff row is a VOICE switch. Keep the detector
     // alive when the cards and the chime are off, or that row would have
     // nothing to read.
-    const bool wanted = scopeToasts || airspaceChime || notifySurface;
+    // The go-around voice can also come from the Traffic advisory row, so keep
+    // the detector alive for that row too.
+    const bool wanted = scopeToasts || airspaceChime || notifySurface || notifyTraffic;
     if (!wanted || airport.empty() || (!approachLines && !ilsCones) ||
         (followAtis && !atisApproachAllowed)) {
         approachWatches.clear();
@@ -2661,8 +2663,8 @@ void App::checkApproachAlerts(const Snapshot& snap) {
         if (!best.threshold) {
             // The aircraft left the corridor. A +300 ft rise above the lowest
             // altitude on final is still a go-around, even at a low climb rate.
-            if (previous != approachWatches.end() && previous->second.stage >= 2 &&
-                previous->second.hasMinAltitude && ac.altitude > 0 &&
+            if (previous != approachWatches.end() && previous->second.stage >= 1 &&
+                previous->second.hasMinAltitude && ac.altitude >= 0 &&
                 ac.altitude - previous->second.minAltitude >= 300.0) {
                 goAround(previous->second.runway.c_str(), 0.0);
             }
@@ -2680,7 +2682,7 @@ void App::checkApproachAlerts(const Snapshot& snap) {
         // A corrected go-around stays in the corridor. Do not repeat the
         // established or handoff stage until the aircraft leaves it.
         if (row.goAround) continue;
-        if (row.stage >= 2 && ac.altitude > 0) {
+        if (row.stage >= 1 && ac.altitude >= 0) {
             if (!row.hasMinAltitude || ac.altitude < row.minAltitude) {
                 row.minAltitude = ac.altitude;
                 row.hasMinAltitude = true;
@@ -2722,7 +2724,7 @@ void App::checkApproachAlerts(const Snapshot& snap) {
         if (ac.ground && stage < 4) stage = 0;
         if (stage <= row.stage) continue;
         row.stage = stage;
-        if (stage >= 2 && ac.altitude > 0 && !row.hasMinAltitude) {
+        if (stage >= 1 && ac.altitude >= 0 && !row.hasMinAltitude) {
             row.minAltitude = ac.altitude;
             row.hasMinAltitude = true;
         }

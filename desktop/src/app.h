@@ -580,7 +580,7 @@ struct App {
     struct ApproachWatch {
         std::string runway;
         int stage = 0;
-        // The lowest altitude since the aircraft became established. A climb
+        // The lowest altitude since the aircraft entered the approach. A climb
         // of 300 ft above it is a go-around (src/approachAlerts.js).
         double minAltitude = 0;
         bool hasMinAltitude = false;
