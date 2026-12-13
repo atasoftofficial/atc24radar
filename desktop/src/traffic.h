@@ -29,11 +29,9 @@ struct TrafficConflict {
     std::string otherCallsign;
     std::string title;
     std::string detail;
-    // The resolution in the same words the website card uses: a turn away from
-    // the other aircraft outside 1 NM, a vertical split inside it.
-    std::string advice;
     bool critical = false;
-    // Inside 0.2 NM, or a closest approach inside 0.3 NM within 15 s.
+    // Inside 0.2 NM, or a closest approach inside 0.3 NM within 15 s. The
+    // card ring is drawn stronger and the nudge repeats faster.
     bool acute = false;
     bool isNew = false;
     bool nudge = false;
@@ -53,6 +51,7 @@ struct TrafficMarker {
     double midX = 0;
     double midY = 0;
     bool critical = false;
+    bool acute = false;
     DWORD at = 0;
 };
 
@@ -76,7 +75,8 @@ struct TrafficCard {
 //   * per-pair 10 s nudge, 6 s across pairs (5 s / 3 s for an acute pair),
 //     and dismissed pairs stay quiet until they separate;
 //   * a resolution on every card: turn away from the other aircraft outside
-//     1 NM, climb/descend split inside it (see resolutionAdvice below).
+//     1 NM, climb/descend split inside it - and always a split on a confirmed
+//     Alert, because a turn cannot open the gap in the last seconds.
 class TrafficEngine {
 public:
     std::vector<TrafficConflict> update(const std::vector<Aircraft>& aircraft,

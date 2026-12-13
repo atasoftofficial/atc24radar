@@ -38,6 +38,9 @@ import { assetUrl } from './assetUrl.js?v=1';
 // from there precisely because it must NOT be gated on the voice-alert setting:
 // a controller who switched the recordings off still has to be nudged.
 import { clockPosition, playScopeChime } from './scopeAlerts.js?v=9';
+// The pair resolution rule. It is a pure module so Node can test every case;
+// desktop/src/traffic.cpp carries the same rule for the Windows scope.
+import { pairAdvice } from './trafficAdvice.js?v=1';
 
 let audioQueue = [];
 let isAudioPlaying = false;
@@ -780,7 +783,9 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
                     const clock21 = clockPosition(a2, a1);
                     const name1 = callsignOf(a1.id, a1.ac);
                     const name2 = callsignOf(a2.id, a2.ac);
-                    const advice = trafficAdvice(a1, a2, distNM, altDiff);
+                    // A confirmed Alert is always resolved in height: a turn
+                    // cannot open the gap in the last seconds at any range.
+                    const advice = trafficAdvice(a1, a2, distNM, altDiff, true);
 
                     // Confirmed on two+ cycles AND held for RA_CONFIRM_MS: escalate
                     // (or keep) the full "TRAFFIC ALERT" with sound.
@@ -837,7 +842,9 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
             // "comprehensive" middle tier real TCAS also has, so a genuinely
             // converging pair is visible right away instead of only once/if
             // it escalates all the way to the critical alert.
-            const advice = trafficAdvice(a1, a2, distNM, altDiff);
+            // A pending Alert (still inside its 1.2 s hold) is already an
+            // urgent case, so it also takes the vertical advice.
+            const advice = trafficAdvice(a1, a2, distNM, altDiff, isRA);
             registerIncident({
                 key,
                 type: 'ATASOFT_TRAFFIC_ADVISORY',
@@ -1042,48 +1049,30 @@ function callsignOf(id, ac) {
 //
 // The Windows engine (desktop/src/traffic.cpp) uses the same rule, so the two
 // scopes give the same instruction for the same geometry.
-function trafficAdvice(a, b, distNM, altDiff) {
-    const nameA = callsignOf(a.id, a.ac);
-    const nameB = callsignOf(b.id, b.ac);
-
-    if (distNM <= 1.0) {
-        if (altDiff >= 300) {
-            const aIsHigh = (a.alt ?? 0) >= (b.alt ?? 0);
-            const high = aIsHigh ? a : b;
-            const low = aIsHigh ? b : a;
-            const highName = callsignOf(high.id, high.ac);
-            const lowName = callsignOf(low.id, low.ac);
-            // Climbing into the other's level is only right when the higher
-            // one has room; near the ceiling the lower one goes down instead.
-            if ((high.alt ?? 0) < 40000) {
-                return `${highName} climb 1000 ft, ${lowName} maintain ${Math.round(low.alt ?? 0)} ft.`;
-            }
-            return `${lowName} descend 1000 ft, ${highName} maintain ${Math.round(high.alt ?? 0)} ft.`;
-        }
-        const climber = nameA <= nameB ? nameA : nameB;
-        const descender = nameA <= nameB ? nameB : nameA;
-        return `${climber} climb 1000 ft, ${descender} descend 1000 ft.`;
-    }
-
-    return `${nameA} ${turnInstruction(a, b)}, ${nameB} ${turnInstruction(b, a)}.`;
-}
-
-function turnInstruction(own, other) {
-    const clock = clockPosition(own, other);
-    // 1..6 o'clock is to the right of the nose, so the own ship turns left;
-    // 7..11 is on the left, so it turns right. 12 and 6 break right.
-    const left = clock !== null && clock >= 1 && clock <= 6;
-    const heading = ((Math.round(own.hdg ?? 0) + (left ? -30 : 30)) % 360 + 360) % 360;
-    return `turn ${left ? 'left' : 'right'} 30 to HDG ${String(heading).padStart(3, '0')}`;
+function trafficAdvice(a, b, distNM, altDiff, vertical) {
+    return pairAdvice({
+        nameA: callsignOf(a.id, a.ac),
+        nameB: callsignOf(b.id, b.ac),
+        headingA: a.hdg ?? 0,
+        headingB: b.hdg ?? 0,
+        altitudeA: a.alt ?? 0,
+        altitudeB: b.alt ?? 0,
+        clockA: clockPosition(a, b),
+        clockB: clockPosition(b, a),
+        distanceNM: distNM,
+        altDiff,
+        vertical,
+    });
 }
 
 // ATASOFT: the traffic nudge. Two short beeps, throttled per conflicting pair so
 // a conflict that lasts a minute taps the controller every few seconds instead
 // of turning into a siren - and it is independent of the voice clips. Ten
-// seconds, asked for explicitly: the pair keeps converging for as long as the
-// conflict lasts, and the card that names it stays on screen for that whole time
-// (see getActiveTrafficConflicts), so the tone is a reminder to look at a card
-// that is already there - not the only trace of it.
+// seconds by default (five when the pair is acute, see isAcute): the pair keeps
+// converging for as long as the conflict lasts, and the card that names it
+// stays on screen for that whole time (see getActiveTrafficConflicts), so the
+// tone is a reminder to look at a card that is already there - not the only
+// trace of it.
 const TRAFFIC_NUDGE_REPEAT_MS = 10000;
 // A very close pair (see isAcute) is reminded twice as often: at 0.2 NM the
 // situation can change inside the normal ten-second reminder gap.
@@ -1097,8 +1086,9 @@ const TRAFFIC_NUDGE_URGENT_GAP_MS = 3000;
 // it is". A conflict is also detected fresh each poll for as long as it lasts,
 // so there is no shortage of calls to throttle.
 //
-// Each pair still reminds every ten seconds, and two reminders never land closer
-// than a few seconds apart: a busy scope taps instead of rattling.
+// Each pair still reminds every ten seconds (five when it is acute), and two
+// reminders never land closer than a few seconds apart: a busy scope taps
+// instead of rattling.
 const TRAFFIC_NUDGE_MIN_GAP_MS = 6000;
 const trafficNudgeAt = new Map(); // pair key -> last nudge (epoch ms)
 let lastTrafficNudgeAt = 0;

@@ -58,11 +58,10 @@ std::string oneDecimal(double value)
 
 std::string turnInstruction(const Aircraft& own, int clock)
 {
-    // Turn away from the other aircraft: 1..6 o'clock is on the right of the
-    // nose, so the own ship turns left; 7..11 is on the left, so it turns
-    // right. 12 (dead ahead) and 6 (dead astern) both break right, the
-    // standard pass.
-    const bool left = clock >= 1 && clock <= 6;
+    // Turn away from the other aircraft: 1..5 o'clock is on the right of the
+    // nose, so the own ship turns left; 6..11 is on the left or dead astern,
+    // so it turns right. 12 (dead ahead) also breaks right, the standard pass.
+    const bool left = clock >= 1 && clock <= 5;
     int heading = (own.heading + (left ? -30 : 30)) % 360;
     if (heading < 0) heading += 360;
     char buffer[64];
@@ -73,18 +72,21 @@ std::string turnInstruction(const Aircraft& own, int clock)
 
 // The resolution printed on the card (and spoken with it). This is the same
 // rule as src/emergency.js trafficAdvice(), so both scopes say the same words:
-//   * inside 1 NM a turn cannot open the gap in time, so the pair is split in
-//     the vertical - the higher aircraft climbs 1000 ft and the lower keeps
-//     its level; at the same level the first callsign climbs and the other
-//     descends 1000 ft;
-//   * outside 1 NM each aircraft turns 30 degrees away from the other.
+//   * a confirmed Alert is always split in the vertical - even at 1-2 NM, a
+//     turn cannot open the gap in the last seconds;
+//   * inside 1 NM a turn cannot open the gap in time either, so the pair is
+//     split in the vertical - the higher aircraft climbs 1000 ft and the
+//     lower keeps its level; at the same level the first callsign climbs and
+//     the other descends 1000 ft;
+//   * outside 1 NM, on an advisory, each aircraft turns 30 degrees away from
+//     the other.
 std::string resolutionAdvice(const Aircraft& a, const Aircraft& b, int clockAB, int clockBA,
-                             double distNm, int altDiff)
+                             double distNm, int altDiff, bool vertical)
 {
     const std::string nameA = callsignOf(a);
     const std::string nameB = callsignOf(b);
 
-    if (distNm <= 1.0) {
+    if (vertical || distNm <= 1.0) {
         if (altDiff >= 300) {
             const bool aIsHigh = a.altitude >= b.altitude;
             const Aircraft& high = aIsHigh ? a : b;
@@ -280,8 +282,10 @@ std::vector<TrafficConflict> TrafficEngine::update(
             const int clock21 = clockPosition(*b.ac, *a.ac);
             const std::string name1 = callsignOf(*a.ac);
             const std::string name2 = callsignOf(*b.ac);
+            // A confirmed Alert takes the vertical advice at any range; an
+            // advisory takes it inside 1 NM and a turn outside.
             const std::string advice = resolutionAdvice(*a.ac, *b.ac, clock12, clock21,
-                                                        distNm, altDiff);
+                                                        distNm, altDiff, isRA);
 
             PairState& state = pairs_[key];
             if (isRA) {
@@ -300,7 +304,6 @@ std::vector<TrafficConflict> TrafficEngine::update(
                         + ", " + oneDecimal(distNm) + " NM (" + std::to_string(altDiff)
                         + " ft apart). " + name1 + " at " + std::to_string(clock21)
                         + " o'clock of " + name2 + ". Resolve: " + advice;
-                    conflict.advice = advice;
                     conflict.critical = true;
                     conflict.acute = acute;
                     conflict.isNew = previousActive_.count(key) == 0;
@@ -340,7 +343,6 @@ std::vector<TrafficConflict> TrafficEngine::update(
             conflict.title = "Traffic - close";
             conflict.detail = name2 + " at " + std::to_string(clock12) + " o'clock of " + name1
                 + ", " + oneDecimal(distNm) + " NM / " + std::to_string(altDiff) + " ft. Suggest: " + advice;
-            conflict.advice = advice;
             conflict.critical = false;
             conflict.isNew = previousActive_.count(key) == 0;
             conflict.midX = midX;

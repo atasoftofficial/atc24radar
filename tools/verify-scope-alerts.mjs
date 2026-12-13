@@ -368,11 +368,16 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
         && /const TRAFFIC_NUDGE_URGENT_GAP_MS = 3000;/.test(emergencySrc),
         'a very close traffic pair has no faster reminder');
     ok(/function trafficAdvice\(/.test(emergencySrc)
+        && /pairAdvice\(\{/.test(emergencySrc)
         && /Resolve: \$\{advice\}/.test(emergencySrc)
         && /Suggest: \$\{advice\}/.test(emergencySrc),
         'the traffic cards do not give a resolution');
-    ok(/distNM <= 1\.0/.test(emergencySrc) && /turn \$\{left \? 'left' : 'right'\} 30 to HDG/.test(emergencySrc),
+    const adviceSrc = readFileSync(join(root, 'src', 'trafficAdvice.js'), 'utf8').replace(/\r/g, '');
+    ok(/distanceNM <= 1\.0/.test(adviceSrc)
+        && /turn \$\{left \? 'left' : 'right'\} 30 to HDG/.test(adviceSrc),
         'the traffic advice does not split by distance or turn away from the other aircraft');
+    ok(/trafficAdvice\(a1, a2, distNM, altDiff, true\)/.test(emergencySrc),
+        'a confirmed Traffic Alert does not force the vertical advice');
     // Throttled PER PAIR, with a floor across pairs: remembering only the last
     // key let two alternating conflicts bypass the ten-second test entirely and
     // the scope beeped on nearly every poll ("it goes dit dit over and over").
@@ -966,6 +971,13 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
             .replace(/^export /gm, '');
         return new Function(`${src}\nreturn __def;`)();
     }
+    // The pair advice lives in its own pure module; the stripped emergency.js
+    // needs its export injected like the data modules above.
+    function loadAdviceModule() {
+        const src = readFileSync(join(root, 'src', 'trafficAdvice.js'), 'utf8')
+            .replace(/^export /gm, '');
+        return new Function(`${src}\nreturn { pairAdvice };`)();
+    }
     // emergency.js imports the app's data modules, so it is loaded the way the
     // other tools load src/ files: imports stripped, the real data modules
     // injected, and only the exports this check needs handed back.
@@ -991,7 +1003,7 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
             createElementNS: () => stubEl(),
             addEventListener() {},
         };
-        const factory = new Function('GroundOffsets', 'RunwayThresholds', 'airportInfoData', 'createApproachLines', 'assetUrl', 'document', 'clockPosition', 'playScopeChime', `
+        const factory = new Function('GroundOffsets', 'RunwayThresholds', 'airportInfoData', 'createApproachLines', 'assetUrl', 'document', 'clockPosition', 'playScopeChime', 'pairAdvice', `
             ${body}
             return {
                 setAlertScope, setActiveStation, setTrafficArea, isTrafficPointInMyArea,
@@ -1007,6 +1019,7 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
             documentStub,
             () => 12,
             (kind) => { nudges.push(kind); },
+            loadAdviceModule().pairAdvice,
         );
     })();
     const offsets = loadDataModule('src/data/GroundOffsets.js');

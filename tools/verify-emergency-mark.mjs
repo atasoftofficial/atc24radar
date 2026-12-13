@@ -119,7 +119,7 @@ console.log('\n2) the red EM tag');
 {
     check('main.js imports the siren from the emergency module',
         /import \{[^}]*playEmergencySiren[^}]*\} from '\.\/emergency\.js\?v=\d+'/.test(mainSrc));
-    check('the import was cache-busted', /emergency\.js\?v=1[1-9]/.test(mainSrc));
+    check('the import was cache-busted', /emergency\.js\?v=(?:1[1-9]|[2-9]\d+)/.test(mainSrc));
 
     // The tag belongs to the FIRST line (the callsign), and only that line.
     const baseLines = mainSrc.match(/const baseLines = \[([\s\S]*?)\];/);
@@ -178,7 +178,7 @@ console.log('\n4) the callsign everywhere');
         /ac1\.callsign \|\| ac1\.id/.test(emergencySource)
         && /ac2\.callsign \|\| ac2\.id/.test(emergencySource));
     check('main.js cache-busts the changed emergency module',
-        /emergency\.js\?v=19/.test(mainSrc));
+        /emergency\.js\?v=20/.test(mainSrc));
 }
 
 console.log('');

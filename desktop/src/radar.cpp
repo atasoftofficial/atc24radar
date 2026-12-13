@@ -1358,7 +1358,11 @@ void App::drawRadar(Rect rect) {
         if ((DWORD)(trafficNow - marker.at) > 3000) continue;
         const D2D1_POINT_2F point = toScreen(projection, marker.midX, marker.midY);
         const Color tone = marker.critical ? palette::DANGER : palette::WARNING;
-        ui.circle(point.x, point.y, 18.0f, tone, false, marker.critical ? 2.0f : 1.3f);
+        // An acute pair gets a heavier ring and a second outer ring, so "this
+        // one is very close" is visible without reading the card.
+        ui.circle(point.x, point.y, 18.0f, tone, false,
+                  marker.acute ? 2.6f : (marker.critical ? 2.0f : 1.3f));
+        if (marker.acute) ui.circle(point.x, point.y, 24.0f, tone, false, 1.2f);
         ui.text(Rect(point.x - 18.0f, point.y - 31.0f, 36.0f, 12.0f),
                 marker.critical ? L"RA" : L"TA", tone, 8.4f, true, Align::Center, true);
     }

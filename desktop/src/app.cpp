@@ -3057,11 +3057,12 @@ void App::checkLiveNotifications(const Snapshot& snap) {
                                        [&](const TrafficMarker& item) { return item.key == conflict.key; });
             if (marker == trafficMarkers.end()) {
                 trafficMarkers.push_back({conflict.key, conflict.midX, conflict.midY,
-                                          conflict.critical, now});
+                                          conflict.critical, conflict.acute, now});
             } else {
                 marker->midX = conflict.midX;
                 marker->midY = conflict.midY;
                 marker->critical = conflict.critical;
+                marker->acute = conflict.acute;
                 marker->at = now;
             }
             const bool dismissed = trafficDismissed.count(conflict.key) > 0;
