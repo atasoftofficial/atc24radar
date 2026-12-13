@@ -76,9 +76,9 @@ try {
     check('the old account row is still present', (int) $raw->query("SELECT COUNT(*) FROM users WHERE discord_id = '111111111111111111'")->fetchColumn() === 1);
 
     $columns = $raw->query('PRAGMA table_info(users)')->fetchAll(PDO::FETCH_COLUMN, 1);
-    foreach (['avatar_decoration', 'discord_created_at', 'verification_state', 'tos_accepted_at', 'email_confirmed_at'] as $column) {
-        check('users gained ' . $column, in_array($column, $columns, true));
-    }
+    $expected = array_merge(['id', 'discord_id'], array_keys(atasoft_auth_user_column_definitions()));
+    $missing = array_values(array_diff($expected, $columns));
+    check('users has every column the login path writes', $missing === [], implode(',', $missing));
 
     $hasDiscordKey = false;
     foreach ($raw->query('PRAGMA index_list(users)')->fetchAll(PDO::FETCH_ASSOC) as $index) {

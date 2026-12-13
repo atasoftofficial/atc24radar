@@ -35,7 +35,14 @@ if (!$valid) {
     exit;
 }
 
-if (!atasoft_auth_rate_limit('oauth_diag:' . atasoft_auth_ip_hash(), 6, 300)) {
+// A broken store also breaks the database-backed rate limiter, which fails
+// closed and would answer "Too many requests" exactly when the operator needs
+// the real cause. Probe the store first and skip the limiter while it is broken.
+$store = oauth_diag_store();
+$storeBroken = $store['schema'] !== 'ok'
+    || $store['key'] !== 'ok'
+    || !str_starts_with($store['write'], 'ok');
+if (!$storeBroken && !atasoft_auth_rate_limit('oauth_diag:' . atasoft_auth_ip_hash(), 6, 300)) {
     http_response_code(429);
     header('Content-Type: text/html; charset=utf-8');
     echo '<!doctype html><meta charset="utf-8"><title>OAuth diagnostic</title>';
@@ -95,18 +102,15 @@ function oauth_diag_log_entries(string $ref): array
  * uses. This runs the same migration a sign-in runs, so an old store is
  * repaired here as well, then acquires a write lock without changing a row.
  *
- * @return array{write:string, schema:string}
+ * @return array{write:string, schema:string, key:string}
  */
 function oauth_diag_store(): array
 {
-    $result = ['write' => 'not checked', 'schema' => 'not checked'];
+    $result = ['write' => 'not checked', 'schema' => 'not checked', 'key' => 'not checked'];
     $pdo = null;
     try {
         $pdo = atasoft_auth_db();
-        $expected = [
-            'global_name', 'avatar_url', 'avatar_decoration', 'discord_created_at',
-            'verification_state', 'tos_accepted_at', 'email_confirmed_at',
-        ];
+        $expected = array_merge(['id', 'discord_id'], array_keys(atasoft_auth_user_column_definitions()));
         $existing = [];
         foreach ($pdo->query('PRAGMA table_info(users)') ?: [] as $column) {
             if (is_array($column) && isset($column['name'])) {
@@ -115,9 +119,29 @@ function oauth_diag_store(): array
         }
         $missing = array_values(array_diff($expected, array_keys($existing)));
         $result['schema'] = $missing === [] ? 'ok' : 'missing columns: ' . implode(', ', $missing);
-        $pdo->exec('BEGIN IMMEDIATE');
-        $pdo->exec('ROLLBACK');
-        $result['write'] = 'ok (write lock, rolled back)';
+
+        $result['key'] = 'missing';
+        foreach ($pdo->query('PRAGMA index_list(users)') ?: [] as $index) {
+            if (!is_array($index) || (int) ($index['unique'] ?? 0) !== 1) {
+                continue;
+            }
+            $indexName = str_replace('"', '""', (string) ($index['name'] ?? ''));
+            foreach ($pdo->query('PRAGMA index_info("' . $indexName . '")') ?: [] as $info) {
+                if (is_array($info) && ($info['name'] ?? '') === 'discord_id') {
+                    $result['key'] = 'ok';
+                    break 2;
+                }
+            }
+        }
+
+        // A lock alone is not a write. Insert a real row with a random bucket
+        // and roll it back, so a read-only store fails here instead of saying ok.
+        $probeBucket = 'oauth_diag_' . bin2hex(random_bytes(8));
+        $pdo->beginTransaction();
+        $pdo->prepare('INSERT INTO rate_limits (bucket, window_start, count) VALUES (?, ?, 1)')
+            ->execute([$probeBucket, time()]);
+        $pdo->rollBack();
+        $result['write'] = 'ok (row inserted, rolled back)';
     } catch (Throwable $e) {
         $result['write'] = 'FAILED: ' . $e->getMessage();
         try {
@@ -133,7 +157,6 @@ function oauth_diag_store(): array
 
 $config = atasoft_auth_config();
 $entries = oauth_diag_log_entries($ref);
-$store = oauth_diag_store();
 $probe = !empty($config['configured'])
     ? atasoft_auth_discord_token('oauth-diagnose-' . bin2hex(random_bytes(8)))
     : [
@@ -190,6 +213,7 @@ $rows = [
     'Storage writable' => is_dir(__DIR__ . '/storage') && is_writable(__DIR__ . '/storage') ? 'yes' : 'no',
     'Account store write' => $store['write'],
     'Account store columns' => $store['schema'],
+    'Account store Discord key' => $store['key'],
 ];
 ?>
 <!doctype html>

@@ -219,6 +219,50 @@ function atasoft_auth_db_health_tick(PDO $pdo): void
     }
 }
 
+/**
+ * Every users column the login path writes, with the definition used when an
+ * older store is missing it. The migration and the OAuth diagnostic both read
+ * this list, so a column added here cannot be forgotten by either one.
+ *
+ * @return array<string,string>
+ */
+function atasoft_auth_user_column_definitions(): array
+{
+    return [
+        'username' => "TEXT NOT NULL DEFAULT ''",
+        'global_name' => 'TEXT',
+        'discriminator' => 'TEXT',
+        'avatar' => 'TEXT',
+        'avatar_url' => 'TEXT',
+        'avatar_decoration' => 'TEXT',
+        'email' => 'TEXT',
+        'email_verified' => 'INTEGER NOT NULL DEFAULT 0',
+        // Email ownership is proven separately from Discord's own flag:
+        // existing accounts start unconfirmed and are asked once.
+        'email_confirmed_at' => 'INTEGER NOT NULL DEFAULT 0',
+        'email_otp_hash' => 'TEXT',
+        'email_otp_expires' => 'INTEGER NOT NULL DEFAULT 0',
+        'email_otp_sent_at' => 'INTEGER NOT NULL DEFAULT 0',
+        'email_otp_attempts' => 'INTEGER NOT NULL DEFAULT 0',
+        'mail_notifications' => 'INTEGER NOT NULL DEFAULT 0',
+        'discord_created_at' => 'TEXT',
+        'roblox_id' => 'TEXT',
+        'roblox_name' => 'TEXT',
+        'roblox_display_name' => 'TEXT',
+        'roblox_created' => 'TEXT',
+        'roblox_banned' => 'INTEGER NOT NULL DEFAULT 0',
+        'roblox_verified_at' => 'INTEGER',
+        'verification_state' => "TEXT NOT NULL DEFAULT 'pending'",
+        'verification_error' => 'TEXT',
+        'last_verify_at' => 'INTEGER NOT NULL DEFAULT 0',
+        'tos_version' => "TEXT NOT NULL DEFAULT ''",
+        'tos_accepted_at' => 'INTEGER NOT NULL DEFAULT 0',
+        'created_at' => 'INTEGER NOT NULL DEFAULT 0',
+        'updated_at' => 'INTEGER NOT NULL DEFAULT 0',
+        'last_login_at' => 'INTEGER',
+    ];
+}
+
 function atasoft_auth_db_migrate(PDO $pdo): void
 {
     $pdo->exec(<<<'SQL'
@@ -425,37 +469,7 @@ SQL);
         }
     };
 
-    $addMissing('users', [
-        'username' => "TEXT NOT NULL DEFAULT ''",
-        'global_name' => 'TEXT',
-        'discriminator' => 'TEXT',
-        'avatar' => 'TEXT',
-        'avatar_url' => 'TEXT',
-        'avatar_decoration' => 'TEXT',
-        'email' => 'TEXT',
-        'email_verified' => 'INTEGER NOT NULL DEFAULT 0',
-        // Email ownership is proven separately from Discord's own flag:
-        // existing accounts start unconfirmed and are asked once.
-        'email_confirmed_at' => 'INTEGER NOT NULL DEFAULT 0',
-        'email_otp_hash' => 'TEXT',
-        'email_otp_expires' => 'INTEGER NOT NULL DEFAULT 0',
-        'email_otp_sent_at' => 'INTEGER NOT NULL DEFAULT 0',
-        'email_otp_attempts' => 'INTEGER NOT NULL DEFAULT 0',
-        'mail_notifications' => 'INTEGER NOT NULL DEFAULT 0',
-        'discord_created_at' => 'TEXT',
-        'roblox_id' => 'TEXT',
-        'roblox_name' => 'TEXT',
-        'roblox_display_name' => 'TEXT',
-        'roblox_created' => 'TEXT',
-        'roblox_banned' => 'INTEGER NOT NULL DEFAULT 0',
-        'roblox_verified_at' => 'INTEGER',
-        'verification_state' => "TEXT NOT NULL DEFAULT 'pending'",
-        'verification_error' => 'TEXT',
-        'last_verify_at' => 'INTEGER NOT NULL DEFAULT 0',
-        'tos_version' => "TEXT NOT NULL DEFAULT ''",
-        'tos_accepted_at' => 'INTEGER NOT NULL DEFAULT 0',
-        'last_login_at' => 'INTEGER',
-    ]);
+    $addMissing('users', atasoft_auth_user_column_definitions());
 
     // The session table grew the CSRF token, the device hashes and revocation
     // after the first release. A store without them cannot create a session
