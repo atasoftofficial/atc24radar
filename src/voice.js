@@ -21,12 +21,16 @@
 // =====================================================================
 
 import { buildAtisBroadcast, SAMPLE_ATIS_ENTRY, SAMPLE_ATIS_TEXT, spokenIcao, spokenDigits, naturaliseAirportNames } from './arrivalBriefing.js?v=8';
-import { expandAirlineCallsigns } from './airlineSpeech.js?v=3';
+import { expandAirlineCallsigns } from './airlineSpeech.js?v=4';
 
 const STORAGE_KEY = 'atasoft_voice_auto_read';
 const VOLUME_KEY = 'atasoft_voice_volume';
 const NOTIFICATION_KEY = 'atasoft_voice_notification_prefs';
 const VOICE_RATE = 0.84;
+// Traffic is read 0.5x faster than every other announcement. A conflict is
+// time-critical and its sentence is short; the controller must hear it before
+// the pair closes, not after. ATIS and the other cards keep the slow voice.
+const TRAFFIC_RATE = Math.min(2, VOICE_RATE * 1.5);
 const VOICE_PITCH = 0.5;
 
 // Per-event voice settings. Every event defaults to readable; airspace calls
@@ -494,6 +498,7 @@ export function announceAirspace(text, key) {
 export function announceTraffic(text, key) {
     return voiceFor('traffic', text, {
         interrupt: false,
+        rate: TRAFFIC_RATE,
         key: key ? `traffic:${key}` : null,
         cooldownMs: 20000,
     });
@@ -512,6 +517,7 @@ export function announceNotice(kind, title, detail, options = {}) {
     return voiceFor(category, text, {
         interrupt: false,
         cooldownMs: 12000,
+        ...(category === 'traffic' ? { rate: TRAFFIC_RATE } : {}),
         ...options,
         key,
     });

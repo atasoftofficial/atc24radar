@@ -57,29 +57,29 @@ const base = {
 };
 
 eq(pairAdvice({ ...base, distanceNM: 1.5, altDiff: 100, vertical: true }),
-    'AAL1 climb 1000 ft, DAL2 descend 1000 ft.',
+    'Vertical: AAL1 climb 1000 ft, DAL2 descend 1000 ft.',
     'a confirmed Alert at 1.5 NM takes a turn instead of the vertical split');
 eq(pairAdvice({ ...base, distanceNM: 0.8, altDiff: 500 }),
-    'AAL1 climb 1000 ft, DAL2 maintain 5000 ft.',
+    'Vertical: AAL1 climb 1000 ft, DAL2 maintain 5000 ft.',
     'an advisory inside 1 NM does not split the pair in height');
 eq(pairAdvice({ ...base, nameA: 'ZULU1', nameB: 'ALPHA2', distanceNM: 0.3, altDiff: 100 }),
-    'ALPHA2 climb 1000 ft, ZULU1 descend 1000 ft.',
+    'Vertical: ALPHA2 climb 1000 ft, ZULU1 descend 1000 ft.',
     'the same-level split no longer follows the callsign order');
 eq(pairAdvice({ ...base, distanceNM: 0.8, altDiff: 500, altitudeA: 4500, altitudeB: 5000 }),
-    'DAL2 climb 1000 ft, AAL1 maintain 4500 ft.',
+    'Vertical: DAL2 climb 1000 ft, AAL1 maintain 4500 ft.',
     'the lower aircraft no longer climbs away from the higher one');
 eq(pairAdvice({ ...base, distanceNM: 0.5, altDiff: 400, altitudeA: 40500, altitudeB: 40100, vertical: true }),
-    'DAL2 descend 1000 ft, AAL1 maintain 40500 ft.',
+    'Vertical: DAL2 descend 1000 ft, AAL1 maintain 40500 ft.',
     'the ceiling fallback does not send the high aircraft up');
 eq(pairAdvice({ ...base, distanceNM: 2.0 }),
-    'AAL1 turn right 30 to HDG 120, DAL2 turn right 30 to HDG 300.',
+    'AAL1 right HDG 120, DAL2 right HDG 300.',
     'traffic dead ahead no longer makes both aircraft break right');
 eq(pairAdvice({ ...base, distanceNM: 2.0, clockA: 2, clockB: 2 }),
-    'AAL1 turn left 30 to HDG 060, DAL2 turn left 30 to HDG 240.',
+    'AAL1 left HDG 060, DAL2 left HDG 240.',
     'traffic on the right is not passed by turning left');
 eq(turnHeading(10, 6), 40, 'dead astern does not break right');
 eq(pairAdvice({ ...base, headingA: 350, headingB: 170, distanceNM: 2.0 }),
-    'AAL1 turn right 30 to HDG 020, DAL2 turn right 30 to HDG 200.',
+    'AAL1 right HDG 020, DAL2 right HDG 200.',
     'the new heading does not wrap through 360');
 
 // ---------------------------------------------------------------------------
@@ -104,12 +104,12 @@ const headOn = {
 const fast = pairPlan(headOn);
 eq(fast.kind, 'vertical', 'a 2 NM head-on pair at 500 kt closure is not split in height');
 eq(fast.urgent, true, 'a 2 NM head-on pair at 500 kt closure is not urgent');
-eq(fast.text, 'AAL1 CLIMB 1000 FT, DAL2 DESCEND 1000 FT.',
+eq(fast.text, 'VERTICAL: AAL1 CLIMB 1000 FT, DAL2 DESCEND 1000 FT.',
     'the no-time-left case does not give both aircraft a vertical instruction in capitals');
 
 // With height already separating them, both still move - one up, one down.
 eq(pairAdvice({ ...headOn, altDiff: 500, altitudeA: 5000, altitudeB: 4500 }),
-    'AAL1 CLIMB 1000 FT, DAL2 DESCEND 1000 FT.',
+    'VERTICAL: AAL1 CLIMB 1000 FT, DAL2 DESCEND 1000 FT.',
     'the urgent split does not move both aircraft away from each other');
 
 // 3 NM out there is still time: a turn, and the sentence reports the result.
@@ -147,16 +147,16 @@ eq(pairAdvice({ ...base, separating: true, distanceNM: 0.25, closingKt: -40 }),
 // 4. The vertical rule reads the trend
 // ---------------------------------------------------------------------------
 eq(pairAdvice({ ...base, vertical: true, altDiff: 1000, altitudeA: 5000, altitudeB: 4000, rateB: 2000 }),
-    'DAL2 stop climb at 4000 ft, AAL1 climb 1000 ft.',
+    'Vertical: DAL2 stop climb at 4000 ft, AAL1 climb 1000 ft.',
     'an aircraft climbing into the other one is told to maintain instead of stopping');
 eq(pairAdvice({ ...base, vertical: true, altDiff: 500, altitudeA: 5000, altitudeB: 4500, blockedAbove: true }),
-    'DAL2 descend 1000 ft, AAL1 maintain 5000 ft.',
+    'Vertical: DAL2 descend 1000 ft, AAL1 maintain 5000 ft.',
     'a climb blocked by third traffic is still advised');
 eq(pairAdvice({ ...base, vertical: true, holdB: true, altDiff: 500, altitudeA: 5000, altitudeB: 4500 }),
-    'AAL1 climb 1000 ft, DAL2 maintain 4500 ft.',
+    'Vertical: AAL1 climb 1000 ft, DAL2 maintain 4500 ft.',
     'a held aircraft is still moved by a quieter pair');
 eq(pairAdvice({ ...base, holdB: true, distanceNM: 2.0 }),
-    'AAL1 turn right 30 to HDG 120, DAL2 maintain heading.',
+    'AAL1 right HDG 120, DAL2 maintain heading.',
     'a held aircraft is told to turn as well');
 
 // ---------------------------------------------------------------------------
@@ -185,14 +185,22 @@ const ra = conflicts.find(c => c.key.includes('AAL1'));
 ok(!!ra, 'a closing pair inside 1 NM raises no card');
 eq(ra && ra.tier, 'RA', 'a closing pair never reaches the Alert tier');
 eq(ra && ra.urgent, true, 'a fast pair with no turn time left is not urgent');
-ok(ra && ra.advice === 'AAL1 CLIMB 1000 FT, DAL2 DESCEND 1000 FT.',
+ok(ra && ra.advice === 'VERTICAL: AAL1 CLIMB 1000 FT, DAL2 DESCEND 1000 FT.',
     'the engine does not hand both aircraft a vertical instruction');
 
-// The sentence was latched: it did not rewrite itself every poll.
+// The sentence is recomputed every poll (the numbers must follow the pair),
+// but the answer type stays the same while the geometry does.
 const firstText = ra.advice;
 now += 1300;
 const again = engine.update(headOnPair(), { now, inArea: () => true }).find(c => c.key === ra.key);
-eq(again && again.advice, firstText, 'the advice is rewritten on every poll instead of latched');
+eq(again && again.advice, firstText, 'the advice is rewritten on every poll instead of kept stable');
+
+// A latched horizontal answer is kept when a turn is still possible...
+const keptTurn = pairPlan({ ...base, distanceNM: 1.5, speedA: 120, speedB: 120, bearingAB: 90, preferTurn: true });
+eq(keptTurn.kind, 'turn', 'a stable turn answer is replaced by a height split for no reason');
+// ...and a latched vertical answer stays vertical even when a turn is possible.
+const keptVertical = pairPlan({ ...base, distanceNM: 3.0, speedA: 120, speedB: 120, bearingAB: 90, preferVertical: true });
+eq(keptVertical.kind, 'vertical', 'a stable height answer is replaced by a turn for no reason');
 ok(again && again.minSepNm <= again.distanceNm, 'the minimum separation is larger than the current range');
 
 // Two aircraft in trail: a quiet advisory with a speed answer, no Alert.
@@ -309,7 +317,7 @@ eq(gated.length, 0, 'a pair outside the controller area is still carded');
         distanceNM: 2.0, bearingAB: 0, clockA: 12, clockB: 12, altDiff: 0,
         closingKt: 300, tcpa: 8, others: [],
     });
-    ok(late && !/turn (left|right)/.test(late.text),
+    ok(late && !/(left|right) HDG/.test(late.text),
         'a turn is offered with no time to fly it: ' + (late && late.text));
 
     // A missing time to the closest approach is not "zero seconds".

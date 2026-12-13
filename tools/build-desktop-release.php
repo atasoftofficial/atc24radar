@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.7.8';
+$version = $argv[1] ?? '8.8.0';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -93,11 +93,15 @@ $manifest = [
         'The app reads the public API first with its own revocable session token, and falls back to data.php on a host that has not deployed the API yet.',
         'The API aircraft payload now carries the server trail, so a track is drawn from the first frame.',
         'Replay retries a failed archive read, shows the error and opens the recording on the scope with a track preview.',
-        'The traffic detection engine now gives a resolution with every card: a 30 degree turn away from the other aircraft outside 1 NM, a climb/descend split inside 1 NM, the same rule as the website.',
-        'A very close pair is marked acute and its nudge repeats every 5 s instead of 10 s. The two-cycle and 1.2 s confirmation guards are unchanged.',
-        '8.7.8 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        'Every traffic card is shorter: the other aircraft at its clock position, range and height, the trend, then the instruction. The reverse clock and the historical minimum separation are gone.',
+        'The card title says what is happening - TRAFFIC ALERT - CONVERGING, TRAFFIC - CLOSE or TRAFFIC - PASSING - and a no-time-left case starts with No turn time. A height answer starts with Vertical.',
+        'The decision type is stable while the conflict lasts: height stays height and heading stays heading, while the heading, altitude and CPA numbers update on every poll.',
+        'Callsigns are read correctly: SB-78 is Sierra Bravo seven eight and N642AT is November six four two Alpha Tango, on the web and in Windows.',
+        'The aircraft feed now matches flight plans the same way the website does: callsign, player identity, callsign core and flight number, plus the browser-posted plan list and the saved plan store when the live list is empty.',
+        'Traffic announcements are read 0.5x faster than the other robot-voice events.',
+        '8.8.0 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
         'The Windows zip installs from its own signed manifest and files when the live feed is unreachable. Run the bundled installer once to recover an older updater.',
-        'Version 8.7.8.',
+        'Version 8.8.0.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

@@ -714,7 +714,7 @@ struct App {
     void applySuggestedSettings();
     void saveUiPrefs();
     void loadUiPrefs();
-    void speak(const std::string& text, int volume = -1, bool force = false);
+    void speak(const std::string& text, int volume = -1, bool force = false, int rate = -1);
     void pushToast(const std::string& title, const std::string& text, int tone = 0);
     void alertTone(int kind);
     void refreshAirspaceZone();

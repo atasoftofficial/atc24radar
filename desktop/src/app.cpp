@@ -50,7 +50,12 @@ constexpr wchar_t PREFS_KEY[] = L"Software\\ATASOFT\\ATC24 Radar";
 // ---------------------------------------------------------------------------
 std::mutex g_voiceMutex;
 std::condition_variable g_voiceCv;
-std::deque<std::pair<std::wstring, int>> g_voiceQueue;
+struct VoiceItem {
+    std::wstring text;
+    int volume = 100;
+    int rate = -1; // SAPI: -10..10, -1 is the browser's 0.84
+};
+std::deque<VoiceItem> g_voiceQueue;
 bool g_voiceStarted = false;
 
 ISpObjectToken* pickRobotVoice() {
@@ -144,16 +149,19 @@ void voiceWorker() {
         voice->SetRate(-1);
     }
     for (;;) {
-        std::pair<std::wstring, int> item;
+        VoiceItem item;
         {
             std::unique_lock<std::mutex> lock(g_voiceMutex);
             g_voiceCv.wait(lock, [] { return !g_voiceQueue.empty(); });
             item = std::move(g_voiceQueue.front());
             g_voiceQueue.pop_front();
         }
-        if (!voice || item.first.empty()) continue;
-        voice->SetVolume((USHORT)std::clamp(item.second, 0, 100));
-        voice->Speak(item.first.c_str(), SPF_DEFAULT, nullptr);
+        if (!voice || item.text.empty()) continue;
+        voice->SetVolume((USHORT)std::clamp(item.volume, 0, 100));
+        // Traffic is read 0.5x faster (the website's TRAFFIC_RATE). SAPI rate
+        // 2 is the closest step to 1.26x; every other event stays at -1.
+        voice->SetRate(std::clamp(item.rate, -10, 10));
+        voice->Speak(item.text.c_str(), SPF_DEFAULT, nullptr);
     }
 }
 // Port of src/airlineSpeech.js, scoped to what the desktop voice announces:
@@ -2273,7 +2281,7 @@ void App::frame() {
     if (active) invalidate();
 }
 
-void App::speak(const std::string& text, int volume, bool force) {
+void App::speak(const std::string& text, int volume, bool force, int rate) {
     if (text.empty()) return;
     if (soundMuted && !force) return;
     // Web Alerts & Audio -> Robotic Voice is the master switch for every
@@ -2299,7 +2307,7 @@ void App::speak(const std::string& text, int volume, bool force) {
         // The browser queues utterances; cap a runaway burst so a scanner loop
         // cannot build minutes of backlog. Newest announcements matter most.
         if (g_voiceQueue.size() >= 24) g_voiceQueue.pop_front();
-        g_voiceQueue.emplace_back(std::move(sentence), volume);
+        g_voiceQueue.push_back({std::move(sentence), volume, rate});
     }
     g_voiceCv.notify_one();
 }
@@ -3083,7 +3091,7 @@ void App::checkLiveNotifications(const Snapshot& snap) {
                         const auto spoken = trafficSpokenAt.find(conflict.key);
                         if (spoken == trafficSpokenAt.end()
                             || (DWORD)(now - spoken->second) >= 20000) {
-                            speak(conflict.title + ". " + conflict.detail, volumeTraffic);
+                            speak(conflict.title + ". " + conflict.detail, volumeTraffic, false, 2);
                             trafficSpokenAt[conflict.key] = now;
                         }
                     }
@@ -3106,7 +3114,7 @@ void App::checkLiveNotifications(const Snapshot& snap) {
                 const auto urgentSpoken = trafficSpokenAt.find(urgentKey);
                 if (urgentSpoken == trafficSpokenAt.end()
                     || (DWORD)(now - urgentSpoken->second) >= 15000) {
-                    speak(conflict.advice, volumeTraffic);
+                    speak(conflict.advice, volumeTraffic, false, 2);
                     trafficSpokenAt[urgentKey] = now;
                 }
             }

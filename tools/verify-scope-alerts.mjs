@@ -354,7 +354,7 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
     const emergencySrc = readFileSync(join(root, 'src', 'emergency.js'), 'utf8').replace(/\r/g, '');
     ok(/import \{ playScopeChime \}/.test(emergencySrc) && /conflict\.clockA/.test(emergencySrc),
         'emergency.js does not use the clock position / nudge tone');
-    ok(/at \$\{conflict\.clockA\} o'clock of \$\{name1\}/.test(emergencySrc),
+    ok(/\$\{name2\} \$\{conflict\.clockA\} o'clock/.test(emergencySrc),
         'the traffic alert description does not say where the conflict is');
     // Ten seconds, asked for explicitly: long enough not to nag, short enough
     // that a conflict lasting a minute is re-announced while it lasts.
@@ -368,12 +368,12 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
     ok(/TRAFFIC_NUDGE_URGENT_REPEAT_MS = 5000;/.test(engineSrc)
         && /TRAFFIC_NUDGE_URGENT_GAP_MS = 3000;/.test(engineSrc),
         'a very close traffic pair has no faster reminder');
-    ok(/Resolve: \$\{conflict\.advice\}/.test(emergencySrc)
-        && /Suggest: \$\{conflict\.advice\}/.test(emergencySrc),
+    ok(/'Resolve: '/.test(emergencySrc) && /'Suggest: '/.test(emergencySrc)
+        && /\$\{lead\}\$\{conflict\.advice\}/.test(emergencySrc),
         'the traffic cards do not give a resolution');
     const adviceSrc = readFileSync(join(root, 'src', 'trafficAdvice.js'), 'utf8').replace(/\r/g, '');
     ok(/export function turnNeedNM/.test(adviceSrc)
-        && /turn \$\{direction\}/.test(adviceSrc),
+        && /HDG \$\{padHeading/.test(adviceSrc),
         'the traffic advice has no turn-time rule or no turn-away wording');
     ok(/vertical: tier === 'RA'/.test(engineSrc),
         'a confirmed Traffic Alert does not force the vertical advice');

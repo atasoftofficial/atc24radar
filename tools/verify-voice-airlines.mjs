@@ -84,8 +84,15 @@ eq(expandAirlineCallsigns('QNH1013 RWY25 HDG090 BKN010'),
 eq(expandAirlineCallsigns('IRFD_TWR FL350 B738 A320'),
     'IRFD_TWR FL350 B738 A320',
     'airport/position labels, flight levels and aircraft types are left alone');
-eq(expandAirlineCallsigns('N123AB'), 'N123AB',
-    'a non-airline registration is left alone');
+eq(expandAirlineCallsigns('N123AB'), 'November one two three Alpha Bravo',
+    'a US registration is read as November plus digits and NATO letters');
+eq(expandAirlineCallsigns('N642AT'), 'November six four two Alpha Tango',
+    'N642AT is not read as N six hundred forty-two A T');
+eq(expandAirlineCallsigns('SB-78'), 'Sierra Bravo seven eight',
+    'SB-78 is not read as S B dash seventy-eight');
+eq(expandAirlineCallsigns('SB-78 at 1 o\'clock'),
+    'Sierra Bravo seven eight at 1 o\'clock',
+    'a short carrier callsign is expanded inside a sentence');
 
 for (const [carrier, rawCode] of Object.entries(CallsignMap)) {
     const code = String(rawCode || '').toUpperCase();
@@ -94,6 +101,14 @@ for (const [carrier, rawCode] of Object.entries(CallsignMap)) {
         `${code} (${carrier}) is in the airline speech registry`);
     assert.ok(AIRLINE_TELEPHONY[code], `${code} has no explicit radio name`);
 }
+
+// The Windows voice must apply the same two rules, or the same notification
+// is read differently on the scope. Source contract, no audio.
+const spokenText = fs.readFileSync(new URL('../desktop/src/spoken_text.h', import.meta.url), 'utf8');
+eq(/static const std::regex registration\("\\\\b\[Nn\]/.test(spokenText), true,
+    'the Windows voice applies the US-registration rule');
+eq(/static const std::regex shortCarrier\("\\\\b\(\[A-Za-z\]\{2\}\)-/.test(spokenText), true,
+    'the Windows voice applies the short carrier-callsign rule');
 
 // admin.php has its own copy of the carrier list (it writes the logo map).
 const admin = fs.readFileSync(new URL('../admin.php', import.meta.url), 'utf8');

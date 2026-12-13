@@ -80,6 +80,14 @@ ok(/\/inc\/desktop\.php/.test(bootstrap),
     'the API bootstrap does not load the desktop session layer');
 ok(/trail/.test(snapshot) && /trails\.json/.test(snapshot),
     'the API aircraft payload no longer carries the server trail store');
+// The Windows app must see the same plan the website shows. The API used to
+// match only exact playerName === robloxName, which dropped plans the web had.
+ok(/atasoft_fpl_match\(\(string\) \$callsign/.test(snapshot),
+    'the API does not use the shared flight-plan matcher');
+ok(/atasoft_api_stored_plan/.test(snapshot) && /fpl-store\.json/.test(snapshot),
+    'the API has no saved-plan fallback');
+ok(/fpls-client\.json/.test(snapshot),
+    'the API has no browser-posted plan fallback');
 
 // 3. Aircraft, meta and SSE each run on their own worker.
 ok(/std::thread feedAircraftThread/.test(appHeader) &&

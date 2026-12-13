@@ -41,10 +41,10 @@ import { playScopeChime } from './scopeAlerts.js?v=9';
 // The pairwise traffic check and its wording. Both are pure modules so Node
 // can drive every case (tools/verify-traffic-advice.mjs); desktop/src/traffic.cpp
 // carries the same rule for the Windows scope.
-import { createTrafficEngine } from './trafficEngine.js?v=2';
+import { createTrafficEngine } from './trafficEngine.js?v=3';
 // The no-time-left vertical instruction is read out loud: at that range the
 // instruction only works if both crews hear it.
-import { announceTraffic } from './voice.js?v=14';
+import { announceTraffic } from './voice.js?v=15';
 
 let audioQueue = [];
 let isAudioPlaying = false;
@@ -699,24 +699,25 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
             : 'opening')
             + `, CPA ${conflict.cpaNm.toFixed(1)} NM`
             + (conflict.tcpa !== null ? ` in ${Math.round(conflict.tcpa)} s` : '');
-        const minSep = `Min sep ${Math.min(conflict.minSepNm, distNM).toFixed(1)} NM.`;
-        const position = tier === 'RA'
-            ? `${name2} at ${conflict.clockA} o'clock of ${name1}, ${distNM.toFixed(1)} NM (${altDiff} ft apart).`
-                + ` ${name1} at ${conflict.clockB} o'clock of ${name2}.`
-            : `${name2} at ${conflict.clockA} o'clock of ${name1}, ${distNM.toFixed(1)} NM / ${altDiff} ft.`;
-        const description = tier === 'RA'
-            ? `${position} ${trend}. Resolve: ${conflict.advice} ${minSep}`
-            : tier === 'PROXIMITY'
-                ? `${position} ${conflict.advice}`
-                : `${position} ${trend}. Suggest: ${conflict.advice} ${minSep}`;
+        // Short card: the other aircraft's clock and range, the trend, then the
+        // instruction. The reverse clock position and the historical minimum
+        // separation were dropped: both made the card longer without changing
+        // what the controller does next.
+        const contact = `${name2} ${conflict.clockA} o'clock`;
+        const lead = tier === 'RA'
+            ? (conflict.urgent ? 'No turn time. Resolve: ' : 'Resolve: ')
+            : tier === 'PROXIMITY' ? '' : 'Suggest: ';
+        const description = tier === 'PROXIMITY'
+            ? `${contact}. ${conflict.advice}`
+            : `${contact}, ${distNM.toFixed(1)} NM, ${altDiff} ft. ${trend}. ${lead}${conflict.advice}`;
 
         registerIncident({
             key,
             type: tier === 'RA' ? 'ATASOFT_TRAFFIC_CONFLICT'
                 : tier === 'PROXIMITY' ? 'ATASOFT_TRAFFIC_PROXIMITY' : 'ATASOFT_TRAFFIC_ADVISORY',
             severity: tier === 'RA' ? 'CRITICAL' : 'ADVISORY',
-            title: tier === 'RA' ? 'TRAFFIC ALERT! CONVERGING PATHS'
-                : tier === 'PROXIMITY' ? 'TRAFFIC PASSING' : 'TRAFFIC ADVISORY',
+            title: tier === 'RA' ? 'TRAFFIC ALERT - CONVERGING'
+                : tier === 'PROXIMITY' ? 'TRAFFIC - PASSING' : 'TRAFFIC - CLOSE',
             description,
             aircraft1: formatAcSnapshot(conflict.idA, a1, pos1.x, pos1.y),
             aircraft2: formatAcSnapshot(conflict.idB, a2, pos2.x, pos2.y),
@@ -1120,8 +1121,8 @@ function registerIncident(data) {
  * the engine kept quiet about, and no pair outside the sector is ever carded.
  */
 const TRAFFIC_CARD_TITLES = {
-    ATASOFT_TRAFFIC_CONFLICT: 'Traffic alert - converging',
-    ATASOFT_TRAFFIC_ADVISORY: 'Traffic - close',
+    ATASOFT_TRAFFIC_CONFLICT: 'TRAFFIC ALERT - CONVERGING',
+    ATASOFT_TRAFFIC_ADVISORY: 'TRAFFIC - CLOSE',
     // A passing or parallel pair is deliberately NOT here: nothing is wrong,
     // so it gets the ring and a row in the alert list, and no card, no tone
     // and no voice. A sticky "no action needed" card was pure noise.

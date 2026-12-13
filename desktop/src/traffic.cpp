@@ -210,8 +210,19 @@ std::string pad3(int value)
 std::string turnInstruction(int heading, int clock)
 {
     const bool left = turnLeft(clock);
-    return std::string("turn ") + (left ? "left" : "right") + " " + std::to_string(TURN_DEGREES)
-        + " to HDG " + pad3(turnHeading(heading, clock));
+    return std::string(left ? "left" : "right") + " HDG " + pad3(turnHeading(heading, clock));
+}
+
+/** "Vertical: ..." tells the controller the answer is height, not heading. */
+std::string verticalLabel(const std::string& text, bool urgent)
+{
+    return std::string(urgent ? "VERTICAL: " : "Vertical: ") + text;
+}
+
+/** True when at least one aircraft is told to change level. */
+bool hasVerticalMove(const std::string& a, const std::string& b)
+{
+    return a == "climb" || a == "descend" || b == "climb" || b == "descend";
 }
 
 /** The urgent instruction is written in capitals. */
@@ -256,6 +267,10 @@ struct PlanInput {
     double rateA = 0;
     double rateB = 0;
     bool vertical = false;
+    // Keep the same answer TYPE while the conflict lasts: the numbers are
+    // recomputed, the choice of height or heading is not flickering.
+    bool preferTurn = false;
+    bool preferVertical = false;
     bool inTrail = false;
     bool abeam = false;
     bool separating = false;
@@ -487,7 +502,7 @@ std::string renderAction(const std::string& name, const std::string& action, dou
         int value = (int)std::lround(heading) + (action == "left" ? -TURN_DEGREES : TURN_DEGREES);
         value %= 360;
         if (value < 0) value += 360;
-        return name + " turn " + action + " " + std::to_string(TURN_DEGREES) + " to HDG " + pad3(value);
+        return name + " " + action + " HDG " + pad3(value);
     }
     if (action == "slow") return name + " reduce " + std::to_string(SPEED_STEP_KT) + " kt";
     if (action == "fast") return name + " increase " + std::to_string(SPEED_STEP_KT) + " kt";
@@ -559,6 +574,9 @@ Plan solvePair(const PlanInput& in, double dist, double& missOut)
     out.moves.push_back({true, bestA});
     out.moves.push_back({false, bestB});
     out.text = upperCase(out.text, in.urgent);
+    if (in.vertical || in.urgent || hasVerticalMove(bestA, bestB)) {
+        out.text = verticalLabel(out.text, in.urgent);
+    }
     return out;
 }
 
@@ -599,6 +617,8 @@ Plan pairPlan(const PlanInput& in)
         && closingKt >= URGENT_CLOSURE_KT
         && !turnPossible
         && timeLeft <= URGENT_SECONDS;
+    // A turn is kept only while it still works and the pair is not urgent.
+    const bool keepTurn = in.preferTurn && !in.vertical && !out.urgent && turnPossible;
 
     // How much of the gap is left at the closest approach, at the current
     // vertical rates. A climb into the other aircraft flips who is "high".
@@ -652,10 +672,11 @@ Plan pairPlan(const PlanInput& in)
         emergencyInput.urgent = out.urgent;
         Plan split = verticalPlan(emergencyInput, altA, altB, gap, aIsHigh);
         split.urgent = out.urgent;
+        split.text = verticalLabel(split.text, split.urgent);
         return split;
     }
 
-    if (in.hasOthers) {
+    if (in.hasOthers && !keepTurn && !in.preferVertical) {
         double miss = 0;
         // The search has to know that this pair is urgent, or it writes the
         // separated lower-case sentence with a number and kind "search" where
@@ -673,11 +694,12 @@ Plan pairPlan(const PlanInput& in)
     // time left; any other pair takes a turn only while it still can.
     const bool vertical = in.vertical;
     const bool urgent = out.urgent;
-    if (vertical || urgent || !turnPossible) {
+    if (vertical || urgent || !turnPossible || in.preferVertical) {
         PlanInput splitInput = in;
         splitInput.urgent = urgent;
         Plan split = verticalPlan(splitInput, altA, altB, gap, aIsHigh);
         split.urgent = urgent;
+        split.text = verticalLabel(split.text, split.urgent);
         return split;
     }
 
@@ -697,6 +719,7 @@ Plan pairPlan(const PlanInput& in)
         splitInput.urgent = false;
         Plan split = verticalPlan(splitInput, altA, altB, gap, aIsHigh);
         split.urgent = false;
+        split.text = verticalLabel(split.text, split.urgent);
         return split;
     }
     // The number printed is the closest approach these turns produce - never a
@@ -740,6 +763,23 @@ std::string verbFor(const Plan& plan, bool isA)
         if (move.a == isA) return move.verb;
     }
     return std::string();
+}
+
+/** The answer TYPE: any level change is vertical, everything else is horizontal. */
+std::string planFamily(const Plan& plan)
+{
+    if (plan.kind == "vertical") return "vertical";
+    for (const auto& move : plan.moves) {
+        if (move.verb == "climb" || move.verb == "descend" || move.verb == "stop-climb") {
+            return "vertical";
+        }
+    }
+    return "horizontal";
+}
+
+bool quietPlanKind(const std::string& kind)
+{
+    return kind == "passing" || kind == "abeam" || kind == "spacing";
 }
 
 bool nearAnyAirport(double x, double y, const std::vector<TrafficField>& fields, double paddingNm)
@@ -1056,6 +1096,31 @@ std::vector<TrafficConflict> TrafficEngine::update(
         }
 
         Plan plan = pairPlan(input);
+
+        // 8.8.0: do not change the decision type while the situation is
+        // unchanged. A pair answered in height stays in height (the altitudes
+        // are recomputed), and a pair answered with headings stays on headings
+        // while turning still works. Urgent cases and emergencies always win.
+        auto latched = families_.find(cand.pairKey);
+        if (latched != families_.end() && !plan.urgent && !a.ac->emergency && !b.ac->emergency
+            && !quietPlanKind(plan.kind)) {
+            const std::string family = planFamily(plan);
+            if (family != latched->second) {
+                PlanInput stable = input;
+                if (latched->second == "horizontal") {
+                    const bool turnOk = turnIsPossible(cand.distNM, cand.measure.closingKt,
+                                                       cand.measure.hasTcpa, cand.measure.tcpa);
+                    if (turnOk) {
+                        stable.preferTurn = true;
+                        plan = pairPlan(stable);
+                    }
+                } else {
+                    stable.preferVertical = true;
+                    plan = pairPlan(stable);
+                }
+            }
+        }
+
         // A pair that is only passing (already opening) or abeam (parallel
         // tracks) is not a conflict: no card, no tone, no voice - the ring and
         // the alert row are enough.
@@ -1084,6 +1149,7 @@ std::vector<TrafficConflict> TrafficEngine::update(
             held.holdB = holdB;
             plan = pairPlan(held);
         }
+        if (!quietPlanKind(plan.kind)) families_[cand.pairKey] = planFamily(plan);
 
         for (const auto& move : plan.moves) {
             const std::string& id = move.a ? a.id : b.id;
@@ -1129,13 +1195,13 @@ std::vector<TrafficConflict> TrafficEngine::update(
             : std::string("opening"))
             + ", CPA " + oneDecimal(cand.measure.cpaNM) + " NM"
             + (cand.measure.hasTcpa ? " in " + std::to_string(whole(cand.measure.tcpa)) + " s" : "");
-        const std::string minSepText = "Min sep " + oneDecimal(std::min(minSepNm, cand.distNM)) + " NM.";
-        const std::string position = tier == "RA"
-            ? b.name + " at " + std::to_string(clockA) + " o'clock of " + a.name + ", "
-                + oneDecimal(cand.distNM) + " NM (" + std::to_string(cand.altDiff) + " ft apart). "
-                + a.name + " at " + std::to_string(clockB) + " o'clock of " + b.name + "."
-            : b.name + " at " + std::to_string(clockA) + " o'clock of " + a.name + ", "
-                + oneDecimal(cand.distNM) + " NM / " + std::to_string(cand.altDiff) + " ft.";
+        // Short card: the other aircraft's clock and range, the trend, then the
+        // instruction. The reverse clock and the historical minimum separation
+        // made the card longer without changing the next action.
+        const std::string contact = b.name + " " + std::to_string(clockA) + " o'clock";
+        const std::string lead = tier == "RA"
+            ? (plan.urgent ? "No turn time. Resolve: " : "Resolve: ")
+            : tier == "PROXIMITY" ? "" : "Suggest: ";
 
         TrafficConflict conflict;
         conflict.key = cand.key;
@@ -1143,13 +1209,12 @@ std::vector<TrafficConflict> TrafficEngine::update(
         conflict.otherKey = b.id;
         conflict.ownCallsign = a.name;
         conflict.otherCallsign = b.name;
-        conflict.title = tier == "RA" ? "Traffic alert - converging"
-            : tier == "PROXIMITY" ? "Traffic - passing" : "Traffic - close";
-        conflict.detail = tier == "RA"
-            ? position + " " + trend + ". Resolve: " + adviceText + " " + minSepText
-            : tier == "PROXIMITY"
-                ? position + " " + adviceText
-                : position + " " + trend + ". Suggest: " + adviceText + " " + minSepText;
+        conflict.title = tier == "RA" ? "TRAFFIC ALERT - CONVERGING"
+            : tier == "PROXIMITY" ? "TRAFFIC - PASSING" : "TRAFFIC - CLOSE";
+        conflict.detail = tier == "PROXIMITY"
+            ? contact + ". " + adviceText
+            : contact + ", " + oneDecimal(cand.distNM) + " NM, " + std::to_string(cand.altDiff)
+                + " ft. " + trend + ". " + lead + adviceText;
         conflict.advice = adviceText;
         conflict.kind = plan.kind;
         conflict.critical = tier == "RA";
@@ -1198,6 +1263,10 @@ std::vector<TrafficConflict> TrafficEngine::update(
         if (!currentSeen.count("traffic-" + *it)) it = raHeld_.erase(it);
         else ++it;
     }
+    for (auto it = families_.begin(); it != families_.end();) {
+        if (!currentSeen.count("traffic-" + it->first)) it = families_.erase(it);
+        else ++it;
+    }
     // Tracks for aircraft that left the feed must not live forever.
     for (auto it = samples_.begin(); it != samples_.end();) {
         if (!seen.count(it->first)
@@ -1224,6 +1293,7 @@ void TrafficEngine::reset()
     minSep_.clear();
     pendingRa_.clear();
     pairs_.clear();
+    families_.clear();
     lastNudgeAt_ = 0;
 }
 

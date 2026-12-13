@@ -193,6 +193,21 @@ export function spokenAirlineCode(value) {
  */
 export function expandAirlineCallsigns(text) {
     return String(text == null ? '' : text)
+        // A US registration: N642AT is "November six four two Alpha Tango".
+        // This must run before the airline rule, which would otherwise leave
+        // the N as a bare letter and let the voice read the digits as one
+        // number ("six hundred forty-two").
+        .replace(/\bN(\d{1,4})([A-Za-z]{1,2})\b/gi,
+            (_, digits, suffix) => `November ${spokenDigits(digits)} ${spokenNato(suffix)}`)
+        // A short carrier/registration code before a flight number: SB-78 is
+        // "Sierra Bravo seven eight", never "S B dash seventy-eight". A
+        // two-letter prefix is deliberately the only length here: DAL-123 is
+        // still an airline designator and is handled by the rule below.
+        .replace(/\b([A-Za-z]{2})-(\d{1,4})([A-Za-z]{0,2})\b/g,
+            (_, letters, digits, suffix) => {
+                const tail = suffix ? ` ${spokenNato(suffix)}` : '';
+                return `${spokenNato(letters)} ${spokenDigits(digits)}${tail}`;
+            })
         .replace(/\b([A-Za-z]{3})([-\s_/]?)(\d{1,4})([A-Za-z]{0,2})\b/g,
             (whole, rawCode, _separator, digits, suffix) => {
                 const code = rawCode.toUpperCase();

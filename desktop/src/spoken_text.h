@@ -206,9 +206,23 @@ std::string replaceMatches(const std::string& text, const std::regex& pattern, F
 // ---------------------------------------------------------------------
 inline std::string expandAirlineCallsigns(const std::string& text) {
     if (text.empty()) return text;
+    // A US registration: N642AT is "November six four two Alpha Tango".
+    static const std::regex registration("\\b[Nn](\\d{1,4})([A-Za-z]{1,2})\\b");
+    std::string out = replaceMatches(text, registration, [](const std::smatch& match) {
+        return "November " + digits(match[1].str()) + " " + natoWord(match[2].str());
+    });
+    // A short carrier/registration code before a flight number: SB-78 is
+    // "Sierra Bravo seven eight". Two letters only: DAL-123 is an airline
+    // designator and stays with the rule below.
+    static const std::regex shortCarrier("\\b([A-Za-z]{2})-(\\d{1,4})([A-Za-z]{0,2})\\b");
+    out = replaceMatches(out, shortCarrier, [](const std::smatch& match) {
+        const std::string suffix = match[3].str();
+        const std::string tail = suffix.empty() ? std::string() : " " + natoWord(suffix);
+        return natoWord(match[1].str()) + " " + digits(match[2].str()) + tail;
+    });
     static const std::regex callsign(
         "\\b([A-Za-z]{3})([-\\s_/]?)(\\d{1,4})([A-Za-z]{0,2})\\b");
-    std::string out = replaceMatches(text, callsign, [](const std::smatch& match) {
+    out = replaceMatches(out, callsign, [](const std::smatch& match) {
         const std::string code = upperAscii(match[1].str());
         const bool registered = airlineTelephony().count(code) > 0;
         if (!registered && nonAirlineCodes().count(code)) return match[0].str();

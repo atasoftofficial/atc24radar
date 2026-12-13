@@ -67,7 +67,10 @@ export function turnHeading(heading, clock, side = null) {
 
 export function turnInstruction(heading, clock, side = null) {
     const direction = side || turnSide(clock);
-    return `turn ${direction} ${ADVICE_TURN_DEGREES} to HDG ${padHeading(turnHeading(heading, clock, direction))}`;
+    // Short enough to read at a glance and to hear at range: "left HDG 204"
+    // says both the side and the target heading without the boilerplate
+    // "turn 30 degrees to". The card keeps the number for the readback.
+    return `${direction} HDG ${padHeading(turnHeading(heading, clock, direction))}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -261,6 +264,16 @@ function renderAction(name, action, heading, altitude) {
     return `${name} maintain ${Math.round(altitude)} ft`;
 }
 
+/** "Vertical: ..." tells the controller the answer is height, not heading. */
+function verticalLabel(text, urgent) {
+    return `${urgent ? 'VERTICAL' : 'Vertical'}: ${text}`;
+}
+
+/** True when at least one aircraft is told to change level. */
+function hasVerticalMove(acts) {
+    return acts.some(action => action === 'climb' || action === 'descend');
+}
+
 /**
  * Picks the best and safest manoeuvre for one pair.
  *
@@ -320,7 +333,12 @@ export function solvePair(options = {}) {
     const amount = best.v > best.h * ADVICE_SAFE_FT
         ? `${Math.max(200, Math.round(best.v / 100) * 100)} ft`
         : `${Math.max(best.h, 0).toFixed(1)} NM`;
-    const text = urgent ? `${clauses}.` : `${clauses} -> ${amount}.`;
+    // A search that picks a level change is a vertical answer even when the
+    // card is not a confirmed Alert. Say so, so the controller knows the
+    // system is no longer recommending a heading.
+    const verticalAnswer = !!vertical || !!urgent || hasVerticalMove([best.actA, best.actB]);
+    const body = urgent ? `${clauses}.` : `${clauses} -> ${amount}.`;
+    const text = verticalAnswer ? verticalLabel(body, urgent) : body;
     return {
         kind: vertical || urgent ? 'vertical' : 'search',
         text: capitalise(text, urgent),
@@ -344,6 +362,7 @@ function sameLevelGap(gap) {
 function capitalise(text, urgent) {
     if (!urgent) return text;
     return text
+        .replace(/^Vertical:/, 'VERTICAL:')
         .replace(/\bclimb\b/g, 'CLIMB')
         .replace(/\bdescend\b/g, 'DESCEND')
         .replace(/\bmaintain\b/g, 'MAINTAIN')
@@ -489,6 +508,12 @@ export function pairPlan(options = {}) {
         abeam = false,
         separating = false,
         blockedAbove = false,
+        // Stability: once the engine has picked height or heading for this
+        // pair, it keeps that answer while the conflict lasts (the numbers
+        // still update every poll). Safety wins: an urgent pair or a turn
+        // that no longer works still goes vertical.
+        preferTurn = false,
+        preferVertical = false,
         holdA = false,
         holdB = false,
         others = null,
@@ -531,6 +556,7 @@ export function pairPlan(options = {}) {
         && closingKt >= ADVICE_URGENT_CLOSURE_KT
         && !turnPossible
         && timeLeft <= ADVICE_URGENT_SECONDS;
+    const keepTurn = !!preferTurn && !vertical && !urgent && turnPossible;
 
     // How much of the gap is left at the closest approach, at the current
     // vertical rates. A climb into the other aircraft flips who is "high".
@@ -576,14 +602,14 @@ export function pairPlan(options = {}) {
             rateLow: aIsHigh ? num(rateB) : num(rateA),
             urgent, blockedAbove, holdA, holdB,
         });
-        return { ...base, kind: 'vertical', moves: plan.moves, text: plan.text, afterNM: null };
+        return { ...base, kind: 'vertical', moves: plan.moves, text: verticalLabel(plan.text, urgent), afterNM: null };
     }
 
     // Try every chance first: hold, climb, descend, turn or change speed for
     // both aircraft, scored over the next minute against the other traffic and
     // the limits of the pair. The search only replaces the plain rule when it
     // clearly does better, so the card never flips for nothing.
-    if (Array.isArray(others)) {
+    if (Array.isArray(others) && !keepTurn && !preferVertical) {
         const solved = solvePair({
             nameA, nameB, headingA, headingB, altitudeA: altA, altitudeB: altB,
             speedA, speedB, distanceNM: dist, bearingAB,
@@ -598,7 +624,7 @@ export function pairPlan(options = {}) {
         }
     }
 
-    if (vertical || urgent || !turnPossible) {
+    if (vertical || urgent || !turnPossible || preferVertical) {
         const plan = verticalPlan({
             nameA,
             nameB,
@@ -614,7 +640,7 @@ export function pairPlan(options = {}) {
             holdA,
             holdB,
         });
-        return { ...base, kind: 'vertical', moves: plan.moves, text: plan.text, afterNM: null };
+        return { ...base, kind: 'vertical', moves: plan.moves, text: verticalLabel(plan.text, urgent), afterNM: null };
     }
 
     // A turn still works. Each aircraft turns 30 degrees away from the other,
@@ -637,7 +663,7 @@ export function pairPlan(options = {}) {
             rateLow: aIsHigh ? num(rateB) : num(rateA),
             urgent, blockedAbove, holdA, holdB,
         });
-        return { ...base, kind: 'vertical', moves: plan.moves, text: plan.text, afterNM: null };
+        return { ...base, kind: 'vertical', moves: plan.moves, text: verticalLabel(plan.text, urgent), afterNM: null };
     }
     const afterText = after != null ? ` -> ${after.toFixed(1)} NM` : '';
 

@@ -98,17 +98,17 @@ if (fs.existsSync(exe)) {
     check('the built EXE carries the TUTORIALS tab', binary.includes(Buffer.from('TUTORIALS')));
 }
 
-const manifestPath = path.join(root, 'storage', 'desktop', '8.7.8', 'manifest.json');
+const manifestPath = path.join(root,   'storage', 'desktop', '8.8.0', 'manifest.json');
 if (fs.existsSync(manifestPath) && fs.existsSync(exe)) {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     const entry = (manifest.files || []).find((file) => file.path === 'ATC24Radar.exe');
     const sha = crypto.createHash('sha256').update(fs.readFileSync(exe)).digest('hex');
-    check('the signed 8.7.8 manifest names this exact EXE',
+    check('the signed 8.8.0 manifest names this exact EXE',
         Boolean(entry) && entry.sha256 === sha && entry.size === fs.statSync(exe).size,
         entry ? `manifest ${entry.sha256.slice(0, 12)} / exe ${sha.slice(0, 12)}` : 'no entry');
 } else {
-    check('the signed 8.7.8 manifest names this exact EXE', false,
-        'storage/desktop/8.7.8/manifest.json or desktop/build/ATC24Radar.exe is missing');
+    check('the signed 8.8.0 manifest names this exact EXE', false,
+        'storage/desktop/8.8.0/manifest.json or desktop/build/ATC24Radar.exe is missing');
 }
 
 console.log(`\n  ${checks} checks, ${failed} failed`);

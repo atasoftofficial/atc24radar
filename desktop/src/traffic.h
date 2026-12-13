@@ -135,6 +135,9 @@ private:
     std::unordered_map<std::string, std::pair<double, double>> minSep_;
     std::unordered_map<std::string, DWORD> pendingRa_;
     std::unordered_map<std::string, PairState> pairs_;
+    // pair key -> "vertical" | "horizontal": the answer type is kept while the
+    // conflict lasts, so the card does not flip between height and heading.
+    std::unordered_map<std::string, std::string> families_;
     DWORD lastNudgeAt_ = 0;
 };
 

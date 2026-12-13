@@ -150,13 +150,28 @@ function atasoft_api_flight_plans(): array
 {
     $snapshot = atasoft_api_raw_snapshot('fpls');
     $data = $snapshot['data'];
-    if (!is_array($data)) {
-        return [];
-    }
     $plans = [];
-    foreach ($data as $row) {
-        if (is_array($row)) {
-            $plans[] = $row;
+    if (is_array($data)) {
+        foreach ($data as $row) {
+            if (is_array($row)) {
+                $plans[] = $row;
+            }
+        }
+    }
+
+    // The API runs on the same host as the radar. That host can receive a bare
+    // [] from /fpls over IPv4, while a normal browser connection gets the real
+    // list; the website already falls back to the list a visitor's browser
+    // posted (cache/fpls-client.json). The desktop API did not, so the same
+    // aircraft could have a plan on the web and "No FLP" on Windows. Use the
+    // same fallback here, under the same freshness rule.
+    if (function_exists('atasoft_client_plans_should_replace')
+        && function_exists('atasoft_client_plans_read')
+        && atasoft_client_plans_should_replace($plans, $snapshot['age'] ?? null)) {
+        $root = (string) (atasoft_api_config()['project_root'] ?? dirname(__DIR__, 2));
+        $clientPlans = atasoft_client_plans_read($root . '/cache/fpls-client.json', 120);
+        if ($clientPlans !== []) {
+            $plans = array_values(array_filter($clientPlans, 'is_array'));
         }
     }
     return $plans;
@@ -197,9 +212,52 @@ function atasoft_api_atis(): array
 }
 
 /**
- * Aircraft rows exactly as upstream sends them, plus the one unambiguous
- * association the public API adds: the flight plan filed by the same Roblox
- * player (acft-data.playerName === fpls.robloxName).
+ * A plan saved by data.php for this aircraft, when the live /fpls list no
+ * longer carries it.
+ *
+ * The website keeps a plan through the whole flight even if AWDEV drops it
+ * from the feed (cache/fpl-store.json). The Windows app read only the live
+ * list, so a plan that vanished mid-flight disappeared from the scope while
+ * the web still showed it. A restored plan must pass the same evidence check
+ * as a live match: a reused callsign cannot inherit another pilot's plan.
+ */
+function atasoft_api_stored_plan(array $store, string $callsign, array $row): ?array
+{
+    if (!function_exists('atasoft_fpl_belongs') || $store === []) {
+        return null;
+    }
+    $best = null;
+    $entry = $store[$callsign]['fp'] ?? null;
+    if (is_array($entry) && atasoft_fpl_belongs($entry, $callsign, $row)) {
+        $best = $entry;
+    }
+
+    $playerKey = function_exists('atasoft_fpl_player_key')
+        ? atasoft_fpl_player_key($row['playerName'] ?? '') : '';
+    if ($playerKey !== '') {
+        foreach ($store as $saved) {
+            $fp = $saved['fp'] ?? null;
+            if (!is_array($fp)) {
+                continue;
+            }
+            if (atasoft_fpl_player_key($fp['robloxName'] ?? '') !== $playerKey) {
+                continue;
+            }
+            if (!atasoft_fpl_belongs($fp, $callsign, $row)) {
+                continue;
+            }
+            if ($best === null || (int) ($fp['filedAt'] ?? 0) > (int) ($best['filedAt'] ?? 0)) {
+                $best = $fp;
+            }
+        }
+    }
+    return $best;
+}
+
+/**
+ * Aircraft rows exactly as upstream sends them, plus the plan that really
+ * belongs to this aircraft (the same matcher data.php uses) and the server
+ * trail.
  *
  * @return array<string, array<string, mixed>>
  */
@@ -210,21 +268,43 @@ function atasoft_api_aircraft_with_plans(): array
         return [];
     }
 
+    // The website matches a plan by callsign, normalized callsign, player
+    // identity, callsign core and flight number (inc/fpl-match.php). The API
+    // used to match ONLY playerName === robloxName, so a plan the radar showed
+    // was missing from the same aircraft in the Windows app whenever the feed
+    // key and the filed player name differed. Use the one matcher both sides
+    // can agree on.
+    $plans = atasoft_api_flight_plans();
+    $index = function_exists('atasoft_fpl_build_index')
+        ? atasoft_fpl_build_index($plans)
+        : ['byKey' => [], 'byCore' => [], 'byPlayer' => [], 'byNumber' => [], 'plans' => 0];
     $byPlayer = [];
-    foreach (atasoft_api_flight_plans() as $plan) {
-        $player = strtolower(trim((string) ($plan['robloxName'] ?? '')));
-        if ($player === '') {
-            continue;
-        }
-        $filedAt = (int) ($plan['filedAt'] ?? 0);
-        if (!isset($byPlayer[$player]) || $filedAt > (int) ($byPlayer[$player]['filedAt'] ?? 0)) {
-            $byPlayer[$player] = $plan;
+    if (!function_exists('atasoft_fpl_match')) {
+        foreach ($plans as $plan) {
+            $player = strtolower(trim((string) ($plan['robloxName'] ?? '')));
+            if ($player === '') {
+                continue;
+            }
+            $filedAt = (int) ($plan['filedAt'] ?? 0);
+            if (!isset($byPlayer[$player]) || $filedAt > (int) ($byPlayer[$player]['filedAt'] ?? 0)) {
+                $byPlayer[$player] = $plan;
+            }
         }
     }
 
     // The same server-side trail store data.php fills. It lets the desktop app
     // draw a full track the moment it opens instead of starting from the first
     // frame it happened to see. Missing or corrupt store: empty trails.
+    $store = [];
+    $storeFile = atasoft_api_config()['project_root'] . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'fpl-store.json';
+    clearstatcache(true, $storeFile);
+    if (is_file($storeFile)) {
+        $decodedStore = json_decode((string) @file_get_contents($storeFile), true);
+        if (is_array($decodedStore)) {
+            $store = $decodedStore;
+        }
+    }
+
     $trails = [];
     $trailFile = atasoft_api_config()['project_root'] . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'trails.json';
     clearstatcache(true, $trailFile);
@@ -236,8 +316,15 @@ function atasoft_api_aircraft_with_plans(): array
     }
 
     foreach ($aircraft as $callsign => $row) {
-        $player = strtolower(trim((string) ($row['playerName'] ?? '')));
-        $plan = $player !== '' && isset($byPlayer[$player]) ? $byPlayer[$player] : null;
+        if (function_exists('atasoft_fpl_match')) {
+            $plan = atasoft_fpl_match((string) $callsign, $row, $index);
+        } else {
+            $player = strtolower(trim((string) ($row['playerName'] ?? '')));
+            $plan = $player !== '' && isset($byPlayer[$player]) ? $byPlayer[$player] : null;
+        }
+        if ($plan === null) {
+            $plan = atasoft_api_stored_plan($store, (string) $callsign, $row);
+        }
         // A missing plan is null, never an invented object. The upstream fields
         // above are untouched; flightPlan and trail are the only added keys.
         $aircraft[$callsign]['flightPlan'] = $plan;
@@ -347,7 +434,10 @@ function atasoft_api_sse_feed(): array
     $aircraft = atasoft_api_prepared_aircraft_payload();
     $controllers = atasoft_api_raw_snapshot('controllers', true);
     $atis = atasoft_api_raw_snapshot('atis', true);
-    $fpls = atasoft_api_raw_snapshot('fpls', true);
+    $flightplans = atasoft_api_flight_plans();
+    // Same cached snapshot the matcher just used; this only reads its age for
+    // /api/health. No second upstream request.
+    $fplsSnapshot = atasoft_api_raw_snapshot('fpls', false);
     $list = static function ($data): array {
         if (!is_array($data)) {
             return [];
@@ -362,24 +452,30 @@ function atasoft_api_sse_feed(): array
         $size = $file !== '' && is_file($file) ? (int) @filesize($file) : 0;
         return $mtime . ':' . $size;
     };
-    $aircraftToken = $token('aircraft') . ':' . $token('fpls')
+    $fplToken = $token('fpls');
+    $clientFpl = atasoft_api_config()['project_root'] . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'fpls-client.json';
+    clearstatcache(true, $clientFpl);
+    if (is_file($clientFpl)) {
+        $fplToken .= ':' . (int) @filemtime($clientFpl) . ':' . (int) @filesize($clientFpl);
+    }
+    $aircraftToken = $token('aircraft') . ':' . $fplToken
         . ':' . (is_file(atasoft_api_path('cache') . DIRECTORY_SEPARATOR . 'acft-response.json')
             ? (int) @filemtime(atasoft_api_path('cache') . DIRECTORY_SEPARATOR . 'acft-response.json') : 0);
     return [
         'aircraft' => $aircraft,
         'controllers' => $list($controllers['data'] ?? null),
         'atis' => $list($atis['data'] ?? null),
-        'flightplans' => $list($fpls['data'] ?? null),
+        'flightplans' => $flightplans,
         'json' => [
             'aircraft' => atasoft_api_shared_event_json('aircraft', $aircraft, $aircraftToken, true),
             'controllers' => atasoft_api_shared_event_json('controllers', $list($controllers['data'] ?? null), $token('controllers')),
             'atis' => atasoft_api_shared_event_json('atis', $list($atis['data'] ?? null), $token('atis')),
-            'flightplans' => atasoft_api_shared_event_json('flightplans', $list($fpls['data'] ?? null), $token('fpls')),
+            'flightplans' => atasoft_api_shared_event_json('flightplans', $flightplans, $fplToken),
         ],
         'cache' => [
             'controllers_age' => $controllers['age'],
             'atis_age' => $atis['age'],
-            'fpls_age' => $fpls['age'],
+            'fpls_age' => $fplsSnapshot['age'],
         ],
     ];
 }
