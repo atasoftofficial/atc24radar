@@ -287,7 +287,7 @@ function ok(condition, message) {
     ok(cssSrc.includes('.scope-toast--siren'), 'style.css has no rule for the siren card');
 
     // The traffic card names the other aircraft, how far away and WHERE.
-    ok(/nudgeTraffic\(key, `\$\{name2\} at \$\{clock12\} o'clock of \$\{name1\}/.test(
+    ok(/nudgeTraffic\(key, `\$\{name2\} at \$\{conflict\.clockA\} o'clock of \$\{name1\}/.test(
             readFileSync(join(root, 'src', 'emergency.js'), 'utf8').replace(/\r/g, '')),
         'the traffic card does not say where the conflict is');
 }

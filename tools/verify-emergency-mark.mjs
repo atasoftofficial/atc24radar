@@ -47,7 +47,7 @@ const emergency = (function loadEmergencyModule() {
     const body = emergencySource
         .replace(/^import .*$/gm, '')
         .replace(/^export /gm, '');
-    const factory = new Function('GroundOffsets', 'RunwayThresholds', 'airportInfoData', 'createApproachLines', 'assetUrl', `
+    const factory = new Function('GroundOffsets', 'RunwayThresholds', 'airportInfoData', 'createApproachLines', 'assetUrl', 'createTrafficEngine', 'announceTraffic', `
         ${body}
         return { playEmergencySiren, setVoiceAlerts, isVoiceAlertsEnabled, isAircraftInEmergency, getActiveIncidents };
     `);
@@ -57,6 +57,10 @@ const emergency = (function loadEmergencyModule() {
         loadDataModule('src/data/AirportInfo.js'),
         () => ({ getApproachLine: () => null }),
         (file) => String(file),
+        // This check never runs the pair engine; it only needs the module to
+        // load, so a quiet stub is enough.
+        () => ({ update: () => [], reset() {} }),
+        () => false,
     );
 })();
 const mainSrc = readFileSync(join(root, 'src', 'main.js'), 'utf8').replace(/\r/g, '');
@@ -178,7 +182,7 @@ console.log('\n4) the callsign everywhere');
         /ac1\.callsign \|\| ac1\.id/.test(emergencySource)
         && /ac2\.callsign \|\| ac2\.id/.test(emergencySource));
     check('main.js cache-busts the changed emergency module',
-        /emergency\.js\?v=20/.test(mainSrc));
+        /emergency\.js\?v=22/.test(mainSrc));
 }
 
 console.log('');

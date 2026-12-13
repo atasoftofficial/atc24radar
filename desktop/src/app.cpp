@@ -3051,8 +3051,13 @@ void App::checkLiveNotifications(const Snapshot& snap) {
                                                     sector.empty() ? nullptr : &sector,
                                                     alertScope, now, trafficDismissed);
         std::unordered_set<std::string> active;
+        std::unordered_set<std::string> quietCards;
         for (const auto& conflict : conflicts) {
             active.insert(conflict.key);
+            // A pair that is only passing or abeam is not a conflict: the ring
+            // stays, but it gets no card, no toast and no voice.
+            const bool quiet = conflict.kind == "passing" || conflict.kind == "abeam";
+            if (quiet) quietCards.insert(conflict.key);
             auto marker = std::find_if(trafficMarkers.begin(), trafficMarkers.end(),
                                        [&](const TrafficMarker& item) { return item.key == conflict.key; });
             if (marker == trafficMarkers.end()) {
@@ -3068,8 +3073,9 @@ void App::checkLiveNotifications(const Snapshot& snap) {
             const bool dismissed = trafficDismissed.count(conflict.key) > 0;
             auto card = std::find_if(trafficCards.begin(), trafficCards.end(),
                                      [&](const TrafficCard& item) { return item.key == conflict.key; });
+            const bool hadCard = card != trafficCards.end();
             if (card == trafficCards.end()) {
-                if (!dismissed && scopeToasts) {
+                if (!quiet && !dismissed && scopeToasts) {
                     trafficCards.push_back({conflict.key, conflict.title, conflict.detail,
                                             conflict.critical, conflict.midX, conflict.midY, now});
                     if (notifyTraffic) {
@@ -3090,13 +3096,27 @@ void App::checkLiveNotifications(const Snapshot& snap) {
                 card->midY = conflict.midY;
                 card->at = now;
             }
+            // ATASOFT: "AAL1 CLIMB 1000 FT, DAL2 DESCEND 1000 FT" has to be
+            // HEARD, not just drawn. At that range the instruction only works
+            // when both crews act on it, and the controller's eyes are on the
+            // scope, not on the card. A brand-new card already speaks its
+            // detail below, so only the escalation to urgent speaks here.
+            if (conflict.urgent && hadCard && notifyTraffic) {
+                const std::string urgentKey = conflict.key + "#urgent";
+                const auto urgentSpoken = trafficSpokenAt.find(urgentKey);
+                if (urgentSpoken == trafficSpokenAt.end()
+                    || (DWORD)(now - urgentSpoken->second) >= 15000) {
+                    speak(conflict.advice, volumeTraffic);
+                    trafficSpokenAt[urgentKey] = now;
+                }
+            }
             if (conflict.alertSound && voiceAlerts) alertTone(4);
             if (conflict.nudge && !dismissed && (airspaceChime || voiceAlerts)) alertTone(10);
         }
         // A pair that separated takes its card with it; a dismissed pair is
         // forgotten once its conflict is over, so the next one can be shown.
         trafficCards.erase(std::remove_if(trafficCards.begin(), trafficCards.end(),
-                                          [&](const TrafficCard& card) { return active.count(card.key) == 0; }),
+                                          [&](const TrafficCard& card) { return active.count(card.key) == 0 || quietCards.count(card.key) > 0; }),
                            trafficCards.end());
         trafficMarkers.erase(std::remove_if(trafficMarkers.begin(), trafficMarkers.end(),
                                             [&](const TrafficMarker& marker) { return active.count(marker.key) == 0; }),
@@ -5706,6 +5726,24 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                         action = it->id;
                         break;
                     }
+                }
+                if (action.empty() && wasRadar &&
+                    !app->aircraftPanelRect.contains(x, y)) {
+                    // Last resort: a short click next to the planform still
+                    // selects it. A tag can be missing (a dimmed search hit, a
+                    // block that could not be placed) while the symbol is on
+                    // the scope, and a click on a visible aircraft must never
+                    // do nothing.
+                    float best = 28.0f;
+                    std::string nearest; // `near` is a Windows macro
+                    for (const auto& hit : app->hits) {
+                        if (hit.id.rfind("ac:", 0) != 0) continue;
+                        const float dx = x - (hit.rect.x + hit.rect.w * 0.5f);
+                        const float dy = y - (hit.rect.y + hit.rect.h * 0.5f);
+                        const float d = std::sqrt(dx * dx + dy * dy);
+                        if (d < best) { best = d; nearest = hit.id; }
+                    }
+                    if (!nearest.empty()) action = nearest;
                 }
                 if (!action.empty()) {
                     app->handleAction(action);

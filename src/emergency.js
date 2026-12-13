@@ -37,10 +37,14 @@ import { assetUrl } from './assetUrl.js?v=1';
 // the scope-alert module (synthesized, no audio file), and the nudge is played
 // from there precisely because it must NOT be gated on the voice-alert setting:
 // a controller who switched the recordings off still has to be nudged.
-import { clockPosition, playScopeChime } from './scopeAlerts.js?v=9';
-// The pair resolution rule. It is a pure module so Node can test every case;
-// desktop/src/traffic.cpp carries the same rule for the Windows scope.
-import { pairAdvice } from './trafficAdvice.js?v=1';
+import { playScopeChime } from './scopeAlerts.js?v=9';
+// The pairwise traffic check and its wording. Both are pure modules so Node
+// can drive every case (tools/verify-traffic-advice.mjs); desktop/src/traffic.cpp
+// carries the same rule for the Windows scope.
+import { createTrafficEngine } from './trafficEngine.js?v=2';
+// The no-time-left vertical instruction is read out loud: at that range the
+// instruction only works if both crews hear it.
+import { announceTraffic } from './voice.js?v=14';
 
 let audioQueue = [];
 let isAudioPlaying = false;
@@ -167,11 +171,13 @@ const activeIncidents = new Map(); // incidentKey -> incident object
 const incidentHistory = []; // session-long list of incidents for "Review History"
 let selectedTrafficConflict = null;
 
-// --- Traffic-conflict false-positive guards (see header comment) ---
-const airborneConfirmMap = new Map(); // id -> consecutive "reported airborne" frame count
-const pendingTrafficConflicts = new Map(); // pairKey -> ms timestamp first seen at RA-tier severity
-let previousCycleActivePairs = new Set(); // pairKeys that reached at least TA-tier last cycle
-const RA_CONFIRM_MS = 1200; // an RA-tier pair must persist at least this long before it gets sound
+// The traffic engine keeps its own state (airborne hysteresis, altitude and
+// heading trends, latched advice, minimum separation), so this module only has
+// to turn its conflicts into cards, tones and voice.
+const trafficEngine = createTrafficEngine();
+// A pair that has already been spoken once keeps a 15 s gap, so a long urgent
+// conflict does not repeat the whole instruction on every poll.
+const urgentAdviceAt = new Map();
 const NM_TO_UNITS = 3307.14286 / 100; // world SVG units per nautical mile (matches main.js's scale)
 
 // ATASOFT: alert scope. Runway alerts from every airport in the feed used to
@@ -193,7 +199,12 @@ export function setActiveStation(icao) {
 export function setAlertScope(scope) {
     alertScope = (scope === 'all' || scope === 'off') ? scope : 'station';
     try { localStorage.setItem('atasoft_alert_scope', alertScope); } catch (_) {}
-    if (alertScope === 'off') audioQueue = [];
+    if (alertScope === 'off') {
+        audioQueue = [];
+        // Switched off means off: the engine forgets its pairs, so turning the
+        // alerts back on does not resurrect a stale card and a latched advice.
+        trafficEngine.reset();
+    }
     updateEmergencyUI();
     updateIncidentMarkers();
 }
@@ -485,7 +496,6 @@ export function dismissIncident(incidentId) {
 export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, mapSvg, currentZoom = 1) {
     const now = Date.now();
     const currentActiveKeys = new Set();
-    const airborneList = [];
     const groundList = []; // on-ground aircraft, for runway-safety checks (section 3)
 
     // 1. Maintain history and check single-aircraft anomalies (Dive, Spin, API Emergency)
@@ -498,21 +508,6 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
         const posX = ac.position.x / 100;
         const posY = ac.position.y / 100;
 
-        // ATASOFT: hysteresis on the ground/airborne flag specifically for
-        // traffic-conflict PAIRING. A single flickering "not on ground" frame
-        // (common right around rotation/touchdown, or whenever the raw
-        // upstream flag briefly drops out) must never be enough by itself to
-        // pull a taxiing/parked aircraft into the pairwise traffic checks -
-        // that was the main source of "traffic" being called on aircraft that
-        // were really still on the ground. Requires 2 consecutive airborne
-        // reads; drops back to 0 the instant either ground flag is true.
-        if (isOnGround) {
-            airborneConfirmMap.set(id, 0);
-        } else {
-            airborneConfirmMap.set(id, (airborneConfirmMap.get(id) || 0) + 1);
-        }
-        const isConfirmedAirborne = (airborneConfirmMap.get(id) || 0) >= 2;
-
         // Record history
         if (!aircraftHistory.has(id)) {
             aircraftHistory.set(id, []);
@@ -521,11 +516,6 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
         hist.push({ alt, heading: hdg, speed: spd, x: posX, y: posY, ts: now });
         if (hist.length > 20) hist.shift();
 
-        // Traffic-conflict pairing pool - gated by the hysteresis above, not
-        // just the instantaneous flag (see comment on isConfirmedAirborne).
-        if (isConfirmedAirborne) {
-            airborneList.push({ id, ac, alt, spd, hdg, posX, posY, hist });
-        }
         if (isOnGround) {
             groundList.push({ id, ac, alt, spd, hdg, posX, posY });
         }
@@ -659,224 +649,130 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
         }
     }
 
-    // 2. Atasoft-Detected TRAFFIC CONFLICT (two-tier TCAS-style Advisory/Alert)
-    // Real-time pairwise check using CURRENT INSTANTANEOUS positions and velocities only.
-    // Past flight trails/routes are NEVER used.
+    // 2. TRAFFIC CONFLICT - the shared engine (src/trafficEngine.js).
+    //
+    // The pairwise maths, the tier hysteresis, the latched advice, the
+    // arbiter and the wording moved into two pure modules so that every case
+    // can be driven with plain data in Node (tools/verify-traffic-advice.mjs)
+    // and the Windows scope has ONE file to mirror. This section only turns
+    // the engine's conflicts into incidents, cards, tones and voice.
     let activeTrafficForSelected = null;
-    const currentCycleActivePairs = new Set();
 
-    for (let i = 0; i < airborneList.length; i++) {
-        for (let j = i + 1; j < airborneList.length; j++) {
-            const a1 = airborneList[i];
-            const a2 = airborneList[j];
+    const trafficConflicts = trafficEngine.update(
+        Object.entries(aircraftData).filter(([, ac]) => ac && ac.position).map(([id, ac]) => ({
+            id,
+            name: callsignOf(id, ac),
+            x: ((ac.position && ac.position.x) || 0) / 100,
+            y: ((ac.position && ac.position.y) || 0) / 100,
+            alt: ac.altitude ?? 0,
+            spd: ac.speed ?? 0,
+            hdg: ac.heading ?? 0,
+            ground: ac.isOnGround === true || ac.isTaxiing === true,
+            // A crew already dealing with an emergency is never told to turn.
+            emergency: ac.isEmergencyOccuring === true || ac.emergency === true
+                || isAircraftInEmergency(id),
+        })),
+        { now, inArea: trafficPointInArea, nearAirport: isNearAnyAirport },
+    );
 
-            // 1. Altitude separation - widest band used by either tier (TA: 1200ft)
-            const altDiff = Math.abs(a1.alt - a2.alt);
-            if (altDiff > 1200) continue;
+    for (const conflict of trafficConflicts) {
+        const { key, tier } = conflict;
+        const a1 = aircraftData[conflict.idA];
+        const a2 = aircraftData[conflict.idB];
+        if (!a1 || !a2) continue;
+        const name1 = conflict.nameA;
+        const name2 = conflict.nameB;
+        const distNM = conflict.distanceNm;
+        const altDiff = conflict.altDiffFt;
+        const pos1 = { x: ((a1.position && a1.position.x) || 0) / 100, y: ((a1.position && a1.position.y) || 0) / 100 };
+        const pos2 = { x: ((a2.position && a2.position.x) || 0) / 100, y: ((a2.position && a2.position.y) || 0) / 100 };
+        const existed = activeIncidents.has(key);
+        currentActiveKeys.add(key);
 
-            // 2. Current instantaneous distance in NM (1 NM = 3307.14286 / 100 = 33.0714 SVG units)
-            const dx = a1.posX - a2.posX;
-            const dy = a1.posY - a2.posY;
-            const distSvg = Math.hypot(dx, dy);
-            const distNM = (distSvg * 100) / 3307.14286;
+        // The trend is what a controller acts on. "1.2 NM" alone says nothing
+        // about whether the pair is getting worse, and the closest approach is
+        // the number that decides how much time is left.
+        // "opening" is only the truth when the range really grows: a 3 kt
+        // closure used to be printed as "opening".
+        const trend = (conflict.closingKt > 0.5
+            ? `closing ${Math.max(1, Math.round(conflict.closingKt))} kt`
+            : 'opening')
+            + `, CPA ${conflict.cpaNm.toFixed(1)} NM`
+            + (conflict.tcpa !== null ? ` in ${Math.round(conflict.tcpa)} s` : '');
+        const minSep = `Min sep ${Math.min(conflict.minSepNm, distNM).toFixed(1)} NM.`;
+        const position = tier === 'RA'
+            ? `${name2} at ${conflict.clockA} o'clock of ${name1}, ${distNM.toFixed(1)} NM (${altDiff} ft apart).`
+                + ` ${name1} at ${conflict.clockB} o'clock of ${name2}.`
+            : `${name2} at ${conflict.clockA} o'clock of ${name1}, ${distNM.toFixed(1)} NM / ${altDiff} ft.`;
+        const description = tier === 'RA'
+            ? `${position} ${trend}. Resolve: ${conflict.advice} ${minSep}`
+            : tier === 'PROXIMITY'
+                ? `${position} ${conflict.advice}`
+                : `${position} ${trend}. Suggest: ${conflict.advice} ${minSep}`;
 
-            // Widest range used by either tier (TA: 4 NM) - safe from anything beyond this
-            if (distNM > 4) continue;
+        registerIncident({
+            key,
+            type: tier === 'RA' ? 'ATASOFT_TRAFFIC_CONFLICT'
+                : tier === 'PROXIMITY' ? 'ATASOFT_TRAFFIC_PROXIMITY' : 'ATASOFT_TRAFFIC_ADVISORY',
+            severity: tier === 'RA' ? 'CRITICAL' : 'ADVISORY',
+            title: tier === 'RA' ? 'TRAFFIC ALERT! CONVERGING PATHS'
+                : tier === 'PROXIMITY' ? 'TRAFFIC PASSING' : 'TRAFFIC ADVISORY',
+            description,
+            aircraft1: formatAcSnapshot(conflict.idA, a1, pos1.x, pos1.y),
+            aircraft2: formatAcSnapshot(conflict.idB, a2, pos2.x, pos2.y),
+            separationNM: distNM.toFixed(1),
+            separationAlt: altDiff,
+            minSepNm: Number(Math.min(conflict.minSepNm, distNM).toFixed(2)),
+            urgent: conflict.urgent,
+            location: { x: conflict.midX, y: conflict.midY },
+            // Already confirmed to be in this controller's area, so the ring
+            // and the alert row belong to his station (the nearest-airport
+            // guess would lose an en-route conflict that is inside the sector
+            // but far from any field).
+            station: activeStationIcao,
+            soundSeq: tier === 'RA' ? ['emergency.mp3', 'traffic-emergency.mp3'] : []
+        });
 
-            // ATASOFT: ...and the pair has to be in MY area (see
-            // trafficPointInArea). Gated here, before any state is touched, so a
-            // conflict outside the sector leaves no pending confirmation, no
-            // incident, no card and no tone behind.
-            const midX = (a1.posX + a2.posX) / 2;
-            const midY = (a1.posY + a2.posY) / 2;
-            if (!trafficPointInArea(midX, midY)) continue;
+        // The nudge is NOT part of the voice queue: it plays even with the
+        // voice clips switched off (see nudgeTraffic). The engine already
+        // throttled it per pair and across pairs, so an acute pair taps sooner
+        // but two reminders never land on top of each other.
+        if (tier !== 'PROXIMITY' && conflict.nudge) {
+            // The engine owns the throttle (per pair and across pairs), so the
+            // second gate here must not eat a reminder it already authorised.
+            nudgeTraffic(key, `${name2} at ${conflict.clockA} o'clock of ${name1} - ${distNM.toFixed(1)} NM, ${altDiff} ft apart`, 0, 0);
+        }
 
-            // 3. Velocity vectors in NM/second
-            const rad1 = (a1.hdg * Math.PI) / 180;
-            const rad2 = (a2.hdg * Math.PI) / 180;
-            const vx1 = (Math.sin(rad1) * a1.spd) / 3600;
-            const vy1 = (-Math.cos(rad1) * a1.spd) / 3600;
-            const vx2 = (Math.sin(rad2) * a2.spd) / 3600;
-            const vy2 = (-Math.cos(rad2) * a2.spd) / 3600;
-
-            // Relative position vector in NM
-            const relX = (dx * 100) / 3307.14286;
-            const relY = (dy * 100) / 3307.14286;
-
-            // Relative velocity vector in NM/second
-            const relVx = vx1 - vx2;
-            const relVy = vy1 - vy2;
-
-            // Dot product = rate of distance squared change / 2
-            // If dotProduct >= 0, the distance between the two planes is INCREASING (they are flying away from each other).
-            // Past trail crossings or diverging flights MUST NEVER trigger an alert.
-            const dotProduct = relX * relVx + relY * relVy;
-            if (dotProduct >= 0 && distNM > 0.35) {
-                continue; // Diverging: planes are moving apart!
+        // "AAL1 CLIMB 1000 FT, DAL2 DESCEND 1000 FT" is spoken as well as
+        // written: it is the one instruction that only works when BOTH crews
+        // act on it, and at this range the controller is not reading the card.
+        // A new card is already read out with its detail (main.js's
+        // reconcileTrafficCards), so only the escalation speaks here.
+        if (conflict.urgent && existed) {
+            const lastSpoken = urgentAdviceAt.get(key) || 0;
+            if (now - lastSpoken >= 15000) {
+                urgentAdviceAt.set(key, now);
+                // Its own voice key: the card announcement already owns the
+                // pair key, and sharing it would let a 20 s cooldown swallow
+                // the one line that has to be heard.
+                announceTraffic(conflict.advice, `${key}-urgent`);
             }
+        }
 
-            // 4. Projected closest point of approach (CPA) - computed once,
-            // shared by both tiers (TA looks further ahead: 45s vs 30s for RA)
-            const relV2 = relVx * relVx + relVy * relVy;
-            let tcpa = null, cpaDist = null;
-            if (relV2 > 0.000001) {
-                const t = -dotProduct / relV2; // time in seconds to closest approach
-                if (t > 0 && t <= 45) {
-                    const cpaX = relX + relVx * t;
-                    const cpaY = relY + relVy * t;
-                    tcpa = t;
-                    cpaDist = Math.hypot(cpaX, cpaY);
-                }
-            }
-
-            // --- Tier 1: Traffic Advisory (TA) - broader, informational, no sound ---
-            const isTA = (distNM <= 1.0) || (tcpa !== null && tcpa <= 45 && cpaDist < 1.0);
-            if (!isTA) continue;
-
-            const pairKey = [a1.id, a2.id].sort().join('-vs-');
-            const key = `traffic-${pairKey}`;
-            currentActiveKeys.add(key);
-            currentCycleActivePairs.add(key);
-
-            // Require this pair to have shown at least TA-level conflict on
-            // the PREVIOUS evaluation cycle too. This two-cycle confirmation
-            // is what stops a single bad frame - a dropped packet, a glitchy
-            // altitude/position sample, a position "teleport" - from ever
-            // reading as traffic that wasn't really there.
-            const seenLastCycle = previousCycleActivePairs.has(key);
-            if (!seenLastCycle) continue;
-
-            // --- Tier 2: Traffic Alert (RA-like) - the original tight check,
-            // plus guards aimed at the reported false positives: both
-            // aircraft need a real in-flight groundspeed (two near-0kt
-            // targets this close are gate/apron neighbours, never a real
-            // conflict, even if one was briefly misclassified as airborne),
-            // and a slow pair near an airport (rollout / pattern proximity)
-            // is kept at TA instead of firing the full alert.
-            const bothHaveRealSpeed = a1.spd >= 30 && a2.spd >= 30;
-            const nearAirportAtLowSpeed = (a1.spd < 60 && a2.spd < 60) &&
-                (isNearAnyAirport(a1.posX, a1.posY) || isNearAnyAirport(a2.posX, a2.posY));
-            const raEligible = bothHaveRealSpeed && !nearAirportAtLowSpeed && altDiff <= 300;
-
-            const isCriticalProximity = raEligible && distNM <= 0.35;
-            const isCollisionCourse = raEligible && tcpa !== null && tcpa <= 30 && cpaDist < 0.45;
-            const isRA = isCriticalProximity || isCollisionCourse;
-            // Acute: the pair is inside 0.2 NM, or the closest approach is
-            // inside 0.3 NM within 15 s. The nudge may then repeat faster
-            // (5 s instead of 10 s), because looking away for ten seconds is
-            // already too long at this range.
-            const isAcute = isRA && (distNM <= 0.2
-                || (tcpa !== null && tcpa <= 15 && cpaDist < 0.3));
-
-            if (isRA) {
-                if (!pendingTrafficConflicts.has(key)) {
-                    pendingTrafficConflicts.set(key, now);
-                }
-                const heldForMs = now - pendingTrafficConflicts.get(key);
-
-                if (heldForMs >= RA_CONFIRM_MS) {
-                    // Where is the other aircraft FROM HERE? "2 o'clock, 1.2 NM"
-                    // is what a controller can act on; a bare distance says
-                    // nothing about which way to look. Both directions are
-                    // recorded, so the pair makes sense from either flight deck.
-                    const clock12 = clockPosition(a1, a2);
-                    const clock21 = clockPosition(a2, a1);
-                    const name1 = callsignOf(a1.id, a1.ac);
-                    const name2 = callsignOf(a2.id, a2.ac);
-                    // A confirmed Alert is always resolved in height: a turn
-                    // cannot open the gap in the last seconds at any range.
-                    const advice = trafficAdvice(a1, a2, distNM, altDiff, true);
-
-                    // Confirmed on two+ cycles AND held for RA_CONFIRM_MS: escalate
-                    // (or keep) the full "TRAFFIC ALERT" with sound.
-                    registerIncident({
-                        key,
-                        type: 'ATASOFT_TRAFFIC_CONFLICT',
-                        severity: 'CRITICAL',
-                        title: 'TRAFFIC ALERT! CONVERGING PATHS',
-                        description: `${name2} at ${clock12} o'clock of ${name1}, ${distNM.toFixed(1)} NM`
-                            + ` (${altDiff} ft apart). ${name1} at ${clock21} o'clock of ${name2}.`
-                            + ` Resolve: ${advice}`,
-                        aircraft1: formatAcSnapshot(a1.id, a1.ac, a1.posX, a1.posY),
-                        aircraft2: formatAcSnapshot(a2.id, a2.ac, a2.posX, a2.posY),
-                        separationNM: distNM.toFixed(1),
-                        separationAlt: altDiff,
-                        location: { x: midX, y: midY },
-                        // Already confirmed to be in this controller's area, so
-                        // the ring and the alert row belong to his station (the
-                        // nearest-airport guess would lose an en-route conflict
-                        // that is inside the sector but far from any field).
-                        station: activeStationIcao,
-                        soundSeq: ['emergency.mp3', 'traffic-emergency.mp3']
-                    });
-
-                    // The nudge is NOT part of the voice queue: it plays even
-                    // with voice alerts switched off (see nudgeTraffic) - and it
-                    // says who and how far apart, so the sound log explains it.
-                    // ATASOFT: the nudge's sentence is also what the pop-up card
-                    // says, so it carries WHERE to look (the clock position) and
-                    // not just how far apart they are.
-                    nudgeTraffic(key, `${name2} at ${clock12} o'clock of ${name1} - ${distNM.toFixed(1)} NM, ${altDiff} ft apart`,
-                        isAcute ? TRAFFIC_NUDGE_URGENT_REPEAT_MS : TRAFFIC_NUDGE_REPEAT_MS,
-                        isAcute ? TRAFFIC_NUDGE_URGENT_GAP_MS : TRAFFIC_NUDGE_MIN_GAP_MS);
-
-                    if (currentSelectedId === a1.id || currentSelectedId === a2.id) {
-                        const selectedIsA1 = currentSelectedId === a1.id;
-                        activeTrafficForSelected = {
-                            targetId: selectedIsA1 ? a2.id : a1.id,
-                            targetCallsign: selectedIsA1 ? name2 : name1,
-                            ownCallsign: selectedIsA1 ? name1 : name2,
-                            clock: selectedIsA1 ? clock12 : clock21,
-                            separationNM: distNM.toFixed(1),
-                            separationAlt: altDiff
-                        };
-                    }
-                    continue;
-                }
-            } else {
-                pendingTrafficConflicts.delete(key);
-            }
-
-            // Not yet (or not currently) at confirmed RA severity: surface it
-            // as a quieter Traffic Advisory instead of staying silent - the
-            // "comprehensive" middle tier real TCAS also has, so a genuinely
-            // converging pair is visible right away instead of only once/if
-            // it escalates all the way to the critical alert.
-            // A pending Alert (still inside its 1.2 s hold) is already an
-            // urgent case, so it also takes the vertical advice.
-            const advice = trafficAdvice(a1, a2, distNM, altDiff, isRA);
-            registerIncident({
-                key,
-                type: 'ATASOFT_TRAFFIC_ADVISORY',
-                severity: 'ADVISORY',
-                title: 'TRAFFIC ADVISORY',
-                description: `${callsignOf(a2.id, a2.ac)} at ${clockPosition(a1, a2)} o'clock of ${callsignOf(a1.id, a1.ac)},`
-                    + ` ${distNM.toFixed(1)} NM / ${altDiff} ft.`
-                    + ` Suggest: ${advice}`,
-                aircraft1: formatAcSnapshot(a1.id, a1.ac, a1.posX, a1.posY),
-                aircraft2: formatAcSnapshot(a2.id, a2.ac, a2.posX, a2.posY),
+        if (tier === 'RA' && (currentSelectedId === conflict.idA || currentSelectedId === conflict.idB)) {
+            const selectedIsA = currentSelectedId === conflict.idA;
+            activeTrafficForSelected = {
+                targetId: selectedIsA ? conflict.idB : conflict.idA,
+                targetCallsign: selectedIsA ? name2 : name1,
+                ownCallsign: selectedIsA ? name1 : name2,
+                clock: selectedIsA ? conflict.clockA : conflict.clockB,
                 separationNM: distNM.toFixed(1),
-                separationAlt: altDiff,
-                location: { x: midX, y: midY },
-                station: activeStationIcao,
-                soundSeq: [] // advisory tier stays visual-only, no audio spam
-            });
-
-            // ATASOFT: the advisory is a NOTIFICATION, not just a drawer row.
-            // The reported case was "I hear the beep and no card ever says
-            // what it was" - and the other way round: two aircraft crossed
-            // close on the scope and nothing at all happened, because the only
-            // tier that spoke was the 0.35 NM conflict. The advisory tier now
-            // says where to look, in the same words as the conflict card, on
-            // the same ten-second throttle keyed by the pair (so escalating to
-            // the conflict does not double-beep).
-            nudgeTraffic(key, `${callsignOf(a2.id, a2.ac)} at ${clockPosition(a1, a2)} o'clock of ${callsignOf(a1.id, a1.ac)} - ${distNM.toFixed(1)} NM, ${altDiff} ft apart`);
+                separationAlt: altDiff
+            };
         }
     }
-
-    previousCycleActivePairs = currentCycleActivePairs;
-    for (const pendingKey of Array.from(pendingTrafficConflicts.keys())) {
-        if (!currentCycleActivePairs.has(pendingKey)) pendingTrafficConflicts.delete(pendingKey);
+    for (const spokenKey of [...urgentAdviceAt.keys()]) {
+        if (!trafficConflicts.some(c => c.key === spokenKey)) urgentAdviceAt.delete(spokenKey);
     }
 
     // 3. Runway safety: incursion (2+ aircraft on the same runway at once,
@@ -1038,32 +934,9 @@ function callsignOf(id, ac) {
     return filed || String(id);
 }
 
-// ATASOFT: the resolution the card gives, not just the warning.
-//
-// Inside 1 NM a turn cannot open the gap in time, so the pair is split in the
-// vertical: the higher aircraft climbs (the lower keeps its level); when both
-// are at the same level the first callsign climbs and the other descends.
-// Outside 1 NM there is room to turn, so each aircraft turns 30 degrees AWAY
-// from the other (a target on the right is passed by turning left; dead ahead
-// or astern both break right, the standard pass).
-//
-// The Windows engine (desktop/src/traffic.cpp) uses the same rule, so the two
-// scopes give the same instruction for the same geometry.
-function trafficAdvice(a, b, distNM, altDiff, vertical) {
-    return pairAdvice({
-        nameA: callsignOf(a.id, a.ac),
-        nameB: callsignOf(b.id, b.ac),
-        headingA: a.hdg ?? 0,
-        headingB: b.hdg ?? 0,
-        altitudeA: a.alt ?? 0,
-        altitudeB: b.alt ?? 0,
-        clockA: clockPosition(a, b),
-        clockB: clockPosition(b, a),
-        distanceNM: distNM,
-        altDiff,
-        vertical,
-    });
-}
+// The resolution rule itself lives in src/trafficAdvice.js (pure, tested) and
+// is applied by src/trafficEngine.js, so the browser and the Windows scope can
+// give the same instruction for the same geometry.
 
 // ATASOFT: the traffic nudge. Two short beeps, throttled per conflicting pair so
 // a conflict that lasts a minute taps the controller every few seconds instead
@@ -1145,6 +1018,7 @@ function formatAcSnapshot(id, ac, posX, posY) {
 
 // Short badge text drawn next to each incident's map marker.
 function getIncidentBadgeLabel(inc) {
+    if (inc.type === 'ATASOFT_TRAFFIC_PROXIMITY') return 'TA';
     if (inc.severity === 'ADVISORY') return 'TA';
     if (inc.type.includes('TRAFFIC')) return '⚠️ TRAFFIC';
     if (inc.type === 'ATASOFT_RUNWAY_INCURSION' || inc.type === 'ATASOFT_RUNWAY_OBSTRUCTION') return '🚧 RWY';
@@ -1248,6 +1122,9 @@ function registerIncident(data) {
 const TRAFFIC_CARD_TITLES = {
     ATASOFT_TRAFFIC_CONFLICT: 'Traffic alert - converging',
     ATASOFT_TRAFFIC_ADVISORY: 'Traffic - close',
+    // A passing or parallel pair is deliberately NOT here: nothing is wrong,
+    // so it gets the ring and a row in the alert list, and no card, no tone
+    // and no voice. A sticky "no action needed" card was pure noise.
 };
 
 // ATASOFT: a conflict is only a conflict while it is still being DETECTED. A

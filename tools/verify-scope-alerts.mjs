@@ -352,9 +352,9 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
 
     // ...and the traffic engine actually says it, in words, with the distance.
     const emergencySrc = readFileSync(join(root, 'src', 'emergency.js'), 'utf8').replace(/\r/g, '');
-    ok(/import \{ clockPosition, playScopeChime \}/.test(emergencySrc),
+    ok(/import \{ playScopeChime \}/.test(emergencySrc) && /conflict\.clockA/.test(emergencySrc),
         'emergency.js does not use the clock position / nudge tone');
-    ok(/at \$\{clock12\} o'clock of \$\{name1\}/.test(emergencySrc),
+    ok(/at \$\{conflict\.clockA\} o'clock of \$\{name1\}/.test(emergencySrc),
         'the traffic alert description does not say where the conflict is');
     // Ten seconds, asked for explicitly: long enough not to nag, short enough
     // that a conflict lasting a minute is re-announced while it lasts.
@@ -364,19 +364,18 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
         'the traffic nudge is not the synthesized scope tone');
     // A very close pair must be reminded faster, and both cards must say what
     // to do: a turn while there is room, a climb/descend split inside 1 NM.
-    ok(/const TRAFFIC_NUDGE_URGENT_REPEAT_MS = 5000;/.test(emergencySrc)
-        && /const TRAFFIC_NUDGE_URGENT_GAP_MS = 3000;/.test(emergencySrc),
+    const engineSrc = readFileSync(join(root, 'src', 'trafficEngine.js'), 'utf8').replace(/\r/g, '');
+    ok(/TRAFFIC_NUDGE_URGENT_REPEAT_MS = 5000;/.test(engineSrc)
+        && /TRAFFIC_NUDGE_URGENT_GAP_MS = 3000;/.test(engineSrc),
         'a very close traffic pair has no faster reminder');
-    ok(/function trafficAdvice\(/.test(emergencySrc)
-        && /pairAdvice\(\{/.test(emergencySrc)
-        && /Resolve: \$\{advice\}/.test(emergencySrc)
-        && /Suggest: \$\{advice\}/.test(emergencySrc),
+    ok(/Resolve: \$\{conflict\.advice\}/.test(emergencySrc)
+        && /Suggest: \$\{conflict\.advice\}/.test(emergencySrc),
         'the traffic cards do not give a resolution');
     const adviceSrc = readFileSync(join(root, 'src', 'trafficAdvice.js'), 'utf8').replace(/\r/g, '');
-    ok(/distanceNM <= 1\.0/.test(adviceSrc)
-        && /turn \$\{left \? 'left' : 'right'\} 30 to HDG/.test(adviceSrc),
-        'the traffic advice does not split by distance or turn away from the other aircraft');
-    ok(/trafficAdvice\(a1, a2, distNM, altDiff, true\)/.test(emergencySrc),
+    ok(/export function turnNeedNM/.test(adviceSrc)
+        && /turn \$\{direction\}/.test(adviceSrc),
+        'the traffic advice has no turn-time rule or no turn-away wording');
+    ok(/vertical: tier === 'RA'/.test(engineSrc),
         'a confirmed Traffic Alert does not force the vertical advice');
     // Throttled PER PAIR, with a floor across pairs: remembering only the last
     // key let two alternating conflicts bypass the ten-second test entirely and
@@ -930,8 +929,12 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
     ok(/playAudioAlertSequence\(data\.soundSeq, `\$\{data\.key\}-escalated`/.test(emergencySrc),
         'the escalated tier never plays its own voice clips');
 
-    // The advisory is heard too, not only drawn.
-    ok(/registerIncident\(\{[\s\S]{0,700}?type: 'ATASOFT_TRAFFIC_ADVISORY'[\s\S]{0,1600}?nudgeTraffic\(key,/.test(emergencySrc),
+    // The advisory is heard too, not only drawn: the engine raises the nudge
+    // for every tier but the passing one, and the card layer plays it.
+    const trafficEngineSrc = readFileSync(join(root, 'src', 'trafficEngine.js'), 'utf8').replace(/\r/g, '');
+    ok(/nudge = true;/.test(trafficEngineSrc)
+        && /if \(tier !== 'PROXIMITY' && conflict\.nudge\)/.test(emergencySrc)
+        && /nudgeTraffic\(key,/.test(emergencySrc),
         'the traffic advisory plays no nudge (close traffic stays silent)');
     // ...and the card follows the live distance, not the first second of it.
     ok(/if \(data\.description\) inc\.description = data\.description;/.test(emergencySrc),
@@ -971,17 +974,26 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
             .replace(/^export /gm, '');
         return new Function(`${src}\nreturn __def;`)();
     }
-    // The pair advice lives in its own pure module; the stripped emergency.js
-    // needs its export injected like the data modules above.
+    // The advice rule and the traffic engine are pure modules; the stripped
+    // emergency.js needs their exports injected like the data modules above.
     function loadAdviceModule() {
         const src = readFileSync(join(root, 'src', 'trafficAdvice.js'), 'utf8')
             .replace(/^export /gm, '');
-        return new Function(`${src}\nreturn { pairAdvice };`)();
+        return new Function(`${src}\nreturn { pairAdvice, pairPlan, pairMeasure, turnNeedNM };`)();
+    }
+    function loadEngineModule(adviceModule) {
+        const src = readFileSync(join(root, 'src', 'trafficEngine.js'), 'utf8')
+            .replace(/^import .*$/gm, '')
+            .replace(/^export /gm, '');
+        return new Function('pairPlan', 'pairMeasure',
+            `${src}\nreturn { createTrafficEngine, bearingTo, NM_TO_WORLD };`)(
+            adviceModule.pairPlan, adviceModule.pairMeasure);
     }
     // emergency.js imports the app's data modules, so it is loaded the way the
     // other tools load src/ files: imports stripped, the real data modules
     // injected, and only the exports this check needs handed back.
     const nudges = []; // every tone the engine tried to play
+    const spoken = []; // every urgent instruction the engine asked to hear
     const traffic = (function loadEmergencyModule() {
         const body = emergencySrc
             .replace(/^import .*$/gm, '')
@@ -1003,7 +1015,7 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
             createElementNS: () => stubEl(),
             addEventListener() {},
         };
-        const factory = new Function('GroundOffsets', 'RunwayThresholds', 'airportInfoData', 'createApproachLines', 'assetUrl', 'document', 'clockPosition', 'playScopeChime', 'pairAdvice', `
+        const factory = new Function('GroundOffsets', 'RunwayThresholds', 'airportInfoData', 'createApproachLines', 'assetUrl', 'document', 'clockPosition', 'playScopeChime', 'pairAdvice', 'createTrafficEngine', 'announceTraffic', `
             ${body}
             return {
                 setAlertScope, setActiveStation, setTrafficArea, isTrafficPointInMyArea,
@@ -1020,6 +1032,8 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
             () => 12,
             (kind) => { nudges.push(kind); },
             loadAdviceModule().pairAdvice,
+            loadEngineModule(loadAdviceModule()).createTrafficEngine,
+            (text) => { spoken.push(String(text)); return true; },
         );
     })();
     const offsets = loadDataModule('src/data/GroundOffsets.js');
@@ -1067,10 +1081,11 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
 
     // The gate runs before any state is touched, so a filtered pair leaves no
     // pending confirmation behind (that state is what escalates a later frame).
-    ok(/if \(!trafficPointInArea\(midX, midY\)\) continue;/.test(emergencySrc),
+    const engineSrc = readFileSync(join(root, 'src', 'trafficEngine.js'), 'utf8').replace(/\r/g, '');
+    ok(/if \(!inArea\(midX, midY\)\) continue;/.test(engineSrc),
         'the traffic pairs are not gated by the controller\'s area');
-    ok(emergencySrc.indexOf('if (!trafficPointInArea(midX, midY)) continue;')
-        < emergencySrc.indexOf('const pairKey = [a1.id, a2.id].sort().join(\'-vs-\');'),
+    ok(engineSrc.indexOf('if (!inArea(midX, midY)) continue;')
+        < engineSrc.indexOf('const pairKey = keyA < keyB'),
         'the area gate runs after the pair already started recording state');
     ok(/station: activeStationIcao,/.test(emergencySrc),
         'a traffic card keeps guessing its station instead of the one that owns the sector');

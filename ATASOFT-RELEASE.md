@@ -1,3 +1,3 @@
 # ATASOFT
 
-ATC24 Radar 8.7.7 — released by atasoftofficial.
+ATC24 Radar 8.7.8 — released by atasoftofficial.

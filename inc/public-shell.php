@@ -190,7 +190,7 @@ if (!function_exists('atasoft_console_header')) {
             'about' => ['/about', 'ABOUT'],
         ];
         $note = trim($note);
-        $logoVersion = defined('ATASOFT_VERSION') ? ATASOFT_VERSION : '8.7.7';
+        $logoVersion = defined('ATASOFT_VERSION') ? ATASOFT_VERSION : '8.7.8';
         ?>
 <a class="console-skip" href="#public-content">Skip to content</a>
 <header class="console-head">

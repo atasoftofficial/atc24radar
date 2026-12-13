@@ -248,6 +248,9 @@ export function expandForSpeech(text) {
     // Control") are reduced to the same short name a code would say, so a
     // handoff line and its airport code never disagree.
     return naturaliseAirportNames(expandAirlineCallsigns(String(text == null ? '' : text)))
+        // The advice arrow is a printed separator, not a word: "-> 1.2 NM"
+        // reads "to 1.2 NM", never "greater than".
+        .replace(/->/g, 'to')
         // A position label such as IRFD_TWR is read as "Rockford Tower",
         // never "IRFD underscore TWR".
         .replace(/\b([A-Z]{4})_(TWR|GND|CTR|APP|DEL)\b/g, (_, icao, position) => `${spokenIcao(icao)} ${positionWord(position)}`)

@@ -324,6 +324,13 @@ inline std::string expandForSpeech(const std::string& text) {
     if (text.empty()) return text;
     std::string out = expandAirlineCallsigns(text);
 
+    // The advice arrow is a printed separator, not a word: "-> 1.2 NM" reads
+    // "to 1.2 NM", never "greater than". Must match src/voice.js.
+    for (size_t at = out.find("->"); at != std::string::npos; at = out.find("->", at)) {
+        out.replace(at, 2, "to");
+        at += 2;
+    }
+
     // A position label such as IRFD_TWR is read as "Rockford Tower".
     static const std::regex position(
         "\\b([A-Z]{4})_(TWR|GND|CTR|APP|DEL)\\b");

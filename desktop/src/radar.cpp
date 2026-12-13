@@ -945,7 +945,14 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
             }
         }
 
-        if (dim) continue;
+        // A search dims a tag, it never removes it. Skipping the block left a
+        // planform on the scope with no tag and no hit box: the "ghost
+        // aircraft" a controller could see but not click.
+
+        // The symbol is always a click target, tag or no tag, so the panel
+        // opens even while a search hides or dims the block.
+        app.hit(Rect(point.x - 18, point.y - 18, 36, 36),
+                "ac:" + (ac.key.empty() ? ac.callsign : ac.key));
 
         // Trend in ft/min, the website's ↥ / ↧ readout. Sampled once a second.
         int fpm = 0;
@@ -969,6 +976,7 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         entry.ac = &ac;
         entry.point = point;
         entry.tone = labelTone(ac, app.airport);
+        if (dim) entry.tone.a *= 0.30f;
         entry.size = (float)std::clamp(ac.ground ? app.groundLabelSize : app.labelSize, 9, 16);
         entry.lineH = entry.size * 1.2f;
         entry.emergency = ac.emergency;
@@ -1269,7 +1277,7 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         // like the panel was broken.
         // The planform is about 15 px across, so a 14 px box left the wings and
         // tail dead. A 30 px box makes the whole symbol a click target.
-        app.hit(Rect(entry.point.x - 15, entry.point.y - 15, 30, 30), "ac:" + key);
+        app.hit(Rect(entry.point.x - 18, entry.point.y - 18, 36, 36), "ac:" + key);
         app.hit(Rect(chosen.left - 2, chosen.top - 2, entry.blockW + 4,
                      entry.lineH * 3.0f + entry.badgeOffset + 4), "label:" + key);
         // Middle click on the data block toggles the website's pin star. The

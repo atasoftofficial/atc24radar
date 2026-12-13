@@ -24,6 +24,39 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '8.7.8',
+            'date' => '13 December 2026',
+            'title' => 'A SMARTER TRAFFIC ENGINE: TURN TIME, TRENDS AND THE NO-TIME-LEFT CALL',
+            'summary' => 'v8.7.8 rebuilds the traffic engine around the three questions a controller actually asks: is there still time to turn, is the pair really losing height separation, and what do I do when there is no time left at all. The engine now reads the closing speed and the altitude trend, answers a pair in trail with speed, and gives both aircraft one vertical instruction when a turn can no longer work - spoken on the web and on the Windows scope.',
+            'sections' => [
+                ['heading' => 'Time, not just distance', 'items' => [
+                    'A 30 degree turn needs 10 s at standard rate, 6 s to see and start it, and 4 s of margin. The engine measures the closure and gives a turn only while that turn can still open the gap: a 500 kt head-on pair needs 2.8 NM, a 120 kt pair needs 0.7 NM. The flat 1 NM rule is gone.',
+                    'The turn sentence reports the closest approach those two turns produce, so the card says whether the advice solves the pair: turn left 30 to HDG 240 -> 1.9 NM.',
+                    'On the scope every aircraft symbol is a click target even when a search dims its tag, so the aircraft panel opens with one click. A dimmed tag stays visible, faint, instead of disappearing.',
+                    'Every confirmed pair now goes through an option search: hold, climb, descend, turn left, turn right, slow down or speed up for both aircraft. Each combination is flown forward a minute and the best and safest one is kept, with its resulting separation on the card. A climb into other traffic is never offered, and an aircraft already in an emergency is never told to manoeuvre.',
+                ]],
+                ['heading' => 'No time left: both aircraft, out loud', 'items' => [
+                    'When both aircraft are fast (180 kt or more), closing at 420 kt or more, and 16 s or less remain, the engine stops offering a turn. Both aircraft get a vertical instruction in capitals - AAL1 CLIMB 1000 FT, DAL2 DESCEND 1000 FT - and the scope reads it out, on the website and in the Windows app.',
+                    'The vertical split reads the altitude trend: an aircraft climbing into the other one is told to stop the climb instead of to maintain.',
+                    'A climb that would run into third traffic within 3 NM and 1500 ft is reversed, so the advice never puts one pair into another.',
+                ]],
+                ['heading' => 'Quieter where nothing is wrong', 'items' => [
+                    'A pair in trail on the same track is answered with spacing and speed, not a turn: DAL2 2.1 NM ahead - AAL1 reduce 20 kt.',
+                    'A pair abeam on parallel tracks is parallel traffic - maintain heading and level. A pair that is already opening inside 0.35 NM is a passing card with no manoeuvre and no tone.',
+                    'The Alert tier has a release window (450 ft, 0.5 NM, CPA 0.6 NM), so baro jitter cannot blink it. The advice is latched while the tier and the manoeuvre stay the same, so the sentence no longer rewrites itself every poll.',
+                ]],
+                ['heading' => 'On the card', 'items' => [
+                    'Every card carries the trend now: closing speed, closest approach and the time to it. The minimum separation reached during the conflict is recorded with the incident.',
+                    'One manoeuvre per aircraft: if a worse pair already told an aircraft to climb, a quieter pair cannot tell it to descend.',
+                    'The rule lives in src/trafficAdvice.js and src/trafficEngine.js; the Windows scope mirrors both files.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    '8.7.8 is a full package: the app, updater, installer and uninstaller are rebuilt together.',
+                    'Version 8.7.8.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.7.7',
             'date' => '13 December 2026',
             'title' => 'TRAFFIC ADVICE ON THE WEB AND THE WINDOWS SCOPE',

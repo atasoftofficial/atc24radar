@@ -4,9 +4,11 @@
 
 #include <windows.h>
 
+#include <deque>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace atc {
@@ -19,8 +21,8 @@ struct TrafficField {
 };
 
 // A live pair warning, reconciled on every poll. The title and detail use the
-// website's own wording (src/emergency.js), so the native card says the same
-// thing as the browser card.
+// website's own wording (src/trafficEngine.js), so the native card says the
+// same thing as the browser card.
 struct TrafficConflict {
     std::string key;
     std::string ownKey;
@@ -29,10 +31,19 @@ struct TrafficConflict {
     std::string otherCallsign;
     std::string title;
     std::string detail;
+    // The resolution sentence alone (no position/trend), so the voice can read
+    // just the instruction.
+    std::string advice;
+    // turn | vertical | spacing | abeam | passing - the kind of manoeuvre the
+    // sentence gives.
+    std::string kind;
     bool critical = false;
     // Inside 0.2 NM, or a closest approach inside 0.3 NM within 15 s. The
     // card ring is drawn stronger and the nudge repeats faster.
     bool acute = false;
+    // Both fast, no turn time left: BOTH aircraft are told to move vertically
+    // and the scope reads that sentence out.
+    bool urgent = false;
     bool isNew = false;
     bool nudge = false;
     bool alertSound = false;
@@ -42,6 +53,13 @@ struct TrafficConflict {
     int altDiffFt = 0;
     int clock12 = 12;
     int clock21 = 12;
+    // Trend, for the card and the log: positive closing speed, the closest
+    // point of approach and the time to it (-1 when already opening).
+    double closingKt = 0;
+    double cpaNm = 0;
+    double tcpaSec = -1;
+    // Smallest range seen while the pair stayed active.
+    double minSepNm = 0;
 };
 
 // Map geometry for an active pair. It is kept separately from the card so a
@@ -65,18 +83,26 @@ struct TrafficCard {
     DWORD at = 0;
 };
 
-// The website's two-tier TCAS engine (emergency.js v2), ported one-to-one:
+// The website's traffic engine (src/trafficEngine.js + src/trafficAdvice.js),
+// ported one-to-one:
 //   * two consecutive airborne frames before an aircraft can pair;
+//   * per-aircraft trend kept here: vertical rate (ft/min), so a climb into
+//     the other aircraft can be seen;
 //   * a quiet Traffic Advisory inside 1 NM or a <=45 s CPA below 1 NM;
 //   * a Traffic Alert only with both speeds >= 30 kt, not a slow pair near an
-//     airport, <=300 ft, and either <=0.35 NM or a <=30 s CPA below 0.45 NM;
+//     airport, and the capture/keep windows from the web engine (300/450 ft,
+//     0.35/0.5 NM, CPA 0.45/0.6 NM, 30/38 s, vertical tau 15/22 s);
+//   * a third PROXIMITY tier for a pair that is already opening inside
+//     0.35 NM: a quiet card, no tone;
 //   * the Alert must hold for 1.2 s and the pair must appear on two cycles;
 //   * scope: this station (nearest field within 25 NM), all stations, or off;
 //   * per-pair 10 s nudge, 6 s across pairs (5 s / 3 s for an acute pair),
 //     and dismissed pairs stay quiet until they separate;
-//   * a resolution on every card: turn away from the other aircraft outside
-//     1 NM, climb/descend split inside it - and always a split on a confirmed
-//     Alert, because a turn cannot open the gap in the last seconds.
+//   * one manoeuvre per aircraft per poll (the arbiter); the sentence is
+//     recomputed every poll, because its distance must not be frozen;
+//   * a resolution on every card: a turn only when the closure leaves time
+//     for it, otherwise a climb/descend split - and when there is no time at
+//     all, both aircraft move vertically, in capitals, and the scope speaks it.
 class TrafficEngine {
 public:
     std::vector<TrafficConflict> update(const std::vector<Aircraft>& aircraft,
@@ -90,6 +116,11 @@ public:
     void reset();
 
 private:
+    struct Sample {
+        DWORD at = 0;
+        double alt = 0;
+    };
+
     struct PairState {
         DWORD raSince = 0;
         DWORD lastNudge = 0;
@@ -97,8 +128,12 @@ private:
     };
 
     std::unordered_map<std::string, int> airborneFrames_;
-    std::unordered_set<std::string> previousPairs_;
+    std::unordered_map<std::string, std::deque<Sample>> samples_;
+    std::unordered_set<std::string> previousSeen_;
     std::unordered_set<std::string> previousActive_;
+    std::unordered_set<std::string> raHeld_;
+    std::unordered_map<std::string, std::pair<double, double>> minSep_;
+    std::unordered_map<std::string, DWORD> pendingRa_;
     std::unordered_map<std::string, PairState> pairs_;
     DWORD lastNudgeAt_ = 0;
 };
