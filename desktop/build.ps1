@@ -6,7 +6,11 @@ param(
     # into Cert:\CurrentUser\My, then pass its thumbprint or set
     # ATC24_SIGN_THUMBPRINT. Without a certificate the build is unsigned; Google
     # cannot verify the publisher and may keep warning about the download.
-    [string]$SignThumbprint = $env:ATC24_SIGN_THUMBPRINT
+    [string]$SignThumbprint = $env:ATC24_SIGN_THUMBPRINT,
+    # Optional alternate output folder. The default stays desktop/build; this
+    # lets a release build run while an older copy of the app is open from the
+    # default folder (Windows locks a running EXE/DLL against overwrite).
+    [string]$OutDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,7 +19,7 @@ $project = Split-Path -Parent $root
 $src = Join-Path $root 'src'
 $vendor = Join-Path $root 'vendor\discord-rpc-3.4.0'
 $webview = Join-Path $root 'vendor\webview2'
-$out = Join-Path $root 'build'
+$out = if ($OutDir) { if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $root $OutDir } } else { Join-Path $root 'build' }
 $obj = Join-Path $out 'obj'
 
 $versionLine = Select-String -Path (Join-Path $src 'common.h') -Pattern 'APP_VERSION_A = "([^"]+)"' | Select-Object -First 1
@@ -148,6 +152,10 @@ if (-not $node) { throw 'Node.js is required to generate the shared traffic head
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: traffic_rules.h generator' }
 & $node.Source (Join-Path $project 'tools/build-runway-data-cpp.mjs')
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: runway_data.h generator' }
+# ONE airport layout file feeds both apps. Regenerate it from the published
+# charts on every build, so a chart edit cannot leave a stale layout behind.
+& $node.Source (Join-Path $project 'tools/build-airport-layouts.mjs') | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: airport-layouts.json generator' }
 
 $baseObjects = @($tweetObj)
 $baseObjects += Compile (Join-Path $src 'common.cpp') 'common'
@@ -162,12 +170,15 @@ if ($Target -eq 'app' -or $Target -eq 'all') {
     $objects += Compile (Join-Path $src 'media.cpp') 'media'
     $objects += Compile (Join-Path $src 'presence.cpp') 'presence'
     $objects += Compile (Join-Path $src 'planner_data.cpp') 'planner_data'
+    $objects += Compile (Join-Path $src 'layout_data.cpp') 'layout_data'
     $objects += Compile (Join-Path $src 'flightplan.cpp') 'flightplan'
     $objects += Compile (Join-Path $src 'radar.cpp') 'radar'
     $objects += Compile (Join-Path $src 'traffic.cpp') 'traffic'
     $objects += Compile (Join-Path $src 'runway_queue.cpp') 'runway_queue'
     $objects += Compile (Join-Path $src 'pages.cpp') 'pages'
     $objects += Compile (Join-Path $src 'extras.cpp') 'extras'
+    $objects += Compile (Join-Path $src 'parity_features.cpp') 'parity_features'
+    $objects += Compile (Join-Path $src 'shift_desk.cpp') 'shift_desk'
     $objects += Compile (Join-Path $src 'shell.cpp') 'shell'
     $objects += Compile (Join-Path $src 'app.cpp') 'app'
     $objects += Compile (Join-Path $src 'main.cpp') 'main'
@@ -179,6 +190,8 @@ if ($Target -eq 'app' -or $Target -eq 'all') {
     Write-Host '  LINK ATC24Radar.exe'
     & $cxx @objects $res @linkFlags '-o' $exe @libs
     if ($LASTEXITCODE -ne 0) { throw 'Link failed: ATC24Radar.exe' }
+    # The app loads this exact file at startup. The website reads the same one.
+    Copy-Item -Force (Join-Path $project 'public/assets/maps/airport-layouts.json') (Join-Path $out 'airport-layouts.json')
 }
 
 if ($Target -eq 'installer' -or $Target -eq 'all') {

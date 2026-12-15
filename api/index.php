@@ -431,6 +431,25 @@ if (preg_match('#^(dep|arr)/([A-Za-z0-9]+)$#', $atasoftApiRoute, $atasoftApiMatc
         ));
 }
 
+if ($atasoftApiRoute === 'charts') {
+    $atasoftApiBuild = static function (): array {
+        $icao = strtoupper(trim((string) ($_GET['icao'] ?? '')));
+        if ($icao !== '' && preg_match('/^[A-Z]{4}$/', $icao) !== 1) {
+            throw new AtasoftApiClientException(
+                'INVALID_AIRPORT',
+                'The airport must be a four character ICAO code, for example IRFD.',
+                400
+            );
+        }
+        $query = substr(trim((string) ($_GET['q'] ?? '')), 0, 64);
+        return atasoft_charts_payload($icao, $query);
+    };
+    if (atasoft_api_is_site_request()) {
+        atasoft_api_serve_site($atasoftApiBuild, '/api/charts');
+    }
+    atasoft_api_serve($atasoftApiBuild, '/api/charts');
+}
+
 if ($atasoftApiRoute === 'radar-tools') {
     $atasoftApiIcao = atasoft_radar_tools_icao($_GET['icao'] ?? '');
     if ($atasoftApiIcao === '') {

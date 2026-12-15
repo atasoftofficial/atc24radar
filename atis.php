@@ -164,7 +164,8 @@ if ($wantsJson) {
         <div id="at-note" class="fp-hint">
             Every published report, verbatim, from the same ATIS list Centre mode and the
             flight planner read (atis-list.php). Nothing here is reformatted: the runway
-            fields and QNH are shown beside the text they were read out of.
+            fields and QNH are shown beside the text they were read out of. Open the
+            <a href="sky-art-maker.php">Sky Art Maker</a> to draw a temporary route in the sky.
         </div>
 
         <div id="at-list" class="at-list" aria-live="polite"></div>

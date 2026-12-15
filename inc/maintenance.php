@@ -548,12 +548,10 @@ function atasoft_critical_emergency_payload(array $event): array
  */
 function atasoft_discord_webhook(string $url, array $payload): array
 {
-    if ($url === '') {
-        return ['ok' => false, 'status' => 0, 'error' => 'Discord webhook is not configured.'];
-    }
     // Test runs may capture the exact payload instead of posting it. This is
     // opt-in through the environment, so no live channel can be spammed by a
-    // verification script.
+    // verification script. It runs before the URL check: a test host has no
+    // live webhook, and the capture path must still record the payload.
     $capturePath = getenv('ATASOFT_DISCORD_CAPTURE_PATH');
     if ($capturePath !== false && $capturePath !== '') {
         $encoded = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -561,6 +559,9 @@ function atasoft_discord_webhook(string $url, array $payload): array
             return ['ok' => true, 'status' => 204, 'error' => ''];
         }
         return ['ok' => false, 'status' => 0, 'error' => 'The test capture file could not be written.'];
+    }
+    if ($url === '') {
+        return ['ok' => false, 'status' => 0, 'error' => 'Discord webhook is not configured.'];
     }
     if (function_exists('atasoft_auth_is_test_environment') && atasoft_auth_is_test_environment()) {
         return ['ok' => true, 'status' => 204, 'error' => ''];

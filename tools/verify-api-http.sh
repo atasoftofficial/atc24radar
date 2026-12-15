@@ -62,7 +62,7 @@ echo "== Data endpoints =="
 req GET /api/acft-data "https://alpha.example"
 check "$([ "$STATUS" = "200" ] && echo 1)" "aircraft returns 200" "status=$STATUS"
 check "$(header_has 'content-type: application/json' && echo 1)" "aircraft content type"
-check "$(header_has 'cache-control: no-cache' && header_has '^etag:' && echo 1)" "responses revalidate with an ETag"
+check "$(header_has 'cache-control:.*no-cache' && header_has '^etag:' && echo 1)" "responses revalidate with an ETag"
 php -r '$d=json_decode(file_get_contents($argv[1]),true); if(!is_array($d)||$d===[]){exit(1);} foreach($d as $row){ if(!array_key_exists("flightPlan",$row)){exit(2);} if($row["flightPlan"]!==null){$a=strtolower(trim((string)$row["playerName"]));$b=strtolower(trim((string)$row["flightPlan"]["robloxName"]));if($a===""||$a!==$b){exit(3);} } }' "$TMP/body"
 check "$([ $? = 0 ] && echo 1)" "aircraft JSON and matching invariant"
 

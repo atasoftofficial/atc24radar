@@ -264,6 +264,7 @@ let realOk = 0;
 let realSkipped = 0;
 let realNoLevel = 0;
 let realBadLevel = 0;
+let realBadCallsign = 0;
 let realNoRunway = 0;
 for (const fp of fpls) {
     const dep = String(fp.departing || '').toUpperCase();
@@ -280,6 +281,9 @@ for (const fp of fpls) {
     // there is nothing to rebuild from it. Counted like the two cases above, so
     // one pilot typing junk into the level box cannot turn this check red.
     if (!core.parseFlightLevel(rawLevel)) { realBadLevel++; continue; }
+    // ATASOFT: a callsign longer than the planner accepts is a bad filing in the
+    // live feed, not a planner failure. Count it like the cases above.
+    if (String(fp.callsign || '').trim().length > 24) { realBadCallsign++; continue; }
     // An airport record without runway thresholds cannot offer a runway, so
     // the planner correctly asks the pilot to choose one. That is a gap in the
     // airport table, not a planner failure; count it like the cases above.
@@ -304,8 +308,8 @@ for (const fp of fpls) {
     else fail(`a real filed plan (${fp.callsign}) does not validate: ${result.errors.map(e => e.message).join('; ')}`);
 }
 ok(realOk > 0, 'no real filed plan could be rebuilt in the planner');
-eq(realOk + realSkipped + realNoLevel + realBadLevel + realNoRunway, fpls.length, 'a real filed plan was neither rebuilt nor explained');
-log(`real filed plans: ${realOk} rebuilt, ${realSkipped} at airports this build has no record of, ${realNoLevel} filed no level, ${realBadLevel} filed a level that is not a level, ${realNoRunway} at airports with no runway record`);
+eq(realOk + realSkipped + realNoLevel + realBadLevel + realBadCallsign + realNoRunway, fpls.length, 'a real filed plan was neither rebuilt nor explained');
+log(`real filed plans: ${realOk} rebuilt, ${realSkipped} at airports this build has no record of, ${realNoLevel} filed no level, ${realBadLevel} filed a level that is not a level, ${realBadCallsign} filed a callsign over 24 characters, ${realNoRunway} at airports with no runway record`);
 
 // ---------------------------------------------------------------------------
 // 5. Geometry: the fix transform must be the radar's own

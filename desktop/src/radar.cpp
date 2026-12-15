@@ -1,7 +1,7 @@
 #include "app.h"
 #include "aircraft_shapes.h"
 #include "airline_data.h"
-#include "ground_chart_data.h"
+
 #include "map_data.h"
 #include "runway_data.h"
 
@@ -210,58 +210,6 @@ float fittedWorldWidth() {
     return 963.55f;
 }
 
-// The website mounts every airport's GROUND.svg on the shared map and colours
-// it for the dark scope (applyChartMapStyle in src/main.js): a cool hairline,
-// one faint fill for pavement and another for taxiway/apron surfaces, plus
-// the chart's own lettering in #a9bfd8. The native scope draws the same
-// geometry from ground_chart_data.h, built out of cached Direct2D paths so a
-// pan or a zoom never re-parses or rasterises a chart.
-void drawGroundCharts(App& app, Ui& ui, const Projection& p) {
-    if (!app.showGroundChart) return;
-    static const Color line(0.518f, 0.588f, 0.678f, 0.92f);
-    static const Color pavement(0.106f, 0.137f, 0.188f, 0.92f);
-    static const Color ramp(0.125f, 0.169f, 0.220f, 0.92f);
-    static const Color label(0.663f, 0.749f, 0.847f, 0.96f);
-    for (int chartIndex = 0; chartIndex < grounddata::CHART_COUNT; ++chartIndex) {
-        const auto& chart = grounddata::CHARTS[chartIndex];
-        const auto topLeft = toScreen(p, chart.minX, chart.minY);
-        const auto bottomRight = toScreen(p, chart.maxX, chart.maxY);
-        const float width = bottomRight.x - topLeft.x;
-        const float height = bottomRight.y - topLeft.y;
-        if (width < 10.0f && height < 10.0f) continue;
-        if (bottomRight.x < p.rect.x - 40 || topLeft.x > p.rect.right() + 40 ||
-            bottomRight.y < p.rect.y - 40 || topLeft.y > p.rect.bottom() + 40) continue;
-        for (int pathIndex = 0; pathIndex < chart.pathCount; ++pathIndex) {
-            const auto& path = chart.paths[pathIndex];
-            if (!path.points || path.count < 2) continue;
-            const bool closed = (path.flags & 1) != 0;
-            const Color fill = (path.flags & 2) ? pavement : ((path.flags & 4) ? ramp : Color(0, 0, 0, 0));
-            ui.worldShape(600000 + chartIndex * 4096 + pathIndex,
-                          path.points, path.count, closed, fill, line, 1.0f);
-        }
-        // The charts keep their lettering at a constant screen size, exactly
-        // like applyChartLabelScale(): the drawn world size is irrelevant.
-        if (std::max(width, height) < 90.0f || chart.labelCount <= 0) continue;
-        for (int labelIndex = 0; labelIndex < chart.labelCount; ++labelIndex) {
-            const auto& entry = chart.labels[labelIndex];
-            const auto screen = toScreen(p, entry.x, entry.y);
-            if (!p.rect.inset(-20).contains(screen.x, screen.y)) continue;
-            const std::wstring value = utf8ToWide(entry.text ? entry.text : "");
-            if (value.empty()) continue;
-            const float px = 8.4f;
-            float x = screen.x;
-            float y = screen.y;
-            if (entry.centered) {
-                const float half = ui.textWidth(value, px, false, true) * 0.5f;
-                const float rad = entry.rotate * 3.14159265f / 180.0f;
-                x -= std::cos(rad) * half;
-                y -= std::sin(rad) * half;
-            }
-            ui.textOutlinedRotated(x, y, value, label, px, palette::HALO, entry.rotate, false, true);
-        }
-    }
-}
-
 } // namespace
 
 bool App::scopeToWorld(float sx, float sy, double& wx, double& wy) const {
@@ -287,7 +235,8 @@ void drawMap(App& app, Ui& ui, const Projection& p) {
                       palette::LAND, palette::LAND_EDGE, 1.0f);
     }
 
-    drawGroundCharts(app, ui, p);
+    // 9.1.0: the ground chart is not painted on the radar. It has its own
+    // GROUND page, so traffic, tags and alerts stay clean.
 
     if (app.airspaceBounds) {
         for (int i = 0; i < mapdata::BOUNDARY_COUNT; ++i) {
@@ -1609,19 +1558,40 @@ void App::drawReplayOverlay(Rect rect) {
             utf8ToWide(snap->replay.callsign + "  " + std::to_string(point.alt) + " ft"),
             palette::TEXT_COLOR, 10.0f, true, Align::Leading, true);
 
-    Rect bar(rect.cx() - 210, rect.bottom() - 62, 420, 38);
-    replayScrubRect = {bar.x + 50, bar.y + 18, bar.w - 110, 4};
+    // D14: same 2-minute window, 1x/8x/32x/120x speeds and play/pause/scrub
+    // controls as the web replay player.
+    Rect bar(rect.cx() - 250, rect.bottom() - 78, 500, 54);
+    replayScrubRect = {bar.x + 50, bar.y + 30, bar.w - 110, 4};
     ui.fill(bar, palette::DEEP.withAlpha(0.94f), 8.0f);
     ui.stroke(bar, palette::BORDER_STRONG, 1.0f, 8.0f);
-    Rect play(bar.x + 8, bar.y + 7, 34, 24);
+    Rect play(bar.x + 8, bar.y + 19, 34, 24);
     ui.fill(play, palette::ACCENT, 5.0f);
     ui.text(play, replayPlaying ? L"II" : L"▶", palette::BG, 11.0f, true, Align::Center, true, false, Align::Center);
     hit(play, "replay:play");
-    Rect track(bar.x + 50, bar.y + 18, bar.w - 110, 4);
+    Rect track(bar.x + 50, bar.y + 30, bar.w - 110, 4);
     ui.fill(track, Color(1, 1, 1, 0.12f), 2.0f);
     ui.fill({track.x, track.y, track.w * replayProgress, track.h}, palette::ACCENT, 2.0f);
     hit({track.x, track.y - 10, track.w, 24}, "replay:scrub");
-    Rect close(bar.right() - 32, bar.y + 7, 24, 24);
+    const int speeds[4] = {1, 8, 32, 120};
+    for (int i = 0; i < 4; ++i) {
+        const int sp = speeds[i];
+        Rect sb(bar.x + 50 + i * 52, bar.y + 5, 48, 18);
+        const bool on = replaySpeed == sp;
+        ui.fill(sb, on ? palette::ACCENT : palette::PANEL_ALT, 4.0f);
+        ui.text(sb, utf8ToWide(std::to_string(sp) + "x"), on ? palette::BG : palette::DIM,
+                8.0f, true, Align::Center, true, false, Align::Center);
+        hit(sb, "replay:speed:" + std::to_string(sp));
+    }
+    const long long replaySpan = points.size() > 1 ? points.back().ts - points.front().ts : 0;
+    const long long elapsed = (long long)std::llround(std::clamp(replayProgress, 0.0f, 1.0f) * (double)replaySpan);
+    const long long totalSec = std::max(0LL, replaySpan);
+    const std::string clockText = std::to_string(elapsed / 60) + ":" + (elapsed % 60 < 10 ? "0" : "") + std::to_string(elapsed % 60) +
+                                  " / " + std::to_string(totalSec / 60) + ":" + (totalSec % 60 < 10 ? "0" : "") + std::to_string(totalSec % 60);
+    ui.text(Rect(bar.x + 270, bar.y + 5, 190, 18),
+            utf8ToWide((extras.replayMinutes == 2 ? std::string("2 MIN") : (extras.replayMinutes == 0 ? std::string("FULL") : "last " + std::to_string(extras.replayMinutes) + " min")) +
+                       "  ·  " + clockText),
+            palette::DIM, 8.5f, false, Align::Leading, true);
+    Rect close(bar.right() - 32, bar.y + 19, 24, 24);
     ui.text(close, L"×", palette::DIM, 15.0f, false, Align::Center, false, false, Align::Center);
     hit(close, "replay:close");
 }

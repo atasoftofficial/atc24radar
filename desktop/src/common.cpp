@@ -495,6 +495,7 @@ static HttpResponse httpRequestOnce(const std::wstring& method, const std::wstri
         result.error = lastErrorText(L"WinHttpSendRequest");
         return result;
     }
+    result.sent = true;
     if (!WinHttpReceiveResponse(request.value, nullptr)) {
         result.error = lastErrorText(L"WinHttpReceiveResponse");
         return result;
@@ -561,7 +562,12 @@ HttpResponse httpRequest(const std::wstring& method, const std::wstring& url,
     HttpResponse result = httpRequestOnce(method, url, body, cookie, bearer,
                                           proxyTimeout, extraHeaders,
                                           WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY);
-    if (!safeToRetry || result.ok() || result.status > 0 || loopback) return result;
+    // E19: a POST whose connection never opened (WinHttpOpen / Connect /
+    // OpenRequest / SendRequest failed before the server saw it) is also safe
+    // to retry directly. Previously a failing WPAD proxy made sign-in and
+    // every write fail while reads recovered.
+    const bool retryDirect = safeToRetry || (!result.sent && result.status == 0);
+    if (!retryDirect || result.ok() || result.status > 0 || loopback) return result;
     HttpResponse direct = httpRequestOnce(method, url, body, cookie, bearer,
                                           timeoutMs, extraHeaders,
                                           WINHTTP_ACCESS_TYPE_NO_PROXY);
@@ -585,54 +591,66 @@ bool SseStream::open(const std::wstring& url, const std::string& cookie, const s
 
     const std::wstring userAgent = std::wstring(L"ATC24Radar/") + APP_VERSION +
                                    L" (Windows NT 10.0; Win64; x64)";
-    session = WinHttpOpen(userAgent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!session) { error = lastErrorText(L"WinHttpOpen"); return false; }
+    auto attempt = [&](DWORD accessType) -> bool {
+        close();
+        status = 0;
+        session = WinHttpOpen(userAgent.c_str(), accessType,
+                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!session) { error = lastErrorText(L"WinHttpOpen"); return false; }
 #ifdef WINHTTP_OPTION_SECURE_PROTOCOLS
-    DWORD secureProtocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+        DWORD secureProtocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
 #ifdef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
-    secureProtocols |= WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+        secureProtocols |= WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
 #endif
-    WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &secureProtocols, sizeof(secureProtocols));
+        WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &secureProtocols, sizeof(secureProtocols));
 #endif
-    // The stream is normally busy every second, but the server's quiet
-    // heartbeat is 15 s. A short receive timeout here would tear down a quiet
-    // stream in a reconnect loop, so wait well past two heartbeats.
-    WinHttpSetTimeouts(session, 5000, 5000, 10000, std::max(60000, receiveTimeoutMs));
-    DWORD decompression = WINHTTP_DECOMPRESSION_FLAG_ALL;
-    WinHttpSetOption(session, WINHTTP_OPTION_DECOMPRESSION, &decompression, sizeof(decompression));
+        // The stream is normally busy every second, but the server's quiet
+        // heartbeat is 15 s. A short receive timeout here would tear down a quiet
+        // stream in a reconnect loop, so wait well past two heartbeats.
+        WinHttpSetTimeouts(session, 5000, 5000, 10000, std::max(60000, receiveTimeoutMs));
+        DWORD decompression = WINHTTP_DECOMPRESSION_FLAG_ALL;
+        WinHttpSetOption(session, WINHTTP_OPTION_DECOMPRESSION, &decompression, sizeof(decompression));
 
-    connection = WinHttpConnect(session, parsed.host.c_str(), parsed.port, 0);
-    if (!connection) { error = lastErrorText(L"WinHttpConnect"); close(); return false; }
-    request = WinHttpOpenRequest(connection, L"GET", parsed.path.c_str(), nullptr,
-                                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                 parsed.secure ? WINHTTP_FLAG_SECURE : 0);
-    if (!request) { error = lastErrorText(L"WinHttpOpenRequest"); close(); return false; }
-    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-    WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+        connection = WinHttpConnect(session, parsed.host.c_str(), parsed.port, 0);
+        if (!connection) { error = lastErrorText(L"WinHttpConnect"); close(); status = 0; return false; }
+        request = WinHttpOpenRequest(connection, L"GET", parsed.path.c_str(), nullptr,
+                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                     parsed.secure ? WINHTTP_FLAG_SECURE : 0);
+        if (!request) { error = lastErrorText(L"WinHttpOpenRequest"); close(); status = 0; return false; }
+        DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
 
-    std::wstring headers = L"Accept: text/event-stream\r\n";
-    headers += L"Cache-Control: no-cache\r\n";
-    headers += L"X-ATC24-Client: desktop/" + std::wstring(APP_VERSION) + L"\r\n";
-    if (!cookie.empty()) headers += L"Cookie: " + utf8ToWide(cookie) + L"\r\n";
-    if (!bearer.empty()) headers += L"Authorization: Bearer " + utf8ToWide(bearer) + L"\r\n";
-    if (!WinHttpSendRequest(request, headers.c_str(), (DWORD)-1L,
-                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-        !WinHttpReceiveResponse(request, nullptr)) {
-        error = lastErrorText(L"SSE request");
-        close();
-        return false;
-    }
-    DWORD code = 0, size = sizeof(code);
-    WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                        WINHTTP_HEADER_NAME_BY_INDEX, &code, &size, WINHTTP_NO_HEADER_INDEX);
-    status = (int)code;
-    if (status != 200) {
-        error = L"The live stream answered HTTP " + std::to_wstring(status);
-        close();
-        return false;
-    }
-    return true;
+        std::wstring headers = L"Accept: text/event-stream\r\n";
+        headers += L"Cache-Control: no-cache\r\n";
+        headers += L"X-ATC24-Client: desktop/" + std::wstring(APP_VERSION) + L"\r\n";
+        if (!cookie.empty()) headers += L"Cookie: " + utf8ToWide(cookie) + L"\r\n";
+        if (!bearer.empty()) headers += L"Authorization: Bearer " + utf8ToWide(bearer) + L"\r\n";
+        if (!WinHttpSendRequest(request, headers.c_str(), (DWORD)-1L,
+                                WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+            !WinHttpReceiveResponse(request, nullptr)) {
+            error = lastErrorText(L"SSE request");
+            close();
+            status = 0;
+            return false;
+        }
+        DWORD code = 0, size = sizeof(code);
+        WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &code, &size, WINHTTP_NO_HEADER_INDEX);
+        status = (int)code;
+        if (status != 200) {
+            error = L"The live stream answered HTTP " + std::to_wstring(status);
+            close();
+            return false;
+        }
+        error.clear();
+        return true;
+    };
+    // E19: the same direct fallback as httpRequest. If the system proxy/WPAD
+    // path cannot even open the stream, retry once with no proxy.
+    if (attempt(WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY)) return true;
+    if (status > 0) return false;
+    close();
+    return attempt(WINHTTP_ACCESS_TYPE_NO_PROXY);
 }
 
 int SseStream::read(std::string& eventName, std::string& data, std::wstring& error) {

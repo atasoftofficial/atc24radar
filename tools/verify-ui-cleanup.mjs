@@ -138,8 +138,11 @@ ok('the gold brand uses the original logo image',
     /#top-logo img/.test(goldCss) && !/#top-logo img\s*\{\s*display:\s*none/.test(goldCss) && /<img src="\/logo\.png(\?v=[^"]+)?"/.test(html));
 ok('no emoji/star brand glyph remains in the radar markup',
     !/✈︎/.test(html) && !/atasoft-mono-mark/.test(html) && !/brand-word/.test(html));
+const logoPath = path.join(root, 'logo.png');
+const logoBytes = fs.existsSync(logoPath) ? fs.readFileSync(logoPath) : null;
 ok('the web logo asset exists and is the full wordmark',
-    fs.existsSync(path.join(root, 'logo.png')) && fs.statSync(path.join(root, 'logo.png')).size > 100000);
+    !!logoBytes && logoBytes.length > 8 && logoBytes.toString('ascii', 1, 4) === 'PNG' &&
+    logoBytes.readUInt32BE(16) === 1200 && logoBytes.readUInt32BE(20) === 300);
 
 if (failures) {
     console.error(`\nFAIL (${checks - failures}/${checks})`);

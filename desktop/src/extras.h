@@ -1,9 +1,12 @@
 #pragma once
 
 #include "client.h"
+#include "parity_features.h"
 #include "ui.h"
 
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -87,6 +90,39 @@ struct SkyArtPoint {
     float y = 0.0f;
 };
 
+// 9.1.0 C11/C12/D16/D17/D18/E21/E22 state. One copy is shared by the OPS
+// tabs, the SHIFT page and the live notification pass.
+struct ParityState {
+    int shiftTab = 0; // 0 REPORT, 1 HISTORY, 2 LOAD, 3 TEAM
+    long long sessionStartedAt = 0;
+    bool sessionRecorded = false;
+    std::string lastReportPath;
+    std::string lastReportError;
+    std::vector<parity::ShiftEvent> events;
+    std::unordered_set<std::string> seenTraffic;
+    std::unordered_map<std::string, bool> prevGround;
+    std::unordered_set<std::string> emergencyLogged;
+    int landings = 0;
+    int departures = 0;
+    std::vector<parity::TrafficLoadSample> loadSamples;
+    long long lastLoadMinute = -1;
+    parity::RunwayChangeWatcher runwayWatcher;
+    parity::FlowPlan flow;
+    bool flowBusyLast = false;
+    std::string flowStageLast;
+    parity::TrainingScore training;
+    bool teamJoined = false;
+    std::string teamId;
+    std::string teamName;
+    long long teamJoinedAt = 0;
+    DWORD teamSeenAt = 0;
+    DWORD teamRefreshAt = 0;
+    std::vector<parity::TeamMember> teamMembers;
+    std::string teamError;
+    std::vector<parity::PositionHistoryEntry> historyCache;
+    DWORD historyAt = 0;
+};
+
 struct ExtraState {
     // OPS -----------------------------------------------------------------
     int opsTab = 0; // 0 CONFLICTS, 1 SEQUENCE, 2 HANDOVER, 3 TRAINING, 4 TRAFFIC
@@ -125,13 +161,14 @@ struct ExtraState {
     std::string skyName;
 
     // Replay ---------------------------------------------------------------
-    int replayMinutes = 120; // 0 means the full recording
+    int replayMinutes = 2; // D14: default last 2 minutes; 0 means the full recording
 
     // Watchlist input ------------------------------------------------------
     std::string watchDraft;
 
     // Approach charts ------------------------------------------------------
     int chartSelected = -1;
+    std::string chartSearch;
     bool chartViewer = false;
     Rect chartViewerRect{};
     std::string chartLoaded; // airport/file already sent to the viewer
@@ -146,7 +183,8 @@ bool watchEntryMatches(const std::string& entry, const Aircraft& ac);
 Color centreRouteColor(int index);
 int centreRouteDefaultColor(const std::string& kind);
 
-// Window of a recording used by the 2-hour replay scrub. 0 minutes keeps all.
+// Window of a recording used by the replay scrub. 2 minutes is the default
+// (same as web replayWindow); 0 minutes keeps the full archive.
 std::vector<ReplayPoint> replayWindow(const ReplayTrack& track, int minutes);
 
 // OPS arithmetic (pure, no UI).
@@ -154,6 +192,20 @@ std::vector<Aircraft> trainingTraffic(const std::string& airport, int scenario);
 std::vector<OpsConflict> opsConflicts(const std::vector<Aircraft>& aircraft);
 std::vector<OpsSequenceRow> opsSequence(const std::vector<Aircraft>& aircraft,
                                         const std::string& airport);
+
+// 9.1.0 ATC Desk. All four read the same live frame the scope draws.
+struct SectorFlow {
+    int arrivals = 0;
+    int departures = 0;
+    int inside = 0;
+    int expectedIn = 0;
+    int expectedOut = 0;
+    int conflicts = 0;
+};
+SectorFlow sectorFlow(const std::vector<Aircraft>& aircraft, const std::string& airport, double radiusNm);
+std::string nearestTaxiwayName(const std::string& icao, double x, double y);
+std::string sectorBriefText(const std::vector<Aircraft>& aircraft, const std::string& airport,
+                            double radiusNm, const std::string& selectedKey);
 std::string opsHandoverText(const std::vector<Aircraft>& aircraft,
                             const std::vector<AtisReport>& atis,
                             const std::vector<Controller>& controllers,

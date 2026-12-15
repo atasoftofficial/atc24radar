@@ -338,10 +338,134 @@ inline std::string positionWord(const std::string& role) {
 }
 
 // ---------------------------------------------------------------------
+// src/callsignSpeech.js: deterministic callsign reading.
+//   TAWJY     -> Tango Alfa Whiskey Juliett Yankee
+//   N56T82    -> November Five Six Tango Eight Two
+//   delta-64h -> Delta sixty four Hotel (Delta sixty four Heavy if heavy)
+// ---------------------------------------------------------------------
+inline std::string callsignNumberWord(int value) {
+    static const char* ones[] = {"zero", "one", "two", "three", "four", "five", "six",
+        "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen",
+        "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"};
+    static const char* tens[] = {"", "", "twenty", "thirty", "forty", "fifty", "sixty",
+        "seventy", "eighty", "ninety"};
+    value = std::clamp(value, 0, 9999);
+    if (value < 20) return ones[value];
+    if (value < 100) {
+        std::string out = tens[value / 10];
+        if (value % 10) out += std::string(" ") + ones[value % 10];
+        return out;
+    }
+    if (value < 1000) {
+        std::string out = std::string(ones[value / 100]) + " hundred";
+        if (value % 100) out += " " + callsignNumberWord(value % 100);
+        return out;
+    }
+    std::string out = callsignNumberWord(value / 1000) + " thousand";
+    if (value % 1000) out += " " + callsignNumberWord(value % 1000);
+    return out;
+}
+
+inline bool isHeavyType(const std::string& type) {
+    std::string code;
+    for (char c : upperAscii(type)) if (std::isalnum((unsigned char)c)) code += c;
+    if (code.empty()) return false;
+    static const std::unordered_set<std::string> exact = {
+        "A388", "A225", "B748", "B744", "B742", "B741", "B77W", "B772", "B773",
+        "B778", "B779", "A332", "A333", "A339", "A342", "A343", "A345", "A346",
+        "A359", "A35K", "B788", "B789", "B78X", "C5M", "C17", "MD11", "DC10",
+        "IL76", "AN124", "AN225", "A400"};
+    if (exact.count(code)) return true;
+    static const char* prefixes[] = {"A33", "A34", "A35", "A38", "B74", "B77", "B78", "C5", "AN12", "IL76"};
+    for (const char* prefix : prefixes) if (code.rfind(prefix, 0) == 0) return true;
+    return false;
+}
+
+inline std::string spokenCallsignText(const std::string& value, bool heavy = false) {
+    const std::string original = trimCopy(value);
+    if (original.empty()) return {};
+    const std::string upper = upperAscii(original);
+    const std::regex airlineShape("^[A-Z]{3}[0-9]{1,4}[A-Z]?$");
+    if (std::regex_match(upper, airlineShape)) {
+        std::string spoken = expandAirlineCallsigns(upper);
+        if (heavy) {
+            const std::string tail = " Hotel";
+            if (spoken.size() > tail.size() && spoken.compare(spoken.size() - tail.size(), tail.size(), tail) == 0)
+                spoken.replace(spoken.size() - tail.size(), tail.size(), " Heavy");
+            else if (spoken.find("Heavy") == std::string::npos) spoken += " Heavy";
+        }
+        return spoken;
+    }
+
+    const std::regex filedShape("^([A-Z]{2,6})-?([0-9]{1,4})([A-Z])?$");
+    std::smatch m;
+    const bool hasLower = std::any_of(original.begin(), original.end(), [](unsigned char c) { return std::islower(c); });
+    if (std::regex_match(upper, m, filedShape) && (original.find('-') != std::string::npos || hasLower)) {
+        std::string base = m[1].str();
+        for (char& c : base) c = (char)std::tolower((unsigned char)c);
+        if (!base.empty()) base[0] = (char)std::toupper((unsigned char)base[0]);
+        std::string out = base + " " + callsignNumberWord(std::stoi(m[2].str()));
+        if (m[3].matched) {
+            const std::string suffix = m[3].str();
+            out += " " + (suffix == "H" ? (heavy ? std::string("Heavy") : std::string("Hotel")) : natoWord(suffix));
+        } else if (heavy) {
+            out += " Heavy";
+        }
+        return out;
+    }
+
+    // Mixed tokens the airline table knows (EXEC1F) keep that reading.
+    const std::string expanded = expandAirlineCallsigns(upper);
+    if (!expanded.empty() && expanded != upper) {
+        if (heavy && expanded.find("Heavy") == std::string::npos) return expanded + " Heavy";
+        return expanded;
+    }
+
+    if (upper.size() >= 2 && upper.size() <= 8 &&
+        std::all_of(upper.begin(), upper.end(), [](unsigned char c) { return std::isupper(c); })) {
+        return natoWord(upper);
+    }
+
+    std::string out;
+    for (char raw : upper) {
+        unsigned char c = (unsigned char)raw;
+        std::string word;
+        if (std::isalpha(c)) word = natoWord(std::string(1, raw));
+        else if (std::isdigit(c)) {
+            static const char* digits[] = {"Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"};
+            word = digits[raw - '0'];
+        }
+        if (word.empty()) continue;
+        if (!out.empty()) out += ' ';
+        out += word;
+    }
+    if (heavy && out.find("Heavy") == std::string::npos) out += " Heavy";
+    return out;
+}
+
+inline bool isCallsignLike(const std::string& value) {
+    const std::string text = trimCopy(value);
+    if (text.empty() || text.find_first_of(" \t\r\n") != std::string::npos) return false;
+    const std::string upper = upperAscii(text);
+    static const std::unordered_set<std::string> words = {
+        "ATIS", "WIND", "INFO", "TRAFFIC", "CAUTION", "WARNING", "CLEARED", "CONTACT",
+        "TOWER", "GROUND", "CENTER", "APPROACH", "DELIVERY", "EMERGENCY", "CONFLICT",
+        "RUNWAY", "TAXIWAY", "HOLD", "SHORT"};
+    if (words.count(upper)) return false;
+    const std::regex letters("^[A-Z]{2,8}$");
+    const std::regex mixed("^[A-Z0-9-]{3,12}$");
+    if (std::regex_match(upper, letters)) return true;
+    return std::regex_match(upper, mixed) &&
+           upper.find_first_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ") != std::string::npos &&
+           upper.find_first_of("0123456789") != std::string::npos;
+}
+
+// ---------------------------------------------------------------------
 // src/voice.js expandForSpeech(): the exact order the website applies.
 // ---------------------------------------------------------------------
 inline std::string expandForSpeech(const std::string& text) {
     if (text.empty()) return text;
+    if (isCallsignLike(text)) return spokenCallsignText(trimCopy(text));
     // "CPA" in a traffic card is the closest point of approach, not Cathay.
     static const std::regex cpaWord("\\bCPA\\b");
     std::string out = expandAirlineCallsigns(std::regex_replace(text, cpaWord, "closest approach"));

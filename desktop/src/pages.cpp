@@ -1,11 +1,14 @@
 #include "app.h"
 #include "flightplan.h"
+#include "layout_data.h"
 #include "runway_data.h"
 
 #include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <map>
+#include <regex>
+#include <sstream>
 
 namespace atc {
 
@@ -72,6 +75,80 @@ std::string atisWeatherLine(const AtisReport& report) {
         if (line.find("QNH") != std::string::npos) return line;
     }
     return {};
+}
+
+// D15: same derived fields as web parsePublishedAtis (src/atisPanel.js).
+struct AtisFields {
+    std::vector<std::string> dep;
+    std::vector<std::string> arr;
+    std::string wind;
+    std::string qnh;
+    std::string transitionLevel;
+};
+
+std::vector<std::string> atisWords(const std::string& value) {
+    std::vector<std::string> out;
+    std::string word;
+    for (char ch : value) {
+        if (ch == ' ' || ch == '\t') {
+            if (!word.empty()) { out.push_back(word); word.clear(); }
+        } else word.push_back(ch);
+    }
+    if (!word.empty()) out.push_back(word);
+    return out;
+}
+
+AtisFields parseAtisFields(const AtisReport& report) {
+    AtisFields fields;
+    std::string content = report.content;
+    if (content.empty()) {
+        for (size_t i = 0; i < report.lines.size(); ++i) {
+            if (i) content += "\n";
+            content += report.lines[i];
+        }
+    }
+    std::string line;
+    std::istringstream stream(content);
+    const std::regex depRe("DEP\\s+RWY[ \\t]+([0-9]{1,2}[LRC]?(?:[ \\t]+[0-9]{1,2}[LRC]?)*)", std::regex::icase);
+    const std::regex arrRe("ARR\\s+RWY[ \\t]+([0-9]{1,2}[LRC]?(?:[ \\t]+[0-9]{1,2}[LRC]?)*)", std::regex::icase);
+    while (std::getline(stream, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::smatch depMatch, arrMatch;
+        const bool hasDep = std::regex_search(line, depMatch, depRe);
+        const bool hasArr = std::regex_search(line, arrMatch, arrRe);
+        if (!hasDep && !hasArr) continue;
+        if (hasDep) fields.dep = atisWords(depMatch[1].str());
+        if (hasArr) fields.arr = atisWords(arrMatch[1].str());
+        break;
+    }
+    std::smatch match;
+    const std::regex windRe("\\b(\\d{3})\\/(\\d{2,3})\\b");
+    if (std::regex_search(content, match, windRe)) fields.wind = match[1].str() + "/" + match[2].str();
+    const std::regex qRe("\\bQ(\\d{3,4})\\b");
+    if (std::regex_search(content, match, qRe)) fields.qnh = "Q" + match[1].str();
+    else {
+        const std::regex aRe("\\bA(\\d{4})\\b");
+        if (std::regex_search(content, match, aRe)) {
+            const int inhg = std::stoi(match[1].str());
+            const int hpa = (int)std::llround((inhg / 100.0) * 33.8639);
+            fields.qnh = "A" + match[1].str() + " (" + std::to_string(hpa) + " hPa)";
+        }
+    }
+    const std::regex tlRe("TRANSITION LEVEL\\s+(\\d{3})", std::regex::icase);
+    if (std::regex_search(content, match, tlRe)) fields.transitionLevel = match[1].str();
+    return fields;
+}
+
+std::vector<std::string> atisVerbatimLines(const AtisReport& report) {
+    if (!report.lines.empty()) return report.lines;
+    std::vector<std::string> out;
+    std::istringstream stream(report.content);
+    std::string line;
+    while (std::getline(stream, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        out.push_back(line);
+    }
+    return out;
 }
 
 std::string fitText(const std::string& value, size_t max) {
@@ -201,6 +278,9 @@ void App::drawPane(Rect rect) {
         case 18: title = "PILOT / FOLLOW / SKY ART"; break;
         case 19: title = "SOUNDS"; break;
         case 20: title = "APPROACH CHARTS"; break;
+        case 21: title = "ATC DESK"; break;
+        case 22: title = "GROUND VIEW"; break;
+        case 23: title = "SHIFT"; break;
         default: title = "WORKSPACE"; break;
     }
     ui.text(Rect(rect.x + 20, rect.y + 14, rect.w - 40, 13), utf8ToWide(kicker), palette::CYAN, 8.5f, true, Align::Leading, true);
@@ -306,50 +386,60 @@ void App::drawPane(Rect rect) {
         Rect searchBox(body.x, y, body.w - 160, 32);
         field(searchBox, atisSearch, "Search airport, letter or text", "field:atis", 2, false);
         Rect count(body.right() - 154, y + 8, 76, 18);
-        ui.text(count, utf8ToWide(std::to_string(snap->atis.size()) + " REPORTS"), palette::FAINT, 8.5f, true,
+        ui.text(count, utf8ToWide(std::to_string(snap->atis.size()) + " AIRPORTS"), palette::FAINT, 8.5f, true,
                 Align::Trailing, true);
         button(Rect(body.right() - 72, y + 3, 72, 26), "REFRESH", "atis:refresh", false, true);
         y += 44;
         const float listTop = y;
         y -= scrollAtis;
         int shown = 0;
+        const std::string atisQuery = upper(trim(atisSearch));
         for (const auto& report : snap->atis) {
-            std::string haystack = lower(report.airport + " " + report.letter + " " + report.content);
-            if (!atisSearch.empty() && haystack.find(lower(atisSearch)) == std::string::npos) continue;
+            // Web ATIS board: a prefix match on the airport code only.
+            if (!atisQuery.empty() && upper(report.airport).rfind(atisQuery, 0) != 0) continue;
             const float atisCardH = compactRows ? 92.0f : 108.0f;
         Rect card(body.x, y, body.w, atisCardH);
             if (card.bottom() > listTop && card.y < body.bottom()) {
                 bool current = report.airport == airport;
                 panel(card, 9.0f);
                 if (current) ui.stroke(card, palette::ACCENT.withAlpha(0.65f), 1.3f, 9.0f);
-                Rect letter(card.x + 12, card.y + 12, 36, 36);
-                ui.fill(letter, current ? palette::ACCENT : palette::PANEL_ALT, 7.0f);
-                ui.text(letter, utf8ToWide(report.letter.empty() ? "–" : report.letter),
-                        current ? palette::BG : palette::CYAN, 18.0f, true, Align::Center, true, false, Align::Center);
-                ui.text(Rect(card.x + 58, card.y + 12, 80, 18), utf8ToWide(report.airport), palette::TEXT_COLOR, 13.0f, true, Align::Leading, true);
-                ui.text(Rect(card.x + 138, card.y + 13, card.w - 220, 16),
-                        ui.ellipsis(utf8ToWide(atisFirstLine(report)), card.w - 220.0f, 8.8f, false, false),
-                        palette::DIM, 8.8f, false, Align::Leading, true);
+                // D15: web ATIS board field set and order: airport, INFO letter,
+                // DEP RWY, ARR RWY, WIND, QNH, TRANS LEVEL, by editor, verbatim text.
+                const AtisFields fields = parseAtisFields(report);
+                ui.text(Rect(card.x + 12, card.y + 10, 78, 18), utf8ToWide(report.airport), palette::TEXT_COLOR, 13.0f, true, Align::Leading, true);
+                ui.text(Rect(card.x + 84, card.y + 12, 74, 16),
+                        utf8ToWide(report.letter.empty() ? "INFO ?" : "INFO " + report.letter),
+                        palette::CYAN, 9.5f, true, Align::Leading, true);
+                ui.text(Rect(card.x + 160, card.y + 12, std::max(40.0f, card.w - 250.0f), 16),
+                        ui.ellipsis(utf8ToWide(report.editor.empty() ? std::string() : "by " + report.editor),
+                                    std::max(40.0f, card.w - 250.0f), 8.5f, false, false),
+                        palette::FAINT, 8.5f, false, Align::Leading, true);
                 button(Rect(card.right() - 76, card.y + 10, 62, 24), "READ", "atis:read:" + report.airport,
                        false, true);
-                std::string weather = atisWeatherLine(report);
-                ui.text(Rect(card.x + 12, card.y + 56, card.w - 24, 16),
-                        ui.ellipsis(utf8ToWide(weather), card.w - 24.0f, 9.5f, false, false),
-                        palette::TEXT_COLOR, 9.5f, false, Align::Leading, true);
-                if (!compactRows && report.lines.size() > 1) {
-                    std::string more;
-                    for (size_t i = 1; i < std::min<size_t>(report.lines.size(), 4); ++i) {
-                        if (!more.empty()) more += "  ·  ";
-                        more += report.lines[i];
-                    }
-                    ui.text(Rect(card.x + 12, card.y + 74, card.w - 24, 14),
-                            ui.ellipsis(utf8ToWide(more), card.w - 24.0f, 8.5f, false, false),
-                            palette::FAINT, 8.5f, false, Align::Leading, true);
+                std::string chips;
+                auto addChip = [&](const char* label, const std::string& value) {
+                    if (value.empty()) return;
+                    if (!chips.empty()) chips += "   ";
+                    chips += std::string(label) + " " + value;
+                };
+                std::string depText, arrText;
+                for (size_t i = 0; i < fields.dep.size(); ++i) { if (i) depText += " "; depText += fields.dep[i]; }
+                for (size_t i = 0; i < fields.arr.size(); ++i) { if (i) arrText += " "; arrText += fields.arr[i]; }
+                addChip("DEP RWY", depText);
+                addChip("ARR RWY", arrText);
+                addChip("WIND", fields.wind);
+                addChip("QNH", fields.qnh);
+                addChip("TRANS LEVEL", fields.transitionLevel);
+                ui.text(Rect(card.x + 12, card.y + 34, card.w - 24, 15),
+                        ui.ellipsis(utf8ToWide(chips), card.w - 24.0f, 8.6f, false, false),
+                        palette::DIM, 8.6f, false, Align::Leading, true);
+                const auto verbatim = atisVerbatimLines(report);
+                const int maxLines = compactRows ? 2 : 2;
+                for (int i = 0; i < maxLines && i < (int)verbatim.size(); ++i) {
+                    ui.text(Rect(card.x + 12, card.y + 53 + i * 16, card.w - 24, 15),
+                            ui.ellipsis(utf8ToWide(verbatim[(size_t)i]), card.w - 24.0f, 8.5f, false, false),
+                            palette::TEXT_COLOR, 8.5f, false, Align::Leading, true);
                 }
-                if (!compactRows) ui.text(Rect(card.x + 12, card.y + 91, card.w - 24, 12),
-                        ui.ellipsis(utf8ToWide("ISSUED BY " + (report.editor.empty() ? std::string("ATC24") : report.editor)),
-                                    card.w - 24.0f, 8.0f, false, false),
-                        palette::FAINT, 8.0f, false, Align::Leading, true);
                 hit(Rect(card.x, card.y + 44, card.w - 80, card.h - 50), "airport:" + report.airport);
                 // The website's ATIS card opens the full report; READ only
                 // speaks it. Keep both actions available on the native card.
@@ -363,8 +453,10 @@ void App::drawPane(Rect rect) {
         scrollAtis = std::clamp(scrollAtis, 0.0f, maxScroll);
         if (snap->atis.empty() || shown == 0) {
             const bool filtered = !snap->atis.empty();
-            ui.text(Rect(body.x, listTop + 26, body.w, 24),
-                    filtered ? L"No ATIS report matches this search." : L"No ATIS reports are published right now.",
+            const std::wstring emptyText = filtered
+                ? utf8ToWide("No published ATIS for an airport code starting with " + atisQuery + ".")
+                : L"No ATIS published at the moment.";
+            ui.text(Rect(body.x, listTop + 26, body.w, 24), emptyText,
                     palette::DIM, 10.5f, false, Align::Center, false);
             button(Rect(body.cx() - 60, listTop + 54, 120, 26), filtered ? "CLEAR" : "REFRESH",
                    filtered ? "atis:clear" : "atis:refresh", false, true);
@@ -886,12 +978,16 @@ void App::drawPane(Rect rect) {
                     ui.ellipsis(utf8ToWide(snap->replay.callsign + "  ·  " + snap->replay.aircraft),
                                 card.w - 240.0f, 11.0f, true, false),
                     palette::TEXT_COLOR, 11.0f, true, Align::Leading, true);
-            button(Rect(card.right() - 204, card.y + 6, 96, 22), "2 HOURS", "replay:window:120", extras.replayMinutes == 120, true);
+            button(Rect(card.right() - 204, card.y + 6, 96, 22), "2 MIN", "replay:window:2", extras.replayMinutes == 2, true);
             button(Rect(card.right() - 102, card.y + 6, 90, 22), "FULL", "replay:window:0", extras.replayMinutes == 0, true);
             const auto points = replayWindow(snap->replay, extras.replayMinutes);
             ui.text(Rect(card.x + 12, card.y + 26, card.w - 24, 14),
                     utf8ToWide(snap->replay.dep + " → " + snap->replay.arr + "  ·  " + std::to_string(points.size()) + " points" +
-                               (extras.replayMinutes > 0 ? "  ·  last " + std::to_string(extras.replayMinutes / 60) + " h" : std::string("  ·  full archive"))),
+                               (extras.replayMinutes > 0
+                                    ? (extras.replayMinutes >= 60
+                                        ? "  ·  last " + std::to_string(extras.replayMinutes / 60) + " h"
+                                        : "  ·  last " + std::to_string(extras.replayMinutes) + " min")
+                                    : std::string("  ·  full archive"))),
                     palette::DIM, 9.0f, false, Align::Leading, true);
             // Same track the scope draws, scaled into the card. This is the
             // native answer to the website's replay mini-map: a click shows
@@ -1563,6 +1659,12 @@ void App::drawPane(Rect rect) {
         drawSounds(body);
     } else if (page == 20) {
         drawCharts(body);
+    } else if (page == 21) {
+        drawSectorDesk(body);
+    } else if (page == 22) {
+        drawGroundLayout(body);
+    } else if (page == 23) {
+        drawShiftDesk(body);
     } else if (page == 11) {
         drawCentre(body);
     } else if (page == 12) {
@@ -2938,8 +3040,7 @@ void App::drawSettingsOverlay() {
     note("WPT · VOR/DME · VORTAC — names keep a dark halo so they stay legible over the chart.");
 
     section(L"GRAPHICS");
-    toggleRow(L"Ground Charts", showGroundChart, "settings:groundmap");
-    note("The web ground charts: runways, taxiways, ramps and buildings at every field, drawn under the traffic.");
+    note("The airport layout is not drawn on the radar. Open the GROUND tab (or the website's GROUND button) to see taxiways, gates, fuel points and hangars on the separate published chart.");
     toggleRow(L"Airspace Bounds", airspaceBounds, "settings:bounds");
     toggleRow(L"Minimalistic Toolbar", minimalToolbar, "settings:mintool");
     selectRow(L"Radar Mode", "radarmode", std::wstring(modeLabel(theme)));
@@ -3223,4 +3324,201 @@ void App::handleTutorialAction(const std::string& id) {
         return;
     }
 }
+
+// ---------------------------------------------------------------------------
+// 9.1.0 Ground layout page
+// ---------------------------------------------------------------------------
+// The same airport-layouts.json the website reads. The camera starts on the
+// JSON view box, wheel zooms and left-drag pans. Traffic never runs here, so
+// the layout is not competing with radar tags.
+
+void App::drawGroundLayout(Rect body) {
+    ui.fill(body, palette::BG);
+    ui.clip(body);
+
+    const LayoutAirport* layout = findAirportLayout(airport);
+    if (!layout) {
+        ui.text(Rect(body.x + 18, body.y + 22, body.w - 36, 24),
+                utf8ToWide("GROUND VIEW - " + airport), palette::TEXT_COLOR, 13.0f, true,
+                Align::Leading, true);
+        ui.text(Rect(body.x + 18, body.y + 58, body.w - 36, 60),
+                L"No published ground layout for this field. The app does not draw a guessed one.",
+                palette::WARNING, 10.0f, false, Align::Leading, false, true);
+        button(Rect(body.right() - 92, body.y + 16, 76, 26), "BACK", "nav:radar", false, true);
+        ui.clipPop();
+        return;
+    }
+
+    if (layoutIcao != airport || layoutViewW <= 0.0f || layoutViewH <= 0.0f) {
+        layoutIcao = airport;
+        layoutViewX = layout->viewX;
+        layoutViewY = layout->viewY;
+        layoutViewW = std::max(0.01f, layout->viewW);
+        layoutViewH = std::max(0.01f, layout->viewH);
+    }
+
+    float y = body.y + 8.0f;
+    ui.text(Rect(body.x + 14, y, body.w - 300, 22),
+            utf8ToWide("GROUND VIEW - " + airport), palette::TEXT_COLOR, 12.5f, true,
+            Align::Leading, true);
+    ui.text(Rect(body.x + 14, y, body.w - 300, 22),
+            L"PUBLISHED LAYOUT  ·  NO LIVE TRAFFIC", palette::FAINT, 7.6f, false,
+            Align::Trailing, true);
+    button(Rect(body.right() - 274, y - 3, 56, 26), "FIT", "layout:fit", false, true);
+    button(Rect(body.right() - 212, y - 3, 88, 26), "CHARTS", "nav:page:20", false, true);
+    button(Rect(body.right() - 118, y - 3, 104, 26), "CLOSE", "nav:radar", false, true);
+    y += 34.0f;
+
+    struct Chip { const wchar_t* label; int value; Color color; };
+    const Chip chips[] = {
+        {L"TAXIWAY LINES", layout->taxiwayCount, palette::WARNING},
+        {L"LETTERS", layout->letterCount, Color(0.96f, 0.88f, 0.55f, 1.0f)},
+        {L"GATES / STANDS", layout->gateCount, palette::TEXT_COLOR},
+        {L"FUEL", layout->fuelCount, Color(1.0f, 0.70f, 0.42f, 1.0f)},
+        {L"HANGARS", layout->hangarCount, palette::SUCCESS},
+        {L"APRONS", layout->apronCount, palette::CYAN},
+    };
+    const float gap = 5.0f;
+    const float chipW = std::max(82.0f, (body.w - 28.0f - gap * 5.0f) / 6.0f);
+    for (int i = 0; i < 6; ++i) {
+        Rect chip(body.x + 14 + i * (chipW + gap), y, chipW, 38.0f);
+        ui.fill(chip, palette::PANEL, 5.0f);
+        ui.stroke(chip, palette::BORDER, 1.0f, 5.0f);
+        ui.text(Rect(chip.x + 7, chip.y + 4, chip.w - 14, 11), chips[i].label,
+                palette::FAINT, 6.2f, true, Align::Leading, true);
+        ui.text(Rect(chip.x + 7, chip.y + 15, chip.w - 14, 20),
+                utf8ToWide(std::to_string(chips[i].value)), chips[i].color, 14.0f, true,
+                Align::Leading, false);
+    }
+    y += 46.0f;
+
+    Rect canvas(body.x + 14, y, body.w - 28.0f, std::max(60.0f, body.bottom() - y - 42.0f));
+    layoutRect = canvas;
+    // 9.1.0: the unchanged original <ICAO> Ground Chart.svg is the bottom
+    // layer and airport-layouts.json is a separate overlay on top. WebView2
+    // renders the same chart page as the website (original SVG + layout layer
+    // with its own LAYOUT: ON/OFF toggle); the Direct2D drawing below stays as
+    // the fallback while the viewer starts.
+    browserViewRect = canvas.inset(1.0f);
+    if (browser.ready()) {
+        const std::wstring chartUrl = client.origin + L"/public/ground-view.html?icao=" + utf8ToWide(airport);
+        if (browser.url() != chartUrl) browser.navigateUrl(chartUrl);
+    }
+    ui.fill(canvas, Color(0.035f, 0.055f, 0.090f, 1.0f), 8.0f);
+    ui.stroke(canvas, palette::BORDER, 1.0f, 8.0f);
+    ui.clip(canvas);
+    ui.circle(canvas.cx(), canvas.cy(), canvas.w * 0.5f, Color(0.07f, 0.11f, 0.18f, 0.35f), false, 1.0f);
+
+    const float scale = std::min(canvas.w / std::max(0.001f, layoutViewW),
+                                 canvas.h / std::max(0.001f, layoutViewH));
+    const float worldCX = layoutViewX + layoutViewW * 0.5f;
+    const float worldCY = layoutViewY + layoutViewH * 0.5f;
+    const float screenCX = canvas.cx();
+    const float screenCY = canvas.cy();
+    const float rotationRad = layout->rotation * 3.14159265f / 180.0f;
+
+    auto project = [&](float wx, float wy) {
+        const float dx = (wx - worldCX) * scale;
+        const float dy = (wy - worldCY) * scale;
+        return D2D1::Point2F(screenCX + dx * std::cos(rotationRad) - dy * std::sin(rotationRad),
+                             screenCY + dx * std::sin(rotationRad) + dy * std::cos(rotationRad));
+    };
+
+    const int baseKey = 20000000 + (int)(std::hash<std::string>{}(layout->icao) % 700) * 10000;
+    ui.worldRotated(scale, layout->rotation, worldCX, worldCY, screenCX, screenCY);
+    auto paintPaths = [&](const std::vector<LayoutPath>& paths, int offset, Color fill, Color stroke,
+                          float strokePx, bool fillClosedOnly) {
+        for (size_t i = 0; i < paths.size(); ++i) {
+            const auto& path = paths[i];
+            const Color actualFill = (path.closed || !fillClosedOnly) ? fill : Color(0, 0, 0, 0);
+            ui.worldShape(baseKey + offset + (int)i, path.points.data(), (int)(path.points.size() / 2),
+                          path.closed, actualFill, stroke, strokePx);
+        }
+    };
+    paintPaths(layout->pavements, 0, Color(0.082f, 0.118f, 0.169f, 1.0f), Color(0.192f, 0.267f, 0.361f, 0.95f), 0.8f, true);
+    paintPaths(layout->aprons, 3000, Color(0.114f, 0.165f, 0.227f, 1.0f), Color(0.263f, 0.353f, 0.459f, 0.95f), 0.9f, true);
+    paintPaths(layout->taxiwayLines, 6000, Color(0, 0, 0, 0), Color(0.941f, 0.788f, 0.416f, 0.98f), 1.5f, false);
+    ui.worldEnd();
+
+    struct DrawLabel { const LayoutLabel* label; int priority; float px; Color color; };
+    std::vector<DrawLabel> labels;
+    labels.reserve(layout->labels.size());
+    for (const auto& label : layout->labels) {
+        int priority = 0;
+        float px = 9.0f;
+        Color color = palette::DIM;
+        if (label.kind == "taxiway") { priority = 6; px = 13.0f; color = Color(1.0f, 0.88f, 0.55f, 1.0f); }
+        else if (label.kind == "stand") { priority = 4; px = 9.0f; color = Color(0.81f, 0.88f, 0.96f, 1.0f); }
+        else if (label.kind == "fuel") { priority = 5; px = 11.0f; color = Color(1.0f, 0.70f, 0.42f, 1.0f); }
+        else if (label.kind == "hangar") { priority = 5; px = 10.0f; color = palette::SUCCESS; }
+        else { priority = 1; px = 9.0f; color = Color(0.62f, 0.70f, 0.79f, 1.0f); }
+        labels.push_back({&label, priority, px, color});
+    }
+    std::sort(labels.begin(), labels.end(), [](const DrawLabel& a, const DrawLabel& b) {
+        return a.priority > b.priority;
+    });
+
+    struct Box { float left, top, right, bottom; };
+    std::vector<Box> kept;
+    for (const auto& entry : labels) {
+        const auto point = project(entry.label->x, entry.label->y);
+        if (point.x < canvas.x - 20 || point.x > canvas.right() + 20 ||
+            point.y < canvas.y - 20 || point.y > canvas.bottom() + 20) continue;
+        const std::wstring value = utf8ToWide(entry.label->text);
+        if (value.empty()) continue;
+        const float width = ui.textWidth(value, entry.px, true, true);
+        float x = point.x + (entry.label->kind == "stand" ? 4.0f : 0.0f);
+        float labelY = point.y - (entry.label->kind == "stand" ? 0.0f : 7.0f);
+        const float angle = entry.label->rotate + layout->rotation;
+        if (entry.label->centered && entry.label->kind != "stand") {
+            const float rad = angle * 3.14159265f / 180.0f;
+            x -= std::cos(rad) * width * 0.5f;
+            labelY -= std::sin(rad) * width * 0.5f;
+        }
+        Box box{std::min(x, x + width) - 2, labelY - entry.px, std::max(x, x + width) + 2, labelY + 4};
+        if (box.right < canvas.x || box.left > canvas.right() || box.bottom < canvas.y || box.top > canvas.bottom()) continue;
+        bool overlap = false;
+        for (const auto& other : kept) {
+            if (box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top) {
+                overlap = true;
+                break;
+            }
+        }
+        if (overlap) continue;
+        kept.push_back(box);
+
+        const auto marker = project(entry.label->x, entry.label->y);
+        if (entry.label->kind == "stand") {
+            ui.circle(marker.x, marker.y, 2.2f, Color(0.56f, 0.66f, 0.79f, 0.95f), false, 1.0f);
+        } else if (entry.label->kind == "fuel") {
+            const float r = 3.4f;
+            ui.line(marker.x, marker.y - r, marker.x + r, marker.y, Color(1.0f, 0.70f, 0.42f, 1.0f), 1.1f);
+            ui.line(marker.x + r, marker.y, marker.x, marker.y + r, Color(1.0f, 0.70f, 0.42f, 1.0f), 1.1f);
+            ui.line(marker.x, marker.y + r, marker.x - r, marker.y, Color(1.0f, 0.70f, 0.42f, 1.0f), 1.1f);
+            ui.line(marker.x - r, marker.y, marker.x, marker.y - r, Color(1.0f, 0.70f, 0.42f, 1.0f), 1.1f);
+        } else if (entry.label->kind == "hangar") {
+            ui.stroke(Rect(marker.x - 3.5f, marker.y - 3.5f, 7.0f, 7.0f), palette::SUCCESS, 1.0f, 1.0f);
+        }
+        ui.textOutlinedRotated(x, labelY, value, entry.color, entry.px, palette::BG, angle, true, true);
+    }
+    ui.clipPop();
+
+    const std::string missing = [&]() {
+        std::string text;
+        if (!layout->letterCount) text += "chart has no taxiway letters; ";
+        if (!layout->gateCount) text += "no gate/stand numbers; ";
+        if (!layout->fuelCount) text += "no fuel point; ";
+        if (!layout->hangarCount) text += "no hangar label; ";
+        if (!layout->taxiwayCount) text += "no taxiway lines; ";
+        if (text.empty()) text = "every published layout group is shown; ";
+        return text;
+    }();
+    ui.text(Rect(body.x + 16, body.bottom() - 34, body.w - 32, 12),
+            utf8ToWide(missing + "layout data: ptfs-charts, CC BY-SA 4.0. Nothing is added by hand."),
+            palette::FAINT, 7.4f, false, Align::Leading, true);
+    ui.text(Rect(body.x + 16, body.bottom() - 20, body.w - 32, 12),
+            L"SURUKLE: PAN  ·  TEKERLEK: ZOOM  ·  ESC: CLOSE", palette::FAINT, 7.0f, false,
+            Align::Leading, true);
+}
+
 } // namespace atc

@@ -24,6 +24,92 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '9.1.0',
+            'date' => '15 December 2026',
+            'title' => 'SECTOR DESK, CHART LIBRARY, GROUND VIEW AND CONTROLLER TOOLS',
+            'summary' => 'v9.1.0 restores the unchanged original ptfs-charts plates (63 charts for 31 airports) and puts the layout overlay (taxiway lines, runway numbers, gates, fuel, hangars, aprons) on top as a separate layer that can be switched off while the original chart stays visible. It also brings one ATC Desk, the chart library, callsign speech, emergency and conflict alerts, runway flow, replay, ATIS, shift reports, ratings, team mode and training on web and Windows.',
+            'sections' => [
+                ['heading' => 'ATC Desk', 'items' => [
+                    'One panel now holds the whole picture: every arrival and departure with its runway queue, status and ETA, the aircraft inside the sector, and the traffic expected to enter or leave it.',
+                    'Counters name the sector flow: IN FIELD, EXPECTED IN, EXPECTED OUT, ARRIVALS, DEPARTURES and CONFLICTS. Each counter is a live number, not a one-time calculation.',
+                    'Select any row to read the flight: callsign, type, route, altitude, speed, heading, destination and time to the field.',
+                    'Alerts put predicted loss of separation, runway spacing warnings and emergencies above the lists. A quiet sector says so.',
+                    'COPY BRIEF writes the whole desk to the clipboard as plain text, so a handover no longer needs a second screen.',
+                ]],
+                ['heading' => 'Original charts restored', 'items' => [
+                    'Every original ptfs-charts plate is back, unchanged: 63 SVG plates for 31 airports, including IRFD, IPPH, ITKO, ISAU, IGRV and the heliports. The archived IGRV plates come from the upstream history before they were deleted.',
+                    'No original chart file was edited, renamed or deleted. The old derived files (GROUND.svg, TAXIWAYS.svg, RWY_*.svg) stay on disk untouched for compatibility.',
+                    'The chart view is the original chart as the bottom layer plus the airport-layouts.json overlay on top, in the chart page coordinates. The LAYOUT toggle hides only the overlay; the original chart stays visible.',
+                    'The web chart library, the Approach Selector, the Windows chart page, approaches.php and /api/charts all return the original files.',
+                    'The chart catalogue is cached for 15 minutes and the Windows chart page searches the same original plate list.',
+                ]],
+                ['heading' => 'Ground view and layout overlay', 'items' => [
+                    'airport-layouts.json is built from the original ground/heliport chart layers: taxiway lines, runway numbers, gates/stands, fuel, hangars, aprons, pavements and labels, in the original chart page viewBox.',
+                    'The dedicated ground view and the Windows GROUND page show the original chart underneath and the layout overlay above it; the same JSON feeds both applications.',
+                    'When a ground aircraft is selected, the ATC Desk names the nearest taxiway by its chart label, so a controller can say "hold short of B" without hunting for the letter.',
+                    'Taxi clearance lists chart taxiway labels on the way to the runway threshold. If the chart has no usable label, it says "taxi to runway X" and invents nothing.',
+                ]],
+                ['heading' => 'Voice and callsigns', 'items' => [
+                    'Callsign speech is deterministic: TAWJY is Tango Alfa Whiskey Juliett Yankee, N56T82 is November Five Six Tango Eight Two, and airline callsigns keep their known airline reading.',
+                    'The speech queue holds at most 7 items and drops the oldest lowest-priority item: emergency 3, traffic 2, ordinary 1.',
+                    'With 10 or more active aircraft, ordinary speech runs at 1.5x and traffic alerts at 1.7x. Both values are settings.',
+                    'The Windows voice uses the same callsign and queue rules.',
+                ]],
+                ['heading' => 'Emergencies and alerts', 'items' => [
+                    'Squawk 7700, 7600 and 7500 turn the scope red and show a controller checklist and station frequencies.',
+                    'A steep dive warning fires above 3200 ft/min or a dive angle over 12 degrees, repeated no faster than every 20 seconds.',
+                    'The 250 kt below 3000 ft monitor repeats every 20 seconds while the violation lasts and clears on climb, slowdown or landing.',
+                    'The 30-second conflict horizon gives climb/descend advice at 1000 ft separation; pairs outside 30 seconds stay advisory.',
+                ]],
+                ['heading' => 'Conflict, flow and runway', 'items' => [
+                    'Handoff cards name the sector, sending position, receiving position, frequency and reason.',
+                    'Route deviation marks OFF ROUTE after 2 NM from the filed route for 10 seconds and clears when the aircraft rejoins it.',
+                    'Wind or runway change selects only published runways, prefers the ATIS active runway within a small headwind margin, sends one message and reorders the queue.',
+                    'Density flow holds traffic at 4 pending arrivals or departures and sequences arrivals, then departures, then others. Two runways spread the load, and no runway receives a landing and takeoff in the same stage plan.',
+                ]],
+                ['heading' => 'Replay and ATIS', 'items' => [
+                    'Replay opens on the last 2 minutes of the recording and offers 1x, 8x, 32x and 120x speeds on web and Windows.',
+                    'The published ATIS panel shows airport, information letter, DEP RWY, ARR RWY, WIND, QNH, TRANS LEVEL, editor and verbatim report in the same order on web and Windows.',
+                    'USE loads the published departure/arrival runways and QNH into the ATIS generator.',
+                    'The Windows HTTP client retries reads directly, retries a POST only when no bytes were sent, and falls back to a direct SSE connection once.',
+                ]],
+                ['heading' => 'Shift, rating and traffic load', 'items' => [
+                    'SHIFT REPORT downloads a PNG or PDF with unique traffic, landings, departures, events and duration.',
+                    'END SESSION saves the session in local position history with a 0-100 rating and a grade.',
+                    'The traffic load heat map groups samples by UTC hour and shows average, peak, busiest and calmest hour.',
+                ]],
+                ['heading' => 'Team and training', 'items' => [
+                    'Team mode splits TOWER airborne and GROUND surface work, shares the room across tabs or windows, and hands tasks between roles.',
+                    'Training mode has three scenarios (conflict, sequence, emergency) with TRN101/TRN201/TRN301 traffic: +10 for a correct action, -5 for a mistake, with reasons and a final score.',
+                    'The Windows app mirrors shift report, rating, load, team and training on the same rules.',
+                ]],
+                ['heading' => 'Suggested settings apply themselves', 'items' => [
+                    'The complete Suggested preset is applied on first load. Traffic Advisory is on and every notification channel starts at 20%.',
+                    'A versioned marker makes this a one-time migration. A controller\'s later changes are never overwritten.',
+                    'The Windows app applies the same preset once, and its old theme prompt no longer asks a second time.',
+                ]],
+                ['heading' => 'Transparent glass console', 'items' => [
+                    'Transparent stays the default theme. Panels now use a translucent plate with a soft blur and a fine edge, so maps, charts and traffic stay visible behind the chrome.',
+                    'A bright chart under a panel keeps its contrast: the plate darkens over light artwork instead of washing out.',
+                    'Gold, Full dark, Cyan and Light keep their own surfaces. Advanced per-surface overrides still win.',
+                ]],
+                ['heading' => 'Charts, licence and credit', 'items' => [
+                    'The chart artwork comes from the Treelon/ptfs-charts project and stays under CC BY-SA 4.0. The project is GPL-3.0, and CC BY-SA 4.0 is one-way compatible with GPL-3.0.',
+                    'The attribution now appears in the chart catalogue and in CHART-LICENSE.md: "The PTFS Charts are available at https://github.com/Treelon/ptfs-charts , and are licensed under the CC BY SA 4.0".',
+                    'Published chart files are copied unchanged. Alignment corrections live in data, never in the artwork, so the licence notice in each SVG stays intact.',
+                ]],
+                ['heading' => 'Performance', 'items' => [
+                    'The chart catalogue is one cached JSON response instead of a folder scan per panel open.',
+                    'The layout overlay is one shared JSON file; the Windows GROUND page reuses the embedded viewer and renders the original chart and overlay together without re-parsing the plate in Direct2D.',
+                    'The ATC Desk reads the frame the scope already has; it makes no extra network call.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    '9.1.0 is a full package: app, updater, installer and uninstaller are rebuilt together.',
+                    'Version 9.1.0.',
+                ]],
+            ],
+        ],
+        [
             'version' => '8.9.0',
             'date' => '13 December 2026',
             'title' => 'SECURITY, OVERLOAD CONTROL AND WEB-TO-DESKTOP PARITY',

@@ -668,8 +668,8 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
     // The change check is the same one-second full-list poll as the /atis page.
     // It must read the entry from that response, not the panel's 15-second cache,
     // or the card announces the new letter while the voice reads the old report.
-    ok(/SCOPE_ATIS_POLL_MS = 1000/.test(mainSrc), 'the radar does not check ATIS once a second');
-    ok(/atis-list\.php\?max_age=1/.test(mainSrc), 'the radar is not using the published ATIS list');
+    ok(/SCOPE_ATIS_POLL_MS = 5000/.test(mainSrc), 'the radar does not check ATIS every five seconds');
+    ok(/atis-list\.php\?max_age=5/.test(mainSrc), 'the radar is not using the published ATIS list');
     ok(/announceAtisChange\(entry\)/.test(mainSrc),
         'the ATIS voice is not handed the fresh list entry');
     ok(!/getPublishedAtisFor\(atisField\)/.test(mainSrc),

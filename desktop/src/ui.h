@@ -130,6 +130,11 @@ public:
     // are float x/y pairs in world units and are cached as Direct2D geometry,
     // so zooming and panning never rebuilds them.
     void world(float scale, float originX, float originY);
+    // World geometry rotated around a screen point. The ground page uses this
+    // so a chart's published rotation is drawn without rotating every point in
+    // the cached geometry.
+    void worldRotated(float scale, float angleDegrees, float worldCenterX, float worldCenterY,
+                      float screenCenterX, float screenCenterY);
     void worldEnd();
     void worldShape(int key, const void* points, int count, bool closed,
                     Color fill, Color stroke, float strokePx);

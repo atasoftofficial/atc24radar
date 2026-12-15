@@ -20,6 +20,9 @@ import { shapeForModel } from '../src/data/AircraftShapes.js?v=1'; // ?v= = cach
 import GroundOffsets from "../src/data/GroundOffsets.js?v=2"; // ?v= = cache-bust, bump when this data changes
 import ChartOffsets from '../src/data/ChartOffsets.js?v=1'; // ?v= = cache-bust, bump when this data changes
 import ChartPlacement from '../src/data/ChartPlacement.js?v=1'; // measured placement (R / rotation / offset)
+// ATASOFT 9.1.0: the dedicated ground view. It reads the ONE layout file that
+// the Windows app also ships; the radar itself no longer paints a chart.
+import { openGroundView, refreshGroundView } from './groundView.js?v=1';
 import fixes from '../src/data/fixes.js';
 import airportInfo from '../src/data/AirportInfo.js';
 import RunwayThresholds from '../src/data/RunwayThresholds.js?v=4'; // ?v= = cache-bust, bump when this data changes
@@ -68,6 +71,8 @@ import { createApproachWatcher, arrivalsForFields } from './approachAlerts.js?v=
 // aircraft that stopped at the holding point, one that vacated the runway after
 // landing, one that climbed through 1500 ft after departure (see that module).
 import { createHandoffWatcher } from './handoffAlerts.js?v=1';
+import { buildHandoffRows } from './handoffPanel.js?v=1';
+import { spokenCallsign } from './callsignSpeech.js?v=1';
 // ATASOFT: the 5-second pop-up cards those alerts appear in (dismissible, text
 // only, bounded stack). Its own module so the card handling can be tested
 // without a browser and main.js stays about the radar.
@@ -110,6 +115,7 @@ import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, an
 // src/sentenceHelper.js only draws them into the existing aircraft panel. It
 // does nothing at all until Settings -> ATC Helper -> Sentence Helper is on.
 import { createSentenceHelper, isSentenceHelperEnabled, setSentenceHelperEnabled } from './sentenceHelper.js?v=1';
+import { renderTaxiClearancePanel } from './taxiClearancePanel.js?v=1';
 // ATASOFT: versioned URLs for the files fetched at runtime (charts, coast,
 // boundaries, logos) - see that module for why a plain path kept showing an
 // old chart for up to a week after it was replaced.
@@ -123,9 +129,18 @@ import { startFplBrowserFeed, fplBrowserFeedState } from './fplFallback.js?v=2';
 // ATASOFT: the filed route drawn ahead of the aircraft that filed it (fixes
 // still ahead + next waypoint), toggleable in Settings - see routePreview.js.
 import { createRoutePreview } from './routePreview.js?v=1';
+import { createRunwayChangeWatcher } from './runwayChange.js?v=1';
+import { planDensityFlow } from './densityFlow.js?v=1';
+import { createShiftTracker, buildShiftReport, initShiftReportModule } from './shiftReport.js?v=1';
+import { initPositionHistoryModule } from './positionHistory.js?v=1';
+import { initTrafficHeatmapModule, observeTrafficLoad } from './trafficHeatmap.js?v=1';
+import { initTeamModeModule, updateTeamTraffic } from './teamMode.js?v=1';
+import { initTrainingModeModule } from './trainingMode.js?v=1';
+import { createRouteDeviationWatcher } from './routeDeviation.js?v=1';
 // ATASOFT v8.8.0: ghost track and the go-around event POST share the pure
 // Radar Tools helpers with the TOOLS panel and the Windows app.
 import { ghostTrail } from './radarTools.js?v=1';
+import { declutterSvgLabels } from './chartClarity.js?v=1';
 initClientLog();
 
 // ATASOFT v7.0.6: a shared replay link is a guest page. Live feeds, the ATC
@@ -400,6 +415,9 @@ function applyChartLabelScale(root, options = {}) {
         const targetPx = Math.min(maxPx, Math.max(minPx, naturalPx));
         t.style.fontSize = (targetPx / k) + 'px';
     });
+    // E20: after resizing, shift overlapping chart labels apart and hide the
+    // ones that still cannot fit, so designators never print on each other.
+    try { declutterSvgLabels(root); } catch (_) { /* a chart without layout still draws */ }
 }
 
 // The map's real screen density: CSS pixels per map unit. `getScreenCTM()` is
@@ -1247,10 +1265,11 @@ function chooseLabelAnchor(label, screenX, blockWidthPx, offsetPx, preferred) {
 let aircraftData = {};
 let groundAircraftHidden = false;
 let defaultLabelOffset = 5;
-// ATASOFT: every field's ground chart is drawn on the map from the start (see
-// mountAllGroundCharts) - the controller no longer has to select an airport to
-// see its pavement, and GROUND now HIDES the charts instead of revealing one.
-let groundViewVisible = true;
+// ATASOFT 9.1.0: the ground layout is not painted on the radar. It opens in
+// the dedicated ground view (src/groundView.js), so traffic, tags and alerts
+// keep a clean scope. The old chart mount code stays for reference but is no
+// longer started.
+let groundViewVisible = false;
 let start = { x: 0, y: 0 };
 let curentAircraftId = null;
 // ATASOFT: manual departure/arrival tags an ATC/pilot can set per aircraft
@@ -1562,7 +1581,11 @@ function reconcileTrafficCards() {
                     trafficCards.set(conflict.key, cardId);
                     // A conflict card is a notification too: read the pair and
                     // its distance, not just the periodic nudge tone.
-                    announceTraffic(`${conflict.title}. ${conflict.detail}`, conflict.key);
+                    let spokenCard = `${conflict.title}. ${conflict.detail}`;
+                    for (const name of conflict.names || []) {
+                        if (name) spokenCard = spokenCard.split(name).join(spokenCallsign(name));
+                    }
+                    announceTraffic(spokenCard, conflict.key);
                 }
             } else {
                 scopeToasts.update(id, { title: conflict.title, detail: conflict.detail });
@@ -2299,6 +2322,9 @@ function updateApproachAlerts(data) {
             const title = approachCardTitle(group, duty);
             const detail = describeApproachGroup(group, duty);
             announceEvent(group.kind, title, detail, scopeAlertSettings.airspaceChime);
+            if (group.kind === 'handoff') {
+                pushHandoffPanel(buildHandoffRows('approach', group.items, group.icao, duty, airportInfo[group.icao], Date.now()));
+            }
         }
 
         // A go-around is not a normal arrival stage: it must reach TWR, APP and
@@ -2374,6 +2400,43 @@ function updateApproachAlerts(data) {
 // ---------------------------------------------------------------------------
 const handoffWatcher = createHandoffWatcher();
 let handoffStation = '';
+// B9: the panel keeps the last few handoffs with sector / from / to, so the
+// controller can see who handed what to whom after the toast has faded.
+const handoffPanelRows = [];
+const escapeHandoffText = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[ch]));
+function renderHandoffPanel() {
+    if (typeof document === 'undefined' || !document.body) return;
+    let panel = document.getElementById('handoff-panel');
+    if (!handoffPanelRows.length) {
+        if (panel) panel.style.display = 'none';
+        return;
+    }
+    if (!panel) {
+        panel = document.createElement('div');
+        panel.id = 'handoff-panel';
+        panel.className = 'handoff-panel';
+        document.body.appendChild(panel);
+        panel.addEventListener('click', (event) => {
+            if (event.target && event.target.id === 'handoff-panel-clear') {
+                handoffPanelRows.length = 0;
+                renderHandoffPanel();
+            }
+        });
+    }
+    panel.style.display = 'block';
+    panel.innerHTML = `<div class="handoff-panel-head"><span>HANDOFF PANEL</span><button id="handoff-panel-clear" type="button">Clear</button></div>
+        <table class="handoff-panel-table"><thead><tr><th>Aircraft</th><th>Sector</th><th>From</th><th>To</th></tr></thead><tbody>${
+        handoffPanelRows.map(row => `<tr title="${escapeHandoffText(row.reason)}${row.runway ? ` RWY ${escapeHandoffText(row.runway)}` : ''}"><td>${escapeHandoffText(row.callsign)}</td><td>${escapeHandoffText(row.sector)}</td><td>${escapeHandoffText(row.from)}</td><td>${escapeHandoffText(row.to)}</td></tr>`).join('')
+    }</tbody></table>`;
+}
+function pushHandoffPanel(rows) {
+    if (!Array.isArray(rows) || !rows.length) return;
+    for (const row of rows) handoffPanelRows.unshift(row);
+    handoffPanelRows.length = Math.min(handoffPanelRows.length, 8);
+    renderHandoffPanel();
+}
 
 function handoffCardTitle(kind, station, duty) {
     const acting = duty && Array.isArray(duty.acting) ? duty.acting : [];
@@ -2422,6 +2485,81 @@ function describeHandoffGroup(kind, items, station, duty) {
     return shown.join(' \u00b7 ') + (extra > 0 ? ` \u00b7 +${extra} more` : '');
 }
 
+// C11: wind / runway change. Watches the field wind (same resolver as the
+// top bar) and the published ATIS runways; only chart runways are candidates.
+const runwayChangeWatcher = createRunwayChangeWatcher();
+const shiftTracker = createShiftTracker({ startedAt: Date.now() });
+function updateRunwayChangeAlert(data) {
+    try {
+        const station = airportSelector ? String(airportSelector.value || '').toUpperCase() : '';
+        if (!station) return;
+        const wind = getAirportWind(station);
+        let atis = null;
+        try {
+            const published = getPublishedAtisFor(station);
+            atis = published ? (parsePublishedAtis(published) || published) : null;
+        } catch (_) { /* no ATIS is fine: the wind still decides */ }
+        const queue = Object.entries(data || {})
+            .filter(([, ac]) => ac && ac.position)
+            .map(([id, ac]) => ({ id, position: ac.position, alt: ac.altitude ?? 0 }));
+        const event = runwayChangeWatcher.update({
+            airport: station,
+            wind: wind ? { dir: wind.dir, spd: wind.spd } : null,
+            airportInfoEntry: airportInfo[station],
+            thresholds: RunwayThresholds,
+            atis,
+            queue,
+        });
+        if (!event || !event.text) return;
+        window.__atasoftRunwayChange = event;
+        announceNotice('surface', 'RUNWAY CHANGE', event.text);
+        shiftTracker.recordEvent({ type: 'RUNWAY', title: event.text });
+    } catch (error) {
+        console.error('Runway change alert error:', error);
+    }
+}
+
+// C12: density flow. A busy runway holds departures and other traffic until
+// arrivals have landed, then clears departures before sending others in.
+let lastDensityFlowBusy = false;
+function updateDensityFlowAlert(data) {
+    try {
+        const station = airportSelector ? String(airportSelector.value || '').toUpperCase() : '';
+        if (!station) return;
+        const info = airportInfo[station];
+        let atis = null;
+        try {
+            const published = getPublishedAtisFor(station);
+            atis = published ? (parsePublishedAtis(published) || published) : null;
+        } catch (_) { /* ATIS is optional */ }
+        const chartRunways = info && Array.isArray(info.runways) ? info.runways : [];
+        const runways = atis && Array.isArray(atis.dep) && atis.dep.length
+            ? atis.dep.slice(0, 2)
+            : chartRunways.slice(0, 1);
+        if (!runways.length) return;
+        const aircraft = Object.entries(data || {})
+            .filter(([, ac]) => ac && (ac.callsign || ac.position))
+            .map(([id, ac]) => {
+                const ground = ac.isOnGround === true || ac.isTaxiing === true || ac.onGround === true;
+                return {
+                    id, callsign: ac.callsign || id,
+                    phase: ground ? 'departure' : 'arrival',
+                    state: ground ? 'ground' : 'air',
+                    emergency: ac.emergency === true || String(ac.squawk || '') === '7700',
+                };
+            });
+        const plan = planDensityFlow({ aircraft, runways });
+        window.__atasoftDensityFlow = plan;
+        if (plan.busy && !lastDensityFlowBusy) {
+            announceNotice('surface', 'FLOW CONTROL', plan.summary);
+            shiftTracker.recordEvent({ type: 'FLOW', title: plan.summary });
+        }
+        lastDensityFlowBusy = plan.busy;
+    } catch (error) {
+        console.error('Density flow error:', error);
+    }
+}
+
 /** One poll of the surface handoffs, from the same snapshot the scope drew. */
 function updateHandoffAlerts(data) {
     try {
@@ -2468,6 +2606,7 @@ function updateHandoffAlerts(data) {
             // The 'handoff' card kind, because that is what it is - the title
             // and the sentence name the frequency it goes to.
             announceEvent('handoff', title, detail, scopeAlertSettings.airspaceChime);
+            pushHandoffPanel(buildHandoffRows(kind, items, station, duty, airportInfo[station], Date.now()));
         }
     } catch (error) {
         console.error('Handoff alert error:', error);
@@ -2518,6 +2657,8 @@ for (const fix of Array.isArray(fixes) ? fixes : []) {
     if (id && !routePreviewFixIndex.has(id)) routePreviewFixIndex.set(id, fix);
 }
 const routePreview = createRoutePreview();
+const routeDeviationWatcher = createRouteDeviationWatcher();
+const routeDeviatedIds = new Set();
 let routePreviewEnabled = true;
 try {
     const stored = window.localStorage.getItem('atasoft_route_preview');
@@ -2527,6 +2668,11 @@ function routePreviewDeps() {
     return { fixIndex: routePreviewFixIndex, airportInfo, airportPoints: GroundOffsets };
 }
 function renderRoutePreview(data) {
+    const previews = routePreview.update(data, routePreviewDeps());
+    // B10: deviation is evaluated even when the filed-route line is hidden.
+    const deviation = routeDeviationWatcher.update(previews, Date.now());
+    routeDeviatedIds.clear();
+    for (const id of deviation.deviated.keys()) routeDeviatedIds.add(id);
     const svg = document.getElementById('map-svg');
     if (!svg) return;
     let layer = document.getElementById('route-preview-layer');
@@ -2543,7 +2689,6 @@ function renderRoutePreview(data) {
         else svg.appendChild(layer);
     }
     const u = getWorldUnitsPerPixel();
-    const previews = routePreview.update(data, routePreviewDeps());
     if (!previews.size) {
         layer.innerHTML = '';
         return;
@@ -3638,6 +3783,19 @@ function updateOverlay(id, info) {
     }
     briefingBlock.innerHTML = renderArrivalBriefing(id);
 
+    // C13: taxi clearance phrase from the ground chart for the selected
+    // aircraft, with its own KOPYALA button. Hidden for airborne traffic.
+    try {
+        const taxiStation = airportSelector ? String(airportSelector.value || '').toUpperCase() : '';
+        renderTaxiClearancePanel(id, info, {
+            callsign: callsignDisplay || id,
+            airport: taxiStation,
+            runways: (airportInfo[taxiStation] && airportInfo[taxiStation].runways) || [],
+        });
+    } catch (err) {
+        console.error('[ATASOFT] taxi clearance render:', err);
+    }
+
     // ATASOFT: the ATC Sentence Helper, appended last so nothing the panel
     // already draws moves or shrinks. It renders nothing while its setting is
     // off, and its own render is cached against the panel's values, so the
@@ -4048,11 +4206,9 @@ function mountAllGroundCharts(priorityField) {
 function loadAirportData(airportSelector) {
     const folder = airportSelector.value;
 
-    // ATASOFT: opening a field mounts nothing new - its chart is already on the
-    // map and the rest fill in behind it (see mountAllGroundCharts). Only the
-    // approach line / approach charts follow the selected field.
-    ensureGroundChart(folder);
-    mountAllGroundCharts(folder);
+    // 9.1.0: the ground layout is a separate view. If it is open, follow the
+    // newly selected field; never mount a chart on the radar.
+    refreshGroundView(folder);
 
     const stationCenter = stationMap.get(folder) || folder;
     // ATASOFT: an unknown folder used to throw here, which the ground layer's
@@ -4375,10 +4531,9 @@ groundAircraftButton.addEventListener('click', () => {
 });
 
 groundButton.addEventListener('click', () => {
-    groundViewVisible = !groundViewVisible;
-    // ATASOFT: every field's chart is on the map now, so the button shows or
-    // hides them all (see applyGroundChartVisibility).
-    applyGroundChartVisibility();
+    // 9.1.0: GROUND opens the clean layout view for the selected field. The
+    // radar keeps its traffic and never gets a chart painted over it.
+    openGroundView(airportSelector.value);
 });
 
 displayButton.addEventListener('click', () => {
@@ -5457,16 +5612,19 @@ function applySuggestedSettings() {
     setCheckbox('route-preview-toggle', true);
     setInput('scope-position', 'CTR');
 
+    // 9.1.0: Suggested is the preset a new controller flies with. Traffic
+    // Advisory is on, and every channel starts at 20% so the first load is
+    // quiet enough to think over.
     const notificationValues = {
-        atis: { on: true, volume: 70 },
-        claim: { on: true, volume: 70 },
-        queue: { on: true, volume: 76 },
+        atis: { on: true, volume: 20 },
+        claim: { on: true, volume: 20 },
+        queue: { on: true, volume: 20 },
         online: { on: true, volume: 20 },
         airspace: { on: true, volume: 20 },
-        traffic: { on: false, volume: 20 },
+        traffic: { on: true, volume: 20 },
         fpl: { on: true, volume: 20 },
         surface: { on: true, volume: 20 },
-        emergency: { on: true, volume: 50 },
+        emergency: { on: true, volume: 20 },
     };
     for (const [kind, values] of Object.entries(notificationValues)) {
         const row = document.querySelector(`[data-notification="${kind}"]`);
@@ -6184,7 +6342,7 @@ window.addEventListener('load', function () {
 
             //find corret function, can replace with switch later
             if (id == 'groundview-button') {
-                loadGroundDisplay(button.parentElement)
+                openGroundView(airportSelector.value);
             } else if (id == 'charts-button') {
                 addAirportChart(button.parentElement);
             } else if (id == 'soundlog-button') {
@@ -6390,6 +6548,16 @@ async function fetchData() {
     // would wrongly slow the poll rate), so they are handled separately.
     try {
         aircraftData = enrichedAircraftMap;
+        // B6: the live feed has no transponder code for every source, but the
+        // shared flight board does. Copy it onto the target so 7700/7600/7500
+        // enter the same emergency-mode detector as the feed's own squawk.
+        try {
+            for (const [acId, ac] of Object.entries(enrichedAircraftMap)) {
+                if (!ac || typeof ac !== 'object' || ac.squawk) continue;
+                const boardSquawk = getFlightField(acId, 'squawk') || getFlightField(ac.callsign || '', 'squawk');
+                if (boardSquawk) ac.squawk = boardSquawk;
+            }
+        } catch (_) { /* the board may not be ready yet */ }
         // ATASOFT v6.1.8: hand the fresh snapshot to src/radarExtras.js (live
         // tiles, Most Tracked rows and the replay recorder read it from here
         // instead of polling data.php a second time).
@@ -6404,6 +6572,11 @@ async function fetchData() {
         // ATASOFT: ...and the arrivals themselves - ILS cone, established,
         // handoff to Tower, touchdown (see updateApproachAlerts).
         updateApproachAlerts(enrichedAircraftMap);
+        updateRunwayChangeAlert(enrichedAircraftMap);
+        updateDensityFlowAlert(enrichedAircraftMap);
+        try { shiftTracker.observe(enrichedAircraftMap); } catch (_) { /* reporting never blocks the feed */ }
+        observeTrafficLoad(enrichedAircraftMap);
+        try { updateTeamTraffic(enrichedAircraftMap, airportSelector ? airportSelector.value : undefined); } catch (_) { /* team mode is optional */ }
         // ATASOFT: ...and the surface handoffs (holding point / vacated runway /
         // departure through 1500 ft) for a GND or TWR position.
         updateHandoffAlerts(enrichedAircraftMap);
@@ -6505,6 +6678,84 @@ if (!ATASOFT_GUEST) startFplBrowserFeed();
 window.__atasoftFplFeedState = fplBrowserFeedState;
 
 let approachListRequestSeq = 0;
+let approachListFiles = [];
+let approachListIcao = '';
+
+// 9.1.0: the selector names the plate type from the published filename.
+// Original ptfs-charts plates are <ICAO> Ground Chart.svg / Heliport Chart.svg
+// and approach plates such as <ICAO> 06 ILS.svg. The old derived GROUND.svg,
+// TAXIWAYS.svg and RWY_*.svg names stay recognised for old links only.
+function chartKindLabel(file) {
+    const name = String(file || '').toUpperCase();
+    if (name === 'GROUND.SVG' || / (?:GROUND|HELIPORT) CHART\.SVG$/.test(name)) return 'GROUND';
+    if (name === 'TAXIWAYS.SVG') return 'TAXIWAYS';
+    if (name.startsWith('RWY_')) return 'RUNWAY';
+    return 'APPROACH';
+}
+
+function approachSearchQuery() {
+    const input = document.getElementById('approach-search');
+    return input ? input.value.trim().toLowerCase() : '';
+}
+
+function renderApproachToggles(icao, requestSeq) {
+    const container = document.getElementById('approach-toggles');
+    if (!container) return;
+    container.innerHTML = '';
+    const query = approachSearchQuery();
+    let shown = 0;
+    approachListFiles.forEach(file => {
+        const kind = chartKindLabel(file);
+        const haystack = `${icao} ${file} ${kind}`.toLowerCase();
+        if (query && !haystack.includes(query)) return;
+        shown += 1;
+        const row = document.createElement('div');
+        row.className = 'approach-row';
+        const label = document.createElement('label');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.dataset.file = file;
+
+        // ATASOFT v6.1.3: the published taxiway overlay is no longer a manual
+        // chart. Every field that ships TAXIWAYS.svg gets it on automatically,
+        // and the box is shown checked + disabled so the layer is visible and
+        // clearly not something the controller has to remember to switch on.
+        const isTaxiways = /^TAXIWAYS\.svg$/i.test(file);
+        if (isTaxiways) {
+            checkbox.checked = true;
+            checkbox.disabled = true;
+            checkbox.title = 'Taxiway overlay loads automatically for every airport';
+            loadApproachSVG(icao, file, requestSeq);
+        } else {
+            checkbox.addEventListener('change', e => {
+                if (e.target.checked) {
+                    loadApproachSVG(icao, file);
+                } else {
+                    removeApproachSVG(file);
+                }
+            });
+        }
+
+        const name = document.createElement('span');
+        name.className = 'approach-name';
+        name.textContent = file.replace('.svg', '') + (isTaxiways ? ' · AUTO' : '');
+        const badge = document.createElement('span');
+        badge.className = 'approach-kind';
+        badge.textContent = kind;
+        label.appendChild(checkbox);
+        label.appendChild(name);
+        label.appendChild(badge);
+        row.appendChild(label);
+        container.appendChild(row);
+    });
+    if (!shown) {
+        const empty = document.createElement('div');
+        empty.className = 'approach-empty';
+        empty.textContent = 'No chart matches this search.';
+        container.appendChild(empty);
+    }
+}
+
 async function loadApproachList(icao) {
     // The approach list is a signed-in endpoint; a shared replay does not need
     // the live approach toggles, so a guest does not ask for them at all.
@@ -6525,46 +6776,41 @@ async function loadApproachList(icao) {
         });
     }
 
-    const res = await fetch(`${apiBase}/approaches.php?icao=${icao}`)
-    if (!res.ok) return console.error('Could not load approaches');
-    const files = await res.json();
-    if (requestSeq !== approachListRequestSeq) return;
-
-    const container = document.getElementById('approach-toggles');
-    container.innerHTML = ''; // clear previous toggles
-
-    files.forEach(file => {
-        const isTaxiways = /^TAXIWAYS\.svg$/i.test(file);
-        const label = document.createElement('label');
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.dataset.file = file;
-
-        // ATASOFT v6.1.3: the published taxiway overlay is no longer a manual
-        // chart. Every field that ships TAXIWAYS.svg gets it on automatically,
-        // and the box is shown checked + disabled so the layer is visible and
-        // clearly not something the controller has to remember to switch on.
-        if (isTaxiways) {
-            checkbox.checked = true;
-            checkbox.disabled = true;
-            checkbox.title = 'Taxiway overlay loads automatically for every airport';
-            loadApproachSVG(icao, file, requestSeq);
-        } else {
-            checkbox.addEventListener('change', e => {
-                if (e.target.checked) {
-                    loadApproachSVG(icao, file);
-                } else {
-                    removeApproachSVG(file);
-                }
-            });
+    // 9.1.0: the catalogue is the primary list. It names each plate, is cached
+    // by the API and carries the same files the folder scan would return. The
+    // old endpoint stays as a fallback for a host that has not deployed the
+    // catalogue route yet.
+    let files = [];
+    try {
+        const catalogRes = await fetch(`${apiBase}/api/charts?icao=${icao}`);
+        if (catalogRes.ok) {
+            const catalog = await catalogRes.json();
+            files = (Array.isArray(catalog.charts) ? catalog.charts : [])
+                .filter(chart => chart && chart.file && chart.kind !== 'ground')
+                .map(chart => chart.file);
         }
-
-        label.appendChild(checkbox);
-        label.append(` ${file.replace('.svg', '')}${isTaxiways ? ' · AUTO' : ''}`);
-        container.appendChild(label);
-        container.appendChild(document.createElement('br'));
-    });
+    } catch (_) { /* the fallback below still answers */ }
+    if (!files.length) {
+        const res = await fetch(`${apiBase}/approaches.php?icao=${icao}`);
+        if (!res.ok) return console.error('Could not load approaches');
+        const raw = await res.json();
+        // The original ground chart is shown by GROUND / the chart library;
+        // approach toggles only list the remaining original plates.
+        files = (Array.isArray(raw) ? raw : []).filter(file =>
+            !/ (?:Ground|Heliport) Chart\.svg$/i.test(String(file)));
+    }
+    approachListFiles = files;
+    approachListIcao = icao;
+    if (requestSeq !== approachListRequestSeq) return;
+    renderApproachToggles(icao, requestSeq);
 }
+
+// The selector is rebuilt only when the field or the query changes; a chart
+// that is already on the map keeps its checkbox state.
+document.getElementById('approach-search')?.addEventListener('input', () => {
+    if (!approachListIcao) return;
+    renderApproachToggles(approachListIcao, approachListRequestSeq);
+});
 
 /**
  * Applies one fresh published-list entry. The entry is passed through to the
@@ -7769,7 +8015,11 @@ function preserveFocusWhileUpdating(updateFunction) { //note
 }
 
 function addAirportChart(container) {
-    const chartUrl = `https://ptfs.app/charts/dark/${airportSelector.value}%20Ground%20Chart.png`;
+    // 9.1.0: show the unchanged original ptfs-charts plate, never a redraw or
+    // an external dark PNG that can disappear. All selectable fields ship
+    // <ICAO> Ground Chart.svg under public/assets/maps/.
+    const chartFile = `${airportSelector.value} Ground Chart.svg`;
+    const chartUrl = assetUrl(`public/assets/maps/${airportSelector.value}/${encodeURIComponent(chartFile)}`);
 
     if (container.querySelector('.charts-container')) {
         container.querySelector('.charts-container').remove();
@@ -8490,6 +8740,14 @@ function updateAircraftLayer(data) {
         // own symbol, not just the alert button and the list dot. See
         // isAircraftInEmergency() in src/emergency.js and the .is-emergency
         // rule in public/style.css.
+        const offRoute = routeDeviatedIds.has(id);
+        if (group.dataset.offRoute !== String(offRoute)) {
+            group.dataset.offRoute = String(offRoute);
+            group.classList.toggle('is-off-route', offRoute);
+            const offShapes = group.__planeShapes ||
+                (group.__planeShapes = group.querySelectorAll('.aircraft-plane-shape'));
+            offShapes.forEach(shape => shape.classList.toggle('is-off-route', offRoute));
+        }
         const emergency = isAircraftInEmergency(id);
         if (group.dataset.emergency !== String(emergency)) {
             group.dataset.emergency = String(emergency);
@@ -11452,10 +11710,11 @@ function loadApproachSVG(path, file, requestSeq = approachListRequestSeq) {
             const importedSVG = temp.querySelector('svg');
             if (!importedSVG) throw new Error('No <svg> found in file');
 
-            const svgId = 'approach-' + file.replace('.svg', '');
+            const svgId = 'approach-' + file.replace(/[^A-Za-z0-9_-]+/g, '_');
             // loadApproachList() may be called again when the same field is
             // reopened; never stack a second copy of the same published chart.
             if (document.getElementById(svgId)) return;
+            // (9.1.0) Original plates keep their published SVG page/viewBox.
             const isTaxiways = /^TAXIWAYS\.svg$/i.test(file);
             importedSVG.id = svgId;
             importedSVG.classList.add('approach-path');
@@ -11499,7 +11758,7 @@ function loadApproachSVG(path, file, requestSeq = approachListRequestSeq) {
 }
 
 function removeApproachSVG(file) {
-    const svgId = 'approach-' + file.replace('.svg', '');
+    const svgId = 'approach-' + file.replace(/[^A-Za-z0-9_-]+/g, '_');
     const elem = document.getElementById(svgId);
     if (!elem) return;
     // the chart may be wrapped in its airport's correction group - drop that too
@@ -11708,46 +11967,12 @@ fetch('public/assets/rings.svg')
     async function chartUrl(icao, file) {
         const key = `${icao}/${file}`;
         if (chartUrls.has(key)) return chartUrls.get(key);
-        const url = `public/assets/maps/${icao}/${file}`;
-        try {
-            const response = await fetch(url);
-            if (!response.ok) throw new Error(String(response.status));
-            const text = await response.text();
-            const parsed = new DOMParser().parseFromString(text, 'image/svg+xml');
-            const root = parsed.documentElement;
-            if (!root || root.nodeName.toLowerCase() !== 'svg') throw new Error('not an svg');
-
-            // Measure the drawing once, in a hidden live SVG (getBBox needs a
-            // layout). The node is then re-parented into the serialized copy.
-            const imported = document.importNode(root, true);
-            const holder = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            holder.setAttribute('width', '1200');
-            holder.setAttribute('height', '1200');
-            holder.style.cssText = 'position:absolute;left:-99999px;top:0;pointer-events:none;opacity:0;';
-            holder.appendChild(imported);
-            document.body.appendChild(holder);
-            let box = null;
-            try { box = imported.getBBox(); } catch (_) { box = null; }
-            holder.remove();
-
-            if (box && box.width > 0 && box.height > 0 && Number.isFinite(box.x)) {
-                const pad = Math.max(box.width, box.height) * 0.04;
-                imported.setAttribute('viewBox',
-                    `${box.x - pad} ${box.y - pad} ${box.width + pad * 2} ${box.height + pad * 2}`);
-                imported.removeAttribute('width');
-                imported.removeAttribute('height');
-                imported.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-            }
-
-            const blob = new Blob([new XMLSerializer().serializeToString(imported)], { type: 'image/svg+xml' });
-            const objectUrl = URL.createObjectURL(blob);
-            chartUrls.set(key, objectUrl);
-            return objectUrl;
-        } catch (_) {
-            // Fall back to the raw file: still better than a broken image.
-            chartUrls.set(key, url);
-            return url;
-        }
+        // 9.1.0: the published originals are complete A4 plates with their own
+        // 210 x 297 viewBox. The browser renders the unchanged SVG directly;
+        // there is no world-coordinate re-framing that could crop the chart.
+        const url = `public/assets/maps/${icao}/${String(file).split('/').map(encodeURIComponent).join('/')}`;
+        chartUrls.set(key, url);
+        return url;
     }
 
     function openLightbox(icao, file, label) {
@@ -11757,54 +11982,86 @@ fetch('public/assets/rings.svg')
         chartUrl(icao, file).then(src => { lightboxImg.src = src; });
     }
 
+    function addAirportCard(icao, files) {
+        const meta = (typeof airportInfo !== 'undefined' && airportInfo[icao]) ? airportInfo[icao] : null;
+        const list = Array.isArray(files) ? files.slice() : [];
+        const groundFile = list.find(file => / (?:Ground|Heliport) Chart\.svg$/i.test(file))
+            || `${icao} Ground Chart.svg`;
+
+        const card = document.createElement('div');
+        card.className = 'all-airport-card';
+
+        const h4 = document.createElement('h4');
+        const code = document.createElement('span');
+        code.textContent = icao;
+        const name = document.createElement('span');
+        name.className = 'apt-name';
+        name.textContent = meta ? meta.name : '';
+        h4.appendChild(code);
+        h4.appendChild(name);
+        card.appendChild(h4);
+
+        const thumb = document.createElement('img');
+        thumb.className = 'all-airport-ground-thumb';
+        thumb.loading = 'lazy';
+        thumb.alt = `${icao} original ground chart`;
+        thumb.addEventListener('click', () => openLightbox(icao, groundFile, 'Ground'));
+        chartUrl(icao, groundFile).then(src => { if (src) thumb.src = src; });
+        card.appendChild(thumb);
+
+        const approachRow = document.createElement('div');
+        approachRow.className = 'all-airport-approaches';
+        card.appendChild(approachRow);
+        grid.appendChild(card);
+
+        list.forEach(file => {
+            const label = file.replace(/\.svg$/i, '').replace(/_/g, ' ');
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'all-airport-approach-btn';
+            b.textContent = label;
+            b.addEventListener('click', () => openLightbox(icao, file, label));
+            approachRow.appendChild(b);
+        });
+    }
+
     function buildGrid() {
-        const icaos = Array.from(airportSelector.options)
+        const selectorCodes = Array.from(airportSelector.options)
             .map(o => o.value)
             .filter(v => /^[A-Z]{4}$/.test(v));
-
-        icaos.forEach(icao => {
-            const meta = (typeof airportInfo !== 'undefined' && airportInfo[icao]) ? airportInfo[icao] : null;
-
-            const card = document.createElement('div');
-            card.className = 'all-airport-card';
-
-            const h4 = document.createElement('h4');
-            h4.innerHTML = `<span>${icao}</span><span class="apt-name">${meta ? meta.name : ''}</span>`;
-            card.appendChild(h4);
-
-            const thumb = document.createElement('img');
-            thumb.className = 'all-airport-ground-thumb';
-            thumb.loading = 'lazy';
-            thumb.alt = `${icao} ground map`;
-            thumb.addEventListener('click', () => openLightbox(icao, 'GROUND.svg', 'Ground'));
-            // Resolve the framed chart asynchronously; the card is already laid
-            // out, so this only fills the tile when the SVG is ready.
-            chartUrl(icao, 'GROUND.svg').then(src => { if (src) thumb.src = src; });
-            card.appendChild(thumb);
-
-            const approachRow = document.createElement('div');
-            approachRow.className = 'all-airport-approaches';
-            card.appendChild(approachRow);
-            grid.appendChild(card);
-
-            // Approach/runway chart list for this airport (pure filesystem
-            // listing on the PHP side - approaches.php makes no upstream call).
-            fetch(`approaches.php?icao=${icao}`)
-                .then(r => r.ok ? r.json() : [])
-                .then(files => {
-                    if (!Array.isArray(files)) return;
-                    files.forEach(file => {
-                        const label = file.replace(/\.svg$/i, '').replace(/_/g, ' ');
-                        const b = document.createElement('button');
-                        b.type = 'button';
-                        b.className = 'all-airport-approach-btn';
-                        b.textContent = label;
-                        b.addEventListener('click', () => openLightbox(icao, file, label));
-                        approachRow.appendChild(b);
-                    });
-                })
-                .catch(() => { /* no approach charts listed for this one - fine */ });
-        });
+        // 9.1.0: the chart library lists every airport with an original plate
+        // in the catalogue (31 fields, 63 original charts), not only the fields
+        // in the radar selector.
+        fetch(`${apiBase}/api/charts`)
+            .then(r => r.ok ? r.json() : null)
+            .then(catalog => {
+                const byAirport = {};
+                (catalog && Array.isArray(catalog.charts) ? catalog.charts : []).forEach(chart => {
+                    if (!chart || !chart.icao || !chart.file) return;
+                    (byAirport[chart.icao] = byAirport[chart.icao] || []).push(chart.file);
+                });
+                const codes = Array.from(new Set([...selectorCodes, ...Object.keys(byAirport)])).sort();
+                if (!codes.length) return;
+                return Promise.all(codes.map(icao => {
+                    if (byAirport[icao] && byAirport[icao].length) {
+                        return Promise.resolve(addAirportCard(icao, byAirport[icao]));
+                    }
+                    return fetch(`approaches.php?icao=${icao}`)
+                        .then(r => r.ok ? r.json() : [])
+                        .then(files => addAirportCard(icao, files))
+                        .catch(() => addAirportCard(icao, []));
+                }));
+            })
+            .catch(() => {
+                // Offline/old host: fall back to the selector fields and the
+                // filesystem list endpoint.
+                selectorCodes.forEach(icao => {
+                    fetch(`approaches.php?icao=${icao}`)
+                        .then(r => r.ok ? r.json() : [])
+                        .then(files => addAirportCard(icao, files))
+                        .catch(() => addAirportCard(icao, []));
+                });
+            });
     }
 
     openBtn.addEventListener('click', () => {
@@ -11827,6 +12084,25 @@ fetch('public/assets/rings.svg')
 
 // ATASOFT: Initialize Emergency & Traffic Awareness System
 initEmergencyModule();
+// D16: shift report PNG/PDF button in the top bar.
+const shiftReportData = () => ({
+    ...shiftTracker.snapshot(),
+    station: airportSelector ? airportSelector.value : '----',
+    controller: (window.ATASOFT_SESSION && (window.ATASOFT_SESSION.name || window.ATASOFT_SESSION.username)) || 'Controller',
+});
+initShiftReportModule({
+    getReport: () => buildShiftReport(shiftReportData()),
+});
+// D17: ATC position history + rating (saved when the session ends).
+initPositionHistoryModule({
+    getSession: () => ({ ...shiftReportData(), endedAt: Date.now() }),
+});
+// D18: hourly traffic load heat map (calmest hour highlighted).
+initTrafficHeatmapModule({});
+// E21: team mode - two ATCs share TOWER and GROUND work in the same room.
+initTeamModeModule({ getStation: () => (airportSelector ? airportSelector.value : '----') });
+// E22: training mode - artificial traffic and scored actions/mistakes.
+initTrainingModeModule({});
 // Display theme + Suggested controls before the persisted radar controls, so
 // the first paint already carries the saved scope look.
 initRadarTheme();
@@ -12104,7 +12380,7 @@ window.dispatchEvent(new Event('atasoft:ops-ready'));
 
 
 // =====================================================================
-// ATASOFT 8.7.3.1 - automatic Suggested preset
+// ATASOFT 9.1.0 - automatic Suggested preset
 // ---------------------------------------------------------------------
 // Apply the complete Suggested setup once after this patch is deployed, so a
 // controller does not have to open Settings and press SUGGESTED. The versioned

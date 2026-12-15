@@ -50,10 +50,9 @@ const apiBase = (typeof window !== 'undefined' && window.ATASOFT_API_HOST && win
     ? `${window.location.protocol}//${window.ATASOFT_API_HOST.trim()}`
     : '';
 
-// The feed is cached upstream for a second, so one request a second is the
-// fastest rate that can return a NEW sample. 250 ms only re-read the same
-// cached body four times; the drawing still interpolates every HUD tick.
-const FEED_POLL_MS = 1000;
+// Poll the feed at 250 ms so the newest sample is picked up quickly. The
+// drawing still interpolates every HUD tick between the reports it receives.
+const FEED_POLL_MS = 250;
 const FEED_BACKOFF_MS = 4000;
 // How often the boxes are recalculated. The DATA cannot be fresher than the
 // feed; the GUIDANCE (required heading, turn, distance) can be, and is.

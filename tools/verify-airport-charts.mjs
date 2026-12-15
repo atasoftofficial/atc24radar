@@ -71,7 +71,12 @@ check('approach/runway charts are styled as map artwork',
 check('the 4 NM centreline gets its own accent', mainJs.includes("label.includes('centerline')"));
 check('runway numbers are drawn for every threshold', mainJs.includes('drawAllRunwayNumbers') &&
     mainJs.includes('Object.assign({}, RunwayThresholds, runtimeRunwayThresholds)'));
-check('runway numbers are rotated to the runway course', mainJs.includes('rotate(${(hdg - 90)'));
+check('runway numbers are rotated to the runway course', /rotate\(\$\{labelAngle/.test(mainJs));
+check('the Approach Selector has a search field', fs.readFileSync(path.join(root, 'index.php'), 'utf8').includes('id="approach-search"'));
+check('the list labels each plate type', mainJs.includes('function chartKindLabel') &&
+    mainJs.includes("'RUNWAY'") && mainJs.includes("'TAXIWAYS'"));
+check('the selector rebuilds on a search query', mainJs.includes('renderApproachToggles') &&
+    mainJs.includes("getElementById('approach-search')"));
 check('runway numbers restore leading zeroes', mainJs.includes("padStart(2, '0')"));
 check('runway numbers are automatic (not in the Approach Selector)',
     /watchRunwayNumberZoom\(\)/.test(mainJs) && /runOnMapLoad/.test(mainJs));

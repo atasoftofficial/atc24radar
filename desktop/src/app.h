@@ -187,7 +187,10 @@ struct App {
     // 0 ATIS, 1 BOARD, 2 APPROACHES, 3 PLANNER, 4 REPLAY, 5 STATUS, 6 TUTORIALS,
     // 7 UPDATES, 8 ACCOUNT, 9 SETTINGS, 10 CHAT, 11 CENTRE, 12 TRACKED,
     // 13 ONLINE ATCS, 14 APP SETTINGS, 15 ATC24BROWSER, 16 RADAR TOOLS,
-    // 17 OPS, 18 PILOT / FOLLOW / SKY ART, 19 SOUNDS
+    // 17 OPS, 18 PILOT / FOLLOW / SKY ART, 19 SOUNDS, 20 APPROACH CHARTS,
+    // 21 ATC DESK (the whole sector on one page), 22 GROUND VIEW (the published
+    // airport layout, with no traffic over it), 23 SHIFT (report, history,
+    // traffic load and team mode).
     int page = 0;
     // The website's three screen layouts: radar only, radar + page (split),
     // page only. `split` is kept as the second case so every existing draw
@@ -228,7 +231,14 @@ struct App {
     int fixFontTenths = 104;
     int fixSizePercent = 90;
     bool airspaceBounds = true;
-    bool showGroundChart = true;
+    // Ground layout page camera. The view is the JSON file's own fitted view;
+    // wheel and drag change it exactly like the website overlay.
+    std::string layoutIcao;
+    float layoutViewX = 0.0f, layoutViewY = 0.0f;
+    float layoutViewW = 0.0f, layoutViewH = 0.0f;
+    Rect layoutRect{};
+    bool layoutDragging = false;
+    float layoutDragX = 0.0f, layoutDragY = 0.0f;
     bool minimalToolbar = true;
     bool speedVectors = true;
     int vectorMinutes = 1;
@@ -489,6 +499,10 @@ struct App {
     // Native parity surfaces: OPS, Centre routes, planner session, sound log,
     // Pilot board, Follow Flight, Sky Art, replay window and chart viewer.
     ExtraState extras;
+    ParityState parity;
+    // --team opens a second window on the same PC. It skips the single-instance
+    // mutex and joins the shared TEAM-<station> room file.
+    bool teamWindow = false;
     // RADAR TOOLS page state. The watchlist is a plain text file in app data,
     // one entry per line, so it survives updates without a database.
     std::vector<std::string> watchlist;
@@ -505,6 +519,7 @@ struct App {
     bool replayOnScope = false;
     float replayProgress = 0.0f;
     bool replayPlaying = false;
+    int replaySpeed = 32; // D14: 1, 8, 32, 120 - same as the web player
     DWORD replayLastTick = 0;
 
     float mouseX = -1, mouseY = -1;
@@ -695,6 +710,7 @@ struct App {
     void drawScopeBar();
     void drawStatusBar();
     void drawToasts();
+    void drawEmergencyMode();
     void drawTrafficCards();
     void drawTooltip();
     void drawAirportMenu(Rect rect);
@@ -710,6 +726,11 @@ struct App {
     void drawOnlineAtcs(Rect rect);
     void drawCentre(Rect rect);
     void drawOps(Rect rect);
+    void drawShiftDesk(Rect rect);
+    void drawSectorDesk(Rect rect);
+    // 9.1.0: dedicated airport layout page. Reads the same JSON file as the
+    // website; the radar itself draws no ground chart.
+    void drawGroundLayout(Rect rect);
     void drawPilot(Rect rect);
     void drawSounds(Rect rect);
     void drawCharts(Rect rect);
@@ -787,7 +808,16 @@ struct App {
     void applySuggestedSettings();
     void saveUiPrefs();
     void loadUiPrefs();
-    void speak(const std::string& text, int volume = -1, bool force = false, int rate = -1);
+    void speak(const std::string& text, int volume = -1, bool force = false, int rate = -1, int priority = 1);
+    // A3: 250 kt below 3000 ft repeat guard, key -> GetTickCount64() of last read.
+    std::unordered_map<std::string, unsigned long long> speedLimitSpoken;
+    // B8: steep-dive sample (altitude, tick) and 20 s repeat guard per aircraft.
+    struct DiveSample { int altitude = 0; unsigned long long tick = 0; };
+    std::unordered_map<std::string, DiveSample> diveSamples;
+    std::unordered_map<std::string, unsigned long long> diveSpoken;
+    // B6: UI-thread snapshot of aircraft in a 7700/7600/7500 emergency.
+    struct EmergencyModeItem { std::string callsign; std::string code; };
+    std::vector<EmergencyModeItem> emergencyModeItems;
     void pushToast(const std::string& title, const std::string& text, int tone = 0);
     void alertTone(int kind);
     void refreshAirspaceZone();
@@ -799,6 +829,18 @@ struct App {
     void checkApproachAlerts(const Snapshot& snap);
     void checkWatchlistAlerts(const Snapshot& snap);
     void checkRadarToolsAlerts(const Snapshot& snap);
+    // C11/C12/D16/D17/D18 live tracking. They read the same snapshot the scope
+    // draws and never change the feed.
+    bool fieldWind(const Snapshot& snap, int& direction, int& speed) const;
+    std::vector<std::string> atisRunwaysFor(const Snapshot& snap, const std::string& field,
+                                            bool departure) const;
+    void recordParityEvent(const std::string& type, const std::string& title,
+                           const std::string& detail = {});
+    void observeParity(const Snapshot& snap);
+    void recordPositionSession();
+    void joinTeam();
+    void leaveTeam();
+    void refreshTeam();
     void loadWatchlist();
     void saveWatchlist();
 
@@ -817,7 +859,7 @@ struct App {
     Color toneColor(const std::string& tone) const;
 };
 
-int runApp(HINSTANCE instance, const std::string& initialDeepLink);
+int runApp(HINSTANCE instance, const std::string& initialDeepLink, bool teamWindow = false);
 
 std::wstring clockUtc();
 std::wstring ageLabel(long long epoch);

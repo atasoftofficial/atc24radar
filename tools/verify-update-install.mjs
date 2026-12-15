@@ -44,7 +44,7 @@ function skip(name, detail = '') {
 const app = read('desktop/src/app.cpp');
 const versionMatch = read('desktop/src/common.h').match(/APP_VERSION_A = "([^"]+)"/);
 const releaseVersion = versionMatch ? versionMatch[1] : '';
-const signedManifestPath = releaseVersion
+const releaseManifestPath = releaseVersion
     ? path.join(root, 'storage', 'desktop', releaseVersion, 'manifest.json')
     : '';
 const appHeader = read('desktop/src/app.h');
@@ -117,7 +117,7 @@ check('the installer verifies every bundled file before staging',
     installer.includes('Local SHA-256 verification failed for')
     && installer.includes('copyReplace(source, destination)'));
 check('the installer exposes a local payload verifier', installer.includes('--verify-local'));
-if (signedManifestPath && fs.existsSync(signedManifestPath)) {
+if (releaseManifestPath && fs.existsSync(releaseManifestPath)) {
     check(`the packaged release carries the ${releaseVersion} manifest`, true);
 } else {
     skip(`the packaged release carries the ${releaseVersion} manifest`, 'signed payload not built');
@@ -129,11 +129,11 @@ if (fs.existsSync(exe)) {
     const binary = fs.readFileSync(exe);
     check('the updater EXE carries the install switch',
         binary.includes(Buffer.from('--install')) || binary.includes(Buffer.from('--install', 'utf16le')));
-    if (signedManifestPath && fs.existsSync(signedManifestPath)) {
-        const manifest = JSON.parse(fs.readFileSync(signedManifestPath, 'utf8'));
+    if (releaseManifestPath && fs.existsSync(releaseManifestPath)) {
+        const manifest = JSON.parse(fs.readFileSync(releaseManifestPath, 'utf8'));
         const entry = (manifest.files || []).find((file) => file.path === 'ATC24RadarUpdater.exe');
         const sha = crypto.createHash('sha256').update(binary).digest('hex');
-        check(`the signed ${releaseVersion} manifest names this exact updater`,
+        check(`the ${releaseVersion} release manifest names this exact updater`,
             Boolean(entry) && entry.sha256 === sha && entry.size === fs.statSync(exe).size,
             entry ? `manifest ${entry.sha256.slice(0, 12)} / exe ${sha.slice(0, 12)}` : 'no entry');
     } else {
@@ -144,8 +144,9 @@ if (fs.existsSync(exe)) {
 // Prove the real binary accepts the full update response and rejects the old
 // changed-files subset. ready.json now stores the whole signed response, so a
 // delta that stages only the changed files still verifies at install time.
-if (fs.existsSync(exe) && signedManifestPath && fs.existsSync(signedManifestPath)) {
-    const manifest = JSON.parse(fs.readFileSync(signedManifestPath, 'utf8'));
+if (fs.existsSync(exe) && releaseManifestPath && fs.existsSync(releaseManifestPath)) {
+    const manifest = JSON.parse(fs.readFileSync(releaseManifestPath, 'utf8'));
+    const signedManifest = Boolean(manifest.signature && manifest.signature.alg);
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'atc24-manifest-'));
     const resultFile = path.join(temp, 'result.txt');
     const verify = (name, body) => {
@@ -161,8 +162,13 @@ if (fs.existsSync(exe) && signedManifestPath && fs.existsSync(signedManifestPath
     try {
         const full = { ok: true, update_available: true, ...manifest };
         const fullRun = verify('full-response.json', full);
-        check('the real updater accepts the full signed response', fullRun.ok,
-            fullRun.result);
+        if (signedManifest) {
+            check('the real updater accepts the full signed response', fullRun.ok,
+                fullRun.result);
+        } else {
+            check('the real updater rejects an unsigned response', !fullRun.ok,
+                fullRun.result || 'the updater accepted an unsigned manifest');
+        }
 
         const subset = {
             ...manifest,
@@ -171,7 +177,10 @@ if (fs.existsSync(exe) && signedManifestPath && fs.existsSync(signedManifestPath
         check('the subset has fewer files than the manifest',
             subset.files.length > 0 && subset.files.length < manifest.files.length);
         const subsetRun = verify('subset-response.json', subset);
-        check('the real updater rejects a changed-files subset', !subsetRun.ok,
+        check(signedManifest
+            ? 'the real updater rejects a changed-files subset'
+            : 'the real updater rejects an unsigned changed-files subset',
+            !subsetRun.ok,
             subsetRun.result || 'the updater accepted an invalid signature');
     } finally {
         fs.rmSync(temp, { recursive: true, force: true });

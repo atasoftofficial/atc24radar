@@ -855,6 +855,24 @@ $seoSchema = [
             <p class="settings-note">
                 Master switch for the robotic voice. Notifications below choose what it reads.
             </p>
+            <!-- ATASOFT 9.1.0: busy-airspace voice speed. At or above the
+                 threshold every robotic sentence is faster; a traffic alert
+                 is faster still. Stored in localStorage by voiceDensity.js. -->
+            <div class="settings-row" title="Airborne aircraft at which the robotic voice speeds up.">
+                <label for="voice-density-threshold">Density Speed: aircraft threshold</label>
+                <input id="voice-density-threshold" class="settings-input" type="number" min="1" max="200" step="1" value="10">
+            </div>
+            <div class="settings-row" title="Speed factor for all robotic sentences in a busy airspace.">
+                <label for="voice-density-voice">Density Speed: voice factor</label>
+                <input id="voice-density-voice" class="settings-input" type="number" min="1" max="3" step="0.1" value="1.5">
+            </div>
+            <div class="settings-row" title="Speed factor for traffic alerts in a busy airspace.">
+                <label for="voice-density-traffic">Density Speed: traffic alert factor</label>
+                <input id="voice-density-traffic" class="settings-input" type="number" min="1" max="3" step="0.1" value="1.7">
+            </div>
+            <p class="settings-note">
+                At or above this many airborne aircraft, robotic voice is 1.5x and traffic alerts 1.7x. Below it, normal.
+            </p>
             <!-- ATASOFT: scope alerts (src/scopeAlerts.js). Short synthesized
                  tones - no audio file - so a controller working a position
                  hears three things without watching the scope: the station's
@@ -1258,6 +1276,7 @@ $seoSchema = [
             <option value="ITRC">ITRC</option>
             <option value="IZOL">★IZOL</option>
         </select>
+        <input id="approach-search" type="search" placeholder="Search airport, runway or chart" autocomplete="off" spellcheck="false">
         <div id="approach-toggles">
         </div>
         <hr>

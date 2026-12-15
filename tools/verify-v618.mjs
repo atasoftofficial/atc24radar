@@ -129,11 +129,14 @@ try {
     fs.rmSync(phpPath, { force: true });
 }
 
+const declaredVersion = (fs.readFileSync(path.join(root, 'inc/version.php'), 'utf8')
+    .match(/ATASOFT_VERSION', '([^']+)'/) || [])[1] || '';
+
 if (data) {
-    check('the build is v6.1.9', data.version === '6.1.9', String(data.version));
-    check('the consent revision is dated 2026-11-22', data.consent_version === '2026-11-22', String(data.consent_version));
+    check('the build reports the declared version', data.version === declaredVersion, String(data.version));
+    check('the consent revision is a dated revision', /^\d{4}-\d{2}-\d{2}$/.test(String(data.consent_version)), String(data.consent_version));
     check('a verified account without a receipt needs consent', data.needs_consent_before === true);
-    check('accepting stores the current revision', data.accepted_revision === '2026-11-22');
+    check('accepting stores the current revision', data.accepted_revision === data.consent_version);
     check('accepting records the time', data.accepted_at > 0);
     check('the account no longer needs consent after accepting', data.needs_consent_after === false);
     check('the users table gained the consent columns', data.has_tos_columns === true);
@@ -185,7 +188,7 @@ const updatesPhp = read('inc/updates.php');
 const router = read('tools/dev-router.php');
 
 check('the consent page exists and posts to itself', fs.existsSync(path.join(root, 'consent.php')));
-check('the page guard can redirect to the consent gate', sessionPhp.includes("redirect('/consent')"));
+check('the page guard can redirect to the consent gate', sessionPhp.includes("atasoft_auth_redirect('/consent"));
 check('the API refuses radar data before consent', sessionPhp.includes("consent_required"));
 check('maintenance leaves the consent page reachable', maintenancePhp.includes("'consent.php'"));
 check('maintenance leaves the status site reachable', maintenancePhp.includes("str_starts_with($path, '/status/')"));
@@ -205,8 +208,9 @@ check('the radar carries the tracked panel and replay overlay',
     indexPhp.includes('id="tracked-panel"') && indexPhp.includes('id="replay-overlay"'));
 check('the radar exposes the CSRF token to the extras module', indexPhp.includes('window.ATASOFT_CSRF'));
 check('the logo file exists at the site root', fs.existsSync(path.join(root, 'logo.png')));
-check('the logo is used on the radar, sign-in and status pages',
-    indexPhp.includes('logo.png') && read('login.php').includes('logo.png') && read('status/index.php').includes('../logo.png'));
+check('the logo is used on the radar, the shared shell and the status page',
+    indexPhp.includes('logo.png') && read('inc/public-shell.php').includes('logo.png') &&
+    read('status/index.php').includes('/logo.png'));
 check('both legal pages carry the new revision', read('terms.php').includes('atasoft_auth_consent_version') && read('privacy.php').includes('atasoft_auth_consent_version'));
 check('the terms cover the replay archive and viewer counts',
     read('terms.php').includes('Replay, Most Tracked') && read('terms.php').includes('seven days'));

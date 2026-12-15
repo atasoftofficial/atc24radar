@@ -41,3 +41,4 @@ require_once dirname(__DIR__) . '/controllers/TempAccess.php';
 require_once dirname(__DIR__) . '/controllers/Applications.php';
 require_once dirname(__DIR__) . '/controllers/Incident.php';
 require_once dirname(__DIR__) . '/controllers/Guard.php';
+require_once dirname(__DIR__) . '/controllers/Charts.php';

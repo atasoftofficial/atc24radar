@@ -22,6 +22,9 @@
 
 import { buildAtisBroadcast, SAMPLE_ATIS_ENTRY, SAMPLE_ATIS_TEXT, spokenIcao, spokenDigits, naturaliseAirportNames } from './arrivalBriefing.js?v=8';
 import { expandAirlineCallsigns } from './airlineSpeech.js?v=5';
+import { isCallsignLike, spokenCallsign } from './callsignSpeech.js?v=1';
+import { enqueueSpeech, shiftSpeech, clearSpeech, speechPriority } from './speechQueue.js?v=1';
+import { setVoiceDensityCount, voiceRateMultiplier, getVoiceDensitySettings, setVoiceDensitySettings } from './voiceDensity.js?v=1';
 
 const STORAGE_KEY = 'atasoft_voice_auto_read';
 const VOLUME_KEY = 'atasoft_voice_volume';
@@ -60,6 +63,32 @@ let autoRead = true;
 let masterVolume = 1;
 let lastSpoken = new Map(); // key -> epoch ms
 let pendingTimers = new Set();
+// Our own bounded queue. speechSynthesis's queue is unbounded, so old readbacks
+// would otherwise play after the condition that caused them has gone.
+const speechQueue = [];
+let speechBusy = false;
+
+function pumpSpeech(synth) {
+    if (speechBusy || !synth) return;
+    const item = shiftSpeech(speechQueue);
+    if (!item) return;
+    speechBusy = true;
+    const finish = () => {
+        speechBusy = false;
+        pumpSpeech(synth);
+    };
+    item.utterance.onend = finish;
+    item.utterance.onerror = finish;
+    try {
+        synth.speak(item.utterance);
+    } catch (_) {
+        finish();
+    }
+}
+
+export function setActiveAircraftCount(count) {
+    return setVoiceDensityCount(count);
+}
 
 function clampNotificationVolume(value, fallback) {
     const number = Number(value);
@@ -248,10 +277,14 @@ function bindVoiceList() {
 const SPOKEN_AS_WORD = new Set(['ATIS', 'WIND', 'INFO']);
 
 export function expandForSpeech(text) {
+    const raw = String(text == null ? '' : text).trim();
+    // A callsign on its own is never left to the TTS engine's guess: TAWJY is
+    // five NATO letters and N56T82 is letters and digits one by one.
+    if (isCallsignLike(raw)) return spokenCallsign(raw);
     // "CPA" in a traffic card is the closest point of approach, not the
     // Cathay airline code. Say the words before the airline expander sees a
     // bare three-letter designator.
-    const source = String(text == null ? '' : text).replace(/\bCPA\b/g, 'closest approach');
+    const source = raw.replace(/\bCPA\b/g, 'closest approach');
     // Long names already spelled out in a card ("contact Saint Barthélemy
     // Control") are reduced to the same short name a code would say, so a
     // handoff line and its airport code never disagree.
@@ -381,6 +414,8 @@ export function speak(text, options = {}) {
     }
 
     if (options.interrupt) {
+        clearSpeech(speechQueue);
+        speechBusy = false;
         try { synth.cancel(); } catch (_) {}
     }
 
@@ -391,15 +426,19 @@ export function speak(text, options = {}) {
     try { utterance.lang = 'en-US'; } catch (_) {}
     const volume = Number(options.volume);
     utterance.volume = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 1)) * masterVolume;
-    utterance.rate = Number.isFinite(options.rate) ? options.rate : VOICE_RATE;
+    const baseRate = Number.isFinite(options.rate) ? options.rate : VOICE_RATE;
+    // A busy airspace reads faster. The factor is 1 until the configured
+    // threshold is reached (10 aircraft by default).
+    utterance.rate = Math.min(2.6, baseRate * voiceRateMultiplier(!!options.trafficAlert));
     utterance.pitch = Number.isFinite(options.pitch) ? options.pitch : VOICE_PITCH;
 
-    try {
-        synth.speak(utterance);
-        return true;
-    } catch (_) {
-        return false;
-    }
+    const priority = Number.isFinite(options.priority)
+        ? options.priority
+        : speechPriority(options.kind || (options.trafficAlert ? 'traffic' : 'ordinary'));
+    const queued = enqueueSpeech(speechQueue, { utterance, priority });
+    if (!queued.accepted) return false;
+    pumpSpeech(synth);
+    return true;
 }
 
 /** Speaks only when the event's own Notifications row is enabled. */
@@ -412,6 +451,8 @@ function voiceFor(kind, text, options = {}) {
 
 export function cancelSpeech() {
     const synth = synthesis();
+    clearSpeech(speechQueue);
+    speechBusy = false;
     if (synth && typeof synth.cancel === 'function') {
         try { synth.cancel(); } catch (_) {}
     }
@@ -511,6 +552,8 @@ export function announceTraffic(text, key) {
     return voiceFor('traffic', text, {
         interrupt: false,
         rate: TRAFFIC_RATE,
+        trafficAlert: true,
+        kind: 'traffic',
         key: key ? `traffic:${key}` : null,
         cooldownMs: 20000,
     });
@@ -529,7 +572,7 @@ export function announceNotice(kind, title, detail, options = {}) {
     return voiceFor(category, text, {
         interrupt: false,
         cooldownMs: 12000,
-        ...(category === 'traffic' ? { rate: TRAFFIC_RATE } : {}),
+        ...(category === 'traffic' ? { rate: TRAFFIC_RATE, trafficAlert: true, kind: 'traffic' } : {}),
         ...options,
         key,
     });
@@ -574,6 +617,31 @@ export function initVoiceSettings() {
             toggle.addEventListener('change', () => setVoiceAutoRead(toggle.checked));
         }
     }
+    // A4: threshold and factors are real settings, stored by voiceDensity.js.
+    if (typeof document !== 'undefined') {
+        const threshold = document.getElementById('voice-density-threshold');
+        const voiceFactor = document.getElementById('voice-density-voice');
+        const trafficFactor = document.getElementById('voice-density-traffic');
+        const current = getVoiceDensitySettings();
+        if (threshold) threshold.value = String(current.threshold);
+        if (voiceFactor) voiceFactor.value = String(current.voiceMultiplier);
+        if (trafficFactor) trafficFactor.value = String(current.trafficMultiplier);
+        const applyDensity = () => {
+            const saved = setVoiceDensitySettings({
+                threshold: threshold ? Number(threshold.value) : current.threshold,
+                voiceMultiplier: voiceFactor ? Number(voiceFactor.value) : current.voiceMultiplier,
+                trafficMultiplier: trafficFactor ? Number(trafficFactor.value) : current.trafficMultiplier,
+            });
+            if (threshold) threshold.value = String(saved.threshold);
+            if (voiceFactor) voiceFactor.value = String(saved.voiceMultiplier);
+            if (trafficFactor) trafficFactor.value = String(saved.trafficMultiplier);
+        };
+        for (const input of [threshold, voiceFactor, trafficFactor]) {
+            if (!input || input.dataset.voiceDensityBound) continue;
+            input.dataset.voiceDensityBound = '1';
+            input.addEventListener('change', applyDensity);
+        }
+    }
     initNotificationControls();
     return autoRead;
 }
@@ -612,6 +680,7 @@ try {
             announceOnline, announceAirspace, announceTraffic, announceNotice,
             getNotificationPref, setNotificationPref, notificationKindFor,
             setVoiceAutoRead, isVoiceAutoRead,
+            getVoiceDensitySettings, setVoiceDensitySettings,
         };
     }
 } catch (_) {}

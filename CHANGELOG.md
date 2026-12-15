@@ -1,5 +1,88 @@
 # Changelog
 
+## 9.1.0 - 2026-12-15
+
+### Original chart restore (emergency fix)
+
+- All original ptfs-charts plates are back unchanged: 63 SVG files for 31 airports, including IRFD, IPPH, ITKO, ISAU, IGRV and the heliports. The archived IGRV plates come from the upstream history before they were deleted.
+- `airport-layouts.json` is now a separate overlay built from the original ground/heliport chart and drawn in the chart page's own SVG coordinates. Nothing is copied over, renamed or edited in the original chart files.
+- Chart view = original chart as the bottom layer + layout overlay (taxiway lines, runway numbers, gates, fuel, hangars, aprons) on top. The LAYOUT toggle hides only the overlay; the original chart stays visible.
+- The old derived chart files (GROUND.svg, TAXIWAYS.svg, RWY_*.svg) are kept on disk untouched, but `/api/charts`, `approaches.php`, the chart library and the Windows chart page list only the original plates.
+- Byte-level integrity is recorded in `public/assets/maps/ptfs-charts-manifest.json` and checked by `tools/verify-original-charts.mjs`.
+
+### ATC Desk
+
+- One page holds every arrival and departure, its runway queue, status and ETA.
+- Sector flow counters: in field, expected in, expected out, arrivals, departures, conflicts.
+- The selected flight shows route, altitude, speed, heading, distance, ETA and the nearest taxiway when on the ground.
+- Alerts put predicted loss of separation, runway spacing warnings and emergencies above the lists.
+- COPY BRIEF writes the whole sector picture to the clipboard.
+
+### Chart library
+
+- `/api/charts` returns the 63 original published charts for 31 airports, cached for 15 minutes.
+- The web Approach Selector, the chart library, `/api/charts` and `approaches.php` all return the original files with their published names (`<ICAO> Ground Chart.svg`, `<ICAO> 06 ILS.svg`, ...).
+- The web Approach Selector has a search box; the Windows chart page has one too.
+- Original ground, approach and heliport plates open in the embedded viewer exactly as published.
+- Charts draw at 2x to 4x device pixels, keep fixed screen-width strokes and declutter overlapping labels.
+
+### Ground view and taxiway layout
+
+- The dedicated ground view shows the unchanged original chart first, then the separate layout overlay from `public/assets/maps/airport-layouts.json`; the Windows app reads the same file and shows the same page.
+- The LAYOUT: ON/OFF toggle hides or shows only the overlay. With it off the original chart is still visible.
+- Overlay geometry uses the original chart page's SVG viewBox, so taxiway lines, runway numbers, gates, fuel and hangars line up on top of the original artwork.
+- The nearest taxiway is named for a selected ground aircraft.
+- Taxi clearance uses chart taxiway labels on the way to the runway threshold, or says "taxi to runway X" when the chart has no usable label.
+
+### Voice and callsigns
+
+- Callsign speech is deterministic: `TAWJY` becomes Tango Alfa Whiskey Juliett Yankee, `N56T82` becomes November Five Six Tango Eight Two, and airline callsigns keep their known airline reading.
+- The speech queue holds at most seven items and drops the oldest lowest-priority item: emergency 3, traffic 2, ordinary 1.
+- When ten or more aircraft are active, ordinary speech runs at 1.5x and traffic alerts at 1.7x; both values are settings.
+- The Windows voice uses the same callsign and queue rules.
+
+### Emergencies and alerts
+
+- Squawk 7700, 7600 and 7500 turn the scope red and show a controller checklist and station frequencies.
+- Steep dive warning: more than 3200 ft/min or a dive angle over 12 degrees, repeated no faster than every 20 seconds.
+- 250 kt below 3000 ft monitor: repeats every 20 seconds while the violation lasts and clears on climb, slowdown or landing.
+- Conflict warning: a 30-second look-ahead CPA alert gives climb/descend advice at 1000 ft separation; pairs outside 30 seconds stay advisory.
+
+### Conflict, flow and runway
+
+- Handoff cards name the sector, sending position, receiving position, frequency and reason.
+- Route deviation marks OFF ROUTE after 2 NM from the filed route for 10 seconds and clears when the aircraft rejoins it.
+- Wind/runway change selects only published runways, prefers the ATIS active runway within a small headwind margin, announces one message and reorders the queue.
+- Density flow holds traffic at 4 pending arrivals/departures and sequences arrivals, then departures, then others; two runways spread the load, and no runway receives a landing and takeoff in the same stage plan.
+
+### Replay and ATIS
+
+- Replay opens on the last 2 minutes of the recording and offers 1x, 8x, 32x and 120x speeds on web and Windows.
+- The published ATIS panel shows the airport, information letter, DEP RWY, ARR RWY, WIND, QNH, TRANS LEVEL, editor and verbatim report in the same order on web and Windows.
+- "USE" loads the published departure/arrival runways and QNH into the ATIS generator.
+- The Windows HTTP client retries reads directly; POST retries only when no bytes were sent, and SSE falls back to a direct connection once.
+
+### Shift, rating and traffic load
+
+- SHIFT REPORT downloads a PNG or PDF with unique traffic, landings, departures, events and duration.
+- END SESSION saves the session in local position history with a 0-100 rating and a grade.
+- The traffic load heat map groups samples by UTC hour and shows average, peak, busiest and calmest hour.
+
+### Team and training
+
+- Team mode splits TOWER (airborne) and GROUND (surface) work, shares the room across tabs/windows, and hands tasks between roles.
+- Training mode has three scenarios (conflict, sequence, emergency) with TRN101/TRN201/TRN301 traffic: +10 for a correct action, -5 for a mistake, with reasons and a final score.
+- The Windows app mirrors shift report, rating, load, team and training on the same rules.
+
+### Suggested and theme
+
+- Suggested applies itself once: Traffic Advisory on, every channel at 20%.
+- The default Transparent theme now uses translucent glass panels with a soft blur.
+
+### Licence
+
+- The chart source, CC BY-SA 4.0 compatibility and required attribution are recorded in `CHART-LICENSE.md`.
+
 ## 8.9.0 - 2026-12-13
 
 ### Security

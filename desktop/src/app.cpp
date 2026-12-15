@@ -1,5 +1,6 @@
 #include "app.h"
 #include "airline_data.h"
+#include "layout_data.h"
 #include "map_data.h"
 
 #include <cmath>
@@ -13,6 +14,7 @@
 #include <sapi.h>
 
 #include "spoken_text.h"
+#include "emergency_mode.h"
 
 #include <cmath>
 #include <condition_variable>
@@ -54,9 +56,24 @@ struct VoiceItem {
     std::wstring text;
     int volume = 100;
     int rate = -1; // SAPI: -10..10, -1 is the browser's 0.84
+    int priority = 1; // 3 emergency, 2 traffic, 1 ordinary
 };
 std::deque<VoiceItem> g_voiceQueue;
 bool g_voiceStarted = false;
+// src/voiceDensity.js and src/speechQueue.js parity: seven is the hard queue
+// limit, and ten or more airborne targets speed the voice up.
+constexpr size_t kVoiceQueueLimit = 7;
+int voiceDensityEnv(const char* name, int fallback) {
+    const char* raw = std::getenv(name);
+    if (!raw || !*raw) return fallback;
+    try { return std::stoi(raw); } catch (...) { return fallback; }
+}
+std::atomic<int> g_activeAircraftCount{0};
+// Adjustable exactly like A4: threshold in aircraft, SAPI rate steps for the
+// ordinary and traffic multipliers (defaults 2 = 1.5x and 6 = 1.7x).
+std::atomic<int> g_voiceDensityThreshold{voiceDensityEnv("ATASOFT_VOICE_DENSITY_THRESHOLD", 10)};
+std::atomic<int> g_voiceDensityVoiceRate{voiceDensityEnv("ATASOFT_VOICE_DENSITY_VOICE_RATE", 2)};
+std::atomic<int> g_voiceDensityTrafficRate{voiceDensityEnv("ATASOFT_VOICE_DENSITY_TRAFFIC_RATE", 6)};
 
 ISpObjectToken* pickRobotVoice() {
     ISpObjectTokenCategory* category = nullptr;
@@ -197,12 +214,11 @@ std::string spokenDigits(const std::string& value) {
 }
 
 std::string spokenCallsign(const Aircraft& ac) {
-    // src/airlineSpeech.js expands a callsign as a whole token, so the length
-    // and the suffix no longer matter: DAL1234 is "Delta one two three four",
-    // EXEC1F is "Echo X-ray Echo Charlie one Foxtrot", and an unregistered
-    // three-letter designator is always spelled in the NATO alphabet.
+    // src/callsignSpeech.js: NATO letters, digit-by-digit registrations and
+    // the Hotel/Heavy suffix. Heavy is read only from a known heavy type; when
+    // the type is missing the trailing H is Hotel.
     const std::string source = ac.callsign.empty() ? ac.key : ac.callsign;
-    const std::string spoken = atc::spoken::expandAirlineCallsigns(source);
+    const std::string spoken = atc::spoken::spokenCallsignText(source, atc::spoken::isHeavyType(ac.type));
     return spoken.empty() ? source : spoken;
 }
 
@@ -698,6 +714,8 @@ void App::create(HWND window) {
     loadUiPrefs();
     loadWatchlist();
     loadExtras();
+    parity.sessionStartedAt = (long long)std::time(nullptr);
+    if (teamWindow) joinTeam();
     introSuppressed = !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Page").empty() ||
                       !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"TutorialProgress").empty() ||
                       !regGetString(HKEY_CURRENT_USER, PREFS_KEY, L"Station").empty() ||
@@ -746,6 +764,10 @@ void App::create(HWND window) {
 }
 
 void App::shutdown() {
+    // D17: one position-history entry per session, written before the worker
+    // and window are torn down. The END SESSION button uses the same guard.
+    recordPositionSession();
+    if (parity.teamJoined) leaveTeam();
     // Persist the local-only surfaces (notepad, station, split) before the
     // window and its worker are torn down. Every interactive setting already
     // saves on change; this catches text still in the notepad when the app is
@@ -1805,7 +1827,7 @@ void App::applySuggestedSettings() {
     autoLabelPlacements.clear();
     labelDrag = LabelDragState{};
     fplCallsignOnRadar = true; showFixes = true; fixLabels = true; fixTypes = false; fixColorMode = 0;
-    fixFontTenths = 104; fixSizePercent = 90; airspaceBounds = true; showGroundChart = true; speedVectors = true;
+    fixFontTenths = 104; fixSizePercent = 90; airspaceBounds = true; speedVectors = true;
     vectorMinutes = 1; windArrow = true; trailMode = 2; trailSelectedOnly = true; predictedTrack = false;
     approachLines = true; ilsCones = true; followAtis = true;
     approachRunwayManual = false; atisApproachAllowed = true;
@@ -1818,12 +1840,13 @@ void App::applySuggestedSettings() {
     airspaceChime = true; routePreview = true; routeSelectedOnly = true;
     airspaceCapNm = 40; alertScope = 0;
     notifyAtis = notifyClaim = notifyQueue = notifyOnline = true;
-    notifyAirspace = true; notifyTraffic = false; notifyFpl = true;
+    // 9.1.0: the preset a new controller flies with. Traffic Advisory is on
+    // and every channel starts at 20%, like the web Suggested preset.
+    notifyAirspace = true; notifyTraffic = true; notifyFpl = true;
     notifySurface = true; notifyEmergency = true;
-    volumeAtis = volumeClaim = 70;
-    volumeQueue = 76;
+    volumeAtis = volumeClaim = volumeQueue = 20;
     volumeOnline = volumeAirspace = volumeTraffic = volumeFpl = volumeSurface = 20;
-    volumeEmergency = 50; masterVolume = 100;
+    volumeEmergency = 20; masterVolume = 20;
     minimalToolbar = true;
     sentenceHelperEnabled = false;
     theme = 1;
@@ -1915,7 +1938,6 @@ void App::saveUiPrefs() {
     toggle(L"FixLabels", fixLabels);
     toggle(L"FixTypes", fixTypes);
     toggle(L"AirspaceBounds", airspaceBounds);
-    toggle(L"GroundChart", showGroundChart);
     toggle(L"MinimalToolbar", minimalToolbar);
     toggle(L"SpeedVectors", speedVectors);
     toggle(L"WindArrow", windArrow);
@@ -1951,7 +1973,7 @@ void App::loadUiPrefs() {
         if (raw.empty()) return;
         try { target = std::max(0.0f, std::stof(raw)); } catch (...) {}
     };
-    number(L"Page", resumePage, 0, 0, 19);
+    number(L"Page", resumePage, 0, 0, 23);
     number(L"TutorialLesson", tutorialLesson, 0, 0, 5);
     number(L"TutorialStep", tutorialStep, 0, 0, 2);
     toggle(L"IntroDismissed", introDismissed, false);
@@ -2027,7 +2049,6 @@ void App::loadUiPrefs() {
     toggle(L"FixLabels", fixLabels, true);
     toggle(L"FixTypes", fixTypes, false);
     toggle(L"AirspaceBounds", airspaceBounds, true);
-    toggle(L"GroundChart", showGroundChart, true);
     toggle(L"MinimalToolbar", minimalToolbar, true);
     toggle(L"SpeedVectors", speedVectors, true);
     toggle(L"WindArrow", windArrow, true);
@@ -2291,7 +2312,8 @@ void App::tick() {
         // the old fixed 120 seconds.
         const long long span = points.back().ts - points.front().ts;
         const float seconds = span > 0 ? (float)span : 120.0f;
-        float delta = (now - replayLastTick) / 1000.0f / seconds;
+        const float speed = (float)std::clamp(replaySpeed, 1, 120);
+        float delta = (now - replayLastTick) / 1000.0f * speed / seconds;
         replayLastTick = now;
         replayProgress = std::min(1.0f, replayProgress + delta);
         if (replayProgress >= 1.0f) replayPlaying = false;
@@ -2423,7 +2445,7 @@ void App::frame() {
     if (active) invalidate();
 }
 
-void App::speak(const std::string& text, int volume, bool force, int rate) {
+void App::speak(const std::string& text, int volume, bool force, int rate, int priority) {
     if (text.empty()) return;
     if (soundMuted && !force) return;
     // Web Alerts & Audio -> Robotic Voice is the master switch for every
@@ -2446,10 +2468,41 @@ void App::speak(const std::string& text, int volume, bool force, int rate) {
             g_voiceStarted = true;
             std::thread(voiceWorker).detach();
         }
-        // The browser queues utterances; cap a runaway burst so a scanner loop
-        // cannot build minutes of backlog. Newest announcements matter most.
-        if (g_voiceQueue.size() >= 24) g_voiceQueue.pop_front();
-        g_voiceQueue.push_back({std::move(sentence), volume, rate});
+        // Busy airspace (>= threshold airborne) reads faster: ordinary 0.84 ->
+        // 1.26 (SAPI 2), traffic 1.26 -> 1.9 step (SAPI 6). Same multiplier
+        // policy as src/voiceDensity.js; threshold is adjustable.
+        int effectiveRate = rate;
+        if (g_activeAircraftCount.load() >= g_voiceDensityThreshold.load()) {
+            effectiveRate = rate >= 2 ? g_voiceDensityTrafficRate.load() : g_voiceDensityVoiceRate.load();
+        }
+        // src/speechQueue.js: at seven items drop the oldest low-priority
+        // sentence and keep the newest important one. Never drop a higher or
+        // equal-priority item for a new low-priority sentence.
+        const int entryPriority = std::max(1, priority);
+        bool dropNew = false;
+        if (g_voiceQueue.size() >= kVoiceQueueLimit) {
+            size_t victim = 0;
+            bool foundLower = false;
+            for (size_t i = 0; i < g_voiceQueue.size(); ++i) {
+                if (g_voiceQueue[i].priority < entryPriority) {
+                    victim = i;
+                    foundLower = true;
+                    break;
+                }
+            }
+            if (!foundLower) {
+                int lowest = 99;
+                for (size_t i = 0; i < g_voiceQueue.size(); ++i) {
+                    if (g_voiceQueue[i].priority < lowest) {
+                        lowest = g_voiceQueue[i].priority;
+                        victim = i;
+                    }
+                }
+                if (lowest > entryPriority) dropNew = true;
+            }
+            if (!dropNew) g_voiceQueue.erase(g_voiceQueue.begin() + (long long)victim);
+        }
+        if (!dropNew) g_voiceQueue.push_back({std::move(sentence), volume, effectiveRate, entryPriority});
     }
     g_voiceCv.notify_one();
 }
@@ -3172,8 +3225,305 @@ void App::refreshApproachRunways() {
     approachRunwayManual = !approachRunwaysManual.empty();
 }
 
+bool App::fieldWind(const Snapshot& snap, int& direction, int& speed) const {
+    return atisWindFor(snap, airport, direction, speed);
+}
+
+std::vector<std::string> App::atisRunwaysFor(const Snapshot& snap, const std::string& field,
+                                             bool departure) const {
+    std::vector<std::string> out;
+    const std::string code = upper(field);
+    std::regex pattern("\\b(DEP|ARR)\\b[^\\n]{0,32}?\\bRWY\\s*([0-9]{1,2}[LCR]?)",
+                       std::regex::icase);
+    std::regex shortPattern("\\b(DEP|ARR)\\b\\s*[: ]\\s*([0-9]{1,2}[LCR]?)", std::regex::icase);
+    for (const auto& report : snap.atis) {
+        if (!code.empty() && upper(report.airport) != code) continue;
+        std::string text = report.content;
+        for (const auto& line : report.lines) text += "\n" + line;
+        auto scan = [&](const std::regex& re) {
+            for (std::sregex_iterator it(text.begin(), text.end(), re), end; it != end; ++it) {
+                const std::string kind = upper((*it)[1].str());
+                if ((departure && kind != "DEP") || (!departure && kind != "ARR")) continue;
+                std::string runway = upper((*it)[2].str());
+                if (!runway.empty() && std::find(out.begin(), out.end(), runway) == out.end()) {
+                    out.push_back(runway);
+                }
+            }
+        };
+        scan(pattern);
+        if (out.empty()) scan(shortPattern);
+        if (!out.empty()) break;
+    }
+    return out;
+}
+
+void App::recordParityEvent(const std::string& type, const std::string& title,
+                            const std::string& detail) {
+    parity::ShiftEvent event;
+    event.time = (long long)std::time(nullptr);
+    event.type = upper(type);
+    event.title = title;
+    event.detail = detail;
+    parity.events.push_back(event);
+    if (parity.events.size() > 200) parity.events.erase(parity.events.begin());
+}
+
+void App::observeParity(const Snapshot& snap) {
+    if (parity.sessionStartedAt <= 0) parity.sessionStartedAt = (long long)std::time(nullptr);
+    const long long now = (long long)std::time(nullptr);
+    for (const auto& ac : snap.aircraft) {
+        const std::string callsign = upper(ac.callsign.empty() ? ac.key : ac.callsign);
+        if (callsign.empty()) continue;
+        parity.seenTraffic.insert(callsign);
+        const bool ground = ac.ground;
+        auto previous = parity.prevGround.find(callsign);
+        if (previous != parity.prevGround.end()) {
+            if (!previous->second && ground) {
+                ++parity.landings;
+                recordParityEvent("LANDING", callsign + " landed", "Airborne to ground transition.");
+            } else if (previous->second && !ground) {
+                ++parity.departures;
+                recordParityEvent("DEPARTURE", callsign + " departed", "Ground to airborne transition.");
+            }
+        }
+        parity.prevGround[callsign] = ground;
+        const std::string squawk = trim(ac.squawk);
+        const bool emergency = ac.emergency || squawk == "7700" || squawk == "7600" || squawk == "7500";
+        if (emergency && parity.emergencyLogged.insert(callsign).second) {
+            recordParityEvent("EMERGENCY", callsign + " emergency" +
+                              (squawk.empty() ? "" : " (squawk " + squawk + ")"),
+                              "Emergency or special squawk observed on the scope.");
+        }
+    }
+
+    // D18: one sample per minute, keeping the peak of that minute.
+    const long long minute = now / 60;
+    if (minute != parity.lastLoadMinute) {
+        parity.lastLoadMinute = minute;
+        parity.loadSamples.push_back({now * 1000, (int)snap.aircraft.size()});
+        if (parity.loadSamples.size() > 20000) parity.loadSamples.erase(parity.loadSamples.begin());
+    }
+
+    // C11: chart runways only, ATIS first, wind shift threshold 30 degrees.
+    std::vector<std::string> chartRunways;
+    if (const auto* field = runwaydata::findAirport(airport.c_str())) {
+        for (int i = 0; i < field->count; ++i) chartRunways.emplace_back(field->runways[i]);
+    }
+    if (!chartRunways.empty()) {
+        int windDir = 0, windSpeed = 0;
+        fieldWind(snap, windDir, windSpeed);
+        const std::vector<std::string> atisDep = atisRunwaysFor(snap, airport, true);
+        const std::vector<std::string> atisArr = atisRunwaysFor(snap, airport, false);
+        std::string current = lastRecommendedRunway;
+        if (current.empty()) current = snap.radarTools.weather.runway;
+        if (current.empty()) current = chartRunways.front();
+        const auto event = parity::updateRunwayChange(parity.runwayWatcher, airport, chartRunways,
+                                                      windDir, windSpeed, atisDep, atisArr, current);
+        if (!event.text.empty()) {
+            runwayChangeBanner = "RUNWAY CHANGE  " + (event.from.empty() ? std::string("----") : event.from) +
+                                 " \u2192 " + event.runway;
+            runwayChangeUntil = GetTickCount() + 60000;
+            pushToast("RUNWAY CHANGE", event.text, 2);
+            if (notifyTraffic || notifySurface) speak(event.text, std::max(volumeTraffic, volumeSurface));
+            recordParityEvent("RUNWAY CHANGE", event.text, event.reason);
+        }
+    }
+
+    // C12: strict arrivals -> departures -> others, two-runway spread.
+    std::vector<parity::FlowAircraft> flow;
+    for (const auto& ac : snap.aircraft) {
+        parity::FlowAircraft row;
+        row.id = ac.key.empty() ? ac.callsign : ac.key;
+        row.callsign = ac.callsign.empty() ? ac.key : ac.callsign;
+        row.phase = ac.ground ? "departure" : "arrival";
+        row.ground = ac.ground;
+        row.emergency = ac.emergency;
+        row.runway = snap.radarTools.weather.runway;
+        flow.push_back(row);
+    }
+    std::vector<std::string> activeRunways;
+    for (const auto& rwy : atisRunwaysFor(snap, airport, false)) {
+        if (std::find(activeRunways.begin(), activeRunways.end(), rwy) == activeRunways.end()) activeRunways.push_back(rwy);
+    }
+    for (const auto& rwy : atisRunwaysFor(snap, airport, true)) {
+        if (std::find(activeRunways.begin(), activeRunways.end(), rwy) == activeRunways.end()) activeRunways.push_back(rwy);
+    }
+    if (activeRunways.empty()) {
+        for (const auto& rwy : chartRunways) {
+            if (activeRunways.size() >= 2) break;
+            activeRunways.push_back(rwy);
+        }
+    }
+    parity.flow = parity::planDensityFlow(flow, activeRunways);
+    if (parity.flow.busy && (!parity.flowBusyLast || parity.flow.stage != parity.flowStageLast)) {
+        const std::string text = "FLOW CONTROL. " + parity.flow.summary;
+        pushToast("FLOW CONTROL", parity.flow.summary, 1);
+        if (notifyTraffic) speak(text, volumeTraffic);
+        recordParityEvent("FLOW CONTROL", parity.flow.summary, "Density flow stage change.");
+    }
+    parity.flowBusyLast = parity.flow.busy;
+    parity.flowStageLast = parity.flow.stage;
+
+    // E21: heartbeat and role refresh. The room file is shared by both windows.
+    if (parity.teamJoined) {
+        const DWORD tick = GetTickCount();
+        if (tick - parity.teamSeenAt >= 4000) {
+            parity.teamSeenAt = tick;
+            parity::TeamMember me;
+            me.id = parity.teamId;
+            me.name = parity.teamName;
+            me.role = "";
+            me.joinedAt = parity.teamJoinedAt;
+            me.lastSeen = now;
+            parity::saveTeamMember(appDataFile(L"team_room.tsv"), parity::teamRoomCode(airport), me);
+            refreshTeam();
+        }
+    }
+}
+
+void App::recordPositionSession() {
+    if (parity.sessionRecorded || parity.sessionStartedAt <= 0) return;
+    parity.sessionRecorded = true;
+    auto snap = snapshot();
+    const long long endedAt = (long long)std::time(nullptr);
+    const auto report = parity::buildShiftReport(airport, snap->user.displayName(),
+                                                 parity.sessionStartedAt, endedAt,
+                                                 (int)parity.seenTraffic.size(), parity.landings,
+                                                 parity.departures, parity.events);
+    const auto rating = parity::scorePositionSession(airport, parity.sessionStartedAt, endedAt,
+                                                     (int)parity.seenTraffic.size(), parity.landings,
+                                                     parity.departures, parity.events);
+    parity::PositionHistoryEntry entry;
+    entry.id = std::to_string(endedAt) + "-" + upper(airport);
+    entry.station = upper(airport);
+    entry.controller = snap->user.displayName();
+    entry.startedAt = parity.sessionStartedAt;
+    entry.endedAt = endedAt;
+    entry.durationSeconds = report.durationSeconds;
+    entry.trafficCount = (int)parity.seenTraffic.size();
+    entry.landings = parity.landings;
+    entry.departures = parity.departures;
+    entry.events = (int)parity.events.size();
+    entry.score = rating.score;
+    entry.grade = rating.grade;
+    entry.summary = rating.summary;
+    parity::appendPositionHistory(appDataFile(L"position_history.tsv"), entry);
+}
+
+void App::joinTeam() {
+    if (parity.teamJoined) return;
+    auto snap = snapshot();
+    parity.teamError.clear();
+    parity.teamJoined = true;
+    parity.teamId = "ATC-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount());
+    parity.teamName = snap->user.displayName();
+    if (parity.teamName.empty()) parity.teamName = "ATC " + std::to_string(GetCurrentProcessId());
+    parity.teamJoinedAt = (long long)std::time(nullptr);
+    parity.teamSeenAt = 0;
+    parity::TeamMember me;
+    me.id = parity.teamId;
+    me.name = parity.teamName;
+    me.joinedAt = parity.teamJoinedAt;
+    me.lastSeen = parity.teamJoinedAt;
+    parity::saveTeamMember(appDataFile(L"team_room.tsv"), parity::teamRoomCode(airport), me);
+    refreshTeam();
+    toastMessage("Joined " + parity::teamRoomCode(airport) + " as a team controller.");
+}
+
+void App::leaveTeam() {
+    if (!parity.teamJoined) return;
+    parity::removeTeamMember(appDataFile(L"team_room.tsv"), parity::teamRoomCode(airport), parity.teamId);
+    parity.teamJoined = false;
+    parity.teamMembers.clear();
+    toastMessage("Left the team room.");
+}
+
+void App::refreshTeam() {
+    parity.teamMembers = parity::loadTeamMembers(appDataFile(L"team_room.tsv"),
+                                                 parity::teamRoomCode(airport),
+                                                 (long long)std::time(nullptr));
+}
+
 void App::checkLiveNotifications(const Snapshot& snap) {
+    int activeAirborne = 0;
+    emergencyModeItems.clear();
+    for (const auto& ac : snap.aircraft) {
+        if (!ac.ground && !ac.key.empty()) ++activeAirborne;
+        if (ac.key.empty()) continue;
+        // B6: feed squawk, or the shared flight-board squawk when the feed has
+        // none. Same 7700 / 7600 / 7500 rule as src/emergencyMode.js.
+        std::string squawk = ac.squawk;
+        if (squawk.empty()) {
+            auto boardSquawk = [&](const std::string& key) {
+                auto found = snap.flightBoard.find(key);
+                return found == snap.flightBoard.end() ? std::string() : found->second.squawk;
+            };
+            squawk = boardSquawk(ac.key);
+            if (squawk.empty() && !ac.callsign.empty()) squawk = boardSquawk(ac.callsign);
+        }
+        const std::string code = atc::emergencyCodeFor(ac.emergency, squawk);
+        if (!code.empty()) {
+            emergencyModeItems.push_back({ac.callsign.empty() ? ac.key : ac.callsign, code});
+        }
+    }
+    std::stable_sort(emergencyModeItems.begin(), emergencyModeItems.end(),
+                     [](const App::EmergencyModeItem& a, const App::EmergencyModeItem& b) {
+                         return (a.code == "7500") > (b.code == "7500");
+                     });
+    g_activeAircraftCount.store(activeAirborne);
     if (!snap.signedIn) return;
+    observeParity(snap);
+    // A3: 250 kt below 3000 ft. First sample speaks, then at most once every
+    // 20 s while it persists; climbing, slowing or landing clears the guard.
+    const unsigned long long nowTick = GetTickCount64();
+    for (const auto& ac : snap.aircraft) {
+        if (ac.key.empty()) continue;
+        const int speed = ac.speed > 0 ? ac.speed : ac.groundspeed;
+        if (!ac.ground && ac.altitude >= 1 && ac.altitude < 3000 && speed > 250) {
+            auto it = speedLimitSpoken.find(ac.key);
+            if (it == speedLimitSpoken.end() || nowTick - it->second >= 20000ULL) {
+                speedLimitSpoken[ac.key] = nowTick;
+                if (notifyTraffic) {
+                    speak(spokenCallsign(ac) + " passed 250 kts below 3000 ft", volumeTraffic, false, 2, 2);
+                }
+            }
+        } else {
+            speedLimitSpoken.erase(ac.key);
+        }
+    }
+    // B8: steep-dive warning. Same thresholds and wording as src/diveAlert.js:
+    // 3200 fpm OR a 12 degree dive angle, repeated at most every 20 s.
+    const unsigned long long nowDive = GetTickCount64();
+    for (const auto& ac : snap.aircraft) {
+        if (ac.key.empty()) continue;
+        const int speed = ac.speed > 0 ? ac.speed : ac.groundspeed;
+        if (ac.ground || ac.altitude <= 0 || speed < 30) {
+            diveSamples.erase(ac.key);
+            diveSpoken.erase(ac.key);
+            continue;
+        }
+        const auto prev = diveSamples.find(ac.key);
+        diveSamples[ac.key] = {ac.altitude, nowDive};
+        if (prev == diveSamples.end()) continue;
+        const double dt = (nowDive - prev->second.tick) / 1000.0;
+        if (dt < 0.8 || dt > 10.0) continue;
+        const double fpm = ((prev->second.altitude - ac.altitude) / dt) * 60.0;
+        const double forwardFpm = std::max(1.0, speed * 101.27);
+        const double angle = std::atan2(std::max(0.0, fpm), forwardFpm) * 180.0 / 3.14159265358979323846;
+        if (fpm >= 3200.0 || angle >= 12.0) {
+            auto last = diveSpoken.find(ac.key);
+            if (last == diveSpoken.end() || nowDive - last->second >= 20000ULL) {
+                diveSpoken[ac.key] = nowDive;
+                if (notifyTraffic) {
+                    speak(spokenCallsign(ac) + " nose down too steep, descending very fast, " +
+                              std::to_string((int)std::llround(fpm)) + " feet per minute",
+                          volumeTraffic, false, 2, 2);
+                }
+            }
+        } else {
+            diveSpoken.erase(ac.key);
+        }
+    }
     // Emergencies are never scoped away: the website shows the red EM card and
     // sounds the klaxon whatever Alert Scope says (src/scopeAlerts.js). The
     // first full frame only seeds the map, so a session that opens onto an
@@ -3190,7 +3540,7 @@ void App::checkLiveNotifications(const Snapshot& snap) {
             pushToast("EMERGENCY", ac.callsign + " squawking 7700", 3);
             if (voiceAlerts) alertTone(4);
             if (notifyEmergency)
-                speak("Emergency. " + spokenCallsign(ac) + " squawking seven seven hundred.", volumeEmergency);
+                speak("Emergency. " + spokenCallsign(ac) + " squawking seven seven hundred.", volumeEmergency, false, -1, 3);
         } else if (known != emergencySeen.end()) {
             emergencySeen.erase(known);
             if (seedEmergencies) continue;
@@ -3198,7 +3548,7 @@ void App::checkLiveNotifications(const Snapshot& snap) {
             if (voiceAlerts) alertTone(0);
             if (notifyEmergency)
                 speak("Emergency ended. " + spokenCallsign(ac) +
-                      " is no longer squawking seven seven hundred.", volumeEmergency);
+                      " is no longer squawking seven seven hundred.", volumeEmergency, false, -1, 3);
         }
     }
 
@@ -3611,6 +3961,9 @@ void App::buildSearchResults() {
     add("CENTRE - En-route view", "nav:page:11", "centre center enroute airspace");
     add("TRACKED - Most tracked", "nav:page:12", "tracked traffic aircraft");
     add("ONLINE ATCS - Controllers", "nav:page:13", "online atc controllers roster");
+    add("ATC DESK - The whole sector", "nav:page:21", "desk sector arrivals departures flow airspace");
+    add("GROUND VIEW - Taxiways, gates, fuel, hangars", "nav:page:22", "ground layout taxiway gate stand fuel hangar apron");
+    add("SHIFT - Report, history, traffic load, team", "nav:page:23", "shift report history rating load heatmap team");
     add("BROWSER - Web in the split pane", "nav:page:15", "browser youtube web");
     add("RADAR TOOLS - Sequence and watchlist", "nav:page:16", "radar tools sequence landing watchlist metar runway replay go around");
     add("SETTINGS - Radar and app", "settings:open", "settings preferences options audio");
@@ -3753,7 +4106,7 @@ void App::handleAction(const std::string& id) {
         return;
     }
     if (id == "resume:open") {
-        if (resumePage >= 0 && resumePage <= 19) {
+        if (resumePage >= 0 && resumePage <= 23) {
             page = resumePage;
             split = true;
             pageOnly = false;
@@ -3930,11 +4283,17 @@ void App::handleAction(const std::string& id) {
         invalidate();
         return;
     }
+    if (id == "layout:fit") {
+        layoutViewW = 0.0f;
+        layoutViewH = 0.0f;
+        invalidate();
+        return;
+    }
     if (id.rfind("nav:page:", 0) == 0 || id.rfind("stats:", 0) == 0) {
         if (id == "stats:aircraft") page = 12;
         else if (id == "stats:atc") page = 13;
         else if (id == "stats:issues") page = 5;
-        else if (id.rfind("nav:page:", 0) == 0) page = std::clamp(std::stoi(id.substr(9)), 0, 19);
+        else if (id.rfind("nav:page:", 0) == 0) page = std::clamp(std::stoi(id.substr(9)), 0, 23);
         else return;
         split = true;
         pageOnly = false;
@@ -4523,6 +4882,11 @@ void App::handleAction(const std::string& id) {
         invalidate();
         return;
     }
+    if (id.rfind("replay:speed:", 0) == 0) {
+        try { replaySpeed = std::clamp(std::stoi(id.substr(13)), 1, 120); } catch (...) { replaySpeed = 32; }
+        invalidate();
+        return;
+    }
     if (id == "replay:play") {
         if (replayProgress >= 1.0f) replayProgress = 0;
         replayPlaying = !replayPlaying;
@@ -4656,7 +5020,7 @@ void App::handleAction(const std::string& id) {
         else if (key == "fixtypes") fixTypes = !fixTypes;
         else if (key == "fixcolor") fixColorMode = (fixColorMode + 1) % 3;
         else if (key == "bounds") airspaceBounds = !airspaceBounds;
-        else if (key == "groundmap") showGroundChart = !showGroundChart;
+
         else if (key == "mintool") minimalToolbar = !minimalToolbar;
         else if (key == "speed") speedVectors = !speedVectors;
         else if (key == "vectormin") vectorMinutes = vectorMinutes >= 3 ? 1 : vectorMinutes + 1;
@@ -5228,6 +5592,7 @@ void App::handleChar(wchar_t character) {
     else if (focusField == 34) { target = &panelOpsDrafts[selected].rmk; limit = 40; }
     else if (focusField == 43) { target = &extras.routeName; limit = 20; }
     else if (focusField == 44) { target = &extras.watchDraft; limit = 64; }
+    else if (focusField == 45) { target = &extras.chartSearch; limit = 32; }
     if (!target) return;
     if (focusField == 20) chatError.clear();
     if (character == 8) {
@@ -5468,6 +5833,32 @@ void App::wheel(float delta, float x, float y) {
     if (chatOpen && chatListRect.contains(x, y)) {
         const float maxScroll = std::max(0.0f, chatContentH - chatListRect.h);
         scrollChat = std::clamp(scrollChat - delta / 120.0f * 48.0f, 0.0f, maxScroll);
+        invalidate();
+        return;
+    }
+    if (page == 22 && (pageOnly || split) && layoutRect.contains(x, y)) {
+        const LayoutAirport* layout = findAirportLayout(airport);
+        if (!layout || layoutViewW <= 0.0f) return;
+        const float factor = delta > 0.0f ? 1.1f : 0.9f;
+        const float nextW = layoutViewW * factor;
+        if (nextW < layout->viewW * 0.18f || nextW > layout->viewW * 9.0f) return;
+        const float scale = std::min(layoutRect.w / std::max(0.001f, layoutViewW),
+                                     layoutRect.h / std::max(0.001f, layoutViewH));
+        const float rad = -layout->rotation * 3.14159265f / 180.0f;
+        const float dx = (x - layoutRect.cx()) / std::max(0.001f, scale);
+        const float dy = (y - layoutRect.cy()) / std::max(0.001f, scale);
+        const float cx = layoutViewX + layoutViewW * 0.5f;
+        const float cy = layoutViewY + layoutViewH * 0.5f;
+        const float wx = cx + dx * std::cos(rad) - dy * std::sin(rad);
+        const float wy = cy + dx * std::sin(rad) + dy * std::cos(rad);
+        layoutViewW = nextW;
+        layoutViewH = nextW * (layout->viewH / std::max(0.001f, layout->viewW));
+        const float ndx = dx * factor;
+        const float ndy = dy * factor;
+        const float newCx = wx - (ndx * std::cos(rad) - ndy * std::sin(rad));
+        const float newCy = wy - (ndx * std::sin(rad) + ndy * std::cos(rad));
+        layoutViewX = newCx - layoutViewW * 0.5f;
+        layoutViewY = newCy - layoutViewH * 0.5f;
         invalidate();
         return;
     }
@@ -5928,6 +6319,22 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             const float s = app->ui.scale() > 0.0f ? app->ui.scale() : 1.0f;
             app->mouseX = (float)GET_X_LPARAM(lParam) / s;
             app->mouseY = (float)GET_Y_LPARAM(lParam) / s;
+            if (app->layoutDragging) {
+                const LayoutAirport* layout = findAirportLayout(app->airport);
+                const float scale = layout ? std::min(app->layoutRect.w / std::max(0.001f, app->layoutViewW),
+                                                      app->layoutRect.h / std::max(0.001f, app->layoutViewH)) : 0.0f;
+                if (layout && scale > 0.0f) {
+                    const float dx = (app->mouseX - app->layoutDragX) / scale;
+                    const float dy = (app->mouseY - app->layoutDragY) / scale;
+                    const float rad = -layout->rotation * 3.14159265f / 180.0f;
+                    app->layoutViewX -= dx * std::cos(rad) - dy * std::sin(rad);
+                    app->layoutViewY -= dx * std::sin(rad) + dy * std::cos(rad);
+                    app->layoutDragX = app->mouseX;
+                    app->layoutDragY = app->mouseY;
+                    app->invalidate();
+                }
+                return 0;
+            }
             if (app->labelDrag.active && app->mouseDown) {
                 app->dragLabelTo(app->mouseX, app->mouseY);
                 return 0;
@@ -6023,6 +6430,14 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     return 0;
                 }
             }
+            if (app->page == 22 && app->layoutRect.contains(app->mouseX, app->mouseY)) {
+                app->layoutDragging = true;
+                app->layoutDragX = app->mouseX;
+                app->layoutDragY = app->mouseY;
+                app->panVelX = app->panVelY = 0.0f;
+                SetCapture(hwnd);
+                return 0;
+            }
             if (app->settingsGearRect.contains(app->mouseX, app->mouseY)) {
                 app->settingsGearPressed = true;
                 app->handleAction("settings:open");
@@ -6099,6 +6514,13 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             float x = (float)GET_X_LPARAM(lParam) / s;
             float y = (float)GET_Y_LPARAM(lParam) / s;
             bool moved = std::abs(x - app->downX) + std::abs(y - app->downY) > 5;
+            if (app->layoutDragging) {
+                app->layoutDragging = false;
+                app->mouseDown = false;
+                ReleaseCapture();
+                app->invalidate();
+                return 0;
+            }
             if (app->labelDrag.active) {
                 app->finishLabelDrag();
                 app->mouseDown = false;
@@ -6256,7 +6678,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
 }
 } // namespace
 
-int runApp(HINSTANCE instance, const std::string& initialDeepLink) {
+int runApp(HINSTANCE instance, const std::string& initialDeepLink, bool teamWindow) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
@@ -6273,7 +6695,11 @@ int runApp(HINSTANCE instance, const std::string& initialDeepLink) {
     RegisterClassExW(&wc);
 
     App app;
+    app.teamWindow = teamWindow;
     g_app = &app;
+    // 9.1.0: one layout file drives the web ground view and this app. The
+    // installer places it beside the executable; a dev build copies it too.
+    loadAirportLayouts(joinPath(appDir(), L"airport-layouts.json"));
     UINT dpi = GetDpiForSystem();
     if (dpi == 0) dpi = 96;
     RECT work{};

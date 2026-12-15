@@ -1,7 +1,9 @@
 #include "app.h"
+#include "emergency_mode.h"
 
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <ctime>
 
 namespace atc {
@@ -29,6 +31,9 @@ std::string navLabel(int page) {
         case 17: return "OPS";
         case 18: return "PILOT";
         case 19: return "SOUNDS";
+        case 21: return "ATC DESK";
+        case 22: return "GROUND";
+        case 23: return "SHIFT";
         default: return "";
     }
 }
@@ -511,6 +516,9 @@ void App::draw() {
     palette::applySurface(surfaceMode(4), palette::Surface::Toasts);
     drawToasts();
     drawTrafficCards();
+    // B6: full-screen red emergency mode sits above the normal panels, like
+    // the website overlay. It does not consume clicks; the scope stays usable.
+    drawEmergencyMode();
     palette::apply(theme);
     drawAirportMenu(contentRect);
     drawSearchOverlay();
@@ -728,6 +736,9 @@ void App::drawNav() {
     // Native parity surfaces. They sit after TOOLS so the website order above
     // is untouched; the nav scrolls horizontally only on very narrow windows.
     tab("OPS", !pageOnly && split && page == 17, "nav:page:17");
+    tab("SHIFT", !pageOnly && split && page == 23, "nav:page:23");
+    tab("DESK", !pageOnly && split && page == 21, "nav:page:21");
+    tab("GROUND", !pageOnly && split && page == 22, "nav:page:22");
     tab("PILOT", !pageOnly && split && page == 18, "nav:page:18");
     tab("SOUNDS", !pageOnly && split && page == 19, "nav:page:19");
 
@@ -1056,6 +1067,93 @@ void App::drawToasts() {
         // the queue. The index walks from the newest card backwards.
         const size_t toastIndex = toasts.size() - 1 - (size_t)(it - ordered.begin());
         hit(close, "toast:close:" + std::to_string((int)toastIndex));
+    }
+}
+
+// ATASOFT 9.1.0 B6: full-screen red emergency mode for 7700 / 7600 / 7500.
+// Same checklist and station frequencies as src/emergencyMode.js.
+void App::drawEmergencyMode() {
+    if (emergencyModeItems.empty()) return;
+    const float W = (float)ui.width();
+    const float H = (float)ui.height();
+    // Translucent red wash over the whole scope.
+    ui.fill({0, 0, W, H}, Color(0.60f, 0.025f, 0.04f, 0.78f));
+    ui.stroke({0, 0, W, H}, Color(1.0f, 0.20f, 0.23f, 0.95f), 4.0f);
+
+    const float panelW = std::min(820.0f, W - 48.0f);
+    const float padX = 26.0f, padY = 22.0f;
+    const float contentW = std::max(120.0f, panelW - padX * 2);
+    const float stepsSize = 14.0f;
+
+    // Measure first so the panel can grow with the checklist, capped to screen.
+    float bodyH = 18.0f + 34.0f; // kicker + frequencies strip
+    for (const auto& item : emergencyModeItems) {
+        bodyH += 34.0f;
+        const atc::EmergencyModeDefinition* def = atc::emergencyModeFor(item.code);
+        const int count = def ? def->stepCount : 0;
+        for (int i = 0; i < count; i++) {
+            bodyH += std::max(18.0f, ui.textHeight(utf8ToWide(def->steps[i]), contentW - 22.0f, stepsSize, false, false, true) + 4.0f);
+        }
+        bodyH += 8.0f;
+    }
+    const float panelH = std::min(bodyH + padY * 2, H - 32.0f);
+    const float px = (W - panelW) * 0.5f;
+    const float py = std::max(16.0f, (H - panelH) * 0.5f);
+    const Rect panel(px, py, panelW, panelH);
+    ui.fill(panel, Color(0.13f, 0.012f, 0.022f, 0.94f), 12.0f);
+    ui.stroke(panel, Color(1.0f, 0.37f, 0.43f, 1.0f), 2.0f, 12.0f);
+
+    float y = py + padY;
+    const float x = px + padX;
+    ui.text({x, y, contentW, 16}, L"EMERGENCY MODE", Color(1.0f, 0.54f, 0.57f, 1.0f), 11.0f, true);
+    y += 20.0f;
+
+    // Published station frequencies, in the same role order as the website.
+    std::wstring freqs = L"FREQUENCIES";
+    if (const AirportPoint* field = findAirport(airport)) {
+        char buf[32];
+        auto append = [&](const char* role, float mhz) {
+            if (mhz <= 0.0f) return;
+            std::snprintf(buf, sizeof(buf), "%.3f", mhz);
+            freqs += L"   ";
+            freqs += utf8ToWide(role);
+            freqs += L" ";
+            freqs += utf8ToWide(buf);
+        };
+        append("GND", field->gnd);
+        append("TWR", field->twr);
+        append("APP", field->app);
+        append("CTR", field->ctr);
+    }
+    const Rect freqRect(x, y, contentW, 28);
+    ui.fill(freqRect, Color(1.0f, 0.24f, 0.24f, 0.16f), 8.0f);
+    ui.stroke(freqRect, Color(1.0f, 0.47f, 0.47f, 0.35f), 1.0f, 8.0f);
+    ui.text({freqRect.x + 10, freqRect.y + 4, contentW - 20, 20}, freqs, Color(1.0f, 0.86f, 0.87f, 1.0f), 13.0f, true);
+    y += 38.0f;
+
+    const float panelBottom = py + panelH - 8.0f;
+    for (const auto& item : emergencyModeItems) {
+        if (y > panelBottom - 20.0f) break;
+        const atc::EmergencyModeDefinition* def = atc::emergencyModeFor(item.code);
+        const std::wstring callsign = utf8ToWide(item.callsign);
+        const std::wstring code = L"SQUAWK " + utf8ToWide(item.code);
+        const std::wstring label = def ? utf8ToWide(def->label) : std::wstring();
+        ui.fill({x, y, contentW, 1}, Color(1.0f, 0.47f, 0.47f, 0.25f));
+        y += 6.0f;
+        const float csW = std::min(contentW * 0.42f, ui.textWidth(callsign, 22.0f, true) + 16.0f);
+        ui.text({x, y, csW, 28}, callsign, Color(1.0f, 0.96f, 0.96f, 1.0f), 22.0f, true);
+        ui.text({x + csW + 8, y + 4, std::min(120.0f, contentW - csW - 8), 22}, code, Color(1.0f, 0.42f, 0.46f, 1.0f), 14.0f, true);
+        ui.text({x + csW + 136, y + 4, std::max(40.0f, contentW - csW - 136), 22}, label, Color(1.0f, 0.83f, 0.84f, 1.0f), 14.0f, false);
+        y += 30.0f;
+        const int count = def ? def->stepCount : 0;
+        for (int i = 0; i < count && y < panelBottom - 16.0f; i++) {
+            const std::wstring step = std::to_wstring(i + 1) + L". " + utf8ToWide(def->steps[i]);
+            const float lineH = std::max(18.0f, ui.textHeight(step, contentW - 22.0f, stepsSize, false, false, true));
+            if (y + lineH > panelBottom) break;
+            ui.text({x + 18, y, contentW - 22.0f, lineH + 2}, step, Color(1.0f, 0.91f, 0.92f, 1.0f), stepsSize, false, Align::Leading, false, true);
+            y += lineH + 4.0f;
+        }
+        y += 8.0f;
     }
 }
 

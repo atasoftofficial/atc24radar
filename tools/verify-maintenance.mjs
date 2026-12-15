@@ -112,11 +112,13 @@ echo json_encode([
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 `);
 const announcement = JSON.parse(announce);
-check('the announced build is v6.1.9', announcement.version === '6.1.9');
+check('the announced build is the current release version',
+    /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(String(announcement.version)));
 check('the announcement pings the update role',
     announcement.payload.content === '<@&1568879876486733855>' &&
     announcement.payload.allowed_mentions.parse.includes('roles'));
-check('the announcement is an English patch note', announcement.payload.embeds[0].title.includes('6.1.9') &&
+check('the announcement is an English patch note',
+    announcement.payload.embeds[0].title.includes(announcement.version) &&
     announcement.payload.embeds[0].fields.length >= 3 &&
     announcement.payload.embeds[0].description.length > 40);
 

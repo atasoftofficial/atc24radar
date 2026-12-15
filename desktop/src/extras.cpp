@@ -1,11 +1,14 @@
 #include "app.h"
+#include "layout_data.h"
 #include "map_data.h"
+#include "runway_data.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <sstream>
+#include <shellapi.h>
 
 namespace atc {
 
@@ -152,7 +155,7 @@ const char* trainingTitle(int index) {
     switch (index) {
         case 0: return "TRAINING 1 - THE CONFLICT";
         case 1: return "TRAINING 2 - THE SEQUENCE";
-        default: return "TRAINING 3 - THE HANDOVER";
+        default: return "TRAINING 3 - THE EMERGENCY";
     }
 }
 
@@ -348,6 +351,109 @@ std::vector<OpsSequenceRow> opsSequence(const std::vector<Aircraft>& aircraft,
         return a.etaSeconds < b.etaSeconds;
     });
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// 9.1.0 ATC Desk: one picture of the sector. The numbers are computed from the
+// frame the scope already draws, so opening the desk sends no extra request.
+// ---------------------------------------------------------------------------
+
+SectorFlow sectorFlow(const std::vector<Aircraft>& aircraft, const std::string& airport, double radiusNm) {
+    SectorFlow flow;
+    const auto* field = findAirport(airport);
+    if (!field) return flow;
+    const double radius = std::max(1.0, radiusNm);
+    for (const auto& ac : aircraft) {
+        if (upper(ac.arr) == airport) ++flow.arrivals;
+        if (upper(ac.dep) == airport) ++flow.departures;
+        const double dx = ac.x - field->x;
+        const double dy = ac.y - field->y;
+        const double distance = std::hypot(dx, dy) / NM_UNITS;
+        const bool inside = distance <= radius;
+        if (inside) ++flow.inside;
+        if (ac.speed <= 40) continue;
+        // Bearing FROM the field TO the aircraft. The opposite course points
+        // back at the field.
+        const double bearing = std::atan2(dx, -dy) * 180.0 / kPi;
+        const int outbound = (int)std::lround(bearing + 360.0) % 360;
+        const int inbound = (outbound + 180) % 360;
+        if (!inside && distance <= radius + 45.0 &&
+            std::abs(headingDiff(ac.heading, inbound)) <= 75) {
+            ++flow.expectedIn;
+        }
+        if (inside && std::abs(headingDiff(ac.heading, outbound)) <= 75) {
+            ++flow.expectedOut;
+        }
+    }
+    flow.conflicts = (int)opsConflicts(aircraft).size();
+    return flow;
+}
+
+std::string nearestTaxiwayName(const std::string& icao, double x, double y) {
+    const LayoutAirport* layout = findAirportLayout(icao);
+    if (!layout) return {};
+    // 1.1 world units is about 200 ft: a taxiway name is only useful when the
+    // aircraft is actually on that pavement. The labels come from the same
+    // airport-layouts.json the web ground view draws.
+    double best = 1.1;
+    std::string name;
+    for (const auto& label : layout->labels) {
+        if (label.kind != "taxiway" || label.text.empty()) continue;
+        const double distance = std::hypot((double)label.x - x, (double)label.y - y);
+        if (distance < best) {
+            best = distance;
+            name = label.text;
+        }
+    }
+    return name;
+}
+
+std::string sectorBriefText(const std::vector<Aircraft>& aircraft, const std::string& airport,
+                            double radiusNm, const std::string& selectedKey) {
+    const SectorFlow flow = sectorFlow(aircraft, airport, radiusNm);
+    char line[240];
+    std::string report = "ATC24 SECTOR BRIEF - " + airport + "\n";
+    std::snprintf(line, sizeof(line),
+                  "Flow: %d in field, %d expected in, %d expected out | %d arrivals, %d departures | %d conflict(s)\n",
+                  flow.inside, flow.expectedIn, flow.expectedOut, flow.arrivals, flow.departures, flow.conflicts);
+    report += line;
+    const auto sequence = opsSequence(aircraft, airport);
+    if (!sequence.empty()) {
+        report += "Sequence:\n";
+        int count = 0;
+        for (const auto& row : sequence) {
+            if (count++ >= 20) break;
+            std::snprintf(line, sizeof(line), "  %s %s %s %s %s  ETA %d:%02d  %d ft\n",
+                          row.kind.c_str(), row.callsign.c_str(), row.type.c_str(),
+                          row.airport.c_str(), row.ground ? "GROUND" : "",
+                          std::max(0, row.etaSeconds) / 60, std::max(0, row.etaSeconds) % 60,
+                          row.altitude);
+            report += line;
+        }
+    } else {
+        report += "No planned arrivals or departures for this field.\n";
+    }
+    const auto conflicts = opsConflicts(aircraft);
+    if (!conflicts.empty()) {
+        report += "Conflicts:\n";
+        for (size_t i = 0; i < conflicts.size() && i < 6; ++i) {
+            const auto& row = conflicts[i];
+            std::snprintf(line, sizeof(line), "  %s / %s  CPA %.1f NM in %d s\n",
+                          row.first.c_str(), row.second.c_str(), row.cpaNm, row.secondsToCpa);
+            report += line;
+        }
+    }
+    for (const auto& ac : aircraft) {
+        if (flightKey(ac) != selectedKey) continue;
+        std::snprintf(line, sizeof(line), "Selected: %s %s %s-%s  %d ft  %d kt  HDG %03d\n",
+                      ac.callsign.c_str(), ac.type.c_str(), ac.dep.c_str(), ac.arr.c_str(),
+                      ac.altitude, ac.groundspeed > 0 ? ac.groundspeed : ac.speed, ac.heading);
+        report += line;
+        const std::string taxiway = nearestTaxiwayName(airport, ac.x, ac.y);
+        if (!taxiway.empty()) report += "Taxiway: " + taxiway + "\n";
+        break;
+    }
+    return report;
 }
 
 std::string opsHandoverText(const std::vector<Aircraft>& aircraft,
@@ -767,9 +873,9 @@ void App::drawOps(Rect body) {
     if (extras.trainingActive) synthetic = trainingTraffic(airport, extras.trainingScenario);
     const std::vector<Aircraft>& traffic = extras.trainingActive ? synthetic : snap->aircraft;
     float y = body.y;
-    const char* tabs[] = {"CONFLICTS", "SEQUENCE", "HANDOVER", "TRAINING", "TRAFFIC"};
+    const char* tabs[] = {"CONFLICTS", "SEQUENCE", "HANDOVER", "TRAINING", "TRAFFIC", "FLOW", "RUNWAY"};
     float x = body.x;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 7; ++i) {
         const float width = ui.textWidth(utf8ToWide(tabs[i]), 8.2f, true, false) + 24.0f;
         Rect tab(x, y, width, 28);
         const bool active = extras.opsTab == i;
@@ -936,23 +1042,170 @@ void App::drawOps(Rect body) {
             const bool active = i == index;
             ui.fill(tab, active ? palette::ACCENT.withAlpha(0.20f) : palette::PANEL_SOFT, 6.0f);
             ui.stroke(tab, active ? palette::ACCENT.withAlpha(0.5f) : palette::BORDER, 1.0f, 6.0f);
-            ui.text(tab, utf8ToWide(std::to_string(i + 1)), active ? palette::TEXT_COLOR : palette::DIM, 10.0f, true, Align::Center, false, false, Align::Center);
+            ui.text(tab, utf8ToWide(trainingTitle(i)), active ? palette::TEXT_COLOR : palette::DIM, 8.2f, true, Align::Center, false, false, Align::Center);
             hit(tab, "opsw:training:" + std::to_string(i));
         }
         y += 40;
         Rect card(body.x, y, body.w, body.bottom() - y - 8);
         ui.fill(card, palette::PANEL, 9.0f);
         ui.stroke(card, palette::BORDER, 1.0f, 9.0f);
-        ui.text(Rect(card.x + 16, card.y + 14, card.w - 32, 20), utf8ToWide(trainingTitle(index)), palette::ACCENT, 11.0f, true, Align::Leading, true);
-        ui.text(Rect(card.x + 16, card.y + 42, card.w - 32, card.h - 104), utf8ToWide(trainingBody(index)),
-                palette::TEXT_COLOR, 10.0f, false, Align::Leading, false, true);
-        button(Rect(card.x + 16, card.bottom() - 38, 150, 28), "OPEN CONFLICTS", "opsw:tab:0", false, true);
-        if (extras.trainingActive) {
-            ui.text(Rect(card.x + 174, card.bottom() - 34, card.w - 190, 20),
-                    L"SYNTHETIC DATA ACTIVE - stop it from the top row.", palette::WARNING, 8.2f, true,
-                    Align::Leading, true);
+        const auto training = trainingTraffic(airport, index);
+        const int total = (int)training.size();
+        const std::string summary = parity::trainingSummary(parity.training, total);
+        ui.text(Rect(card.x + 16, card.y + 10, card.w - 32, 20), utf8ToWide(trainingTitle(index)), palette::ACCENT, 10.5f, true, Align::Leading, true);
+        ui.text(Rect(card.x + 16, card.y + 32, card.w - 32, 18),
+                utf8ToWide("SCORE " + std::to_string(parity.training.score) + "  ·  " +
+                           std::to_string(parity.training.correct) + "/" + std::to_string(total) +
+                           " correct  ·  " + std::to_string(parity.training.mistakes) + " mistake(s)"),
+                parity.training.mistakes ? palette::WARNING : palette::SUCCESS, 9.0f, true, Align::Leading, true);
+        float rowY = card.y + 56;
+        for (const auto& ac : training) {
+            Rect row(card.x + 12, rowY, card.w - 24, 66);
+            ui.fill(row, palette::PANEL_SOFT, 6.0f);
+            ui.stroke(row, palette::BORDER, 1.0f, 6.0f);
+            const bool answered = std::find(parity.training.answered.begin(), parity.training.answered.end(), ac.callsign) != parity.training.answered.end();
+            ui.text(Rect(row.x + 10, row.y + 6, 90, 18), utf8ToWide(ac.callsign), palette::TEXT_COLOR, 9.4f, true, Align::Leading, true);
+            ui.text(Rect(row.x + 100, row.y + 6, row.w - 110, 18),
+                    utf8ToWide(ac.type + "  ·  " + std::to_string(ac.altitude) + " ft  ·  " +
+                               std::to_string(ac.speed) + " kt  ·  " + (ac.ground ? "GROUND" : "AIR")),
+                    palette::DIM, 8.0f, false, Align::Leading, true);
+            ui.text(Rect(row.x + 10, row.y + 24, row.w - 20, 16), utf8ToWide(parity::trainingInstruction(ac.callsign)),
+                    palette::TEXT_COLOR, 8.2f, false, Align::Leading, true);
+            const char* actions[] = {"land", "takeoff", "taxi", "hold", "emergency"};
+            float bx = row.x + 10;
+            for (const char* action : actions) {
+                const float width = ui.textWidth(utf8ToWide(upper(action)), 7.4f, true, false) + 18.0f;
+                button(Rect(bx, row.y + 42, width, 20), upper(action),
+                       "opsw:training:act:" + ac.callsign + ":" + action, false, true, answered);
+                bx += width + 4.0f;
+            }
+            if (answered) {
+                const bool correct = std::none_of(parity.training.mistakeList.begin(), parity.training.mistakeList.end(),
+                    [&](const std::string& line) { return line.rfind(ac.callsign + ":", 0) == 0; });
+                ui.text(Rect(row.right() - 120, row.y + 6, 110, 18), correct ? L"CORRECT (+10)" : L"MISTAKE (-5)",
+                        correct ? palette::SUCCESS : palette::DANGER, 7.8f, true, Align::Trailing, true);
+            }
+            rowY += 72;
         }
-        hit({card.x, card.y + 28, card.w, card.h - 72}, "opsw:training:next");
+        const float footer = card.bottom() - 58;
+        ui.text(Rect(card.x + 16, footer, card.w - 32, 16), L"MISTAKES", palette::FAINT, 7.4f, true, Align::Leading, true);
+        if (parity.training.mistakeList.empty()) {
+            ui.text(Rect(card.x + 16, footer + 16, card.w - 32, 16), L"No mistakes yet.", palette::DIM, 8.0f, false, Align::Leading, true);
+        } else {
+            float my = footer + 16;
+            for (size_t i = 0; i < parity.training.mistakeList.size() && i < 3; ++i) {
+                ui.text(Rect(card.x + 16, my, card.w - 32, 16), utf8ToWide(parity.training.mistakeList[i]),
+                        palette::WARNING, 7.8f, false, Align::Leading, true);
+                my += 16;
+            }
+        }
+        button(Rect(card.x + 16, card.bottom() - 32, 150, 24), "OPEN CONFLICTS", "opsw:tab:0", false, true);
+        ui.text(Rect(card.x + 176, card.bottom() - 28, card.w - 192, 18), utf8ToWide(summary),
+                palette::DIM, 7.8f, false, Align::Leading, true);
+    } else if (extras.opsTab == 5) {
+        const auto& plan = parity.flow;
+        Rect card(body.x, y, body.w, 62);
+        ui.fill(card, palette::PANEL, 8.0f);
+        ui.stroke(card, plan.busy ? palette::WARNING.withAlpha(0.5f) : palette::SUCCESS.withAlpha(0.4f), 1.0f, 8.0f);
+        ui.text(Rect(card.x + 14, card.y + 8, card.w - 28, 16), L"DENSITY FLOW - ARRIVALS FIRST, THEN DEPARTURES",
+                palette::FAINT, 7.8f, true, Align::Leading, true);
+        ui.text(Rect(card.x + 14, card.y + 26, card.w - 28, 26), utf8ToWide(plan.summary),
+                plan.busy ? palette::WARNING : palette::SUCCESS, 9.6f, true, Align::Leading, true);
+        y += 70;
+        const char* headers[] = {"PHASE", "CALLSIGN", "ACTION", "RWY", "REASON"};
+        const float widths[] = {0.13f, 0.18f, 0.16f, 0.12f, 0.41f};
+        float hx = body.x;
+        for (int i = 0; i < 5; ++i) {
+            ui.text(Rect(hx, y, body.w * widths[i], 14), utf8ToWide(headers[i]), palette::FAINT, 7.2f, true, Align::Leading, true);
+            hx += body.w * widths[i];
+        }
+        y += 18;
+        ui.clip(Rect(body.x, y, body.w, body.bottom() - y - 8));
+        for (const auto& row : plan.sequence) {
+            Rect line(body.x, y, body.w, 30);
+            if (line.y + line.h > body.y && line.y < body.bottom()) {
+                ui.fill(line, row.action.rfind("hold", 0) == 0 ? palette::WARNING.withAlpha(0.12f) : palette::PANEL_SOFT, 5.0f);
+                float cx = line.x + 8;
+                ui.text(Rect(cx, line.y, line.w * 0.13f, line.h), utf8ToWide(upper(row.phase)),
+                        row.phase == "arrival" ? palette::CYAN : palette::WARNING, 8.2f, true, Align::Leading, true, false, Align::Center);
+                cx += line.w * 0.13f;
+                ui.text(Rect(cx, line.y, line.w * 0.18f, line.h), utf8ToWide(row.callsign), palette::TEXT_COLOR, 9.0f, true, Align::Leading, true, false, Align::Center);
+                cx += line.w * 0.18f;
+                ui.text(Rect(cx, line.y, line.w * 0.16f, line.h), utf8ToWide(upper(row.action)),
+                        row.action.rfind("hold", 0) == 0 ? palette::WARNING : palette::SUCCESS, 8.2f, true, Align::Leading, true, false, Align::Center);
+                cx += line.w * 0.16f;
+                ui.text(Rect(cx, line.y, line.w * 0.12f, line.h), utf8ToWide(row.runway), palette::DIM, 8.2f, false, Align::Leading, true, false, Align::Center);
+                cx += line.w * 0.12f;
+                ui.text(Rect(cx, line.y, line.w * 0.41f - 8, line.h), utf8ToWide(row.reason), palette::DIM, 8.0f, false, Align::Leading, true, false, Align::Center);
+            }
+            y += 32;
+        }
+        if (plan.sequence.empty()) {
+            ui.text(Rect(body.x, y + 12, body.w, 24), L"No live flow plan yet. The next feed frame fills this tab.",
+                    palette::DIM, 9.2f, false, Align::Leading, true);
+        }
+        ui.clipPop();
+        y = std::max(y, body.bottom() - 96);
+        ui.text(Rect(body.x, y, body.w, 16), L"GND HELP", palette::FAINT, 7.6f, true, Align::Leading, true);
+        y += 18;
+        for (size_t i = 0; i < plan.gndHelp.size() && i < 4; ++i) {
+            ui.text(Rect(body.x, y, body.w, 18), utf8ToWide(plan.gndHelp[i]), palette::DIM, 8.2f, false, Align::Leading, true);
+            y += 18;
+        }
+    } else if (extras.opsTab == 6) {
+        int windDir = 0, windSpeed = 0;
+        const bool hasWind = fieldWind(*snap, windDir, windSpeed);
+        std::vector<std::string> chartRunways;
+        if (const auto* field = runwaydata::findAirport(airport.c_str())) {
+            for (int i = 0; i < field->count; ++i) chartRunways.emplace_back(field->runways[i]);
+        }
+        const auto atisDep = atisRunwaysFor(*snap, airport, true);
+        const auto atisArr = atisRunwaysFor(*snap, airport, false);
+        std::string current = lastRecommendedRunway;
+        if (current.empty()) current = snap->radarTools.weather.runway;
+        if (current.empty() && !chartRunways.empty()) current = chartRunways.front();
+        const auto pick = parity::pickRunwayChange(airport, chartRunways, windDir, windSpeed, atisDep, atisArr, current);
+        Rect card(body.x, y, body.w, 118);
+        ui.fill(card, palette::PANEL, 9.0f);
+        ui.stroke(card, palette::BORDER, 1.0f, 9.0f);
+        ui.fill({card.x, card.y, 4, card.h}, palette::CYAN, 2.0f);
+        ui.text(Rect(card.x + 18, card.y + 10, card.w - 36, 20), L"WIND / RUNWAY CHANGE", palette::CYAN, 11.0f, true, Align::Leading, true);
+        ui.text(Rect(card.x + 18, card.y + 36, card.w - 36, 18),
+                utf8ToWide("Wind " + (hasWind ? std::string("available") : std::string("unavailable")) +
+                           "  ·  " + (hasWind ? std::to_string(windDir) + " at " + std::to_string(windSpeed) + " kt" : "----")),
+                palette::TEXT_COLOR, 9.0f, false, Align::Leading, true);
+        ui.text(Rect(card.x + 18, card.y + 56, card.w - 36, 18),
+                utf8ToWide("ATIS DEP " + (atisDep.empty() ? "----" : atisDep.front()) +
+                           "  ·  ATIS ARR " + (atisArr.empty() ? "----" : atisArr.front())),
+                palette::DIM, 8.8f, false, Align::Leading, true);
+        ui.text(Rect(card.x + 18, card.y + 78, card.w - 36, 30),
+                utf8ToWide(pick.valid ? "RUNWAY " + pick.runway + "  ·  " + pick.reason : "No published chart runway for this field."),
+                pick.valid ? palette::SUCCESS : palette::WARNING, 9.2f, true, Align::Leading, true);
+        y += 128;
+        ui.text(Rect(body.x, y, body.w, 18), L"CHART RUNWAYS", palette::FAINT, 7.6f, true, Align::Leading, true);
+        y += 20;
+        float rx = body.x;
+        for (const auto& rwy : chartRunways) {
+            const float width = ui.textWidth(utf8ToWide(rwy), 8.4f, true, false) + 24.0f;
+            Rect chip(rx, y, width, 26);
+            const bool chosen = pick.valid && pick.runway == rwy;
+            ui.fill(chip, chosen ? palette::SUCCESS.withAlpha(0.22f) : palette::PANEL_SOFT, 5.0f);
+            ui.stroke(chip, chosen ? palette::SUCCESS : palette::BORDER, 1.0f, 5.0f);
+            ui.text(chip, utf8ToWide(rwy), chosen ? palette::SUCCESS : palette::DIM, 8.4f, true, Align::Center, false, false, Align::Center);
+            rx += width + 6.0f;
+        }
+        y += 38;
+        ui.text(Rect(body.x, y, body.w, 18), L"QUEUE AFTER RUNWAY CHANGE", palette::FAINT, 7.6f, true, Align::Leading, true);
+        y += 20;
+        std::vector<Aircraft> queue = traffic;
+        if (pick.valid) queue = parity::resequenceForRunway(queue, pick.runway, airport);
+        for (size_t i = 0; i < queue.size() && i < 12; ++i) {
+            const std::string callsign = queue[i].callsign.empty() ? queue[i].key : queue[i].callsign;
+            ui.text(Rect(body.x, y, body.w, 20), utf8ToWide(std::to_string(i + 1) + ".  " + callsign +
+                    (pick.valid ? "  ·  RWY " + pick.runway : std::string())),
+                    i == 0 ? palette::CYAN : palette::DIM, 8.6f, i == 0, Align::Leading, true);
+            y += 20;
+        }
     } else {
         const auto rows = buildOpsTrafficRows(*this, *snap, traffic);
         const long long age = snap->dataAt > 0 ? (long long)time(nullptr) - snap->dataAt : -1;
@@ -1297,6 +1550,201 @@ void App::drawSounds(Rect body) {
 }
 
 // ---------------------------------------------------------------------------
+// 9.1.0 ATC Desk
+// ---------------------------------------------------------------------------
+
+void App::drawSectorDesk(Rect body) {
+    auto snap = snapshot();
+    const std::vector<Aircraft>& traffic = snap->aircraft;
+    const double radius = std::max(5, centreRadius);
+    const SectorFlow flow = sectorFlow(traffic, airport, radius);
+    auto sequence = opsSequence(traffic, airport);
+    const auto conflicts = opsConflicts(traffic);
+
+    float y = body.y;
+    ui.text(Rect(body.x, y, body.w - 260, 20), utf8ToWide("ATC DESK - " + airport),
+            palette::ACCENT, 11.0f, true, Align::Leading, true);
+    ui.text(Rect(body.x, y, body.w - 260, 20),
+            utf8ToWide("SECTOR " + std::to_string((int)std::lround(radius)) + " NM  ·  LIVE FRAME"),
+            palette::FAINT, 7.8f, false, Align::Trailing, true);
+    button(Rect(body.right() - 250, y - 4, 132, 26), "COPY BRIEF", "desk:copy", false, true);
+    button(Rect(body.right() - 110, y - 4, 110, 26), "OPEN OPS", "nav:page:17", false, true);
+    y += 32;
+
+    struct Stat { const wchar_t* label; int value; Color color; };
+    const Stat stats[] = {
+        {L"IN FIELD", flow.inside, palette::CYAN},
+        {L"EXPECTED IN", flow.expectedIn, palette::SUCCESS},
+        {L"EXPECTED OUT", flow.expectedOut, palette::WARNING},
+        {L"ARRIVALS", flow.arrivals, palette::CYAN},
+        {L"DEPARTURES", flow.departures, palette::TEXT_COLOR},
+        {L"CONFLICTS", flow.conflicts, flow.conflicts ? palette::DANGER : palette::SUCCESS},
+    };
+    const float gap = 6.0f;
+    const float cardW = (body.w - gap * 5.0f) / 6.0f;
+    for (int i = 0; i < 6; ++i) {
+        Rect card(body.x + i * (cardW + gap), y, cardW, 54);
+        ui.fill(card, palette::PANEL, 7.0f);
+        ui.stroke(card, stats[i].color.withAlpha(0.35f), 1.0f, 7.0f);
+        ui.text(Rect(card.x + 9, card.y + 7, card.w - 18, 12), stats[i].label,
+                palette::FAINT, 6.9f, true, Align::Leading, true);
+        ui.text(Rect(card.x + 9, card.y + 20, card.w - 18, 28), utf8ToWide(std::to_string(stats[i].value)),
+                stats[i].color, 19.0f, true, Align::Leading, false);
+    }
+    y += 64;
+
+    const float leftW = std::floor(body.w * 0.58f);
+    const float rightX = body.x + leftW + 10.0f;
+    const float rightW = body.w - leftW - 10.0f;
+
+    Rect list(body.x, y, leftW, body.bottom() - y);
+    ui.fill(list, palette::PANEL, 9.0f);
+    ui.stroke(list, palette::BORDER, 1.0f, 9.0f);
+    ui.text(Rect(list.x + 12, list.y + 8, list.w - 24, 16),
+            L"ARRIVALS AND DEPARTURES", palette::TEXT_COLOR, 9.6f, true, Align::Leading, true);
+    ui.text(Rect(list.x + 12, list.y + 8, list.w - 24, 16),
+            utf8ToWide(std::to_string(sequence.size()) + " ROWS"), palette::FAINT, 7.6f, true,
+            Align::Trailing, true);
+    float rowY = list.y + 30;
+    const char* headers[] = {"KIND", "CALLSIGN", "TYPE", "FROM/TO", "ALT", "SPD", "ETA", "STATUS"};
+    const float widths[] = {0.08f, 0.19f, 0.12f, 0.14f, 0.11f, 0.10f, 0.11f, 0.15f};
+    float hx = list.x + 10;
+    for (int i = 0; i < 8; ++i) {
+        ui.text(Rect(hx, rowY, (list.w - 20) * widths[i], 13), utf8ToWide(headers[i]),
+                palette::FAINT, 7.0f, true, Align::Leading, true);
+        hx += (list.w - 20) * widths[i];
+    }
+    rowY += 16;
+    ui.clip(Rect(list.x + 4, rowY, list.w - 8, list.bottom() - rowY - 6));
+    int shown = 0;
+    for (const auto& row : sequence) {
+        if (rowY > list.bottom() - 26) break;
+        const std::string status = row.ground ? "GROUND"
+            : (row.kind == "ARR" && row.distanceNm <= 20.0) ? "APPROACH" : "EN ROUTE";
+        Rect line(list.x + 10, rowY, list.w - 20, 25);
+        ui.fill(line, shown % 2 ? palette::PANEL_SOFT : palette::PANEL, 4.0f);
+        float cx = line.x;
+        ui.text(Rect(cx, line.y, line.w * widths[0], line.h), utf8ToWide(row.kind),
+                row.kind == "ARR" ? palette::CYAN : palette::WARNING, 8.0f, true,
+                Align::Leading, true, false, Align::Center);
+        cx += line.w * widths[0];
+        ui.text(Rect(cx, line.y, line.w * widths[1], line.h), utf8ToWide(row.callsign),
+                palette::TEXT_COLOR, 8.4f, true, Align::Leading, true, false, Align::Center);
+        cx += line.w * widths[1];
+        ui.text(Rect(cx, line.y, line.w * widths[2], line.h), utf8ToWide(row.type),
+                palette::DIM, 8.0f, false, Align::Leading, true, false, Align::Center);
+        cx += line.w * widths[2];
+        ui.text(Rect(cx, line.y, line.w * widths[3], line.h), utf8ToWide(row.airport),
+                palette::DIM, 8.0f, false, Align::Leading, true, false, Align::Center);
+        cx += line.w * widths[3];
+        char buffer[48];
+        std::snprintf(buffer, sizeof(buffer), "%d", row.altitude);
+        ui.text(Rect(cx, line.y, line.w * widths[4], line.h), utf8ToWide(buffer),
+                palette::DIM, 8.0f, false, Align::Leading, true, false, Align::Center);
+        cx += line.w * widths[4];
+        ui.text(Rect(cx, line.y, line.w * widths[5], line.h), utf8ToWide("—"),
+                palette::FAINT, 8.0f, false, Align::Leading, true, false, Align::Center);
+        cx += line.w * widths[5];
+        std::snprintf(buffer, sizeof(buffer), "%d:%02d", std::max(0, row.etaSeconds) / 60,
+                      std::max(0, row.etaSeconds) % 60);
+        ui.text(Rect(cx, line.y, line.w * widths[6], line.h), utf8ToWide(buffer),
+                palette::CYAN, 8.0f, true, Align::Leading, true, false, Align::Center);
+        cx += line.w * widths[6];
+        ui.text(Rect(cx, line.y, line.w * widths[7] - 4, line.h), utf8ToWide(status),
+                row.ground ? palette::WARNING : palette::SUCCESS, 7.6f, true,
+                Align::Leading, true, false, Align::Center);
+        rowY += 27;
+        ++shown;
+    }
+    if (sequence.empty()) {
+        ui.text(Rect(list.x + 14, rowY + 4, list.w - 28, 40),
+                L"No planned traffic for this field in the live feed.", palette::DIM, 9.0f,
+                false, Align::Leading, true);
+    }
+    ui.clipPop();
+
+    Rect side(rightX, y, rightW, body.bottom() - y);
+    ui.fill(side, palette::PANEL, 9.0f);
+    ui.stroke(side, palette::BORDER, 1.0f, 9.0f);
+    ui.text(Rect(side.x + 12, side.y + 8, side.w - 24, 16),
+            L"SELECTED FLIGHT", palette::TEXT_COLOR, 9.6f, true, Align::Leading, true);
+    float dy = side.y + 30;
+    const Aircraft* chosen = nullptr;
+    for (const auto& ac : traffic) {
+        if (!selected.empty() && flightKey(ac) == selected) { chosen = &ac; break; }
+    }
+    if (!chosen) {
+        ui.text(Rect(side.x + 14, dy, side.w - 28, 34),
+                L"Select an aircraft on the scope to read its flight here.", palette::DIM, 8.8f,
+                false, Align::Leading, true);
+        dy += 40;
+    } else {
+        auto row = [&](const char* name, const std::string& value, Color color) {
+            ui.text(Rect(side.x + 14, dy, 88, 18), utf8ToWide(name), palette::FAINT, 7.8f, true,
+                    Align::Leading, true);
+            ui.text(Rect(side.x + 104, dy, side.w - 118, 18), utf8ToWide(value), color, 8.8f,
+                    true, Align::Leading, true);
+            dy += 20;
+        };
+        char buffer[64];
+        row("CALLSIGN", chosen->callsign.empty() ? chosen->key : chosen->callsign, palette::TEXT_COLOR);
+        row("TYPE", chosen->type.empty() ? "—" : chosen->type, palette::DIM);
+        row("ROUTE", (chosen->dep.empty() ? "????" : chosen->dep) + " - " +
+                      (chosen->arr.empty() ? "????" : chosen->arr), palette::CYAN);
+        std::snprintf(buffer, sizeof(buffer), "%d ft", chosen->altitude);
+        row("ALTITUDE", buffer, palette::TEXT_COLOR);
+        std::snprintf(buffer, sizeof(buffer), "%d kt", chosen->groundspeed > 0 ? chosen->groundspeed : chosen->speed);
+        row("SPEED", buffer, palette::TEXT_COLOR);
+        std::snprintf(buffer, sizeof(buffer), "%03d", chosen->heading);
+        row("HEADING", buffer, palette::TEXT_COLOR);
+        const auto* field = findAirport(airport);
+        if (field) {
+            const double distance = std::hypot(chosen->x - field->x, chosen->y - field->y) / 33.0714286;
+            std::snprintf(buffer, sizeof(buffer), "%.1f NM", distance);
+            row("DISTANCE", buffer, palette::DIM);
+            const int eta = chosen->speed > 0 ? (int)std::lround(distance / chosen->speed * 3600.0) : -1;
+            if (eta >= 0) {
+                std::snprintf(buffer, sizeof(buffer), "%d:%02d", eta / 60, eta % 60);
+                row("ETA", buffer, palette::CYAN);
+            }
+        }
+        const std::string taxiway = nearestTaxiwayName(airport, chosen->x, chosen->y);
+        if (!taxiway.empty()) row("TAXIWAY", taxiway, palette::WARNING);
+    }
+
+    // Alerts: the desk does not repeat the whole OPS list, only what needs a
+    // decision now.
+    dy += 4;
+    ui.text(Rect(side.x + 12, dy, side.w - 24, 16), L"ALERTS", palette::TEXT_COLOR, 8.6f,
+            true, Align::Leading, true);
+    dy += 20;
+    bool anyAlert = false;
+    for (const auto& ac : traffic) {
+        if (!ac.emergency) continue;
+        ui.text(Rect(side.x + 14, dy, side.w - 28, 18),
+                utf8ToWide("EMERGENCY  " + (ac.callsign.empty() ? ac.key : ac.callsign)),
+                palette::DANGER, 8.4f, true, Align::Leading, true);
+        dy += 19;
+        anyAlert = true;
+    }
+    int alertRows = 0;
+    for (const auto& row : conflicts) {
+        if (alertRows++ >= 4) break;
+        char buffer[96];
+        std::snprintf(buffer, sizeof(buffer), "%s / %s  CPA %.1f NM  %ds",
+                      row.first.c_str(), row.second.c_str(), row.cpaNm, row.secondsToCpa);
+        ui.text(Rect(side.x + 14, dy, side.w - 28, 18), utf8ToWide(buffer), palette::WARNING,
+                8.0f, true, Align::Leading, true);
+        dy += 19;
+        anyAlert = true;
+    }
+    if (!anyAlert) {
+        ui.text(Rect(side.x + 14, dy, side.w - 28, 18), L"No separation or spacing alerts.",
+                palette::SUCCESS, 8.2f, false, Align::Leading, true);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Approach charts
 // ---------------------------------------------------------------------------
 
@@ -1306,38 +1754,84 @@ void App::drawCharts(Rect body) {
     ui.text(Rect(body.x, y, body.w - 210, 18), utf8ToWide("APPROACH CHARTS - " + airport), palette::TEXT_COLOR, 12.0f, true, Align::Leading, true);
     button(Rect(body.right() - 196, y, 90, 26), "REFRESH", "chart:refresh", false, true);
     button(Rect(body.right() - 98, y, 98, 26), "BACK", "nav:2", false, true);
+    y += 32;
+    ui.text(Rect(body.x, y, body.w, 14),
+            L"Every original published plate for this field, unchanged. The original ground chart opens with the layout overlay in GROUND.",
+            palette::FAINT, 7.8f, false, Align::Leading, true);
+    y += 20;
+    field(Rect(body.x, y, std::min(340.0f, body.w), 28), extras.chartSearch,
+          "Search runway, taxiway or plate", "field:chartsearch", 45, false);
     y += 36;
     if (snap->approachChartError.size()) {
         ui.text(Rect(body.x, y, body.w, 34), utf8ToWide(snap->approachChartError), palette::DANGER, 9.0f, false, Align::Leading, true);
         y += 40;
     }
-    const float listW = std::min(230.0f, body.w * 0.36f);
+
+    auto kindOf = [](const std::string& file) -> std::string {
+        const std::string name = upper(file);
+        if (name == "GROUND.SVG" ||
+            name.find(" GROUND CHART.SVG") != std::string::npos ||
+            name.find(" HELIPORT CHART.SVG") != std::string::npos) return "GROUND";
+        if (name == "TAXIWAYS.SVG") return "TAXIWAYS";
+        if (name.rfind("RWY_", 0) == 0) return "RUNWAY";
+        return "APPROACH";
+    };
+    std::vector<std::string> plates;
+    // approaches.php now returns the unchanged original plates including the
+    // original <ICAO> Ground Chart.svg. Keep a safety fallback for an older
+    // host that still omits the ground plate: add the original file, never the
+    // old derived GROUND.svg.
+    for (const auto& file : snap->approachCharts) plates.push_back(file);
+    bool hasGroundPlate = false;
+    for (const auto& file : plates) if (kindOf(file) == "GROUND") { hasGroundPlate = true; break; }
+    if (!hasGroundPlate && findAirportLayout(airport)) {
+        plates.push_back(airport + " Ground Chart.svg");
+    }
+    const std::string query = lower(extras.chartSearch);
+    std::vector<std::string> visible;
+    for (const auto& file : plates) {
+        const std::string haystack = lower(airport + " " + file + " " + kindOf(file));
+        if (query.empty() || haystack.find(query) != std::string::npos) visible.push_back(file);
+    }
+    if (extras.chartSelected >= (int)visible.size()) extras.chartSelected = visible.empty() ? -1 : 0;
+
+    const float listW = std::min(250.0f, body.w * 0.38f);
     Rect list(body.x, y, listW, body.bottom() - y);
     ui.fill(list, palette::PANEL, 8.0f);
     ui.stroke(list, palette::BORDER, 1.0f, 8.0f);
-    ui.text(Rect(list.x + 10, list.y + 8, list.w - 20, 14), utf8ToWide(std::to_string(snap->approachCharts.size()) + " PLATES"), palette::FAINT, 7.8f, true, Align::Leading, true);
+    ui.text(Rect(list.x + 10, list.y + 8, list.w - 20, 14),
+            utf8ToWide(std::to_string(visible.size()) + "/" + std::to_string(plates.size()) + " PLATES"),
+            palette::FAINT, 7.8f, true, Align::Leading, true);
     float ly = list.y + 28;
-    for (size_t i = 0; i < snap->approachCharts.size() && ly < list.bottom() - 26; ++i) {
-        Rect row(list.x + 6, ly, list.w - 12, 26);
+    for (size_t i = 0; i < visible.size() && ly < list.bottom() - 26; ++i) {
+        Rect row(list.x + 6, ly, list.w - 12, 30);
         const bool active = (int)i == extras.chartSelected;
         ui.fill(row, active ? palette::ACCENT.withAlpha(0.18f) : palette::PANEL_SOFT, 5.0f);
-        ui.text(Rect(row.x + 8, row.y, row.w - 16, row.h), utf8ToWide(snap->approachCharts[i]),
+        const std::string kind = kindOf(visible[i]);
+        ui.text(Rect(row.x + 8, row.y + 2, row.w - 16, 14), utf8ToWide(visible[i]),
                 active ? palette::TEXT_COLOR : palette::DIM, 7.8f, active, Align::Leading, true, false, Align::Center);
+        ui.text(Rect(row.x + 8, row.y + 15, row.w - 16, 12), utf8ToWide(kind),
+                kind == "TAXIWAYS" ? palette::WARNING : palette::FAINT, 6.6f, true,
+                Align::Leading, true, false, Align::Center);
         hit(row, "chart:select:" + std::to_string(i));
-        ly += 29;
+        ly += 33;
     }
-    if (snap->approachCharts.empty()) {
+    if (plates.empty()) {
         ui.text(Rect(list.x + 12, list.y + 36, list.w - 24, 60),
                 snap->approachChartsLoaded ? L"No SVG plates published for this field." : L"Loading the plate list...",
                 palette::DIM, 8.6f, false, Align::Leading, false, true);
+    } else if (visible.empty()) {
+        ui.text(Rect(list.x + 12, list.y + 36, list.w - 24, 60),
+                L"No plate matches this search.", palette::DIM, 8.6f, false,
+                Align::Leading, false, true);
     }
     Rect viewer(list.right() + 10, y, body.right() - list.right() - 10, body.bottom() - y);
     ui.fill(viewer, palette::PANEL_SOFT, 8.0f);
     ui.stroke(viewer, palette::BORDER, 1.0f, 8.0f);
-    if (extras.chartViewer && extras.chartSelected >= 0 && extras.chartSelected < (int)snap->approachCharts.size()) {
+    if (extras.chartViewer && extras.chartSelected >= 0 && extras.chartSelected < (int)visible.size()) {
         extras.chartViewerRect = viewer;
         browserViewRect = viewer;
-        const std::string file = snap->approachCharts[(size_t)extras.chartSelected];
+        const std::string file = visible[(size_t)extras.chartSelected];
         const std::string key = airport + "/" + file;
         if (browser.ready() && extras.chartLoaded != key) {
             std::string encoded = file;
@@ -1363,8 +1857,72 @@ void App::drawCharts(Rect body) {
 // ---------------------------------------------------------------------------
 
 bool App::handleExtraAction(const std::string& id) {
+    if (id.rfind("shift:tab:", 0) == 0) {
+        try { parity.shiftTab = std::clamp(std::stoi(id.substr(10)), 0, 3); } catch (...) {}
+        invalidate();
+        return true;
+    }
+    if (id == "shift:report:png" || id == "shift:report:pdf") {
+        auto snap = snapshot();
+        const long long now = (long long)std::time(nullptr);
+        const auto report = parity::buildShiftReport(airport, snap->user.displayName(),
+                                                     parity.sessionStartedAt > 0 ? parity.sessionStartedAt : now,
+                                                     now, (int)parity.seenTraffic.size(), parity.landings,
+                                                     parity.departures, parity.events);
+        const bool png = id == "shift:report:png";
+        const std::wstring path = parity::shiftReportPath(report, png ? L"png" : L"pdf");
+        bool ok = false;
+        parity.lastReportError.clear();
+        if (png) {
+            ok = parity::saveShiftReportPng(report, path, parity.lastReportError);
+        } else {
+            ok = writeFileAtomic(path, parity::buildShiftReportPdf(report));
+            if (!ok) parity.lastReportError = "Could not write the PDF file.";
+        }
+        if (ok) {
+            parity.lastReportPath = wideToUtf8(path);
+            toastMessage("Shift report saved to Downloads.");
+        } else {
+            toastMessage("Shift report failed: " + parity.lastReportError);
+        }
+        invalidate();
+        return true;
+    }
+    if (id == "shift:session:end") {
+        recordPositionSession();
+        parity.historyAt = 0;
+        toastMessage("Position session saved to history.");
+        invalidate();
+        return true;
+    }
+    if (id == "shift:team:join") {
+        joinTeam();
+        parity.teamRefreshAt = 0;
+        invalidate();
+        return true;
+    }
+    if (id == "shift:team:leave") {
+        leaveTeam();
+        parity.teamRefreshAt = 0;
+        invalidate();
+        return true;
+    }
+    if (id == "shift:team:open") {
+        wchar_t exe[MAX_PATH]{};
+        if (GetModuleFileNameW(nullptr, exe, MAX_PATH)) {
+            HINSTANCE result = ShellExecuteW(nullptr, L"open", exe, L"--team", nullptr, SW_SHOWNORMAL);
+            if ((INT_PTR)result <= 32) {
+                parity.teamError = "Could not start the second window.";
+            } else {
+                parity.teamError.clear();
+                toastMessage("Second team window started.");
+            }
+        }
+        invalidate();
+        return true;
+    }
     if (id.rfind("opsw:tab:", 0) == 0) {
-        try { extras.opsTab = std::clamp(std::stoi(id.substr(9)), 0, 4); } catch (...) {}
+        try { extras.opsTab = std::clamp(std::stoi(id.substr(9)), 0, 6); } catch (...) {}
         invalidate();
         return true;
     }
@@ -1382,14 +1940,33 @@ bool App::handleExtraAction(const std::string& id) {
         const std::string value = id.substr(14);
         if (value == "stop") {
             extras.trainingActive = false;
+        } else if (value.rfind("act:", 0) == 0) {
+            const std::string rest = value.substr(4);
+            const size_t split = rest.find(':');
+            if (split != std::string::npos) {
+                const std::string callsign = rest.substr(0, split);
+                const std::string action = rest.substr(split + 1);
+                const auto result = parity::submitTrainingAction(parity.training, callsign, action);
+                if (result.duplicate) toastMessage("Already answered; no double score.");
+                else if (result.correct) toastMessage(callsign + " correct. +10");
+                else toastMessage(callsign + ": " + result.reason + " -5");
+            }
         } else {
             if (value == "next") extras.trainingScenario = (extras.trainingScenario + 1) % 3;
             else {
                 try { extras.trainingScenario = std::clamp(std::stoi(value), 0, 2); } catch (...) {}
             }
             extras.trainingActive = true;
+            parity.training = parity::TrainingScore{};
+            parity.training.scenario = extras.trainingScenario;
         }
         invalidate();
+        return true;
+    }
+    if (id == "desk:copy") {
+        auto snap = snapshot();
+        copyText(sectorBriefText(snap->aircraft, airport, std::max(5, centreRadius), selected));
+        toastMessage("Sector brief copied to the clipboard.");
         return true;
     }
     if (id == "opsw:copy") {
@@ -1499,7 +2076,7 @@ bool App::handleExtraAction(const std::string& id) {
         return true;
     }
     if (id.rfind("replay:window:", 0) == 0) {
-        try { extras.replayMinutes = std::stoi(id.substr(14)); } catch (...) { extras.replayMinutes = 120; }
+        try { extras.replayMinutes = std::stoi(id.substr(14)); } catch (...) { extras.replayMinutes = 2; }
         replayProgress = std::min(replayProgress, 1.0f);
         invalidate();
         return true;

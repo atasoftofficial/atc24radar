@@ -14,6 +14,20 @@
 /** A flight is split when the gap between two samples is longer than this. */
 export const REPLAY_SESSION_GAP_SECONDS = 900;
 
+/** D14: default replay window is the last 2 minutes of the recording. */
+export const REPLAY_WINDOW_MINUTES = 2;
+/** Same four speeds in the web player and in the C++ desktop replay bar. */
+export const REPLAY_SPEEDS = Object.freeze([1, 8, 32, 120]);
+
+/** Last `minutes` of a track (0 = full archive). Mirrors C++ replayWindow. */
+export function replayWindow(points, minutes = REPLAY_WINDOW_MINUTES) {
+    const list = Array.isArray(points) ? points.filter((p) => Number.isFinite(Number(p.ts))) : [];
+    if (list.length < 2 || !(Number(minutes) > 0)) return list;
+    const cutoff = Number(list[list.length - 1].ts) - Number(minutes) * 60;
+    const out = list.filter((p) => Number(p.ts) >= cutoff);
+    return out.length < 2 ? list : out;
+}
+
 /**
  * Group raw rows into flights. `rows` are {ts, x, y, ...} in time order.
  * A gap longer than `gapSeconds` starts a new flight, so a callsign reused
@@ -212,6 +226,10 @@ export function createReplayPlayer(container, opts = {}) {
             <button type="button" data-speed="32" class="is-on">32×</button>
             <button type="button" data-speed="120">120×</button>
         </div>
+        <div class="replay-windows" role="group" aria-label="Replay window">
+            <button type="button" data-window="2" class="is-on">2 MIN</button>
+            <button type="button" data-window="0">FULL</button>
+        </div>
         <button type="button" class="replay-locate" title="Select this callsign on the live scope">Locate live</button>
     `;
     container.appendChild(controls);
@@ -229,6 +247,7 @@ export function createReplayPlayer(container, opts = {}) {
     const locateBtn = controls.querySelector('.replay-locate');
 
     let points = [];
+    let windowMinutes = REPLAY_WINDOW_MINUTES;
     let bounds = trackBounds([]);
     let duration = 0;
     let cursor = 0; // seconds into the flight
@@ -243,13 +262,46 @@ export function createReplayPlayer(container, opts = {}) {
     locateBtn.disabled = true;
     scrub.disabled = true;
 
+    function viewPoints() {
+        return replayWindow(points, windowMinutes);
+    }
+
+    function applyView() {
+        const live = viewPoints();
+        bounds = trackBounds(live);
+        duration = live.length > 1 ? Math.max(0, Number(live[live.length - 1].ts) - Number(live[0].ts)) : 0;
+        cursor = 0;
+        playing = false;
+        window.cancelAnimationFrame(raf);
+        playBtn.textContent = '▶';
+        const hasTrack = live.length > 1;
+        emptyEl.style.display = hasTrack ? 'none' : '';
+        emptyEl.textContent = hasTrack ? '' : 'No recorded positions for this flight yet.';
+        trackPathEl.setAttribute('d', hasTrack ? trackPath(live, bounds) : '');
+        donePathEl.setAttribute('d', '');
+        playBtn.disabled = !hasTrack;
+        locateBtn.disabled = !callsign;
+        scrub.disabled = !hasTrack;
+        scrub.value = '0';
+        totalEl.textContent = `/ ${formatReplayClock(duration)}`;
+        if (hasTrack) paint();
+        else {
+            elapsedEl.textContent = '0:00';
+            readout.innerHTML = '';
+            marker.setAttribute('transform', 'translate(-100 -100)');
+            glow.setAttribute('cx', '-100');
+            glow.setAttribute('cy', '-100');
+        }
+    }
+
     function paint() {
-        if (!points.length) return;
-        const start = Number(points[0].ts);
-        const at = sampleAtTime(points, start + cursor) || points[0];
-        const total = Math.max(1, Number(points[points.length - 1].ts) - start);
-        const index = Math.min(points.length - 1, Math.max(0, Math.round((cursor / total) * (points.length - 1))));
-        const doneSlice = points.slice(0, index + 1);
+        const live = viewPoints();
+        if (!live.length) return;
+        const start = Number(live[0].ts);
+        const at = sampleAtTime(live, start + cursor) || live[0];
+        const total = Math.max(1, Number(live[live.length - 1].ts) - start);
+        const index = Math.min(live.length - 1, Math.max(0, Math.round((cursor / total) * (live.length - 1))));
+        const doneSlice = live.slice(0, index + 1);
         if (doneSlice.length && doneSlice[doneSlice.length - 1] !== at) doneSlice.push(at);
         donePathEl.setAttribute('d', trackPath(doneSlice, bounds));
 
@@ -290,7 +342,7 @@ export function createReplayPlayer(container, opts = {}) {
     }
 
     function toggle() {
-        if (!points.length) return;
+        if (viewPoints().length < 2) return;
         if (cursor >= duration) cursor = 0;
         playing = !playing;
         lastFrame = 0;
@@ -302,7 +354,7 @@ export function createReplayPlayer(container, opts = {}) {
 
     playBtn.addEventListener('click', toggle);
     scrub.addEventListener('input', () => {
-        if (!points.length) return;
+        if (viewPoints().length < 2) return;
         cursor = (Number(scrub.value) / 1000) * duration;
         playing = false;
         playBtn.textContent = '▶';
@@ -313,6 +365,13 @@ export function createReplayPlayer(container, opts = {}) {
         button.addEventListener('click', () => {
             speed = Number(button.dataset.speed) || 32;
             controls.querySelectorAll('[data-speed]').forEach((other) => other.classList.toggle('is-on', other === button));
+        });
+    });
+    controls.querySelectorAll('[data-window]').forEach((button) => {
+        button.addEventListener('click', () => {
+            windowMinutes = Number(button.dataset.window) || 0;
+            controls.querySelectorAll('[data-window]').forEach((other) => other.classList.toggle('is-on', other === button));
+            applyView();
         });
     });
     locateBtn.addEventListener('click', () => {
@@ -327,36 +386,23 @@ export function createReplayPlayer(container, opts = {}) {
             points = Array.isArray(list) ? list.filter((p) => Number.isFinite(Number(p.ts))) : [];
             callsign = String(flightCallsign || '');
             liveCallsign = String(liveCallsignArg || flightCallsign || '');
-            bounds = trackBounds(points);
-            duration = points.length > 1 ? Math.max(0, Number(points[points.length - 1].ts) - Number(points[0].ts)) : 0;
-            cursor = 0;
-            playing = false;
-            window.cancelAnimationFrame(raf);
-            playBtn.textContent = '▶';
-            const hasTrack = points.length > 1;
-            emptyEl.style.display = hasTrack ? 'none' : '';
-            emptyEl.textContent = hasTrack ? '' : 'No recorded positions for this flight yet.';
-            trackPathEl.setAttribute('d', hasTrack ? trackPath(points, bounds) : '');
-            donePathEl.setAttribute('d', '');
-            playBtn.disabled = !hasTrack;
-            locateBtn.disabled = !callsign;
-            scrub.disabled = !hasTrack;
-            scrub.value = '0';
-            totalEl.textContent = `/ ${formatReplayClock(duration)}`;
-            if (hasTrack) paint();
-            else {
-                elapsedEl.textContent = '0:00';
-                readout.innerHTML = '';
-                marker.setAttribute('transform', 'translate(-100 -100)');
-                glow.setAttribute('cx', '-100');
-                glow.setAttribute('cy', '-100');
-            }
+            applyView();
         },
         play() {
             if (!playing) toggle();
         },
         setSpeed(value) {
             speed = Number(value) || speed;
+            controls.querySelectorAll('[data-speed]').forEach((other) => {
+                other.classList.toggle('is-on', Number(other.dataset.speed) === speed);
+            });
+        },
+        setWindow(minutes) {
+            windowMinutes = Number(minutes) || 0;
+            controls.querySelectorAll('[data-window]').forEach((other) => {
+                other.classList.toggle('is-on', Number(other.dataset.window) === windowMinutes);
+            });
+            applyView();
         },
         destroy() {
             playing = false;

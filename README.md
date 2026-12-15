@@ -38,6 +38,12 @@ The radar reads the public ATC24 feed and shows the traffic on a chart. Controll
 - Real fixes, airways and airports only. The planner never invents a waypoint or a plan.
 - Filed-flight lists fill the departure and arrival boards. If the feed is down, the UI says so and leaves the field empty.
 
+### Sky Art
+
+- Sky Art Maker draws a temporary route in the sky from click-placed points and guides one aircraft direct, point to point.
+- Live position, distance, ETA and turn guidance update between reports.
+- Shareable drawing link and PNG export; no server-side drawing record is stored.
+
 ### ATIS
 
 - Every published ATIS in one board, with the full report and the publishing controller.

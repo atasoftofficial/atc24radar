@@ -12,13 +12,14 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '8.9.0';
+$version = $argv[1] ?? '9.1.0';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
 }
 
-$build = $root . '/desktop/build';
+$buildEnv = getenv('ATC24_DESKTOP_BUILD');
+$build = is_string($buildEnv) && $buildEnv !== '' ? $buildEnv : ($root . '/desktop/build');
 $storage = $root . '/storage/desktop';
 $final = $storage . '/' . $version;
 // Package into a hidden staging directory and sign it there. A failed key or
@@ -59,6 +60,12 @@ foreach ($assets as $name) {
         exit(1);
     }
 }
+// ONE ground layout file, the same JSON the website fetches. The app reads it
+// from its install folder; the installer copies every manifest entry.
+if (!is_file($root . '/public/assets/maps/airport-layouts.json')) {
+    fwrite(STDERR, "Missing public/assets/maps/airport-layouts.json\n");
+    exit(1);
+}
 
 $files = [];
 foreach ($required as $name) {
@@ -69,6 +76,8 @@ foreach ($assets as $name) {
     copy($root . '/public/assets/' . $name, $dest . '/' . $name);
     $files[] = $name;
 }
+copy($root . '/public/assets/maps/airport-layouts.json', $dest . '/airport-layouts.json');
+$files[] = 'airport-layouts.json';
 
 $entries = [];
 foreach ($files as $name) {
@@ -88,20 +97,19 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
-        'The scope now polls aircraft once per second on its own worker, so a slow board, status or chat call can no longer freeze traffic.',
-        'One live SSE stream carries aircraft, controllers, ATIS and flight plans; a dropped stream reconnects and the one-second poll keeps the scope moving.',
-        'The app reads the public API first with its own revocable session token, and falls back to data.php on a host that has not deployed the API yet.',
-        'The API aircraft payload now carries the server trail, so a track is drawn from the first frame.',
-        'Replay retries a failed archive read, shows the error and opens the recording on the scope with a track preview.',
-        'Every traffic card is shorter: the other aircraft at its clock position, range and height, the trend, then the instruction. The reverse clock and the historical minimum separation are gone.',
-        'The card title says what is happening - TRAFFIC ALERT - CONVERGING, TRAFFIC - CLOSE or TRAFFIC - PASSING - and a no-time-left case starts with No turn time. A height answer starts with Vertical.',
-        'The decision type is stable while the conflict lasts: height stays height and heading stays heading, while the heading, altitude and CPA numbers update on every poll.',
-        'Callsigns are read correctly: SB-78 is Sierra Bravo seven eight and N642AT is November six four two Alpha Tango, on the web and in Windows.',
-        'The aircraft feed now matches flight plans the same way the website does: callsign, player identity, callsign core and flight number, plus the browser-posted plan list and the saved plan store when the live list is empty.',
-        'Traffic announcements are read 0.5x faster than the other robot-voice events.',
-        '8.9.0 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
-        'The Windows zip installs from its own signed manifest and files when the live feed is unreachable. Run the bundled installer once to recover an older updater.',
-        'Version 8.9.0.',
+        'ATC Desk: every arrival and departure with its runway queue, status and ETA, plus the sector flow counters and the selected flight detail.',
+        'COPY BRIEF writes the sector picture to the clipboard as plain text.',
+        'Original ptfs-charts plates are restored unchanged (63 charts, 31 airports); the chart view shows the original chart with the separate airport-layouts.json overlay on top, and the LAYOUT toggle hides only the overlay.',
+        'The chart page, chart library, approaches.php and /api/charts list only the original plates; the old derived files stay on disk untouched.',
+        'Callsign speech, bounded speech queue and density-aware voice speed use the same rules as the web console.',
+        'Emergency squawks, steep dive, 250 kt below 3000 ft and 30-second conflict warnings show on the scope and in the ATC Desk.',
+        'Replay opens on the last 2 minutes; the published ATIS page shows the same fields and order as the web board.',
+        'Shift report, position rating, traffic load heat map, team mode and training mode are included.',
+        'Suggested applies itself once: Traffic Advisory on, every channel at 20%, and the transparent theme stays the default.',
+        'The transparent console uses translucent glass panels with a soft blur.',
+        'Charts stay CC BY-SA 4.0; the required credit and the GPL-3.0 compatibility note are in CHART-LICENSE.md.',
+        '9.1.0 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        'Version 9.1.0.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

@@ -758,6 +758,18 @@ void Ui::world(float scale, float originX, float originY) {
                            D2D1::Matrix3x2F::Translation(originX, originY));
 }
 
+void Ui::worldRotated(float scale, float angleDegrees, float worldCenterX, float worldCenterY,
+                      float screenCenterX, float screenCenterY) {
+    if (!m_target || scale <= 0) return;
+    m_worldScale = scale;
+    // world -> translate(-center) -> scale -> rotate -> translate(screen center)
+    m_target->SetTransform(
+        D2D1::Matrix3x2F::Translation(-worldCenterX, -worldCenterY) *
+        D2D1::Matrix3x2F::Scale(scale, scale) *
+        D2D1::Matrix3x2F::Rotation(angleDegrees) *
+        D2D1::Matrix3x2F::Translation(screenCenterX, screenCenterY));
+}
+
 void Ui::worldEnd() {
     m_worldScale = 1.0f;
     if (m_target) m_target->SetTransform(D2D1::Matrix3x2F::Identity());

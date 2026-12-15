@@ -150,7 +150,7 @@ ok(/replayListAt > 5000/.test(pages) && /replayListRequested = true;[\s\S]{0,120
     'the Replay page does not retry a failed archive read');
 ok(/snap->replayError/.test(pages),
     'a replay failure is still invisible');
-ok(/const auto& points = snap->replay\.points;[\s\S]{0,1600}?ui\.line\(a\.first, a\.second, b\.first, b\.second/.test(pages),
+ok(/const auto points = replayWindow\(snap->replay, extras\.replayMinutes\);[\s\S]{0,4000}?ui\.line\(a\.first, a\.second, b\.first, b\.second/.test(pages),
     'the Replay page has no track preview');
 ok(/points\.back\(\)\.ts - points\.front\(\)\.ts/.test(app),
     'replay playback still uses the fixed 120 s clock');

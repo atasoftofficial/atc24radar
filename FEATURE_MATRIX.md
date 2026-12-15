@@ -17,6 +17,7 @@ Short version. Every row is in the shipped PHP site and/or the Windows client.
 | ATIS | All published reports, generator, Follow ATIS, runway/QNH and ILS sync | ATASOFT + AWDEV endpoint |
 | Flight planning | Aircraft type, origin/destination, route, waypoints, level, speed and command output | ATASOFT |
 | Filed plans | Departure/arrival lists from AWDEV's public feed; no invented plan when the feed is down | AWDEV endpoint + ATASOFT |
+| Sky Art Maker | Click-placed temporary route, direct-to-point guidance, turn advice, share link and PNG export | `sky-art-maker.php`, `src/skyArt.js`, `public/style-skyart.css` |
 | Centre mode | Generated routes, arrival briefing and go-around acknowledgement | ATASOFT |
 | Alerts | Traffic/emergency cards, audio, browser toasts and Windows tray notifications | ATASOFT |
 | Chat | Community chat, emergency messages and queue notices | ATASOFT |

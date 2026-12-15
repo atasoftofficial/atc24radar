@@ -1,0 +1,495 @@
+// ATASOFT 9.1.0 - dedicated airport ground view.
+//
+// ONE data file feeds the overlay in this view and the Windows app:
+//   public/assets/maps/airport-layouts.json
+// It is built from the ORIGINAL ptfs-charts <ICAO> Ground Chart.svg by
+// tools/build-airport-layouts.mjs. Nothing here changes, replaces or redraws
+// the original chart: the unchanged chart file is the bottom layer and the
+// taxiway/gate/fuel/hangar/runway layout is a separate layer on top.
+//
+// The layout toggle only hides the overlay. With the layout switched off the
+// original published chart is still visible.
+//
+// The radar itself draws no ground chart. This view and the chart library show
+// the original plates; traffic, tags and alerts on the scope stay clean.
+
+import { assetUrl } from './assetUrl.js';
+
+const NS = 'http://www.w3.org/2000/svg';
+const LABEL_PX = {
+    taxiway: 13,
+    stand: 9,
+    fuel: 11,
+    hangar: 10,
+    apron: 9,
+    building: 9,
+    runway: 11,
+};
+const LABEL_PRIORITY = {
+    taxiway: 6,
+    runway: 6,
+    fuel: 5,
+    hangar: 5,
+    stand: 4,
+    apron: 2,
+    building: 1,
+};
+
+let layoutsPromise = null;
+let overlay = null;
+let svg = null;
+let content = null;
+let state = null;
+
+function svgEl(name, attrs = {}) {
+    const el = document.createElementNS(NS, name);
+    for (const [key, value] of Object.entries(attrs)) {
+        if (value === null || value === undefined) continue;
+        el.setAttribute(key, String(value));
+    }
+    return el;
+}
+
+function encodedPath(path) {
+    return String(path || '').split('/').map(part => encodeURIComponent(part)).join('/');
+}
+
+function loadLayouts() {
+    if (layoutsPromise) return layoutsPromise;
+    layoutsPromise = fetch(assetUrl('public/assets/maps/airport-layouts.json'), { cache: 'force-cache' })
+        .then(response => {
+            if (!response.ok) throw new Error('layout data: HTTP ' + response.status);
+            return response.json();
+        })
+        .catch(error => {
+            layoutsPromise = null;
+            throw error;
+        });
+    return layoutsPromise;
+}
+
+function buildOverlay() {
+    if (overlay) return overlay;
+    overlay = document.createElement('div');
+    overlay.id = 'ground-view-overlay';
+    overlay.className = 'ground-view-overlay';
+    overlay.hidden = true;
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-labelledby', 'ground-view-title');
+
+    const head = document.createElement('div');
+    head.className = 'ground-view-head';
+    head.innerHTML = `
+        <div class="ground-view-heading">
+            <span class="ground-view-kicker">GROUND VIEW · ORIGINAL CHART + LAYOUT</span>
+            <strong id="ground-view-title">AIRPORT</strong>
+        </div>
+        <div class="ground-view-counts" id="ground-view-counts"></div>
+        <div class="ground-view-actions">
+            <button type="button" data-ground="layout" title="Show or hide the layout overlay">LAYOUT: ON</button>
+            <button type="button" data-ground="zoom-out" title="Zoom out">−</button>
+            <button type="button" data-ground="zoom-in" title="Zoom in">+</button>
+            <button type="button" data-ground="reset" title="Fit the chart">FIT</button>
+            <button type="button" data-ground="close" title="Close ground view">CLOSE</button>
+        </div>`;
+    overlay.appendChild(head);
+
+    const stage = document.createElement('div');
+    stage.className = 'ground-view-stage';
+    stage.id = 'ground-view-stage';
+    svg = svgEl('svg', {
+        class: 'ground-view-svg',
+        preserveAspectRatio: 'xMidYMid meet',
+        'aria-label': 'Original airport chart with layout overlay',
+    });
+    content = svgEl('g', { class: 'ground-view-content' });
+    svg.appendChild(content);
+    stage.appendChild(svg);
+
+    const legend = document.createElement('div');
+    legend.className = 'ground-view-legend';
+    legend.id = 'ground-view-legend';
+    stage.appendChild(legend);
+    overlay.appendChild(stage);
+
+    const foot = document.createElement('div');
+    foot.className = 'ground-view-foot';
+    foot.innerHTML = `<span id="ground-view-note"></span>
+        <span class="ground-view-credit">Original chart: ptfs-charts · CC BY-SA 4.0 · GPL-3.0 uyumlu</span>`;
+    overlay.appendChild(foot);
+    document.body.appendChild(overlay);
+
+    overlay.addEventListener('click', event => {
+        const action = event.target.closest('[data-ground]');
+        if (!action) return;
+        event.preventDefault();
+        const kind = action.getAttribute('data-ground');
+        if (kind === 'close') closeGroundView();
+        else if (kind === 'reset') resetView();
+        else if (kind === 'layout') toggleLayout();
+        else if (kind === 'zoom-in') zoomAt(0.82, stage.clientWidth / 2, stage.clientHeight / 2);
+        else if (kind === 'zoom-out') zoomAt(1.22, stage.clientWidth / 2, stage.clientHeight / 2);
+    });
+
+    svg.addEventListener('wheel', event => {
+        event.preventDefault();
+        const rect = svg.getBoundingClientRect();
+        zoomAt(event.deltaY < 0 ? 0.9 : 1.1, event.clientX - rect.left, event.clientY - rect.top);
+    }, { passive: false });
+
+    let drag = null;
+    svg.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        drag = { x: event.clientX, y: event.clientY, view: { ...state.view } };
+        svg.setPointerCapture(event.pointerId);
+        svg.classList.add('is-panning');
+    });
+    svg.addEventListener('pointermove', event => {
+        if (!drag || !state) return;
+        const rect = svg.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const dx = (event.clientX - drag.x) * (drag.view.width / rect.width);
+        const dy = (event.clientY - drag.y) * (drag.view.height / rect.height);
+        const rad = (state.airport.view.rotation || 0) * Math.PI / 180;
+        const wx = dx * Math.cos(rad) + dy * Math.sin(rad);
+        const wy = -dx * Math.sin(rad) + dy * Math.cos(rad);
+        state.view.x = drag.view.x - wx;
+        state.view.y = drag.view.y - wy;
+        applyView();
+    });
+    const endDrag = () => {
+        drag = null;
+        svg.classList.remove('is-panning');
+    };
+    svg.addEventListener('pointerup', endDrag);
+    svg.addEventListener('pointercancel', endDrag);
+    svg.addEventListener('pointerleave', endDrag);
+
+    window.addEventListener('resize', () => {
+        if (!overlay.hidden) sizeLabelsAndCollide();
+    });
+    document.addEventListener('keydown', event => {
+        if (overlay.hidden || event.key !== 'Escape') return;
+        event.preventDefault();
+        closeGroundView();
+    });
+    return overlay;
+}
+
+function applyView() {
+    if (!state || !svg) return;
+    const view = state.view;
+    svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.width} ${view.height}`);
+    svg.style.background = '#070d18';
+}
+
+function applyLayoutVisibility() {
+    if (!state) return;
+    const button = overlay.querySelector('[data-ground="layout"]');
+    if (button) {
+        button.textContent = state.layoutVisible ? 'LAYOUT: ON' : 'LAYOUT: OFF';
+        button.setAttribute('aria-pressed', state.layoutVisible ? 'true' : 'false');
+        button.style.borderColor = state.layoutVisible ? 'var(--accent)' : '';
+    }
+    if (state.layoutLayer) state.layoutLayer.style.display = state.layoutVisible ? '' : 'none';
+    if (state.labelGroup) state.labelGroup.style.display = state.layoutVisible ? '' : 'none';
+    if (svg) svg.classList.toggle('layout-off', !state.layoutVisible);
+    if (state.layoutVisible) sizeLabelsAndCollide();
+}
+
+function toggleLayout() {
+    if (!state) return;
+    state.layoutVisible = !state.layoutVisible;
+    applyLayoutVisibility();
+}
+
+function draw(airport) {
+    content.replaceChildren();
+    const cx = airport.view.x + airport.view.width / 2;
+    const cy = airport.view.y + airport.view.height / 2;
+    content.setAttribute('transform', `rotate(${airport.view.rotation || 0} ${cx} ${cy})`);
+
+    // Bottom layer: the unchanged original ptfs-charts plate, referenced as a
+    // file. Nothing in this view rewrites or serialises the chart artwork.
+    const chart = airport.chart || {};
+    const page = chart.viewBox || airport.view;
+    const chartFile = chart.file || `${state.icao} Ground Chart.svg`;
+    const base = svgEl('g', { class: 'ground-chart-base' });
+    const image = svgEl('image', {
+        class: 'ground-chart-image',
+        href: assetUrl(`public/assets/maps/${state.icao}/${encodedPath(chartFile)}`),
+        x: page.x,
+        y: page.y,
+        width: page.width,
+        height: page.height,
+        preserveAspectRatio: 'xMidYMid meet',
+    });
+    base.appendChild(image);
+    content.appendChild(base);
+    state.chartLayer = base;
+
+    // Top layer: the generated airport-layouts.json overlay, in the same
+    // chart-page coordinates. It is a sibling group, never merged with the
+    // original artwork, so hiding it leaves the chart fully visible.
+    const layoutLayer = svgEl('g', { class: 'ground-layout-layer', id: 'ground-layout-layer' });
+    content.appendChild(layoutLayer);
+
+    const addShape = (group, points, closed, style) => {
+        if (!Array.isArray(points) || points.length < 2) return;
+        const pairs = Array.isArray(points[0]);
+        const count = pairs ? points.length : Math.floor(points.length / 2);
+        if (count < 2) return;
+        let d = '';
+        for (let i = 0; i < count; i++) {
+            const x = pairs ? points[i][0] : points[i * 2];
+            const y = pairs ? points[i][1] : points[i * 2 + 1];
+            d += `${i ? ' L' : 'M'} ${x} ${y}`;
+        }
+        if (closed) d += ' Z';
+        const path = svgEl('path', { d, 'vector-effect': 'non-scaling-stroke' });
+        for (const [key, value] of Object.entries(style)) path.style.setProperty(key, value);
+        group.appendChild(path);
+    };
+
+    const pavement = svgEl('g', { class: 'ground-pavement' });
+    for (const shape of airport.elements.pavements || []) {
+        addShape(pavement, shape.points, shape.closed, {
+            fill: shape.closed ? 'rgba(110, 150, 205, 0.14)' : 'none',
+            stroke: '#7da5d8',
+            'stroke-width': '0.8',
+        });
+    }
+    layoutLayer.appendChild(pavement);
+
+    const apron = svgEl('g', { class: 'ground-apron' });
+    for (const shape of airport.elements.aprons || []) {
+        addShape(apron, shape.points, shape.closed, {
+            fill: shape.closed ? 'rgba(240, 201, 106, 0.12)' : 'none',
+            stroke: '#f0c96a',
+            'stroke-width': '0.8',
+        });
+    }
+    layoutLayer.appendChild(apron);
+
+    const taxi = svgEl('g', { class: 'ground-taxiway' });
+    for (const shape of airport.elements.taxiwayLines || []) {
+        addShape(taxi, shape.points, shape.closed, {
+            fill: 'none',
+            stroke: '#ffd45e',
+            'stroke-width': '1.35',
+            'stroke-linejoin': 'round',
+            'stroke-linecap': 'round',
+        });
+    }
+    layoutLayer.appendChild(taxi);
+
+    const labels = svgEl('g', { class: 'ground-labels' });
+    state.labels = [];
+    for (const label of airport.elements.labels || []) {
+        const kind = label.kind;
+        if (!LABEL_PX[kind]) continue;
+        const group = svgEl('g', {
+            class: `ground-label ground-label-${kind}`,
+            transform: `translate(${label.x} ${label.y}) rotate(${label.rotate || 0})`,
+        });
+        // The inner group is inverse-scaled against the viewBox. Its units are
+        // screen pixels, so a gate dot, fuel diamond or hangar box keeps the
+        // same size at every zoom instead of growing with the map.
+        const inner = svgEl('g', { class: 'ground-label-inner' });
+        group.appendChild(inner);
+        if (kind === 'stand') {
+            inner.appendChild(svgEl('circle', {
+                class: 'ground-stand-dot',
+                r: '2.6',
+            }));
+        } else if (kind === 'fuel') {
+            inner.appendChild(svgEl('path', {
+                class: 'ground-fuel-diamond',
+                d: 'M 0 -4 L 4 0 L 0 4 L -4 0 Z',
+            }));
+        } else if (kind === 'hangar') {
+            inner.appendChild(svgEl('rect', {
+                class: 'ground-hangar-box',
+                x: '-4', y: '-4', width: '8', height: '8',
+            }));
+        }
+        const text = svgEl('text', {
+            x: kind === 'stand' ? '5' : '0',
+            y: kind === 'stand' ? '3.2' : '-7',
+            'text-anchor': kind === 'stand' ? 'start' : 'middle',
+        });
+        text.style.fontSize = `${LABEL_PX[kind]}px`;
+        text.textContent = label.text;
+        inner.appendChild(text);
+        labels.appendChild(group);
+        state.labels.push({ group, inner, text, kind });
+    }
+    layoutLayer.appendChild(labels);
+    state.layoutLayer = layoutLayer;
+    state.labelGroup = labels;
+}
+
+function sizeLabelsAndCollide() {
+    if (!state || !state.labelGroup || !svg || !state.layoutVisible) return;
+    const svgRect = svg.getBoundingClientRect();
+    if (!(svgRect.width > 0) || !state.view.width) return;
+    // Screen pixels per chart unit. preserveAspectRatio="xMidYMid meet" fits
+    // the whole page, so use the smaller axis ratio rather than only width.
+    const pxPerUnit = Math.min(svgRect.width / state.view.width, svgRect.height / state.view.height);
+    if (!(pxPerUnit > 0)) return;
+    const boxes = [];
+    for (const entry of state.labels) {
+        entry.inner.setAttribute('transform', `scale(${(1 / pxPerUnit).toFixed(5)})`);
+        entry.group.classList.remove('is-hidden');
+        boxes.push(entry);
+    }
+    // High-value letters first. A stand number never hides a taxiway letter.
+    boxes.sort((a, b) => (LABEL_PRIORITY[b.kind] || 0) - (LABEL_PRIORITY[a.kind] || 0));
+    const kept = [];
+    for (const entry of boxes) {
+        const rect = entry.group.getBoundingClientRect();
+        if (!rect.width || !rect.height) continue;
+        const padded = { left: rect.left - 2, right: rect.right + 2, top: rect.top - 1, bottom: rect.bottom + 1 };
+        if (padded.right < svgRect.left || padded.left > svgRect.right ||
+            padded.bottom < svgRect.top || padded.top > svgRect.bottom) {
+            entry.group.classList.add('is-hidden');
+            continue;
+        }
+        let overlaps = false;
+        for (const other of kept) {
+            if (padded.left < other.right && padded.right > other.left &&
+                padded.top < other.bottom && padded.bottom > other.top) {
+                overlaps = true;
+                break;
+            }
+        }
+        if (overlaps) entry.group.classList.add('is-hidden');
+        else kept.push(padded);
+    }
+}
+
+function zoomAt(factor, localX, localY) {
+    if (!state || !svg) return;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const base = state.base;
+    const nextWidth = state.view.width * factor;
+    if (nextWidth < base.width * 0.18 || nextWidth > base.width * 9) return;
+    const fx = Math.min(1, Math.max(0, localX / rect.width));
+    const fy = Math.min(1, Math.max(0, localY / rect.height));
+    const anchorX = state.view.x + state.view.width * fx;
+    const anchorY = state.view.y + state.view.height * fy;
+    state.view.width *= factor;
+    state.view.height *= factor;
+    state.view.x = anchorX - (anchorX - state.view.x) * factor;
+    state.view.y = anchorY - (anchorY - state.view.y) * factor;
+    applyView();
+    sizeLabelsAndCollide();
+}
+
+function resetView() {
+    if (!state) return;
+    state.view = { ...state.base };
+    applyView();
+    sizeLabelsAndCollide();
+}
+
+function updateHeader(icao, airport, data) {
+    const title = overlay.querySelector('#ground-view-title');
+    const counts = overlay.querySelector('#ground-view-counts');
+    const legend = overlay.querySelector('#ground-view-legend');
+    const note = overlay.querySelector('#ground-view-note');
+    const c = airport.counts || {};
+    const chartFile = airport.chart?.file || `${icao} Ground Chart.svg`;
+    title.textContent = `${icao} · ${chartFile.replace(/\.svg$/i, '')}`;
+    const chips = [
+        [c.taxiwayLines || 0, 'TAXIWAY LINES'],
+        [c.taxiwayLabels || 0, 'LETTERS'],
+        [c.gates || 0, 'GATES/STANDS'],
+        [c.runwayNumbers || 0, 'RUNWAYS'],
+        [c.fuel || 0, 'FUEL'],
+        [c.hangars || 0, 'HANGARS'],
+        [c.aprons || 0, 'APRONS'],
+    ];
+    counts.replaceChildren(...chips.map(([value, label]) => {
+        const chip = document.createElement('span');
+        chip.className = 'ground-view-chip';
+        chip.innerHTML = `<strong>${value}</strong> ${label}`;
+        return chip;
+    }));
+    legend.innerHTML = `
+        <span><i class="ground-key ground-key-taxi"></i>Taxiway</span>
+        <span><i class="ground-key ground-key-stand"></i>Gate / stand</span>
+        <span><i class="ground-key ground-key-fuel"></i>Fuel</span>
+        <span><i class="ground-key ground-key-hangar"></i>Hangar</span>
+        <span class="ground-view-hint">LAYOUT: katmanı aç/kapat · Sürükle: kaydır · Tekerlek: yakınlaştır</span>`;
+    const missing = [];
+    if (!c.taxiwayLabels) missing.push('taxiway letters');
+    if (!c.gates) missing.push('gate/stand numbers');
+    if (!c.fuel) missing.push('fuel');
+    if (!c.hangars) missing.push('hangar');
+    if (!c.taxiwayLines) missing.push('taxiway lines');
+    note.textContent = `Original chart: ${chartFile} (unchanged). ` +
+        (missing.length
+            ? `The published chart has no ${missing.join(', ')}; nothing is added by hand.`
+            : 'Layout overlay: taxiways, runway numbers, gates, fuel, hangars.');
+}
+
+export async function openGroundView(icao) {
+    buildOverlay();
+    const code = String(icao || '').toUpperCase();
+    overlay.hidden = false;
+    overlay.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('ground-view-open');
+    try {
+        const data = await loadLayouts();
+        const airport = data.airports[code];
+        if (!airport) {
+            overlay.querySelector('#ground-view-title').textContent = `${code} · NO CHART`;
+            content.replaceChildren();
+            overlay.querySelector('#ground-view-counts').textContent = '';
+            overlay.querySelector('#ground-view-note').textContent = 'This build has no original chart for this field.';
+            return;
+        }
+        state = {
+            icao: code,
+            airport,
+            base: { ...airport.view },
+            view: { ...airport.view },
+            labels: [],
+            labelGroup: null,
+            layoutLayer: null,
+            chartLayer: null,
+            layoutVisible: true,
+        };
+        updateHeader(code, airport, data);
+        draw(airport);
+        applyView();
+        applyLayoutVisibility();
+        // Let the browser lay the overlay out before measuring text.
+        requestAnimationFrame(() => sizeLabelsAndCollide());
+        const close = overlay.querySelector('[data-ground="close"]');
+        if (close) close.focus({ preventScroll: true });
+    } catch (error) {
+        console.warn('[ATASOFT] ground view:', error);
+        content.replaceChildren();
+        overlay.querySelector('#ground-view-note').textContent =
+            'The chart/layout data could not be loaded. The original charts remain under CHART-LICENSE.md.';
+    }
+}
+
+export function closeGroundView() {
+    if (!overlay) return;
+    overlay.hidden = true;
+    overlay.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('ground-view-open');
+}
+
+export function isGroundViewOpen() {
+    return !!overlay && !overlay.hidden;
+}
+
+export function refreshGroundView(icao) {
+    if (isGroundViewOpen()) openGroundView(icao);
+}

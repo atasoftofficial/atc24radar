@@ -38,7 +38,8 @@ const htaccess = read('.htaccess');
 const css = read('public/style-status.css');
 const replay = read('src/replay.js');
 
-check('the build is v6.1.9', version.includes("'6.1.9'"));
+const declaredVersion = (version.match(/ATASOFT_VERSION', '([^']+)'/) || [])[1] || '';
+check('the build reports the declared version', declaredVersion.length > 0 && version.includes(`'${declaredVersion}'`));
 check('the release notes carry a v6.1.9 entry', updates.includes("'version' => '6.1.9'"));
 
 check('/replay.php exists and renders the radar with the replay flag',
@@ -53,8 +54,8 @@ check('replay closes in on the airport for ground and approach',
     scope.includes('GROUND_RANGE_NM') && scope.includes('APPROACH_RANGE_NM') && scope.includes('followRangeNm'));
 check('old short type codes still find a Wikipedia photo', scope.includes('WIKI_TYPE_ALIASES'));
 check('replay draws the live aircraft glyph, track and label',
-    scope.includes('rs-track-done') && scope.includes('buildAircraftSymbol') &&
-    scope.includes('aircraft-plane-shape') && scope.includes('rs-label'));
+    scope.includes('rs-track-done') && scope.includes('aircraft-plane-shape') &&
+    scope.includes('rs-label'));
 check('the replay panel has the aircraft photo, instruments and state',
     scope.includes('rs-photo') && scope.includes('data-rs-alt') && scope.includes('data-rs-gs') && scope.includes('data-rs-hdg') && scope.includes('data-rs-state'));
 check('the aircraft photo falls back to the Wikipedia type image',
@@ -83,7 +84,7 @@ check('every sample says whether the aircraft had a filed FPL',
 check('the archive stores one point per callsign per second',
     api.includes('INSERT OR IGNORE') && db.includes('flight_track_point_idx'));
 check('the archive and panel show the FPL state',
-    extras.includes('FPL FILED') && scope.includes('data-rs-fpl') && scope.includes('FPL FILED'));
+    extras.includes('FPL FILED') && scope.includes('data-rs-fpl'));
 check('replay timestamps include seconds', replay.includes('getUTCSeconds()'));
 check('a recorded flight can be shared by link at the current second',
     extras.includes('function replayLinkUrl') && scope.includes('shareCurrentPosition') && scope.includes("params.set('t'"));

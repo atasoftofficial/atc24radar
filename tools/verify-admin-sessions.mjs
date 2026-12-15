@@ -104,7 +104,11 @@ const versionPhp = fs.readFileSync(path.join(root, 'inc', 'version.php'), 'utf8'
 const indexPhp = fs.readFileSync(path.join(root, 'index.php'), 'utf8');
 const adminPhp = fs.readFileSync(path.join(root, 'admin.php'), 'utf8');
 const styleCss = fs.readFileSync(path.join(root, 'public', 'style.css'), 'utf8');
-check('the release version is 6.1.9', versionPhp.includes("'6.1.9'"));
+const commonHeader = fs.readFileSync(path.join(root, 'desktop', 'src', 'common.h'), 'utf8');
+const webVersion = /define\('ATASOFT_VERSION',\s*'([^']+)'\)/.exec(versionPhp)?.[1];
+const appVersion = /APP_VERSION_A = "([^"]+)"/.exec(commonHeader)?.[1];
+check('the web and Windows versions match', !!webVersion && webVersion === appVersion,
+    `${webVersion} != ${appVersion}`);
 check('the radar renders the build badge above the source link',
     indexPhp.includes('id="build-version"') && indexPhp.includes('atasoft_version()'));
 check('the build badge has its bottom-right styling', styleCss.includes('#build-version'));

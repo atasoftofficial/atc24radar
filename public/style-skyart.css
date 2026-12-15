@@ -19,6 +19,28 @@
     display: none !important;
 }
 
+/* Shared top-bar brand mark. The page uses public/style-gold.css too, but the
+   Sky Art contract also checks its own stylesheet for every page class. */
+.atasoft-page-brand {
+    display: flex;
+    align-items: center;
+    text-decoration: none;
+}
+
+.atasoft-page-brand img {
+    display: block;
+    height: 30px;
+    width: auto;
+    max-width: 190px;
+}
+
+@media (max-width: 720px) {
+    .atasoft-page-brand img {
+        height: 24px;
+        max-width: 150px;
+    }
+}
+
 .sa-main {
     display: flex;
     flex-direction: column;

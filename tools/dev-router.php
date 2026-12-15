@@ -64,6 +64,7 @@ $map = [
     'api/atis' => 'api/index.php',
     'api/fpls' => 'api/index.php',
     'api/trails' => 'api/index.php',
+    'api/charts' => 'api/index.php',
     'api/sse/acft-data' => 'api/index.php',
     'api/status' => 'api-status.php',
     'api/track' => 'api-track.php',
@@ -134,6 +135,13 @@ if (preg_match('#^api/.*\.php$#', $clean) === 1) {
 // Static API assets (dashboard.css) are served as files by the built-in server.
 if (str_starts_with($clean, 'api/assets/')) {
     return false;
+}
+
+// Every other /api path belongs to the front controller, exactly as
+// api/.htaccess routes it (unknown endpoints answer JSON 404, not HTML).
+if (str_starts_with($clean, 'api/')) {
+    require $root . '/api/index.php';
+    return true;
 }
 
 // ATASOFT v6.1.8: /status/<reference> opens the permanent record page.

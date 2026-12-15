@@ -44,7 +44,19 @@ import { playScopeChime } from './scopeAlerts.js?v=9';
 import { createTrafficEngine } from './trafficEngine.js?v=4';
 // The no-time-left vertical instruction is read out loud: at that range the
 // instruction only works if both crews hear it.
-import { announceTraffic } from './voice.js?v=16';
+import { announceTraffic, setActiveAircraftCount } from './voice.js?v=16';
+import { spokenCallsign, isHeavyType } from './callsignSpeech.js?v=1';
+import { createSpeedLimitWatcher } from './speedLimit.js?v=1';
+import { collectEmergencyMode, emergencyFrequencyList } from './emergencyMode.js?v=1';
+import { createDiveWatcher } from './diveAlert.js?v=1';
+let diveWatcher = null;
+let emergencyModeSignature = '';
+
+// 250 kt below 3000 ft is a condition: it speaks, then repeats at most every
+// 20 s while it lasts. The Windows app carries the same rule in app.cpp.
+// Both watchers are created lazily so source-level test loaders that strip
+// imports can still load this module without the helper functions.
+let speedLimitWatcher = null;
 
 let audioQueue = [];
 let isAudioPlaying = false;
@@ -495,6 +507,23 @@ export function dismissIncident(incidentId) {
  */
 export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, mapSvg, currentZoom = 1) {
     const now = Date.now();
+    // Density is measured on airborne targets: a busy apron does not make a
+    // quiet centre read like a machine gun.
+    if (typeof setActiveAircraftCount === 'function') {
+        setActiveAircraftCount(Object.values(aircraftData || {}).filter(ac =>
+            ac && ac.position && ac.isOnGround !== true && ac.isTaxiing !== true).length);
+    }
+    if (!speedLimitWatcher && typeof createSpeedLimitWatcher === 'function') speedLimitWatcher = createSpeedLimitWatcher();
+    if (speedLimitWatcher) for (const event of speedLimitWatcher.update(aircraftData, now)) {
+        const text = event.text.replace(event.callsign, spokenCallsign(event.callsign));
+        announceTraffic(text, `speed:${event.id}:${Math.floor(now / 20000)}`);
+    }
+    if (!diveWatcher && typeof createDiveWatcher === 'function') diveWatcher = createDiveWatcher();
+    if (diveWatcher) for (const event of diveWatcher.update(aircraftData, now)) {
+        const text = event.text.replace(event.callsign, spokenCallsign(event.callsign));
+        announceTraffic(text, `dive:${event.id}:${Math.floor(now / 20000)}`);
+    }
+    updateEmergencyMode(aircraftData);
     const currentActiveKeys = new Set();
     const groundList = []; // on-ground aircraft, for runway-safety checks (section 3)
 
@@ -682,6 +711,14 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
         if (!a1 || !a2) continue;
         const name1 = conflict.nameA;
         const name2 = conflict.nameB;
+        // Source-level test loaders strip imports; without the helper the raw
+        // callsign is still correct for the UI, only the spoken copy changes.
+        const spokenName1 = typeof spokenCallsign === 'function'
+            ? spokenCallsign(name1, { heavy: typeof isHeavyType === 'function' && isHeavyType(a1.type) })
+            : name1;
+        const spokenName2 = typeof spokenCallsign === 'function'
+            ? spokenCallsign(name2, { heavy: typeof isHeavyType === 'function' && isHeavyType(a2.type) })
+            : name2;
         const distNM = conflict.distanceNm;
         const altDiff = conflict.altDiffFt;
         const pos1 = { x: ((a1.position && a1.position.x) || 0) / 100, y: ((a1.position && a1.position.y) || 0) / 100 };
@@ -759,7 +796,10 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
                 // Its own voice key: the card announcement already owns the
                 // pair key, and sharing it would let a 20 s cooldown swallow
                 // the one line that has to be heard.
-                announceTraffic(conflict.advice, `${key}-urgent`);
+                const spokenAdvice = String(conflict.advice || '')
+                    .split(name1).join(spokenName1)
+                    .split(name2).join(spokenName2);
+                announceTraffic(spokenAdvice, `${key}-urgent`);
             }
         }
 
@@ -1151,6 +1191,7 @@ export function getActiveTrafficConflicts() {
             key,
             title,
             detail: inc.description || '',
+            names: [inc.aircraft1 && inc.aircraft1.callsign, inc.aircraft2 && inc.aircraft2.callsign].filter(Boolean),
         });
     }
     return out;
@@ -1287,6 +1328,53 @@ function escapeEmergencyHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, ch => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
     }[ch]));
+}
+
+// B6: squawk 7700/7600/7500 turns the whole scope red and puts the checklist
+// and the station frequencies in front of the controller. It stays until the
+// squawk clears. Pointer events pass through so the scope remains usable.
+function updateEmergencyMode(aircraftData) {
+    if (typeof collectEmergencyMode !== 'function' || typeof emergencyFrequencyList !== 'function') return;
+    if (typeof document === 'undefined' || !document.body) return;
+    const state = collectEmergencyMode(aircraftData);
+    const signature = JSON.stringify(state) + '|' + String(activeStationIcao || '');
+    if (signature === emergencyModeSignature) return;
+    emergencyModeSignature = signature;
+    const existing = document.getElementById('emergency-mode-overlay');
+    if (!state.active) {
+        if (existing) existing.remove();
+        document.body.classList.remove('emergency-mode-active');
+        return;
+    }
+    let overlay = existing;
+    if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'emergency-mode-overlay';
+        overlay.className = 'emergency-mode-overlay';
+        overlay.setAttribute('role', 'alert');
+        document.body.appendChild(overlay);
+    }
+    document.body.classList.add('emergency-mode-active');
+    const stationInfo = activeStationIcao ? airportInfoData[activeStationIcao] : null;
+    const frequencies = emergencyFrequencyList(stationInfo, activeStationIcao);
+    const freqHtml = frequencies.length
+        ? frequencies.map(row => `<span class="emergency-mode-freq"><b>${escapeEmergencyHtml(row.role)}</b> ${escapeEmergencyHtml(row.mhz)}</span>`).join('')
+        : '<span class="emergency-mode-freq">No station selected</span>';
+    const targetHtml = state.aircraft.map(item => `
+        <div class="emergency-mode-target">
+            <div class="emergency-mode-target-head">
+                <span class="emergency-mode-callsign">${escapeEmergencyHtml(item.callsign)}</span>
+                <span class="emergency-mode-code">SQUAWK ${escapeEmergencyHtml(item.code)}</span>
+                <span class="emergency-mode-label">${escapeEmergencyHtml(item.label)}</span>
+            </div>
+            <ol class="emergency-mode-steps">${item.steps.map(step => `<li>${escapeEmergencyHtml(step)}</li>`).join('')}</ol>
+        </div>`).join('');
+    overlay.innerHTML = `
+        <div class="emergency-mode-panel">
+            <div class="emergency-mode-kicker">EMERGENCY MODE</div>
+            <div class="emergency-mode-frequencies"><span class="emergency-mode-freq-title">${escapeEmergencyHtml(activeStationIcao || 'STATION')} FREQUENCIES</span>${freqHtml}</div>
+            ${targetHtml}
+        </div>`;
 }
 
 /**
