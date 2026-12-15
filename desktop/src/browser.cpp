@@ -100,6 +100,9 @@ struct AtcBrowser::Impl {
     bool visible = false;
     bool ready = false;
     bool shuttingDown = false;
+    // One ground:close message is enough per page load (CLOSE click and Esc
+    // can arrive together); reset on the next navigation.
+    bool closePosted = false;
     int generation = 0;
     std::wstring url;
     std::wstring error;
@@ -138,6 +141,8 @@ struct AtcBrowser::Impl {
     void onFocus();
     void onWebMessage(ICoreWebView2WebMessageReceivedEventArgs* args);
     void onAcceleratorKey(ICoreWebView2AcceleratorKeyPressedEventArgs* args);
+    std::wstring currentAddress() const;
+    bool isGroundPage() const;
     void postClose();
     void postBlocked(const std::wstring& address);
     void postInvalid(const std::wstring& address);
@@ -349,6 +354,8 @@ void AtcBrowser::Impl::shutdown() {
     hasBounds = false;
     appliedScale = 0.0f;
     url.clear();
+    lastRequestedUrl.clear();
+    closePosted = false;
     error.clear();
 }
 
@@ -595,6 +602,7 @@ void AtcBrowser::Impl::onNavigationStarting(ICoreWebView2NavigationStartingEvent
     // the block checks also keeps a cancelled radar navigation from looking
     // like a failure of the page that was already open.
     lastRequestedUrl = uri;
+    closePosted = false;
     if (browserUrlBlocked(uri)) {
         args->put_Cancel(TRUE);
         postBlocked(uri);
@@ -693,8 +701,27 @@ void AtcBrowser::Impl::onFocus() {
     if (parent) PostMessageW(parent, WM_APP_BROWSER_FOCUS, 0, 0);
 }
 
+std::wstring AtcBrowser::Impl::currentAddress() const {
+    // The source is authoritative once the page commits; lastRequestedUrl
+    // covers the navigation window before SourceChanged fires.
+    if (webview) {
+        LPWSTR raw = nullptr;
+        if (SUCCEEDED(webview->get_Source(&raw)) && raw) {
+            std::wstring source(raw);
+            CoTaskMemFree(raw);
+            if (!source.empty() && lowerW(source) != L"about:blank") return source;
+        }
+    }
+    if (!lastRequestedUrl.empty()) return lastRequestedUrl;
+    return url;
+}
+
+bool AtcBrowser::Impl::isGroundPage() const {
+    return lowerW(currentAddress()).find(L"ground-view.html") != std::wstring::npos;
+}
+
 void AtcBrowser::Impl::onWebMessage(ICoreWebView2WebMessageReceivedEventArgs* args) {
-    if (!args) return;
+    if (!args || !isGroundPage()) return;
     LPWSTR raw = nullptr;
     if (FAILED(args->TryGetWebMessageAsString(&raw)) || !raw) return;
     const std::wstring message(raw);
@@ -711,21 +738,15 @@ void AtcBrowser::Impl::onAcceleratorKey(ICoreWebView2AcceleratorKeyPressedEventA
     UINT key = 0;
     args->get_VirtualKey(&key);
     if (key != VK_ESCAPE) return;
-    std::wstring current = url;
-    if (webview && current.empty()) {
-        LPWSTR raw = nullptr;
-        if (SUCCEEDED(webview->get_Source(&raw)) && raw) {
-            current = raw;
-            CoTaskMemFree(raw);
-        }
-    }
-    if (current.find(L"ground-view.html") == std::wstring::npos) return;
+    if (!isGroundPage()) return;
     args->put_Handled(TRUE);
     postClose();
 }
 
 void AtcBrowser::Impl::postClose() {
-    if (parent) PostMessageW(parent, WM_APP_BROWSER_CLOSE, 0, 0);
+    if (!parent || closePosted) return;
+    closePosted = true;
+    if (!PostMessageW(parent, WM_APP_BROWSER_CLOSE, 0, 0)) closePosted = false;
 }
 
 void AtcBrowser::Impl::postBlocked(const std::wstring& address) {
@@ -810,6 +831,18 @@ bool AtcBrowser::ready() const {
 
 bool AtcBrowser::failed() const {
     return !m_impl->error.empty();
+}
+
+bool AtcBrowser::showing(const std::wstring& address) const {
+    if (!m_impl->ready || m_impl->navigationFailed) return false;
+    if (m_impl->url == address) return true;
+    return !m_impl->lastRequestedUrl.empty() &&
+           lowerW(m_impl->lastRequestedUrl) == lowerW(address) &&
+           !m_impl->navigationFailed;
+}
+
+bool AtcBrowser::groundPageActive() const {
+    return m_impl->isGroundPage();
 }
 
 std::wstring AtcBrowser::error() const {

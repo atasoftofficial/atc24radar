@@ -1,11 +1,13 @@
-// ATASOFT 9.1.1 - dedicated airport ground view.
+// ATASOFT 9.1.2 - dedicated airport ground view.
 //
 // ONE data file feeds the overlay in this view and the Windows app:
 //   public/assets/maps/airport-layouts.json
-// The bottom layer is the clean, transparent, gold radar chart derivative
+// The bottom layer is the clean, transparent radar chart derivative
 // (public/assets/radar-charts/<ICAO>.svg, built from the untouched ptfs-charts
-// original by tools/build-radar-charts.mjs) in its own page coordinates. The
-// taxiway/gate/fuel/hangar/runway layout overlay is a separate sibling layer.
+// original by tools/build-radar-charts.mjs) in its own page coordinates:
+// solid concrete/aprons, asphalt runways/buildings, gold taxiway lines and
+// bold black labels (gold taxiway labels). The taxiway/gate/fuel/hangar/runway
+// layout overlay is a separate sibling layer.
 //
 // The LAYOUT toggle only hides the overlay. With LAYOUT: OFF the clean chart
 // stays fully visible.
@@ -13,23 +15,14 @@
 import { assetUrl } from './assetUrl.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-const LABEL_PX = {
-    taxiway: 13,
-    stand: 9,
-    fuel: 11,
-    hangar: 10,
-    apron: 9,
-    building: 9,
-    runway: 11,
-};
-const LABEL_PRIORITY = {
-    taxiway: 6,
-    runway: 6,
+// The clean chart already carries every taxiway letter, runway number and
+// facility label in bold black/gold. The layout overlay therefore adds only
+// taxiway lines and fixed-size markers (gate dots, fuel diamonds, hangar
+// boxes); it does not repaint surfaces or duplicate labels.
+const MARKER_PRIORITY = {
     fuel: 5,
     hangar: 5,
     stand: 4,
-    apron: 2,
-    building: 1,
 };
 
 let layoutsPromise = null;
@@ -38,6 +31,9 @@ let svg = null;
 let content = null;
 let state = null;
 let previousFocus = null;
+let openToken = 0;
+let releaseInputLock = null;
+let inertState = [];
 
 function svgEl(name, attrs = {}) {
     const el = document.createElementNS(NS, name);
@@ -75,6 +71,7 @@ function buildOverlay() {
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
     overlay.setAttribute('aria-labelledby', 'ground-view-title');
+    overlay.tabIndex = -1;
 
     const head = document.createElement('div');
     head.className = 'ground-view-head';
@@ -198,6 +195,12 @@ function buildOverlay() {
     svg.addEventListener('pointercancel', endDrag);
     svg.addEventListener('pointerleave', endDrag);
 
+    overlay.addEventListener('pointerdown', event => {
+        if (event.target === overlay || (svg && svg.contains(event.target))) {
+            overlay.focus({ preventScroll: true });
+        }
+    }, true);
+
     window.addEventListener('resize', () => {
         if (!overlay.hidden) sizeLabelsAndCollide();
     });
@@ -280,26 +283,6 @@ function draw(airport) {
         group.appendChild(path);
     };
 
-    const pavement = svgEl('g', { class: 'ground-pavement' });
-    for (const shape of airport.elements.pavements || []) {
-        addShape(pavement, shape.points, shape.closed, {
-            fill: shape.closed ? 'rgba(110, 150, 205, 0.14)' : 'none',
-            stroke: '#7da5d8',
-            'stroke-width': '0.8',
-        });
-    }
-    layoutLayer.appendChild(pavement);
-
-    const apron = svgEl('g', { class: 'ground-apron' });
-    for (const shape of airport.elements.aprons || []) {
-        addShape(apron, shape.points, shape.closed, {
-            fill: shape.closed ? 'rgba(240, 201, 106, 0.12)' : 'none',
-            stroke: '#f0c96a',
-            'stroke-width': '0.8',
-        });
-    }
-    layoutLayer.appendChild(apron);
-
     const taxi = svgEl('g', { class: 'ground-taxiway' });
     for (const shape of airport.elements.taxiwayLines || []) {
         addShape(taxi, shape.points, shape.closed, {
@@ -316,7 +299,7 @@ function draw(airport) {
     state.labels = [];
     for (const label of airport.elements.labels || []) {
         const kind = label.kind;
-        if (!LABEL_PX[kind]) continue;
+        if (!MARKER_PRIORITY[kind]) continue;
         const group = svgEl('g', {
             class: `ground-label ground-label-${kind}`,
             transform: `translate(${label.x} ${label.y}) rotate(${label.rotate || 0})`,
@@ -342,16 +325,8 @@ function draw(airport) {
                 x: '-4', y: '-4', width: '8', height: '8',
             }));
         }
-        const text = svgEl('text', {
-            x: kind === 'stand' ? '5' : '0',
-            y: kind === 'stand' ? '3.2' : '-7',
-            'text-anchor': kind === 'stand' ? 'start' : 'middle',
-        });
-        text.style.fontSize = `${LABEL_PX[kind]}px`;
-        text.textContent = label.text;
-        inner.appendChild(text);
         labels.appendChild(group);
-        state.labels.push({ group, inner, text, kind });
+        state.labels.push({ group, inner, kind });
     }
     layoutLayer.appendChild(labels);
     state.layoutLayer = layoutLayer;
@@ -373,7 +348,7 @@ function sizeLabelsAndCollide() {
         boxes.push(entry);
     }
     // High-value letters first. A stand number never hides a taxiway letter.
-    boxes.sort((a, b) => (LABEL_PRIORITY[b.kind] || 0) - (LABEL_PRIORITY[a.kind] || 0));
+    boxes.sort((a, b) => (MARKER_PRIORITY[b.kind] || 0) - (MARKER_PRIORITY[a.kind] || 0));
     const kept = [];
     for (const entry of boxes) {
         const rect = entry.group.getBoundingClientRect();
@@ -450,29 +425,119 @@ function updateHeader(icao, airport, data) {
         <span><i class="ground-key ground-key-stand"></i>Gate / stand</span>
         <span><i class="ground-key ground-key-fuel"></i>Fuel</span>
         <span><i class="ground-key ground-key-hangar"></i>Hangar</span>
-        <span class="ground-view-hint">LAYOUT: veri katmanı (chart hep görünür) · Sürükle: kaydır · Tekerlek: yakınlaştır</span>`;
+        <span class="ground-view-hint">LAYOUT: veri katmanı (chart hep görünür) · ESC / CLOSE: kapat · Sürükle: kaydır · Tekerlek: yakınlaştır</span>`;
     const missing = [];
     if (!c.taxiwayLabels) missing.push('taxiway letters');
     if (!c.gates) missing.push('gate/stand numbers');
     if (!c.fuel) missing.push('fuel');
     if (!c.hangars) missing.push('hangar');
     if (!c.taxiwayLines) missing.push('taxiway lines');
-    note.textContent = `Radar chart: radar-charts/${icao}.svg (clean gold derivative; source: ptfs-charts). ` +
+    note.textContent = `Radar chart: radar-charts/${icao}.svg (clean concrete/asphalt chart with gold taxiways; source: ptfs-charts). ` +
         (missing.length
             ? `The published chart has no ${missing.join(', ')}; nothing is added by hand.`
-            : 'Layout overlay: taxiways, runway numbers, gates, fuel, hangars.');
+            : 'Layout overlay: taxiway lines and gate, fuel and hangar markers.');
+}
+
+function setBackgroundInert(on) {
+    if (on) {
+        if (inertState.length) return;
+        for (const el of Array.from(document.body.children)) {
+            if (el === overlay) continue;
+            if (['SCRIPT', 'STYLE', 'LINK', 'TEMPLATE'].includes(el.tagName)) continue;
+            inertState.push({ el, hadInert: el.hasAttribute('inert'), ariaHidden: el.getAttribute('aria-hidden') });
+            el.setAttribute('inert', '');
+            el.setAttribute('aria-hidden', 'true');
+        }
+        return;
+    }
+    for (const item of inertState) {
+        if (!item.hadInert) item.el.removeAttribute('inert');
+        if (item.ariaHidden === null) item.el.removeAttribute('aria-hidden');
+        else item.el.setAttribute('aria-hidden', item.ariaHidden);
+    }
+    inertState = [];
+}
+
+function installInputLock() {
+    if (releaseInputLock) return;
+    const insideOverlay = target => target instanceof Node && overlay.contains(target);
+    const stopOutside = (event, redirect) => {
+        if (!isGroundViewOpen() || insideOverlay(event.target)) return false;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        if (redirect) overlay.focus({ preventScroll: true });
+        return true;
+    };
+    const onKeyDown = event => {
+        if (!isGroundViewOpen()) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            closeGroundView();
+            return;
+        }
+        if (event.key === 'Tab' && !insideOverlay(event.target)) {
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            const first = overlay.querySelector('button:not([disabled])');
+            if (first) first.focus({ preventScroll: true });
+            else overlay.focus({ preventScroll: true });
+            return;
+        }
+        stopOutside(event, true);
+    };
+    const onKeyOther = event => stopOutside(event, false);
+    const onFocusIn = event => {
+        if (!isGroundViewOpen() || insideOverlay(event.target)) return;
+        const close = overlay.querySelector('[data-ground="close"]');
+        (close || overlay).focus({ preventScroll: true });
+    };
+    const onPointerDown = event => {
+        if (!isGroundViewOpen() || insideOverlay(event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        overlay.focus({ preventScroll: true });
+    };
+    const onDragStart = event => {
+        if (isGroundViewOpen() && !insideOverlay(event.target)) event.preventDefault();
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('keypress', onKeyOther, true);
+    document.addEventListener('keyup', onKeyOther, true);
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('dragstart', onDragStart, true);
+    releaseInputLock = () => {
+        document.removeEventListener('keydown', onKeyDown, true);
+        document.removeEventListener('keypress', onKeyOther, true);
+        document.removeEventListener('keyup', onKeyOther, true);
+        document.removeEventListener('focusin', onFocusIn, true);
+        document.removeEventListener('pointerdown', onPointerDown, true);
+        document.removeEventListener('dragstart', onDragStart, true);
+    };
 }
 
 export async function openGroundView(icao) {
     buildOverlay();
     const code = String(icao || '').toUpperCase();
+    const token = ++openToken;
     if (overlay.hidden) previousFocus = document.activeElement;
     overlay.hidden = false;
     overlay.setAttribute('aria-hidden', 'false');
     document.body.classList.add('ground-view-open');
+    setBackgroundInert(true);
+    installInputLock();
+    // Take keyboard focus immediately, before the layout JSON fetch resolves,
+    // so radar shortcuts can never run behind the open dialog.
+    const initialClose = overlay.querySelector('[data-ground="close"]');
+    if (initialClose) initialClose.focus({ preventScroll: true });
     try {
         const data = await loadLayouts();
-        if (overlay.hidden) return;
+        if (token !== openToken || overlay.hidden) return;
         const airport = data.airports[code];
         if (!airport) {
             overlay.querySelector('#ground-view-title').textContent = `${code} · NO CHART`;
@@ -499,9 +564,12 @@ export async function openGroundView(icao) {
         applyLayoutVisibility();
         // Let the browser lay the overlay out before measuring text.
         requestAnimationFrame(() => sizeLabelsAndCollide());
-        const close = overlay.querySelector('[data-ground="close"]');
-        if (close) close.focus({ preventScroll: true });
+        if (!overlay.contains(document.activeElement)) {
+            const close = overlay.querySelector('[data-ground="close"]');
+            if (close) close.focus({ preventScroll: true });
+        }
     } catch (error) {
+        if (token !== openToken || overlay.hidden) return;
         console.warn('[ATASOFT] ground view:', error);
         content.replaceChildren();
         overlay.querySelector('#ground-view-note').textContent =
@@ -512,14 +580,17 @@ export async function openGroundView(icao) {
 export function closeGroundView() {
     if (!overlay) return;
     const wasOpen = !overlay.hidden;
+    if (!wasOpen) return;
+    openToken++;
     overlay.hidden = true;
     overlay.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('ground-view-open');
-    if (wasOpen && previousFocus && typeof previousFocus.focus === 'function' &&
-        document.contains(previousFocus)) {
-        previousFocus.focus({ preventScroll: true });
-    }
+    if (releaseInputLock) { releaseInputLock(); releaseInputLock = null; }
+    setBackgroundInert(false);
+    const target = previousFocus && typeof previousFocus.focus === 'function' && document.contains(previousFocus)
+        ? previousFocus : null;
     previousFocus = null;
+    if (target) target.focus({ preventScroll: true });
 }
 
 export function isGroundViewOpen() {

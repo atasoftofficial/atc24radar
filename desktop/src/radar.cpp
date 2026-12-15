@@ -225,16 +225,20 @@ bool App::scopeToWorld(float sx, float sy, double& wx, double& wy) const {
 
 namespace {
 
-// 9.1.1: the clean gold ground chart is drawn on the scope again. The world
-// geometry comes from ground_chart_data.h and the labels from the shared
+// 9.1.2: the clean ground chart is drawn on the scope again. Concrete/aprons
+// are solid gray, runways/buildings are solid asphalt with a light edge,
+// taxiway lines are finer gold, taxiway labels are gold and larger, and all
+// other labels are bold black with a light outline. The world geometry comes
+// from ground_chart_data.h and the labels from the shared
 // airport-layouts.json world transform (ground_chart_labels.h).
 void drawGroundCharts(App& app, Ui& ui, const Projection& p) {
     if (!app.showGroundChart) return;
     static const Color gold(1.0f, 0.831f, 0.0f, 0.95f);
     static const Color labelGold(1.0f, 0.831f, 0.0f, 0.98f);
-    static const Color steel(0.624f, 0.702f, 0.800f, 0.88f);
-    static const Color pavementFill(0.624f, 0.702f, 0.800f, 0.16f);
-    static const Color rampFill(1.0f, 0.831f, 0.0f, 0.10f);
+    static const Color concrete(0.702f, 0.702f, 0.702f, 1.0f);
+    static const Color asphalt(0.141f, 0.169f, 0.208f, 1.0f);
+    static const Color lightEdge(0.933f, 0.957f, 1.0f, 0.95f);
+    static const Color labelInk(0.020f, 0.027f, 0.051f, 1.0f);
     for (int chartIndex = 0; chartIndex < grounddata::CHART_COUNT; ++chartIndex) {
         const auto& chart = grounddata::CHARTS[chartIndex];
         const auto topLeft = toScreen(p, chart.minX, chart.minY);
@@ -250,8 +254,8 @@ void drawGroundCharts(App& app, Ui& ui, const Projection& p) {
             const bool closed = (path.flags & 1) != 0;
             const bool pavement = (path.flags & 2) != 0;
             const bool ramp = (path.flags & 4) != 0;
-            const Color fill = pavement ? pavementFill : (ramp ? rampFill : Color(0, 0, 0, 0));
-            const Color stroke = (pavement || ramp) ? steel : gold;
+            const Color fill = pavement ? asphalt : (ramp ? concrete : Color(0, 0, 0, 0));
+            const Color stroke = (pavement || ramp) ? lightEdge : gold;
             ui.worldShape(600000 + chartIndex * 4096 + pathIndex,
                           path.points, path.count, closed, fill, stroke, 1.0f);
         }
@@ -264,7 +268,8 @@ void drawGroundCharts(App& app, Ui& ui, const Projection& p) {
             if (!p.rect.inset(-20).contains(screen.x, screen.y)) continue;
             const std::wstring value = utf8ToWide(entry.text ? entry.text : "");
             if (value.empty()) continue;
-            const float px = (entry.kind == 0 || entry.kind == 1) ? 9.4f : 8.2f;
+            const bool taxiLabel = entry.kind == 0;
+            const float px = taxiLabel ? 10.5f : (entry.kind == 1 ? 9.4f : 8.2f);
             float x = screen.x;
             float y = screen.y;
             if (entry.centered) {
@@ -273,7 +278,11 @@ void drawGroundCharts(App& app, Ui& ui, const Projection& p) {
                 x -= std::cos(rad) * half;
                 y -= std::sin(rad) * half;
             }
-            ui.textOutlinedRotated(x, y, value, labelGold, px, palette::HALO, entry.rotate, false, true);
+            if (taxiLabel) {
+                ui.textOutlinedRotated(x, y, value, labelGold, px, palette::HALO, entry.rotate, false, true);
+            } else {
+                ui.textOutlinedRotated(x, y, value, labelInk, px, lightEdge, entry.rotate, false, true);
+            }
         }
     }
 }

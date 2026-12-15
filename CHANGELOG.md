@@ -1,5 +1,21 @@
 # Changelog
 
+## 9.1.2 - 2026-12-15
+
+### Solid airport charts and readable labels
+
+- Fixed the delete rule in `tools/build-radar-charts.mjs`: only sea/coast (#d0d0ff), sand (#ecd2a5/#dac8b1), the outer page frame, legend, Layout/Water/Screenshot/Guides layers and magenta hotspot furniture are removed. Airport concrete/aprons/taxiway surfaces (#b3b3b3), runways/buildings, helipad fills and buildings stay on all 31 airports, including the six single-layer plates; the old >70 unit "land" drop is gone.
+- Concrete/aprons/taxiway surfaces are solid gray (#b3b3b3); runways and buildings are solid asphalt (#242b35) with a light outline; runway threshold markings stay light; taxiway lines are finer gold (#FFD400, 0.26 stroke).
+- Taxiway labels are gold with a dark halo and 12% larger type (crop bounds include the growth, so no label is cut). Runway numbers and all other labels are bold black (#05070d) with a thin light outline (#eef4ff). Unpaved white runways (ISKP) are drawn as concrete, not as a white slab.
+- Windows scope `drawGroundCharts` uses the same concrete/asphalt/gold/black-label palette.
+
+### Ground view fixes
+
+- Web ground view: one modal, focus moves to CLOSE before the layout JSON loads, background children are inert, a document capture lock keeps every key/pointer event inside the dialog, Tab is trapped, Esc/CLOSE close it and restore focus, and reopening is guarded against stale async draws.
+- The layout overlay no longer draws a second copy of chart labels; it adds only taxiway lines and fixed-size gate/fuel/hangar markers. Chart labels stay bold black/gold in the ground view, readable and not shifted.
+- Windows: WebView2 covers the whole ground pane, so the Direct2D toolbar/chart no longer shows behind it (one window, one toolbar). Esc/CLOSE messages are deduplicated and tied to the ground-view page, reopen works after a close, and the standalone CLOSE returns to the app if no history exists.
+- Version 9.1.2: `inc/version.php`, `package.json`, chart manifest, Windows resources, update notes and release notes; `tools/verify-radar-charts.mjs` checks the new chart palette, label rules and ground-view lock.
+
 ## 9.1.1 - 2026-12-15
 
 ### Clean gold radar charts

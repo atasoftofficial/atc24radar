@@ -1,4 +1,4 @@
-// ATASOFT 9.1.1 ground layout overlay check.
+// ATASOFT 9.1.2 ground layout overlay check.
 //
 // ONE file feeds the overlay in the website and the Windows app:
 //   public/assets/maps/airport-layouts.json
@@ -46,7 +46,7 @@ const expected = [
     'ISAU', 'ISCM', 'ISKP', 'ITEY', 'ITKO', 'ITRC', 'IUFO', 'IZCG', 'IZOL', 'SHV', 'TVO',
 ];
 
-check('the layout file is version 9.1.1', json.version === '9.1.1', String(json.version));
+check('the layout file is version 9.1.2', json.version === '9.1.2', String(json.version));
 check('the layout file names its original chart source',
     /(?:Ground|Heliport) Chart\.svg/.test(json.source || '') && !/\bGROUND\.svg\b/.test(json.source || ''));
 check('the layout file keeps the CC BY-SA 4.0 attribution',
@@ -59,7 +59,7 @@ const totals = {
     taxiwayLines: 0, taxiwayLabels: 0, gates: 0, fuel: 0, hangars: 0,
     runwayNumbers: 0, aprons: 0, pavements: 0, buildings: 0, apronLabels: 0,
 };
-const kinds = ['taxiway', 'stand', 'fuel', 'hangar', 'apron', 'building', 'runway'];
+const kinds = ['taxiway', 'stand', 'fuel', 'hangar', 'apron', 'building', 'runway', 'compass'];
 
 const manifestIcaos = [...new Set(manifest.files.map((entry) => entry.icao))];
 for (const icao of manifestIcaos) {
@@ -150,7 +150,7 @@ for (const icao of manifestIcaos) {
 }
 
 check('the published totals are 635 taxiway lines', totals.taxiwayLines === 635, String(totals.taxiwayLines));
-check('the published totals are 348 taxiway letters', totals.taxiwayLabels === 348, String(totals.taxiwayLabels));
+check('the published totals are 317 taxiway letters', totals.taxiwayLabels === 317, String(totals.taxiwayLabels));
 check('the published totals are 112 gates/stands', totals.gates === 112, String(totals.gates));
 check('the published totals are 27 fuel points', totals.fuel === 27, String(totals.fuel));
 check('the published totals are 35 hangar labels', totals.hangars === 35, String(totals.hangars));
@@ -159,16 +159,16 @@ check('the published totals are 164 apron shapes', totals.aprons === 164, String
 check('the published totals are 307 pavement shapes', totals.pavements === 307, String(totals.pavements));
 
 check('IPPH keeps its full layout', airports.IPPH?.counts.taxiwayLines === 106 &&
-    airports.IPPH?.counts.taxiwayLabels === 35 && airports.IPPH?.counts.gates === 35 &&
+    airports.IPPH?.counts.taxiwayLabels === 34 && airports.IPPH?.counts.gates === 35 &&
     airports.IPPH?.counts.fuel === 2 && airports.IPPH?.counts.hangars === 2);
 check('IRFD keeps its taxiways lettering and gates', airports.IRFD?.counts.taxiwayLines === 67 &&
-    airports.IRFD?.counts.taxiwayLabels === 47 && airports.IRFD?.counts.gates === 20 &&
+    airports.IRFD?.counts.taxiwayLabels === 46 && airports.IRFD?.counts.gates === 20 &&
     airports.IRFD?.counts.fuel === 1);
 check('ITKO keeps its taxiways lettering and gates', airports.ITKO?.counts.taxiwayLines === 132 &&
-    airports.ITKO?.counts.taxiwayLabels === 60 && airports.ITKO?.counts.gates === 22 &&
+    airports.ITKO?.counts.taxiwayLabels === 59 && airports.ITKO?.counts.gates === 22 &&
     airports.ITKO?.counts.fuel === 1);
 check('ISAU keeps its original chart overlay',
-    airports.ISAU?.counts.taxiwayLines === 16 && airports.ISAU?.counts.taxiwayLabels === 6 &&
+    airports.ISAU?.counts.taxiwayLines === 16 && airports.ISAU?.counts.taxiwayLabels === 5 &&
     airports.ISAU?.counts.gates === 4 && airports.ISAU?.counts.fuel === 1 &&
     airports.ISAU?.chart?.file === 'ISAU Ground Chart.svg');
 check('IGRV archived original chart has a layout',
@@ -201,7 +201,7 @@ check('standalone Windows ground view shows the clean radar chart then the layou
     desktopView.includes('ground-chart-base') && desktopView.includes('assets/radar-charts/') &&
     desktopView.includes("id: 'ground-layout-layer'") && desktopView.includes('LAYOUT: ON'));
 check('C++ ground page embeds the clean-chart viewer',
-    pages.includes('ground-view.html?icao=') && pages.includes('browserViewRect = canvas.inset') &&
+    pages.includes('ground-view.html?icao=') && pages.includes('browserViewRect = body.inset') &&
     pages.includes('if (!browser.ready())'));
 
 if (failed) {

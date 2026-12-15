@@ -1,7 +1,7 @@
-// ATASOFT 9.1.1 ground view line-weight and input check.
+// ATASOFT 9.1.2 ground view line-weight and input check.
 //
 // The old regression: chart lines were weighted in map units, so a zoomed view
-// became a magenta slab, and the chart was painted on the radar. The 9.1.1
+// became a magenta slab, and the chart was painted on the radar. The 9.1.2
 // contract is:
 //
 //   1. the web radar draws the clean gold radar chart (not the old magenta chart);
@@ -65,8 +65,9 @@ function functionBody(source, name) {
         'chart paths are missing non-scaling-stroke (their weight would follow the zoom)');
     ok(/ground-label-inner/.test(ground) && /r: '2\.6'/.test(ground),
         'gate/fuel/hangar markers are not drawn at a fixed screen size');
-    ok(ground.includes("'stroke-width': '0.8'") && ground.includes("'stroke-width': '1.35'"),
-        'the pavement/apron/taxiway strokes are not fixed device-pixel widths');
+    ok(ground.includes("'stroke-width': '1.35'") && !ground.includes("'stroke-width': '0.8'") &&
+        /ground-taxiway/.test(ground),
+        'the taxiway-line stroke is not a fixed device-pixel width (or the overlay still repaints surfaces)');
     ok(!/getWorldUnitsPerPixel|groundCurrentZoom/.test(ground),
         'the ground view still weights a stroke from the map or panel zoom');
     ok(!/stroke-width[^\n]*(\$\{|zoom|scale)/i.test(ground),
@@ -81,8 +82,9 @@ function functionBody(source, name) {
     ok(!!labels, 'sizeLabelsAndCollide() is gone');
     ok(/entry\.inner\.setAttribute\('transform', `scale\(\$\{\(1 \/ pxPerUnit\)\.toFixed\(5\)\}\)`\)/.test(labels),
         'labels are not inverse-scaled to a fixed screen-pixel size');
-    ok(/text\.style\.fontSize = `\$\{LABEL_PX\[kind\]\}px`/.test(ground),
-        'label text does not declare its pixel size at draw time');
+    ok(/MARKER_PRIORITY/.test(ground) && !/text\.style\.fontSize = `\$\{LABEL_PX/.test(ground) &&
+        !/text\.textContent = label\.text/.test(ground),
+        'layout overlay still duplicates chart label text instead of drawing markers only');
     ok(/getBoundingClientRect/.test(labels), 'labels are not measured on screen');
     ok(/is-hidden/.test(labels), 'overlapping labels are not hidden');
     ok(/'wheel'/.test(ground) && /zoomAt/.test(ground),
@@ -159,7 +161,7 @@ function functionBody(source, name) {
     ok(/layout_data\.cpp/.test(build) && /build-airport-layouts\.mjs/.test(build) &&
         /build-radar-charts\.mjs/.test(build) && /airport-layouts\.json/.test(build),
         'the Windows build does not generate, compile or copy the shared layout/radar charts');
-    ok(/if \(!browser\.ready\(\)\)/.test(pages) && pages.includes('browserViewRect = canvas.inset'),
+    ok(/if \(!browser\.ready\(\)\)/.test(pages) && pages.includes('browserViewRect = body.inset'),
         'the Direct2D fallback is not skipped while WebView2 is active (double layer)');
     const browser = read('desktop/src/browser.cpp');
     const app = read('desktop/src/app.cpp');

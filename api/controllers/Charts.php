@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Published chart catalogue (9.1.1).
+ * Published chart catalogue (9.1.2).
  *
  * Every ORIGINAL plate this build ships lives under public/assets/maps/<ICAO>/
  * exactly as published by the ptfs-charts project. The approach selector, the

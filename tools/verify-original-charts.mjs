@@ -1,4 +1,4 @@
-// ATASOFT 9.1.1 original chart integrity, clean radar chart and layout-layer check.
+// ATASOFT 9.1.2 original chart integrity, clean radar chart and layout-layer check.
 //
 // The emergency fix: the original ptfs-charts plates must be back, unchanged,
 // and the generated airport-layouts.json must sit OVER the original chart as a
@@ -40,7 +40,7 @@ function check(name, ok, detail = '') {
     }
 }
 
-check('manifest is version 9.1.1', manifest.version === '9.1.1', String(manifest.version));
+check('manifest is version 9.1.2', manifest.version === '9.1.2', String(manifest.version));
 check('manifest lists 63 original charts for 31 airports',
     manifest.count === 63 && manifest.airports === 31 && manifest.files.length === 63,
     `${manifest.count}/${manifest.airports}/${manifest.files.length}`);
@@ -94,7 +94,7 @@ for (const icao of ['IRFD', 'IPPH', 'ITKO', 'ISAU', 'IGRV']) {
 }
 check('old derived chart files were not deleted', legacyKept.length >= 5, legacyKept.join(', '));
 
-check('layout JSON is version 9.1.1', layout.version === '9.1.1', String(layout.version));
+check('layout JSON is version 9.1.2', layout.version === '9.1.2', String(layout.version));
 check('layout JSON covers all 31 airports with an original chart',
     Object.keys(layout.airports).length === 31 && manifestIcaos.every((code) => !!layout.airports[code]),
     String(Object.keys(layout.airports).length));
@@ -132,9 +132,10 @@ for (const code of manifestIcaos) {
     if (!vb || nums.length !== 4 ||
         Math.abs(nums[0] - radar.viewBox.x) > 0.011 || Math.abs(nums[1] - radar.viewBox.y) > 0.011 ||
         Math.abs(nums[2] - radar.viewBox.width) > 0.011 || Math.abs(nums[3] - radar.viewBox.height) > 0.011 ||
-        /#d0d0ff|#ad005b|#ffffff/i.test(clean) || /<image\b/i.test(clean) ||
-        /inkscape:label=/i.test(clean) || !/#FFD400/i.test(clean) ||
-        !/fill:rgba\(|fill:none/.test(clean)) {
+        /#d0d0ff|#ad005b|#ffffff|#ecd2a5|#dac8b1/i.test(clean) || /<image\b/i.test(clean) ||
+        /inkscape:label=/i.test(clean) || !/fill:#b3b3b3;/.test(clean) ||
+        !/fill:#242b35;/.test(clean) ||
+        !/fill:#05070d;stroke:#eef4ff;stroke-width:0\.20/.test(clean)) {
         radarCleanFailures.push(code);
     }
 }
@@ -142,7 +143,7 @@ const cleanDir = path.join(root, 'public', 'assets', 'radar-charts');
 const cleanFiles = fs.existsSync(cleanDir) ? fs.readdirSync(cleanDir).filter(f => f.endsWith('.svg')) : [];
 check('every layout entry names its clean radar chart with matching viewBox',
     radarFailures.length === 0, radarFailures.join(', '));
-check('31 clean radar charts exist, transparent, gold, cropped and free of coast/hotspot/page layers',
+check('31 clean radar charts exist, transparent, solid concrete/asphalt, cropped and free of coast/hotspot/page layers',
     cleanFiles.length === 31 && radarCleanFailures.length === 0,
     cleanFiles.length + ' ' + radarCleanFailures.join(', '));
 const worldPlacements = Object.values(layout.airports).filter(a => a.chart && a.chart.world);
@@ -195,7 +196,7 @@ check('standalone Windows ground view has the same clean base + overlay + toggle
     desktopView.includes('LAYOUT: ON') && desktopView.includes('ground-chart-image') &&
     desktopView.includes('assets/radar-charts/') && desktopView.includes('chart.radar'));
 check('C++ ground page opens that clean radar chart viewer without double drawing',
-    pages.includes('ground-view.html?icao=') && pages.includes('browserViewRect = canvas.inset') &&
+    pages.includes('ground-view.html?icao=') && pages.includes('browserViewRect = body.inset') &&
     pages.includes('if (!browser.ready())'));
 check('Windows chart library labels the original ground/heliport chart',
     /GROUND CHART\.SVG/.test(extras) && /HELIPORT CHART\.SVG/.test(extras) &&

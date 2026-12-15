@@ -3394,16 +3394,18 @@ void App::drawGroundLayout(Rect body) {
 
     Rect canvas(body.x + 14, y, body.w - 28.0f, std::max(60.0f, body.bottom() - y - 42.0f));
     layoutRect = canvas;
-    // 9.1.1: the clean gold radar chart is the bottom layer and
+    // 9.1.2: the clean radar chart is the bottom layer and
     // airport-layouts.json is a separate overlay on top. WebView2 renders the
     // same chart page as the website (clean chart + layout layer with its own
-    // LAYOUT: ON/OFF toggle, which hides only the overlay). While WebView2 is
-    // available it is the only renderer; the Direct2D drawing below stays only
-    // as the fallback while the viewer starts, so the two layers never stack.
-    browserViewRect = canvas.inset(1.0f);
+    // LAYOUT: ON/OFF toggle, which hides only the overlay). When WebView2 is
+    // ready it covers the whole ground pane, including the Direct2D header, so
+    // only one ground-view window is visible (no stacked toolbar or double
+    // chart). The Direct2D drawing below stays as the fallback while the
+    // viewer starts or when an overlay hides WebView2.
+    browserViewRect = body.inset(1.0f);
     if (browser.ready()) {
         const std::wstring chartUrl = client.origin + L"/public/ground-view.html?icao=" + utf8ToWide(airport);
-        if (browser.url() != chartUrl) browser.navigateUrl(chartUrl);
+        if (!browser.showing(chartUrl) && browser.failedUrl() != chartUrl) browser.navigateUrl(chartUrl);
     }
     ui.fill(canvas, Color(0.035f, 0.055f, 0.090f, 1.0f), 8.0f);
     ui.stroke(canvas, palette::BORDER, 1.0f, 8.0f);

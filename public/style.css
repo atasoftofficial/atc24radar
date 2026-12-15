@@ -7283,7 +7283,7 @@ body[data-radar-mode="transparent"] #top-bar {
 /* =====================================================================
    ATASOFT 9.1.0 - dedicated ground view
    ---------------------------------------------------------------------
-   9.1.1: the clean gold radar chart is visible on the scope again, and this
+   9.1.2: the clean concrete/asphalt radar chart is visible on the scope again, and this
    overlay opens the dedicated ground view. Its base is the same clean radar
    chart; the layout toggle hides only the airport-layouts.json overlay, so the
    chart always stays visible.
@@ -7294,6 +7294,7 @@ body.ground-view-open { overflow: hidden; }
     position: fixed;
     inset: 0;
     z-index: 12000;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     background: radial-gradient(circle at 50% 42%, #0c1626 0%, #070d18 62%, #050911 100%);
@@ -7301,6 +7302,7 @@ body.ground-view-open { overflow: hidden; }
     font-family: var(--font);
 }
 .ground-view-overlay[hidden] { display: none; }
+.ground-view-overlay:focus { outline: none; }
 
 .ground-view-head {
     display: flex;
@@ -7356,7 +7358,7 @@ body.ground-view-open { overflow: hidden; }
 }
 .ground-view-svg.is-panning { cursor: grabbing; }
 
-/* 9.1.1: the clean gold radar chart is the bottom layer; the layout overlay
+/* 9.1.2: the clean concrete/asphalt radar chart is the bottom layer; the layout overlay
    is a separate sibling group. Hiding the overlay leaves the chart visible. */
 .ground-view-svg .ground-chart-base { pointer-events: none; }
 .ground-view-svg .ground-chart-image { display: block; }
@@ -7372,36 +7374,39 @@ body.ground-view-open { overflow: hidden; }
 .ground-view-svg .ground-label { pointer-events: none; }
 .ground-view-svg .ground-label.is-hidden { display: none; }
 .ground-view-svg .ground-label text {
-    fill: #f4f7ff;
-    stroke: #050911;
+    fill: #05070d;
+    stroke: #eef4ff;
+    stroke-width: 2px;
     paint-order: stroke fill;
     stroke-linejoin: round;
     font-weight: 700;
     font-family: var(--font-mono);
 }
 .ground-view-svg .ground-label-taxiway text {
-    fill: #ffe08a;
-    stroke-width: 3;
+    fill: #FFD400;
+    stroke: #05070d;
+    stroke-width: 2.4px;
     letter-spacing: 0.02em;
 }
-.ground-view-svg .ground-label-stand text { fill: #cfe0f5; font-weight: 600; }
+.ground-view-svg .ground-label-stand text { fill: #05070d; stroke: #eef4ff; font-weight: 700; }
 .ground-view-svg .ground-label-stand .ground-stand-dot {
     fill: #0a1220;
     stroke: #8fa9c9;
     stroke-width: 1;
 }
 .ground-view-svg .ground-label-runway text {
-    fill: #9fe3ff;
-    stroke-width: 3;
+    fill: #05070d;
+    stroke: #eef4ff;
+    stroke-width: 2px;
     letter-spacing: 0.02em;
 }
-.ground-view-svg .ground-label-fuel text { fill: #ffb36b; font-size: 11px; }
+.ground-view-svg .ground-label-fuel text { fill: #05070d; stroke: #eef4ff; font-size: 11px; }
 .ground-view-svg .ground-label-fuel .ground-fuel-diamond {
     fill: #3a2412;
     stroke: #ffb36b;
     stroke-width: 1.2;
 }
-.ground-view-svg .ground-label-hangar text { fill: #9fe3c1; }
+.ground-view-svg .ground-label-hangar text { fill: #05070d; stroke: #eef4ff; }
 .ground-view-svg .ground-label-hangar .ground-hangar-box {
     fill: #10251e;
     stroke: #9fe3c1;
@@ -7409,8 +7414,9 @@ body.ground-view-open { overflow: hidden; }
 }
 .ground-view-svg .ground-label-apron text,
 .ground-view-svg .ground-label-building text {
-    fill: #9db2c9;
-    font-weight: 600;
+    fill: #05070d;
+    stroke: #eef4ff;
+    font-weight: 700;
     letter-spacing: 0.05em;
 }
 

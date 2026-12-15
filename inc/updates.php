@@ -24,6 +24,30 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '9.1.2',
+            'date' => '15 December 2026',
+            'title' => 'SOLID AIRPORT CHARTS, READABLE LABELS AND GROUND VIEW FIXES',
+            'summary' => 'v9.1.2 keeps airport concrete, aprons, taxiway surfaces, runways, helipads and buildings visible on all 31 clean radar charts. Concrete is solid gray, runways and buildings are solid asphalt with a light edge, taxiway lines stay gold, taxiway labels are gold and 12% larger, and runway numbers and all other labels are bold black with a thin light outline. Ground view input lock, single-window layout, Esc and CLOSE work on web and Windows.',
+            'sections' => [
+                ['heading' => 'Clean chart surfaces', 'items' => [
+                    'The delete rule removes only map-external items: sea/coast (#d0d0ff), sand (#ecd2a5/#dac8b1), outer page frame, legend, Layout/Water/Screenshot/Guides layers and magenta hotspot furniture (#ad005b). Airport concrete/aprons/taxiway surfaces (#b3b3b3), runways/buildings, helipad fills and all buildings are never deleted.',
+                    'Concrete/aprons/taxiway surfaces are solid gray (#b3b3b3); runways and buildings are solid asphalt (#242b35) with a light outline; runway markings stay light; taxiway lines are gold (#FFD400) at a finer 0.26 stroke.',
+                    'Taxiway letters are gold with a dark halo and 12% larger type that stays inside each cropped viewBox. Runway numbers and every other label are bold black (#05070d) with a thin light outline (#eef4ff), readable on concrete and on the dark scope.',
+                    'All 31 airports use the same rules, including the six single-layer heliport/ground plates; the 20 scope fields keep their page-to-world placements and labels.',
+                ]],
+                ['heading' => 'Ground view', 'items' => [
+                    'The web ground view is one modal: focus moves to CLOSE before data loads, the page behind is inert, document-level key/pointer capture keeps shortcuts inside the dialog, Tab is trapped, and Esc or CLOSE closes it and restores focus.',
+                    'The clean chart already carries every chart label, so the layout overlay adds only taxiway lines and fixed-size gate/fuel/hangar markers; labels are never duplicated or shifted over each other.',
+                    'The Windows WebView2 ground page covers the whole pane (one window, one toolbar), matches the new chart label colors, handles Esc and CLOSE through a deduplicated WebView2 bridge, and resets its close state so reopening the same airport works.',
+                    'A standalone ground view CLOSE returns to the previous page or the app instead of doing nothing.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    'Version 9.1.2: inc/version.php, package.json, configuration manifest, Windows app/installer/updater/uninstaller resources, update notes and release notes.',
+                    'airport-layouts.json is version 9.1.2 and keeps chart.radar { file, viewBox } for all 31 airports plus world placements and labels for the 20 scope fields.',
+                ]],
+            ],
+        ],
+        [
             'version' => '9.1.1',
             'date' => '15 December 2026',
             'title' => 'CLEAN GOLD RADAR CHARTS AND GROUND VIEW FIXES',

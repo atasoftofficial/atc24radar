@@ -43,6 +43,10 @@ public:
 
     bool ready() const;
     bool failed() const;
+    // True when the embedded page is already at (or loading) this address.
+    bool showing(const std::wstring& address) const;
+    // True while the ground-view.html page is the active WebView2 document.
+    bool groundPageActive() const;
     std::wstring error() const;
 
     // rect is in DIPs and includes the main window's client origin. It is

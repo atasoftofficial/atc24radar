@@ -37,13 +37,13 @@
 namespace atc {
 
 constexpr const wchar_t* APP_NAME = L"ATC24 Radar";
-constexpr const wchar_t* APP_VERSION = L"9.1.1";
+constexpr const wchar_t* APP_VERSION = L"9.1.2";
 constexpr const wchar_t* APP_PUBLISHER = L"ATASOFT";
-constexpr const char* APP_VERSION_A = "9.1.1";
+constexpr const char* APP_VERSION_A = "9.1.2";
 // Feature marker, not the app version: the release that introduced the
 // optional Suggested theme. Keep it pinned so an update does not ask every
 // controller to choose a theme again.
-constexpr const wchar_t* SUGGESTED_AUTO_VERSION = L"9.1.1";
+constexpr const wchar_t* SUGGESTED_AUTO_VERSION = L"9.1.2";
 constexpr const wchar_t* DEFAULT_ORIGIN = L"https://atc24radar.atasoft.xyz";
 constexpr const wchar_t* DOWNLOAD_URL = L"https://atc24radar.atasoft.xyz/download/latest-version";
 constexpr const wchar_t* PROTOCOL = L"atc24radar";

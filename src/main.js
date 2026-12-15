@@ -20,7 +20,7 @@ import { shapeForModel } from '../src/data/AircraftShapes.js?v=1'; // ?v= = cach
 import GroundOffsets from "../src/data/GroundOffsets.js?v=2"; // ?v= = cache-bust, bump when this data changes
 import ChartOffsets from '../src/data/ChartOffsets.js?v=1'; // ?v= = cache-bust, bump when this data changes
 import ChartPlacement from '../src/data/ChartPlacement.js?v=1'; // measured placement (R / rotation / offset)
-// ATASOFT 9.1.1: clean gold radar chart derivatives and their page -> world matrix.
+// ATASOFT 9.1.2: clean concrete/asphalt radar chart derivatives and their page -> world matrix.
 import { RadarChartPlacements } from '../src/data/RadarChartPlacements.js?v=1';
 // ATASOFT 9.1.0: the dedicated ground view. It reads the ONE layout file that
 // the Windows app also ships; the radar itself no longer paints a chart.
@@ -1267,7 +1267,7 @@ function chooseLabelAnchor(label, screenX, blockWidthPx, offsetPx, preferred) {
 let aircraftData = {};
 let groundAircraftHidden = false;
 let defaultLabelOffset = 5;
-// ATASOFT 9.1.1: the clean gold radar chart is drawn on the scope again.
+// ATASOFT 9.1.2: the clean concrete/asphalt radar chart is drawn on the scope again.
 // GROUND still opens the dedicated ground view (src/groundView.js) with the
 // layout overlay; the chart itself is always visible.
 let groundViewVisible = true;
@@ -4094,7 +4094,7 @@ function applyGroundChartVisibility() {
     scheduleRunwayNumberRedraw();
 }
 
-/** Mount one field's clean gold radar chart from public/assets/radar-charts. */
+/** Mount one field's clean concrete/asphalt radar chart from public/assets/radar-charts. */
 function mountRadarChart(folder, placement) {
     const mapSvg = document.getElementById('boundaries-svg');
     if (!mapSvg) throw new Error('no map layer to draw on');
@@ -4200,7 +4200,7 @@ function mountAllGroundCharts(priorityField) {
 function loadAirportData(airportSelector) {
     const folder = airportSelector.value;
 
-    // 9.1.1: follow the selected field in the ground view when it is open,
+    // 9.1.2: follow the selected field in the ground view when it is open,
     // and keep the clean gold chart mounted on the radar for every field.
     refreshGroundView(folder);
     ensureGroundChart(folder);
@@ -4527,7 +4527,7 @@ groundAircraftButton.addEventListener('click', () => {
 });
 
 groundButton.addEventListener('click', () => {
-    // 9.1.1: GROUND opens the ground view (chart + layout overlay) for the
+    // 9.1.2: GROUND opens the ground view (chart + layout overlay) for the
     // selected field. The radar keeps its own chart visible underneath.
     openGroundView(airportSelector.value);
 });
@@ -8011,7 +8011,7 @@ function preserveFocusWhileUpdating(updateFunction) { //note
 }
 
 function addAirportChart(container) {
-    // 9.1.1: the chart library shows the clean, transparent, gold radar chart.
+    // 9.1.2: the chart library shows the clean, transparent, gold radar chart.
     // The untouched originals stay under public/assets/maps/<ICAO>/.
     const chartUrl = assetUrl(`public/assets/radar-charts/${airportSelector.value}.svg`);
 
@@ -11961,7 +11961,7 @@ fetch('public/assets/rings.svg')
     async function chartUrl(icao, file) {
         const key = `${icao}/${file}`;
         if (chartUrls.has(key)) return chartUrls.get(key);
-        // 9.1.1: ground/heliport plates show the clean gold radar chart; the
+        // 9.1.2: ground/heliport plates show the clean concrete/asphalt radar chart; the
         // approach plates stay the untouched originals.
         const isGround = / (?:Ground|Heliport) Chart.svg$/i.test(String(file || ''));
         const url = isGround

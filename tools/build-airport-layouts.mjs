@@ -282,6 +282,8 @@ function parseChart(file, baseMatrix) {
                             rotate: (Math.atan2(currentText.matrix.b, currentText.matrix.a) * 180) / Math.PI,
                             centered: currentText.centered,
                             layer: currentText.layer,
+                            fontFamily: currentText.fontFamily,
+                            fontSize: currentText.fontSize,
                         });
                     }
                 }
@@ -313,6 +315,8 @@ function parseChart(file, baseMatrix) {
                 centered: String(styleValue(attrs, 'text-anchor')).toLowerCase() === 'middle',
                 layer: parent.label,
                 text: '',
+                fontFamily: String(styleValue(attrs, 'font-family') || ''),
+                fontSize: String(styleValue(attrs, 'font-size') || ''),
             };
             continue;
         }
@@ -321,6 +325,10 @@ function parseChart(file, baseMatrix) {
             if (currentText && attrs.x !== undefined && attrs.y !== undefined) {
                 currentText.x = Number(attrs.x);
                 currentText.y = Number(attrs.y);
+            }
+            if (currentText) {
+                if (!currentText.fontFamily) currentText.fontFamily = String(styleValue(attrs, 'font-family') || '');
+                if (!currentText.fontSize) currentText.fontSize = String(styleValue(attrs, 'font-size') || '');
             }
             continue;
         }
@@ -458,10 +466,18 @@ function pointInPolygon(x, y, points) {
 function classifyLabel(label, aprons) {
     const text = label.text;
     const upperText = text.toUpperCase();
+    const fontFamily = String(label.fontFamily || '');
+    const fontSize = String(label.fontSize || '');
+    // Compass north arrows use the bold Inter/Calibri template font at
+    // 3.52778px, while taxiway letters use Metropolis at 3.175px. Keep the
+    // compass out of the taxiway designators so it is never gold or counted
+    // as a taxiway letter.
+    if (/^[NSEW]$/.test(upperText) && /^(?:Inter|Calibri)\b/i.test(fontFamily) &&
+        /^3\.52/.test(fontSize)) return 'compass';
     if (/^FUEL\b/.test(upperText)) return 'fuel';
     if (/^HANGAR/.test(upperText)) return 'hangar';
     if (/APRON\b/.test(upperText)) return 'apron';
-    if (/^(TERMINAL|CONTROL TOWER|CARGO|GROUND CREW|FIRE|TRAINING|CONTROL|TOWER|STATION|HELIPAD|BRIDGE)/.test(upperText)) return 'building';
+    if (/^(TERMINAL|CONTROL TOWER|CARGO|GROUND CREW|FIRE|TRAINING|CONTROL|TOWER|STATION|HELIPAD|BRIDGE|FBO)\b/.test(upperText)) return 'building';
     if (/^[0-9]{1,3}$/.test(text)) {
         for (const apron of aprons) {
             if (pointInPolygon(label.x, label.y, apron.points)) return 'stand';
@@ -469,7 +485,10 @@ function classifyLabel(label, aprons) {
     }
     if (/^[0-9]{1,2}[LCR]$/.test(text) || /^[0-9]{1,2}$/.test(text)) return 'runway';
     if (/^HS[0-9]*$/.test(upperText)) return 'other';
-    if (/^[A-Z]{1,2}[0-9]{0,2}[A-Z]?$/.test(text)) return 'taxiway';
+    // Taxiway designator: one/two letters or letters with up to two digits
+    // and an optional trailing letter (A, B, A1, A13, B12S). Three-letter
+    // facility words such as FBO/SHV/TVO are never taxiways.
+    if (/^(?:[A-Z]{1,2}|[A-Z]{1,2}[0-9]{1,2}[A-Z]?)$/.test(text)) return 'taxiway';
     return 'other';
 }
 
@@ -592,7 +611,7 @@ for (const icao of readdirSync(mapsDir).sort()) {
 }
 
 const payload = {
-    version: '9.1.1',
+    version: '9.1.2',
     generated: new Date().toISOString(),
     source: 'public/assets/maps/<ICAO>/<ICAO> Ground Chart.svg (Treelon/ptfs-charts original, unchanged)',
     license: 'CC BY-SA 4.0',

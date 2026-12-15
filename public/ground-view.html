@@ -16,15 +16,15 @@
     .ground-chart-base image { pointer-events: none; }
     #ground-layout-layer { pointer-events: none; }
     #ground-layout-layer path { vector-effect: non-scaling-stroke; }
-    #ground-layout-layer .ground-label text { fill: #f4f7ff; stroke: #050911; paint-order: stroke fill; stroke-width: 3px; stroke-linejoin: round; font-weight: 700; font-family: Consolas, monospace; }
-    #ground-layout-layer .ground-label-taxiway text { fill: #ffe08a; }
-    #ground-layout-layer .ground-label-runway text { fill: #9fe3ff; }
-    #ground-layout-layer .ground-label-stand text { fill: #cfe0f5; font-weight: 600; }
-    #ground-layout-layer .ground-label-fuel text { fill: #ffb36b; }
+    #ground-layout-layer .ground-label text { fill: #05070d; stroke: #eef4ff; paint-order: stroke fill; stroke-width: 2px; stroke-linejoin: round; font-weight: 700; font-family: Consolas, monospace; }
+    #ground-layout-layer .ground-label-taxiway text { fill: #FFD400; stroke: #05070d; stroke-width: 2.4px; }
+    #ground-layout-layer .ground-label-runway text { fill: #05070d; stroke: #eef4ff; }
+    #ground-layout-layer .ground-label-stand text { fill: #05070d; stroke: #eef4ff; font-weight: 700; }
+    #ground-layout-layer .ground-label-fuel text { fill: #05070d; stroke: #eef4ff; }
     #ground-layout-layer .ground-label-fuel path { fill: #3a2412; stroke: #ffb36b; stroke-width: 1.2px; }
-    #ground-layout-layer .ground-label-hangar text { fill: #9fe3c1; }
+    #ground-layout-layer .ground-label-hangar text { fill: #05070d; stroke: #eef4ff; }
     #ground-layout-layer .ground-label-hangar rect { fill: #10251e; stroke: #9fe3c1; stroke-width: 1px; }
-    #ground-layout-layer .ground-label-apron text, #ground-layout-layer .ground-label-building text { fill: #d0deef; font-weight: 600; }
+    #ground-layout-layer .ground-label-apron text, #ground-layout-layer .ground-label-building text { fill: #05070d; stroke: #eef4ff; font-weight: 700; }
     #bar { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(8,14,26,.86); backdrop-filter: blur(10px); z-index: 5; }
     #title { font-weight: 700; letter-spacing: .04em; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #counts { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -182,22 +182,6 @@
         layoutLayer = el('g', { id: 'ground-layout-layer' });
         svg.appendChild(layoutLayer);
 
-        var pavement = el('g', { 'class': 'ground-pavement' });
-        (airport.elements.pavements || []).forEach(function (shape) {
-            addShape(pavement, shape.points, shape.closed, {
-                fill: shape.closed ? 'rgba(110,150,205,.14)' : 'none', stroke: '#7da5d8', 'stroke-width': '0.8px'
-            });
-        });
-        layoutLayer.appendChild(pavement);
-
-        var apron = el('g', { 'class': 'ground-apron' });
-        (airport.elements.aprons || []).forEach(function (shape) {
-            addShape(apron, shape.points, shape.closed, {
-                fill: shape.closed ? 'rgba(240,201,106,.12)' : 'none', stroke: '#f0c96a', 'stroke-width': '0.8px'
-            });
-        });
-        layoutLayer.appendChild(apron);
-
         var taxi = el('g', { 'class': 'ground-taxiway' });
         (airport.elements.taxiwayLines || []).forEach(function (shape) {
             addShape(taxi, shape.points, shape.closed, {
@@ -206,13 +190,14 @@
         });
         layoutLayer.appendChild(taxi);
 
-        var sizes = { taxiway: 13, stand: 9, fuel: 11, hangar: 10, apron: 9, building: 9, runway: 11 };
-        var priorities = { taxiway: 6, runway: 6, fuel: 5, hangar: 5, stand: 4, apron: 2, building: 1 };
+        // The clean chart already carries every letter/number/label. Draw only
+        // the screen-size markers so labels are never duplicated or shifted.
+        var priorities = { fuel: 5, hangar: 5, stand: 4 };
         var labelGroup = el('g', { 'class': 'ground-labels' });
         labels = [];
         (airport.elements.labels || []).forEach(function (label) {
             var kind = label.kind;
-            if (!sizes[kind]) return;
+            if (!priorities[kind]) return;
             var group = el('g', {
                 'class': 'ground-label ground-label-' + kind,
                 transform: 'translate(' + label.x + ' ' + label.y + ') rotate(' + (label.rotate || 0) + ')'
@@ -222,13 +207,6 @@
             if (kind === 'stand') inner.appendChild(el('circle', { 'class': 'ground-stand-dot', r: '2.6', fill: '#0a1220', stroke: '#8fa9c9', 'stroke-width': '1px' }));
             if (kind === 'fuel') inner.appendChild(el('path', { 'class': 'ground-fuel-diamond', d: 'M 0 -4 L 4 0 L 0 4 L -4 0 Z' }));
             if (kind === 'hangar') inner.appendChild(el('rect', { 'class': 'ground-hangar-box', x: '-4', y: '-4', width: '8', height: '8' }));
-            var text = el('text', {
-                x: kind === 'stand' ? '5' : '0', y: kind === 'stand' ? '3.2' : '-7',
-                'text-anchor': kind === 'stand' ? 'start' : 'middle'
-            });
-            text.style.fontSize = sizes[kind] + 'px';
-            text.textContent = label.text;
-            inner.appendChild(text);
             labelGroup.appendChild(group);
             labels.push({ group: group, inner: inner, priority: priorities[kind] || 0, kind: kind });
         });
@@ -239,7 +217,7 @@
         countsEl.textContent = (c.taxiwayLines || 0) + ' lines · ' + (c.taxiwayLabels || 0) + ' letters · ' +
             (c.gates || 0) + ' gates · ' + (c.runwayNumbers || 0) + ' runway nos · ' +
             (c.fuel || 0) + ' fuel · ' + (c.hangars || 0) + ' hangars';
-        note.textContent = 'Radar chart: radar-charts/' + icao + '.svg (clean gold derivative; source: ptfs-charts). Layout overlay: airport-layouts.json.';
+        note.textContent = 'Radar chart: radar-charts/' + icao + '.svg (clean concrete/asphalt chart with gold taxiways; source: ptfs-charts). Layout overlay: taxiway lines and markers. ESC / CLOSE: close.';
         syncStageBounds();
         applyLayoutVisibility();
         requestAnimationFrame(sizeLabels);
@@ -263,24 +241,40 @@
         applyView();
         sizeLabels();
     });
+    var closing = false;
     function closeView() {
+        if (closing) return;
+        closing = true;
         try {
             if (window.chrome && window.chrome.webview &&
                 typeof window.chrome.webview.postMessage === 'function') {
                 window.chrome.webview.postMessage('ground:close');
+                window.setTimeout(function () { closing = false; }, 450);
                 return;
             }
         } catch (_) {}
         if (window.parent && window.parent !== window) {
             try { window.parent.postMessage('ground:close', '*'); return; } catch (_) {}
         }
-        if (history.length > 1) history.back();
+        if (window.opener && !window.opener.closed) {
+            try { window.opener.postMessage('ground:close', '*'); } catch (_) {}
+        }
+        if (history.length > 1) { history.back(); return; }
+        try { window.close(); } catch (_) {}
+        window.setTimeout(function () {
+            if (!window.closed) {
+                try { window.location.href = '../index.php'; } catch (_) {}
+            }
+        }, 80);
     }
-    document.getElementById('close').addEventListener('click', closeView);
+    var closeBtn = document.getElementById('close');
+    closeBtn.addEventListener('click', closeView);
+    closeBtn.focus({ preventScroll: true });
     document.addEventListener('keydown', function (event) {
         if (event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
+        event.stopImmediatePropagation();
         closeView();
     }, true);
 

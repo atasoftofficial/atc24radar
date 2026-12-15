@@ -25,7 +25,7 @@ class MemoryStorage {
 }
 
 const commonHeader = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'desktop', 'src', 'common.h'), 'utf8');
-ok(SUGGESTED_AUTO_VERSION === '9.1.1', 'the Suggested migration version is 9.1.1');
+ok(SUGGESTED_AUTO_VERSION === '9.1.2', 'the Suggested migration version is 9.1.2');
 ok(commonHeader.includes('SUGGESTED_AUTO_VERSION = L"' + SUGGESTED_AUTO_VERSION + '"'), 'web and Windows Suggested migration versions match');
 
 const storage = new MemoryStorage();

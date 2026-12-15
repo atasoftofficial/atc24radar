@@ -11,12 +11,15 @@
 //
 // What is removed from the radar image:
 //   - satellite/compiled screenshots, layout/water/guides layers
-//   - coastline fills (#d0d0ff), page frame, magenta hotspot furniture (#ad005b)
-//   - title block and off-plate legend text
+//   - sea/coast fills (#d0d0ff), sand (#ecd2a5), page frame, magenta hotspot
+//     furniture (#ad005b), title block and off-plate legend text
 // What stays:
-//   - airport pavement, runways, taxiway lines and the chart's own labels
-// Styling: taxiway lines and all labels bright gold (#FFD400), pavement and
-// runway blocks in a cool steel tint, transparent background, cropped viewBox.
+//   - airport concrete/aprons (#b3b3b3), runway/building fills, helipad fills,
+//     taxiway lines and the chart's own labels
+// Styling: concrete is solid gray, runways/buildings are solid asphalt with a
+// light edge, taxiway lines are gold, taxiway labels are gold + 12% larger and
+// all other labels are bold black with a thin light outline. Transparent
+// background, cropped viewBox.
 //
 // Run from the repository root:
 //   node tools/build-radar-charts.mjs
@@ -32,7 +35,12 @@ const outDir = join(root, 'public', 'assets', 'radar-charts');
 
 const GOLD = '#FFD400';
 const INK = '#05070d';
+const LIGHT = '#eef4ff';
+const CONCRETE = '#b3b3b3';
+const ASPHALT = '#242b35';
 const STEEL = '#c7d5e8';
+const TAXI_LABEL_SCALE = 1.12;
+const LINE_WIDTH = '0.26';
 const IDENTITY = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 const DROP_LAYER = /^(screenshot|base screenshot|compiled screenshots|guides?|guidelines|twy guidelines|layout|water)$/i;
 const LINE_LAYER = /taxiway lines|twy paths/i;
@@ -350,11 +358,13 @@ function parseTextElement(openAttrs, inner, parent) {
         }
     }
     const point = apply(matrix, x, y);
-    const textAnchor = String(styleValue(attrs, 'text-anchor') || 'start').toLowerCase();
-    const fontSize = styleValue(attrs, 'font-size') || '3px';
-    const fontFamily = styleValue(attrs, 'font-family') || 'Arial, sans-serif';
-    const fontStyle = styleValue(attrs, 'font-style') || '';
-    const letterSpacing = styleValue(attrs, 'letter-spacing') || '';
+    const firstTspan = inner.match(/<tspan\b([^>]*)>/);
+    const tspanAttrs = firstTspan ? attributes(firstTspan[1]) : {};
+    const textAnchor = String(styleValue(attrs, 'text-anchor') || styleValue(tspanAttrs, 'text-anchor') || 'start').toLowerCase();
+    const fontSize = styleValue(attrs, 'font-size') || styleValue(tspanAttrs, 'font-size') || '3px';
+    const fontFamily = styleValue(attrs, 'font-family') || styleValue(tspanAttrs, 'font-family') || 'Arial, sans-serif';
+    const fontStyle = styleValue(attrs, 'font-style') || styleValue(tspanAttrs, 'font-style') || '';
+    const letterSpacing = styleValue(attrs, 'letter-spacing') || styleValue(tspanAttrs, 'letter-spacing') || '';
     return {
         rawAttrs: attrs,
         inner,
@@ -375,8 +385,9 @@ function parseTextElement(openAttrs, inner, parent) {
 }
 
 function cleanTextInner(inner) {
-    // Keep only tspan structure and text; tspans are re-styled gold so original
-    // black/magenta fills cannot win over the inherited fill.
+    // Keep only the tspan positions and the text itself. Colour, stroke, weight
+    // and size come from the parent <text> so every label shares one clean style
+    // and original black/magenta tspan styles cannot win.
     let out = '';
     let inTspan = false;
     const tagRe = /<[^>]+>|[^<]+/g;
@@ -397,24 +408,11 @@ function cleanTextInner(inner) {
             for (const key of ['x', 'y', 'dx', 'dy', 'transform', 'rotate']) {
                 if (attrs[key] !== undefined) keep[key] = attrs[key];
             }
-            const style = {
-                fill: GOLD,
-                stroke: INK,
-                'stroke-width': '0.2',
-                'paint-order': 'stroke fill',
-                'stroke-linejoin': 'round',
-            };
-            const fs = styleValue(attrs, 'font-size');
-            const ff = styleValue(attrs, 'font-family');
-            const fw = styleValue(attrs, 'font-weight');
             const ta = styleValue(attrs, 'text-anchor');
-            if (fs) style['font-size'] = fs;
-            if (ff) style['font-family'] = ff;
-            if (fw) style['font-weight'] = fw;
-            if (ta) style['text-anchor'] = ta;
             let tagOut = '<tspan';
             for (const [k, v] of Object.entries(keep)) tagOut += ` ${k}="${escapeXml(v)}"`;
-            tagOut += ` style="${styleString(style)}">`;
+            if (ta) tagOut += ` style="text-anchor:${escapeXml(ta)}"`;
+            tagOut += '>';
             out += tagOut;
             inTspan = true;
         } else {
@@ -425,59 +423,99 @@ function cleanTextInner(inner) {
     return out.trim();
 }
 
+function scaledFontSize(fontSize, scale) {
+    if (!scale || Math.abs(scale - 1) < 1e-6) return fontSize;
+    const m = String(fontSize || '').match(/^\s*([\d.]+)\s*([a-z%]*)\s*$/i);
+    if (!m) return fontSize;
+    const n = Number(m[1]);
+    if (!Number.isFinite(n) || n <= 0) return fontSize;
+    const value = Math.round(n * scale * 10000) / 10000;
+    return `${value}${m[2] || 'px'}`;
+}
+
+function concreteStyle() {
+    return { fill: CONCRETE, stroke: LIGHT, 'stroke-width': '0.14', 'stroke-linejoin': 'round' };
+}
+function asphaltStyle() {
+    return { fill: ASPHALT, stroke: LIGHT, 'stroke-width': '0.18', 'stroke-linejoin': 'round' };
+}
+function markingStyle() {
+    return { fill: '#f3f6fb', stroke: ASPHALT, 'stroke-width': '0.10', 'stroke-linejoin': 'round' };
+}
+function taxiLineStyle(width) {
+    return { fill: 'none', stroke: GOLD, 'stroke-width': width || LINE_WIDTH, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+}
+function leaderStyle(filled) {
+    return {
+        fill: filled ? '#e8eef8' : 'none',
+        stroke: '#c9d8ee',
+        'stroke-width': '0.16',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+    };
+}
+function isDarkFill(paint) {
+    return paint === '#000000' || /^#0{4}[0-9a-f]{2}$/.test(paint) || /^#0{5}[0-9a-f]$/.test(paint);
+}
 function classifyShape(layer, fill, stroke, box, singleLayer, originalAttrs, page) {
     const paint = String(fill || '').toLowerCase();
     const ink = String(stroke || '').toLowerCase();
+    // Sea, coast and sand never belong on the clean airport chart.
+    if (paint === '#d0d0ff' || ink === '#d0d0ff') return { drop: true, reason: 'sea' };
+    if (paint === '#ecd2a5' || paint === '#dac8b1' || ink === '#ecd2a5') return { drop: true, reason: 'sand' };
     if (singleLayer) {
-        if (paint === '#ffffff') {
-            return { drop: false, style: { fill: 'rgba(255,212,0,0.18)', stroke: GOLD, 'stroke-width': '0.3', 'stroke-linejoin': 'round' } };
-        }
-        if (ink === '#ffffff' && (paint === 'none' || !paint)) {
-            return { drop: false, style: { fill: 'none', stroke: GOLD, 'stroke-width': '0.32', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } };
-        }
-        if (paint === '#000000') {
-            return { drop: false, style: { fill: 'rgba(159,179,204,0.20)', stroke: STEEL, 'stroke-width': '0.22', 'stroke-linejoin': 'round' } };
-        }
-        if (paint === '#fcff01' || ink === '#fcff01') {
-            return { drop: false, style: { fill: 'none', stroke: GOLD, 'stroke-width': '0.32', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } };
-        }
-        if (paint === '#b3b3b3') {
-            return { drop: false, style: { fill: 'rgba(159,179,204,0.20)', stroke: STEEL, 'stroke-width': '0.22', 'stroke-linejoin': 'round' } };
-        }
-        if (paint === '#ecd2a5') return { drop: true, reason: 'sand' };
+        // Single-layer plates have no semantic layer names: keep the airport
+        // pavement/buildings/helipads and drop the white land mask, sea and
+        // sand fills. Yellow lines stay taxiway gold; other outlines stay a
+        // light steel so dashed runway boundaries are readable on the dark map.
+        if (paint === '#ffffff') return { drop: true, reason: 'land' };
+        if (paint === '#b3b3b3') return { drop: false, style: concreteStyle() };
+        if (isDarkFill(paint)) return { drop: false, style: asphaltStyle() };
+        if (paint === '#fcff01' || ink === '#fcff01') return { drop: false, style: taxiLineStyle(LINE_WIDTH) };
+        if (ink === '#ffffff' && (paint === 'none' || !paint)) return { drop: false, style: { fill: 'none', stroke: LIGHT, 'stroke-width': '0.20', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } };
         if (paint && paint !== 'none') {
-            return { drop: false, style: { fill: 'rgba(159,179,204,0.20)', stroke: STEEL, 'stroke-width': '0.22', 'stroke-linejoin': 'round' } };
+            // Helipad/apron-like light fills stay as concrete.
+            return { drop: false, style: concreteStyle() };
         }
         if (ink && ink !== 'none') {
-            return { drop: false, style: { fill: 'none', stroke: GOLD, 'stroke-width': '0.28', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } };
+            return { drop: false, style: { fill: 'none', stroke: '#c9d8ee', 'stroke-width': '0.20', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } };
         }
         return { drop: true, reason: 'invisible' };
     }
     // Multi-layer charts
-    if (LINE_LAYER.test(layer)) {
-        return { drop: false, style: { fill: 'none', stroke: GOLD, 'stroke-width': '0.38', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } };
-    }
+    if (LINE_LAYER.test(layer)) return { drop: false, style: taxiLineStyle(LINE_WIDTH) };
     if (SURFACE_LAYER.test(layer)) {
-        const w = box.maxX - box.minX;
-        const h = box.maxY - box.minY;
-        if (paint === '#ecd2a5') return { drop: true, reason: 'sand' };
-        if (paint === '#b3b3b3' && (w > 70 || h > 70)) return { drop: true, reason: 'land' };
-        return { drop: false, style: { fill: 'rgba(255,212,0,0.10)', stroke: 'rgba(255,212,0,0.55)', 'stroke-width': '0.18', 'stroke-linejoin': 'round' } };
+        if (paint === '#ffffff') return { drop: false, style: concreteStyle() };
+        if (isDarkFill(paint)) return { drop: false, style: asphaltStyle() };
+        // ALL concrete/apron/taxiway surface fills stay solid, regardless of
+        // size. The old >70 unit "land" drop was what erased the airports.
+        return { drop: false, style: concreteStyle() };
     }
     if (RUNWAY_LAYER.test(layer)) {
-        return { drop: false, style: { fill: 'rgba(159,179,204,0.20)', stroke: STEEL, 'stroke-width': '0.22', 'stroke-linejoin': 'round' } };
+        if (paint === '#ffffff') {
+            // A large white polygon is an unpaved/light runway (ISKP); keep it
+            // as concrete. Small white shapes are threshold/runway markings.
+            const w = box.maxX - box.minX;
+            const h = box.maxY - box.minY;
+            return { drop: false, style: (w > 8 || h > 8) ? concreteStyle() : markingStyle() };
+        }
+        if (paint === '#b3b3b3') return { drop: false, style: concreteStyle() };
+        if (isDarkFill(paint) || paint === 'none' || !paint) return { drop: false, style: asphaltStyle() };
+        return { drop: false, style: asphaltStyle() };
     }
-    if (paint && paint !== 'none') {
-        return { drop: false, style: { fill: 'rgba(159,179,204,0.20)', stroke: STEEL, 'stroke-width': '0.22', 'stroke-linejoin': 'round' } };
+    if (LABEL_LAYER.test(layer)) {
+        const filled = paint && paint !== 'none' && paint !== '#ffffff';
+        return { drop: false, style: leaderStyle(!!filled) };
     }
-    return { drop: false, style: { fill: 'none', stroke: GOLD, 'stroke-width': '0.28', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } };
+    // Unknown layers are plate furniture (coast/land/frame/legend), not airport.
+    return { drop: true, reason: 'non-airport' };
 }
 
 // Estimated rendered bounds of a text anchor, including rotation, anchor and
 // fontSize, so the cropped viewBox never cuts a taxiway or runway label.
-function textBounds(text) {
+function textBounds(text, sizeScale) {
     const m = text.matrix;
-    const fs = parseFloat(text.fontSize) || 3;
+    const fs = (parseFloat(text.fontSize) || 3) * (sizeScale || 1);
     const scaleX = Math.hypot(m.a, m.b) || 1;
     const scaleY = Math.hypot(m.c, m.d) || 1;
     const width = Math.max(1, String(text.content || '').length) * fs * 0.68 * scaleX;
@@ -644,6 +682,36 @@ function processChart(icao, airport) {
     if (!Number.isFinite(shapeBox.minX)) shapeBox = { minX: 0, minY: 0, maxX: page.width, maxY: page.height };
 
     const expanded = { minX: shapeBox.minX - 22, minY: shapeBox.minY - 22, maxX: shapeBox.maxX + 22, maxY: shapeBox.maxY + 22 };
+    const layoutLabels = Array.isArray(airport && airport.elements && airport.elements.labels)
+        ? airport.elements.labels : [];
+    const classifyLabelKind = (text) => {
+        const content = String(text.content || '').trim();
+        const upper = content.toUpperCase();
+        const fontFamily = String(text.fontFamily || '');
+        const fontSize = String(text.fontSize || '');
+        // Compass north letters use the bold Inter/Calibri template font at
+        // 3.52778px; taxiway letters use Metropolis at 3.175px (or smaller).
+        const compass = /^[NSEW]$/.test(upper) && /^(?:Inter|Calibri)\b/i.test(fontFamily) &&
+            /^3\.52/.test(fontSize);
+        let matchKind = '';
+        let bestDist = Infinity;
+        for (const label of layoutLabels) {
+            if (String(label.text || '').trim() !== content) continue;
+            const dx = Number(label.x) - text.point.x;
+            const dy = Number(label.y) - text.point.y;
+            if (!Number.isFinite(dx) || !Number.isFinite(dy)) continue;
+            const dist = Math.hypot(dx, dy);
+            if (dist < bestDist) { bestDist = dist; matchKind = String(label.kind || ''); }
+        }
+        const tolerance = Math.max(5, (parseFloat(text.fontSize) || 3) * 2.5);
+        if (matchKind && bestDist <= tolerance) return matchKind === 'taxiway' ? 'taxiway' : 'other';
+        if (compass) return 'other';
+        if (/^(?:TWY|TAXIWAY)\s+[A-Z0-9]+$/.test(upper)) return 'taxiway';
+        if (/^(?:HS|APRON|FUEL|HANGAR|TERMINAL|CONTROL|TOWER|STATION|SERVICE|CARGO|FIRE|BRIDGE|HELIPAD|FBO)\b/.test(upper)) return 'other';
+        if (/^\d{1,2}[LCR]?$/.test(content) || /^\d{1,2}[A-Z]$/.test(content)) return 'other';
+        if (/^(?:[A-Z]{1,2}|[A-Z]{1,2}[0-9]{1,2}[A-Z]?)$/.test(content)) return 'taxiway';
+        return 'other';
+    };
     const keptTexts = [];
     for (const text of texts) {
         if (DROP_TEXT.test(text.content)) continue;
@@ -657,12 +725,14 @@ function processChart(icao, airport) {
         }
         const p = text.point;
         if (p.x < expanded.minX || p.x > expanded.maxX || p.y < expanded.minY || p.y > expanded.maxY) continue;
+        text.kind = classifyLabelKind(text);
+        text.sizeScale = text.kind === 'taxiway' ? TAXI_LABEL_SCALE : 1;
         keptTexts.push(text);
     }
 
     let crop = { ...shapeBox };
     for (const text of keptTexts) {
-        const tb = textBounds(text);
+        const tb = textBounds(text, text.sizeScale);
         crop.minX = Math.min(crop.minX, tb.minX);
         crop.minY = Math.min(crop.minY, tb.minY);
         crop.maxX = Math.max(crop.maxX, tb.maxX);
@@ -688,15 +758,16 @@ function processChart(icao, airport) {
         out.push(tag);
     }
     for (const text of keptTexts) {
+        const taxiway = text.kind === 'taxiway';
         const style = {
-            fill: GOLD,
-            stroke: INK,
-            'stroke-width': '0.22',
+            fill: taxiway ? GOLD : INK,
+            stroke: taxiway ? INK : LIGHT,
+            'stroke-width': taxiway ? '0.26' : '0.20',
             'stroke-linejoin': 'round',
             'paint-order': 'stroke fill',
             'font-weight': '700',
             'font-family': text.fontFamily,
-            'font-size': text.fontSize,
+            'font-size': scaledFontSize(text.fontSize, text.sizeScale),
         };
         if (text.textAnchor && text.textAnchor !== 'start') style['text-anchor'] = text.textAnchor;
         if (text.fontStyle) style['font-style'] = text.fontStyle;
@@ -714,6 +785,7 @@ function processChart(icao, airport) {
         shapeBox,
         shapeCount: shapes.length,
         textCount: keptTexts.length,
+        taxiTextCount: keptTexts.filter(t => t.kind === 'taxiway').length,
         singleLayer,
     };
 }
@@ -906,11 +978,11 @@ for (const [icao, airport] of Object.entries(layout.airports)) {
         }).filter(l => l.text);
         worldLabels[icao] = labels;
     }
-    report.push(`${icao}: shapes ${result.shapeCount}, texts ${result.textCount}, viewBox ${result.renderViewBox.width}x${result.renderViewBox.height}` +
+    report.push(`${icao}: shapes ${result.shapeCount}, texts ${result.textCount} (taxiway gold ${result.taxiTextCount}), viewBox ${result.renderViewBox.width}x${result.renderViewBox.height}` +
         (placement ? ` | world pairs ${placement.pairs} err ${placement.maxError}` : ' | chart-only'));
 }
 
-layout.version = '9.1.1';
+layout.version = '9.1.2';
 layout.generated = new Date().toISOString();
 const metaLines = ['{'];
 metaLines.push(`  "version": ${JSON.stringify(layout.version)},`);
@@ -944,7 +1016,7 @@ placementLines.push('};');
 writeFileSync(join(root, 'src', 'data', 'RadarChartPlacements.js'), placementLines.join('\n') + '\n');
 
 // C++ world-space label table for the Direct2D radar scope.
-const kindId = { taxiway: 0, runway: 1, fuel: 2, hangar: 3, stand: 4, apron: 5, building: 6 };
+const kindId = { taxiway: 0, runway: 1, fuel: 2, hangar: 3, stand: 4, apron: 5, building: 6, compass: 6 };
 const labelLines = [
     '// Generated by tools/build-radar-charts.mjs - do not edit by hand.',
     '// Labels from the original chart layout transformed into map world units.',

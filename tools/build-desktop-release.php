@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '9.1.1';
+$version = $argv[1] ?? '9.1.2';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -99,7 +99,7 @@ $manifest = [
     'notes' => [
         'ATC Desk: every arrival and departure with its runway queue, status and ETA, plus the sector flow counters and the selected flight detail.',
         'COPY BRIEF writes the sector picture to the clipboard as plain text.',
-        'All 63 original ptfs-charts plates stay byte-identical. Clean transparent gold radar charts are derived for all 31 airports and drawn on the web and Windows scopes; the ground view shows the clean chart with the separate airport-layouts.json overlay, and LAYOUT hides only the overlay.',
+        'All 63 original ptfs-charts plates stay byte-identical. Clean transparent radar charts are derived for all 31 airports and drawn on the web and Windows scopes; the ground view shows the clean chart with the separate airport-layouts.json overlay, and LAYOUT hides only the overlay.',
         'The Windows chart page, approaches.php and /api/charts keep listing the untouched original plates; the web chart library and All Airports overview show the clean gold ground/heliport derivatives, and the old derived files stay on disk untouched.',
         'Callsign speech, bounded speech queue and density-aware voice speed use the same rules as the web console.',
         'Emergency squawks, steep dive, 250 kt below 3000 ft and 30-second conflict warnings show on the scope and in the ATC Desk.',
@@ -108,11 +108,11 @@ $manifest = [
         'Suggested applies itself once: Traffic Advisory on, every channel at 20%, and the transparent theme stays the default.',
         'The transparent console uses translucent glass panels with a soft blur.',
         'Charts stay CC BY-SA 4.0; the required credit and the GPL-3.0 compatibility note are in CHART-LICENSE.md.',
-        'Clean gold radar charts are derived from the untouched originals for all 31 airports and drawn on the web and Windows scopes again.',
-        'The ground view uses the clean radar chart as its bottom layer; LAYOUT ON/OFF hides only the layout overlay, so the chart always stays visible.',
-        'Ground view input, Esc/CLOSE and focus are isolated on web and Windows; the Windows WebView2 chart no longer stacks on a Direct2D copy.',
-        '9.1.1 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
-        'Version 9.1.1.',
+        'Clean radar charts keep airport concrete/aprons (#b3b3b3), runways, helipads and buildings visible on all 31 airports: concrete is solid gray, runways/buildings are solid asphalt with a light edge, taxiway lines are finer gold, taxiway labels are gold and 12% larger, and runway numbers/all other labels are bold black with a thin light outline.',
+        'The ground view uses the clean radar chart as its bottom layer; LAYOUT ON/OFF hides only the layout overlay, and the overlay adds only taxiway lines plus gate/fuel/hangar markers so chart labels are not duplicated.',
+        'Web ground view focus moves to CLOSE immediately, the background is inert, document-level input capture keeps shortcuts out, Tab is trapped, and Esc/CLOSE restore focus. The Windows WebView2 ground page covers the whole pane (one window/toolbar) with deduplicated Esc/CLOSE and working reopen.',
+        '9.1.2 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        'Version 9.1.2.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

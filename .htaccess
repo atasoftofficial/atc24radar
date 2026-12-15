@@ -172,7 +172,7 @@ AddType application/json .json
     </IfModule>
 </Files>
 
-# ATASOFT 9.1.1: the shared airport chart/layout catalogue is public data read
+# ATASOFT 9.1.2: the shared airport chart/layout catalogue is public data read
 # by the web radar, the ground view and the Windows app.
 <Files "airport-layouts.json">
     <IfModule mod_authz_core.c>
