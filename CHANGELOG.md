@@ -1,5 +1,27 @@
 # Changelog
 
+## 9.1.1 - 2026-12-15
+
+### Clean gold radar charts
+
+- All 63 original ptfs-charts plates stay byte-identical. New clean derivatives are written to `public/assets/radar-charts/<ICAO>.svg` for all 31 airports.
+- Coastline fills (#d0d0ff), page frames, Layout/Water/Screenshot/Guides layers, magenta #ad005b hotspot furniture, title block and legend are removed; the background is transparent. Taxiway lines and taxiway letters/labels are bright gold (#FFD400); runways, aprons and buildings stay as subtle steel/gold surfaces.
+- Each clean chart is cropped to its airport; `RadarChartPlacements.js` carries page-to-world matrices for the 20 scope fields and the layout JSON carries `chart.radar` for all 31 airports.
+- The web radar and the Windows scope draw the clean chart again; the chart library and All Airports overview use the clean charts while approach plates stay the originals.
+
+### Ground view and LAYOUT
+
+- The web ground view and the embedded Windows ground view use the clean radar chart as the bottom layer in the chart page coordinates.
+- LAYOUT ON/OFF hides only the airport-layouts.json overlay; the chart always stays visible.
+- Ground view input, wheel, keyboard, Tab and Esc are isolated; closing restores focus. The Windows ground page closes through the WebView2 message/accelerator bridge and skips the Direct2D fallback while WebView2 is active.
+- Fixed the standalone ground view stage so the fitted chart is never covered by the top bar or the bottom legend/note.
+
+### Release
+
+- Version 9.1.1: `inc/version.php`, `package.json`, configuration manifest, Windows app/installer/updater/uninstaller resources, update notes and release notes.
+- `.htaccess` explicitly allows `airport-layouts.json` for the web radar, ground view and Windows app.
+- New `tools/verify-radar-charts.mjs` checks the 31 clean charts, untouched originals, placements, LAYOUT-only toggle and Windows bridge.
+
 ## 9.1.0 - 2026-12-15
 
 ### Original chart restore (emergency fix)

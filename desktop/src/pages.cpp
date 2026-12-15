@@ -3394,11 +3394,12 @@ void App::drawGroundLayout(Rect body) {
 
     Rect canvas(body.x + 14, y, body.w - 28.0f, std::max(60.0f, body.bottom() - y - 42.0f));
     layoutRect = canvas;
-    // 9.1.0: the unchanged original <ICAO> Ground Chart.svg is the bottom
-    // layer and airport-layouts.json is a separate overlay on top. WebView2
-    // renders the same chart page as the website (original SVG + layout layer
-    // with its own LAYOUT: ON/OFF toggle); the Direct2D drawing below stays as
-    // the fallback while the viewer starts.
+    // 9.1.1: the clean gold radar chart is the bottom layer and
+    // airport-layouts.json is a separate overlay on top. WebView2 renders the
+    // same chart page as the website (clean chart + layout layer with its own
+    // LAYOUT: ON/OFF toggle, which hides only the overlay). While WebView2 is
+    // available it is the only renderer; the Direct2D drawing below stays only
+    // as the fallback while the viewer starts, so the two layers never stack.
     browserViewRect = canvas.inset(1.0f);
     if (browser.ready()) {
         const std::wstring chartUrl = client.origin + L"/public/ground-view.html?icao=" + utf8ToWide(airport);
@@ -3409,6 +3410,7 @@ void App::drawGroundLayout(Rect body) {
     ui.clip(canvas);
     ui.circle(canvas.cx(), canvas.cy(), canvas.w * 0.5f, Color(0.07f, 0.11f, 0.18f, 0.35f), false, 1.0f);
 
+    if (!browser.ready()) {
     const float scale = std::min(canvas.w / std::max(0.001f, layoutViewW),
                                  canvas.h / std::max(0.001f, layoutViewH));
     const float worldCX = layoutViewX + layoutViewW * 0.5f;
@@ -3500,6 +3502,7 @@ void App::drawGroundLayout(Rect body) {
             ui.stroke(Rect(marker.x - 3.5f, marker.y - 3.5f, 7.0f, 7.0f), palette::SUCCESS, 1.0f, 1.0f);
         }
         ui.textOutlinedRotated(x, labelY, value, entry.color, entry.px, palette::BG, angle, true, true);
+    }
     }
     ui.clipPop();
 

@@ -1,4 +1,4 @@
-// ATASOFT 9.1.0 original chart integrity and layout-layer check.
+// ATASOFT 9.1.1 original chart integrity, clean radar chart and layout-layer check.
 //
 // The emergency fix: the original ptfs-charts plates must be back, unchanged,
 // and the generated airport-layouts.json must sit OVER the original chart as a
@@ -40,7 +40,7 @@ function check(name, ok, detail = '') {
     }
 }
 
-check('manifest is version 9.1.0', manifest.version === '9.1.0', String(manifest.version));
+check('manifest is version 9.1.1', manifest.version === '9.1.1', String(manifest.version));
 check('manifest lists 63 original charts for 31 airports',
     manifest.count === 63 && manifest.airports === 31 && manifest.files.length === 63,
     `${manifest.count}/${manifest.airports}/${manifest.files.length}`);
@@ -94,12 +94,14 @@ for (const icao of ['IRFD', 'IPPH', 'ITKO', 'ISAU', 'IGRV']) {
 }
 check('old derived chart files were not deleted', legacyKept.length >= 5, legacyKept.join(', '));
 
-check('layout JSON is version 9.1.0', layout.version === '9.1.0', String(layout.version));
+check('layout JSON is version 9.1.1', layout.version === '9.1.1', String(layout.version));
 check('layout JSON covers all 31 airports with an original chart',
     Object.keys(layout.airports).length === 31 && manifestIcaos.every((code) => !!layout.airports[code]),
     String(Object.keys(layout.airports).length));
 let chartLinkFailures = [];
 let viewFailures = [];
+let radarFailures = [];
+let radarCleanFailures = [];
 for (const code of manifestIcaos) {
     const airport = layout.airports[code];
     if (!airport) continue;
@@ -116,7 +118,38 @@ for (const code of manifestIcaos) {
         Math.abs(view.width - page.width) > 0.01 || Math.abs(view.height - page.height) > 0.01) {
         viewFailures.push(code);
     }
+    const radar = airport.chart?.radar;
+    const cleanPath = path.join(root, 'public', 'assets', 'radar-charts', code + '.svg');
+    if (!radar || radar.file !== '../radar-charts/' + code + '.svg' ||
+        !radar.viewBox || !(radar.viewBox.width > 0) || !(radar.viewBox.height > 0) ||
+        !fs.existsSync(cleanPath)) {
+        radarFailures.push(code);
+        continue;
+    }
+    const clean = fs.readFileSync(cleanPath, 'utf8');
+    const vb = /viewBox="([^"]+)"/.exec(clean);
+    const nums = vb ? vb[1].split(/\s+/).map(Number) : [];
+    if (!vb || nums.length !== 4 ||
+        Math.abs(nums[0] - radar.viewBox.x) > 0.011 || Math.abs(nums[1] - radar.viewBox.y) > 0.011 ||
+        Math.abs(nums[2] - radar.viewBox.width) > 0.011 || Math.abs(nums[3] - radar.viewBox.height) > 0.011 ||
+        /#d0d0ff|#ad005b|#ffffff/i.test(clean) || /<image\b/i.test(clean) ||
+        /inkscape:label=/i.test(clean) || !/#FFD400/i.test(clean) ||
+        !/fill:rgba\(|fill:none/.test(clean)) {
+        radarCleanFailures.push(code);
+    }
 }
+const cleanDir = path.join(root, 'public', 'assets', 'radar-charts');
+const cleanFiles = fs.existsSync(cleanDir) ? fs.readdirSync(cleanDir).filter(f => f.endsWith('.svg')) : [];
+check('every layout entry names its clean radar chart with matching viewBox',
+    radarFailures.length === 0, radarFailures.join(', '));
+check('31 clean radar charts exist, transparent, gold, cropped and free of coast/hotspot/page layers',
+    cleanFiles.length === 31 && radarCleanFailures.length === 0,
+    cleanFiles.length + ' ' + radarCleanFailures.join(', '));
+const worldPlacements = Object.values(layout.airports).filter(a => a.chart && a.chart.world);
+check('20 scope fields have a page -> world placement matrix',
+    worldPlacements.length === 20 && worldPlacements.every(a =>
+        ['a', 'b', 'c', 'd', 'e', 'f'].every(k => Number.isFinite(a.chart.world[k]))),
+    String(worldPlacements.length));
 check('every layout entry names its original ground/heliport chart',
     chartLinkFailures.length === 0, chartLinkFailures.join(', '));
 check('every layout overlay uses the chart page viewBox, unrotated',
@@ -147,21 +180,23 @@ check('overlay geometry is in the original chart page coordinates',
 
 // Web ground view: unchanged original chart is the base image; overlay is a
 // separate group with its own visibility toggle.
-check('web ground view loads the original chart as the base layer',
+check('web ground view loads the clean gold radar chart as the base layer',
     groundView.includes('ground-chart-base') && groundView.includes('ground-chart-image') &&
-    groundView.includes("svgEl('image'") && /airport\.chart/.test(groundView));
+    groundView.includes("svgEl('image'") && groundView.includes('public/assets/radar-charts/') &&
+    groundView.includes("preserveAspectRatio: 'none'"));
 check('web ground view keeps the layout in a separate sibling layer',
     groundView.includes("class: 'ground-layout-layer'") &&
     /content\.appendChild\(base\)[\s\S]{0,400}content\.appendChild\(layoutLayer\)/.test(groundView));
 check('web ground view can hide the layout while the original chart stays',
     groundView.includes('data-ground="layout"') && groundView.includes('layoutVisible') &&
     groundView.includes('state.layoutLayer.style.display'));
-check('standalone Windows ground view has the same base + overlay + toggle',
+check('standalone Windows ground view has the same clean base + overlay + toggle',
     desktopView.includes('ground-chart-base') && desktopView.includes("id: 'ground-layout-layer'") &&
-    desktopView.includes('LAYOUT: ON') && desktopView.includes('ground-chart-image'));
-check('C++ ground page opens that original-chart viewer',
-    pages.includes('ground-view.html?icao=') && pages.includes('Ground Chart.svg') &&
-    pages.includes('browserViewRect = canvas.inset'));
+    desktopView.includes('LAYOUT: ON') && desktopView.includes('ground-chart-image') &&
+    desktopView.includes('assets/radar-charts/') && desktopView.includes('chart.radar'));
+check('C++ ground page opens that clean radar chart viewer without double drawing',
+    pages.includes('ground-view.html?icao=') && pages.includes('browserViewRect = canvas.inset') &&
+    pages.includes('if (!browser.ready())'));
 check('Windows chart library labels the original ground/heliport chart',
     /GROUND CHART\.SVG/.test(extras) && /HELIPORT CHART\.SVG/.test(extras) &&
     !extras.includes('plates.push_back("GROUND.svg")'));

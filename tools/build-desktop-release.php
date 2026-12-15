@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '9.1.0';
+$version = $argv[1] ?? '9.1.1';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -99,8 +99,8 @@ $manifest = [
     'notes' => [
         'ATC Desk: every arrival and departure with its runway queue, status and ETA, plus the sector flow counters and the selected flight detail.',
         'COPY BRIEF writes the sector picture to the clipboard as plain text.',
-        'Original ptfs-charts plates are restored unchanged (63 charts, 31 airports); the chart view shows the original chart with the separate airport-layouts.json overlay on top, and the LAYOUT toggle hides only the overlay.',
-        'The chart page, chart library, approaches.php and /api/charts list only the original plates; the old derived files stay on disk untouched.',
+        'All 63 original ptfs-charts plates stay byte-identical. Clean transparent gold radar charts are derived for all 31 airports and drawn on the web and Windows scopes; the ground view shows the clean chart with the separate airport-layouts.json overlay, and LAYOUT hides only the overlay.',
+        'The Windows chart page, approaches.php and /api/charts keep listing the untouched original plates; the web chart library and All Airports overview show the clean gold ground/heliport derivatives, and the old derived files stay on disk untouched.',
         'Callsign speech, bounded speech queue and density-aware voice speed use the same rules as the web console.',
         'Emergency squawks, steep dive, 250 kt below 3000 ft and 30-second conflict warnings show on the scope and in the ATC Desk.',
         'Replay opens on the last 2 minutes; the published ATIS page shows the same fields and order as the web board.',
@@ -108,8 +108,11 @@ $manifest = [
         'Suggested applies itself once: Traffic Advisory on, every channel at 20%, and the transparent theme stays the default.',
         'The transparent console uses translucent glass panels with a soft blur.',
         'Charts stay CC BY-SA 4.0; the required credit and the GPL-3.0 compatibility note are in CHART-LICENSE.md.',
-        '9.1.0 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
-        'Version 9.1.0.',
+        'Clean gold radar charts are derived from the untouched originals for all 31 airports and drawn on the web and Windows scopes again.',
+        'The ground view uses the clean radar chart as its bottom layer; LAYOUT ON/OFF hides only the layout overlay, so the chart always stays visible.',
+        'Ground view input, Esc/CLOSE and focus are isolated on web and Windows; the Windows WebView2 chart no longer stacks on a Direct2D copy.',
+        '9.1.1 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        'Version 9.1.1.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

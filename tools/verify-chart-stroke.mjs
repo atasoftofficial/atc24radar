@@ -1,14 +1,16 @@
-// ATASOFT 9.1.0 ground view line-weight check.
+// ATASOFT 9.1.1 ground view line-weight and input check.
 //
 // The old regression: chart lines were weighted in map units, so a zoomed view
-// became a magenta slab, and the chart was painted on the radar. The 9.1.0
-// contract is different:
+// became a magenta slab, and the chart was painted on the radar. The 9.1.1
+// contract is:
 //
-//   1. the radar draws no ground chart at all;
-//   2. the separate ground view draws the published layout from the shared JSON;
+//   1. the web radar draws the clean gold radar chart (not the old magenta chart);
+//   2. the separate ground view draws the clean chart + shared layout overlay;
 //   3. its strokes use `non-scaling-stroke` and fixed device-pixel widths;
 //   4. labels use a fixed screen size and hide when they collide;
-//   5. the Windows app reads the same JSON and draws the layout on page 22.
+//   5. LAYOUT hides only the overlay, input/ESC/focus stay inside the view;
+//   6. the Windows app reads the same JSON, draws the clean chart on the radar
+//      and uses WebView2 alone for the ground page (no double layer).
 //
 // This reads the source the same way the other wiring checks do.
 import fs from 'node:fs';
@@ -93,14 +95,17 @@ function functionBody(source, name) {
 // 3. The radar stays clean; GROUND is the separate overlay
 // ---------------------------------------------------------------------------
 {
-    ok(/let groundViewVisible = false;/.test(main),
-        'the radar still starts with a ground chart layer visible');
+    ok(/let groundViewVisible = true;/.test(main),
+        'the radar does not start with its clean radar chart visible');
     const load = functionBody(main, 'loadAirportData');
     ok(!!load, 'loadAirportData() is gone');
     ok(/refreshGroundView\(folder\);/.test(load),
         'opening a field does not refresh the open ground view');
-    ok(!/ensureGroundChart\(|mountAllGroundCharts\(/.test(load),
-        'opening a field still mounts a chart on the radar');
+    ok(/ensureGroundChart\(folder\);/.test(load) && /mountAllGroundCharts\(folder\);/.test(load),
+        'opening a field does not mount the clean radar chart on the radar');
+    ok(/import \{ RadarChartPlacements \}/.test(main) && /mountRadarChart\(/.test(main) &&
+        /radar-charts/.test(main) && /dataset\.groundChart/.test(main),
+        'the radar chart image is not mounted from RadarChartPlacements/radar-charts');
     ok(/groundButton\.addEventListener\('click'[\s\S]{0,300}?openGroundView\(airportSelector\.value\)/.test(main),
         'the GROUND button does not open the separate view');
     ok(/id == 'groundview-button'[\s\S]{0,120}?openGroundView/.test(main),
@@ -122,6 +127,18 @@ function functionBody(source, name) {
         'the ground view is not an accessible dialog');
     ok(/Escape/.test(ground) && /closeGroundView/.test(ground),
         'the ground view cannot be closed with Escape');
+    ok(/isolatedEvents/.test(ground) && /stopPropagation\(\)/.test(ground),
+        'ground view input can leak to the radar underneath');
+    ok(/previousFocus/.test(ground) && /event\.key === 'Tab'/.test(ground),
+        'ground view does not trap or restore keyboard focus');
+    ok(ground.includes('public/assets/radar-charts/') && /layoutVisible/.test(ground) &&
+        /state\.layoutLayer\.style\.display/.test(ground),
+        'LAYOUT toggle or clean base layer is wrong in the web ground view');
+    const desktopView = read('public/ground-view.html');
+    ok(desktopView.includes('assets/radar-charts/') && desktopView.includes('chart.radar') &&
+        desktopView.includes("postMessage('ground:close')") && /Escape/.test(desktopView) &&
+        desktopView.includes('layoutLayer.style.display'),
+        'standalone ground view lacks clean chart, Esc/CLOSE message or layout-only toggle');
 }
 
 // ---------------------------------------------------------------------------
@@ -134,13 +151,24 @@ function functionBody(source, name) {
         'the Windows ground page does not read the shared layout');
     ok(/layoutViewX|layoutViewW/.test(pages) && /layout->viewW|layout->viewH/.test(pages),
         'the Windows ground page has no fitted camera');
-    ok(!/ground_chart_data\.h|drawGroundCharts/.test(radar),
-        'the radar still includes the old chart header or draws its charts');
+    ok(radar.includes('ground_chart_data.h') && radar.includes('ground_chart_labels.h') &&
+        radar.includes('drawGroundCharts') && /#FFD400|labelGold/.test(read('desktop/src/radar.cpp')),
+        'the Windows radar does not draw the clean gold chart again');
     ok(!/ground_chart_data\.h/.test(extras),
         'the extras page still includes the old chart header');
     ok(/layout_data\.cpp/.test(build) && /build-airport-layouts\.mjs/.test(build) &&
-        /airport-layouts\.json/.test(build),
-        'the Windows build does not generate, compile or copy the shared layout');
+        /build-radar-charts\.mjs/.test(build) && /airport-layouts\.json/.test(build),
+        'the Windows build does not generate, compile or copy the shared layout/radar charts');
+    ok(/if \(!browser\.ready\(\)\)/.test(pages) && pages.includes('browserViewRect = canvas.inset'),
+        'the Direct2D fallback is not skipped while WebView2 is active (double layer)');
+    const browser = read('desktop/src/browser.cpp');
+    const app = read('desktop/src/app.cpp');
+    ok(browser.includes('WebMessageReceivedHandler') && browser.includes('AcceleratorKeyPressedHandler') &&
+        browser.includes('WM_APP_BROWSER_CLOSE') && browser.includes('ground:close') &&
+        app.includes('case WM_APP_BROWSER_CLOSE:') && /page == 22[\s\S]{0,120}nav:radar/.test(app),
+        'Windows ground view does not close through WebView2 Esc/CLOSE message');
+    ok(/MoveFocus\(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC\)/.test(browser),
+        'shown WebView2 does not receive keyboard focus');
 }
 
 if (failures.length) {

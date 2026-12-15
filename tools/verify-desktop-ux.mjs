@@ -58,21 +58,24 @@ check('ATC Desk shows flow, sequence, detail and alerts',
 check('the sector brief copies to the clipboard',
   extrasSource.includes('if (id == "desk:copy")') && extrasSource.includes('sectorBriefText(') &&
   extrasSource.includes('Sector brief copied to the clipboard.'));
-check('the ground layout is a separate page, not a radar layer',
+check('the ground layout page and clean radar chart are both wired in',
   header.includes('void drawGroundLayout(Rect rect);') &&
   header.includes('float layoutViewW = 0.0f, layoutViewH = 0.0f;') &&
+  header.includes('bool showGroundChart = true;') &&
   pages.includes('case 22: title = "GROUND VIEW";') &&
   pages.includes('App::drawGroundLayout(Rect body)') &&
   pages.includes('findAirportLayout(airport)') &&
+  pages.includes('if (!browser.ready())') &&
   shell.includes('case 22: return "GROUND";') &&
   !header.includes('bool showTaxiways = true;') &&
   !pages.includes('settings:taxiways') &&
-  !radar.includes('ground_chart_data.h'));
+  radar.includes('ground_chart_data.h') && radar.includes('ground_chart_labels.h') &&
+  radar.includes('drawGroundCharts'));
 check('the Windows chart page has search and plate types',
   extrasSource.includes('field:chartsearch') && extrasSource.includes('kindOf') &&
   extrasSource.includes('GROUND.SVG'));
-check('the Suggested preset is 9.1.0 with traffic on and 20%',
-  commonHeader.includes('SUGGESTED_AUTO_VERSION = L"9.1.0"') &&
+check('the Suggested preset is 9.1.1 with traffic on and 20%',
+  commonHeader.includes('SUGGESTED_AUTO_VERSION = L"9.1.1"') &&
   /notifyTraffic = true;[\s\S]{0,400}masterVolume = 20;/.test(app));
 check('release notes describe the updater recovery',
   updates.includes('retries the same HTTPS request without a proxy')

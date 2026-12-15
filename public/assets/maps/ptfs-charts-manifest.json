@@ -1,5 +1,5 @@
 {
-  "version": "9.1.0",
+  "version": "9.1.1",
   "upstream": {
     "repo": "https://github.com/Treelon/ptfs-charts",
     "commit": "f2861187eb12fcbf4bc1819c18d1c7b3338870d3",

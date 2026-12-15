@@ -8,7 +8,9 @@
     :root { --bg: #070d18; --panel: #0d1627; --line: rgba(140,168,226,.24); --dim: #93a7c4; --text: #edf3ff; --accent: #6f9bff; --warn: #ffd45e; }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; }
-    #stage { position: fixed; inset: 0; background: var(--bg); }
+    /* Keep the fitted chart below the toolbar and above the legend/note so
+       no airport label is covered by the floating bars. */
+    #stage { position: fixed; top: 62px; left: 0; right: 0; bottom: 56px; background: var(--bg); }
     #chart { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
     #chart.panning { cursor: grabbing; }
     .ground-chart-base image { pointer-events: none; }
@@ -48,6 +50,7 @@
     <span id="counts"></span>
     <button type="button" id="layout-toggle" aria-pressed="true">LAYOUT: ON</button>
     <button type="button" id="fit">FIT</button>
+    <button type="button" id="close" title="Close ground view (Esc)">CLOSE</button>
 </div>
 <div id="legend">
     <span><i class="key key-taxi"></i>Taxiway</span>
@@ -68,6 +71,21 @@
     var countsEl = document.getElementById('counts');
     var note = document.getElementById('note');
     var errorEl = document.getElementById('error');
+    function syncStageBounds() {
+        var stageEl = document.getElementById('stage');
+        var barEl = document.getElementById('bar');
+        if (!stageEl || !barEl) return;
+        var top = Math.ceil(barEl.getBoundingClientRect().bottom + 6);
+        var footerTop = window.innerHeight - 56;
+        var legendEl = document.getElementById('legend');
+        var noteEl = document.getElementById('note');
+        if (legendEl && legendEl.offsetParent !== null) footerTop = Math.min(footerTop, legendEl.getBoundingClientRect().top - 6);
+        if (noteEl && noteEl.offsetParent !== null && noteEl.textContent.trim()) footerTop = Math.min(footerTop, noteEl.getBoundingClientRect().top - 6);
+        stageEl.style.top = Math.max(0, top) + 'px';
+        stageEl.style.bottom = Math.max(40, Math.ceil(window.innerHeight - footerTop)) + 'px';
+    }
+    window.addEventListener('resize', syncStageBounds);
+    window.addEventListener('load', syncStageBounds);
     var toggleBtn = document.getElementById('layout-toggle');
     var views = {};
     var view = null;
@@ -143,19 +161,21 @@
     function draw(airport) {
         svg.replaceChildren();
         var v = airport.view;
-        svg.setAttribute('viewBox', v.x + ' ' + v.y + ' ' + v.width + ' ' + v.height);
-        view = { x: v.x, y: v.y, width: v.width, height: v.height };
-        views.base = { x: v.x, y: v.y, width: v.width, height: v.height };
-
         var chart = airport.chart || {};
-        var page = chart.viewBox || v;
-        var chartFile = chart.file || (icao + ' Ground Chart.svg');
+        var radar = chart.radar || {};
+        var baseView = radar.viewBox || v;
+        svg.setAttribute('viewBox', baseView.x + ' ' + baseView.y + ' ' + baseView.width + ' ' + baseView.height);
+        view = { x: baseView.x, y: baseView.y, width: baseView.width, height: baseView.height };
+        views.base = { x: baseView.x, y: baseView.y, width: baseView.width, height: baseView.height };
+
+        var page = radar.viewBox || chart.viewBox || v;
+        var cleanName = radar.file ? String(radar.file).split('/').pop() : (icao + '.svg');
         var base = el('g', { 'class': 'ground-chart-base' });
         base.appendChild(el('image', {
             'class': 'ground-chart-image',
-            href: 'assets/maps/' + encodeURIComponent(icao) + '/' + encodeURIComponent(chartFile),
+            href: 'assets/radar-charts/' + encodeURIComponent(cleanName),
             x: page.x, y: page.y, width: page.width, height: page.height,
-            preserveAspectRatio: 'xMidYMid meet'
+            preserveAspectRatio: 'none'
         }));
         svg.appendChild(base);
 
@@ -215,11 +235,12 @@
         layoutLayer.appendChild(labelGroup);
 
         var c = airport.counts || {};
-        title.textContent = icao + ' · ' + chartFile.replace(/\.svg$/i, '');
+        title.textContent = icao + ' · RADAR CHART';
         countsEl.textContent = (c.taxiwayLines || 0) + ' lines · ' + (c.taxiwayLabels || 0) + ' letters · ' +
             (c.gates || 0) + ' gates · ' + (c.runwayNumbers || 0) + ' runway nos · ' +
             (c.fuel || 0) + ' fuel · ' + (c.hangars || 0) + ' hangars';
-        note.textContent = 'Original chart: ' + chartFile + ' (unchanged). Layout overlay: airport-layouts.json.';
+        note.textContent = 'Radar chart: radar-charts/' + icao + '.svg (clean gold derivative; source: ptfs-charts). Layout overlay: airport-layouts.json.';
+        syncStageBounds();
         applyLayoutVisibility();
         requestAnimationFrame(sizeLabels);
         ready = true;
@@ -242,6 +263,26 @@
         applyView();
         sizeLabels();
     });
+    function closeView() {
+        try {
+            if (window.chrome && window.chrome.webview &&
+                typeof window.chrome.webview.postMessage === 'function') {
+                window.chrome.webview.postMessage('ground:close');
+                return;
+            }
+        } catch (_) {}
+        if (window.parent && window.parent !== window) {
+            try { window.parent.postMessage('ground:close', '*'); return; } catch (_) {}
+        }
+        if (history.length > 1) history.back();
+    }
+    document.getElementById('close').addEventListener('click', closeView);
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeView();
+    }, true);
 
     svg.addEventListener('wheel', function (event) {
         if (!ready) return;

@@ -18,12 +18,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "ATASOFT"
             VALUE "FileDescription", "ATC24 Radar Desktop"
-            VALUE "FileVersion", "9.1.0"
+            VALUE "FileVersion", "9.1.1"
             VALUE "InternalName", "ATC24Radar"
             VALUE "LegalCopyright", "ATASOFT - GPL-3.0"
             VALUE "OriginalFilename", "ATC24Radar.exe"
             VALUE "ProductName", "ATC24 Radar"
-            VALUE "ProductVersion", "9.1.0"
+            VALUE "ProductVersion", "9.1.1"
         END
     END
     BLOCK "VarFileInfo"

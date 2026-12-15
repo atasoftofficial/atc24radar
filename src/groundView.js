@@ -1,17 +1,14 @@
-// ATASOFT 9.1.0 - dedicated airport ground view.
+// ATASOFT 9.1.1 - dedicated airport ground view.
 //
 // ONE data file feeds the overlay in this view and the Windows app:
 //   public/assets/maps/airport-layouts.json
-// It is built from the ORIGINAL ptfs-charts <ICAO> Ground Chart.svg by
-// tools/build-airport-layouts.mjs. Nothing here changes, replaces or redraws
-// the original chart: the unchanged chart file is the bottom layer and the
-// taxiway/gate/fuel/hangar/runway layout is a separate layer on top.
+// The bottom layer is the clean, transparent, gold radar chart derivative
+// (public/assets/radar-charts/<ICAO>.svg, built from the untouched ptfs-charts
+// original by tools/build-radar-charts.mjs) in its own page coordinates. The
+// taxiway/gate/fuel/hangar/runway layout overlay is a separate sibling layer.
 //
-// The layout toggle only hides the overlay. With the layout switched off the
-// original published chart is still visible.
-//
-// The radar itself draws no ground chart. This view and the chart library show
-// the original plates; traffic, tags and alerts on the scope stay clean.
+// The LAYOUT toggle only hides the overlay. With LAYOUT: OFF the clean chart
+// stays fully visible.
 
 import { assetUrl } from './assetUrl.js';
 
@@ -40,6 +37,7 @@ let overlay = null;
 let svg = null;
 let content = null;
 let state = null;
+let previousFocus = null;
 
 function svgEl(name, attrs = {}) {
     const el = document.createElementNS(NS, name);
@@ -82,12 +80,12 @@ function buildOverlay() {
     head.className = 'ground-view-head';
     head.innerHTML = `
         <div class="ground-view-heading">
-            <span class="ground-view-kicker">GROUND VIEW · ORIGINAL CHART + LAYOUT</span>
+            <span class="ground-view-kicker">GROUND VIEW · RADAR CHART + LAYOUT</span>
             <strong id="ground-view-title">AIRPORT</strong>
         </div>
         <div class="ground-view-counts" id="ground-view-counts"></div>
         <div class="ground-view-actions">
-            <button type="button" data-ground="layout" title="Show or hide the layout overlay">LAYOUT: ON</button>
+            <button type="button" data-ground="layout" title="Show or hide the layout overlay (the chart stays visible)">LAYOUT: ON</button>
             <button type="button" data-ground="zoom-out" title="Zoom out">−</button>
             <button type="button" data-ground="zoom-in" title="Zoom in">+</button>
             <button type="button" data-ground="reset" title="Fit the chart">FIT</button>
@@ -101,7 +99,7 @@ function buildOverlay() {
     svg = svgEl('svg', {
         class: 'ground-view-svg',
         preserveAspectRatio: 'xMidYMid meet',
-        'aria-label': 'Original airport chart with layout overlay',
+        'aria-label': 'Airport radar chart with layout overlay',
     });
     content = svgEl('g', { class: 'ground-view-content' });
     svg.appendChild(content);
@@ -130,6 +128,40 @@ function buildOverlay() {
         else if (kind === 'layout') toggleLayout();
         else if (kind === 'zoom-in') zoomAt(0.82, stage.clientWidth / 2, stage.clientHeight / 2);
         else if (kind === 'zoom-out') zoomAt(1.22, stage.clientWidth / 2, stage.clientHeight / 2);
+    });
+
+    // Keep pointer, wheel and keyboard input inside the modal so the radar
+    // underneath never pans, zooms, selects aircraft or reacts to shortcuts.
+    const isolatedEvents = ['wheel', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel',
+        'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'touchstart', 'touchmove', 'touchend'];
+    for (const type of isolatedEvents) {
+        overlay.addEventListener(type, event => event.stopPropagation(), {
+            passive: type === 'wheel' || type.startsWith('touch'),
+        });
+    }
+    overlay.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            closeGroundView();
+            return;
+        }
+        if (event.key === 'Tab') {
+            const focusable = Array.from(overlay.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+                .filter(el => el.offsetParent !== null);
+            if (focusable.length) {
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                if (event.shiftKey && document.activeElement === first) {
+                    event.preventDefault();
+                    last.focus({ preventScroll: true });
+                } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus({ preventScroll: true });
+                }
+            }
+        }
+        event.stopPropagation();
     });
 
     svg.addEventListener('wheel', event => {
@@ -169,11 +201,6 @@ function buildOverlay() {
     window.addEventListener('resize', () => {
         if (!overlay.hidden) sizeLabelsAndCollide();
     });
-    document.addEventListener('keydown', event => {
-        if (overlay.hidden || event.key !== 'Escape') return;
-        event.preventDefault();
-        closeGroundView();
-    });
     return overlay;
 }
 
@@ -210,20 +237,21 @@ function draw(airport) {
     const cy = airport.view.y + airport.view.height / 2;
     content.setAttribute('transform', `rotate(${airport.view.rotation || 0} ${cx} ${cy})`);
 
-    // Bottom layer: the unchanged original ptfs-charts plate, referenced as a
-    // file. Nothing in this view rewrites or serialises the chart artwork.
+    // Bottom layer: the clean gold radar chart derivative in its own cropped
+    // page coordinates. The layout overlay shares those coordinates, so the
+    // image is mapped one-to-one with preserveAspectRatio="none".
     const chart = airport.chart || {};
-    const page = chart.viewBox || airport.view;
-    const chartFile = chart.file || `${state.icao} Ground Chart.svg`;
+    const radar = chart.radar || {};
+    const page = radar.viewBox || chart.viewBox || airport.view;
     const base = svgEl('g', { class: 'ground-chart-base' });
     const image = svgEl('image', {
         class: 'ground-chart-image',
-        href: assetUrl(`public/assets/maps/${state.icao}/${encodedPath(chartFile)}`),
+        href: assetUrl(`public/assets/radar-charts/${state.icao}.svg`),
         x: page.x,
         y: page.y,
         width: page.width,
         height: page.height,
-        preserveAspectRatio: 'xMidYMid meet',
+        preserveAspectRatio: 'none',
     });
     base.appendChild(image);
     content.appendChild(base);
@@ -401,8 +429,7 @@ function updateHeader(icao, airport, data) {
     const legend = overlay.querySelector('#ground-view-legend');
     const note = overlay.querySelector('#ground-view-note');
     const c = airport.counts || {};
-    const chartFile = airport.chart?.file || `${icao} Ground Chart.svg`;
-    title.textContent = `${icao} · ${chartFile.replace(/\.svg$/i, '')}`;
+    title.textContent = `${icao} · RADAR CHART`;
     const chips = [
         [c.taxiwayLines || 0, 'TAXIWAY LINES'],
         [c.taxiwayLabels || 0, 'LETTERS'],
@@ -423,14 +450,14 @@ function updateHeader(icao, airport, data) {
         <span><i class="ground-key ground-key-stand"></i>Gate / stand</span>
         <span><i class="ground-key ground-key-fuel"></i>Fuel</span>
         <span><i class="ground-key ground-key-hangar"></i>Hangar</span>
-        <span class="ground-view-hint">LAYOUT: katmanı aç/kapat · Sürükle: kaydır · Tekerlek: yakınlaştır</span>`;
+        <span class="ground-view-hint">LAYOUT: veri katmanı (chart hep görünür) · Sürükle: kaydır · Tekerlek: yakınlaştır</span>`;
     const missing = [];
     if (!c.taxiwayLabels) missing.push('taxiway letters');
     if (!c.gates) missing.push('gate/stand numbers');
     if (!c.fuel) missing.push('fuel');
     if (!c.hangars) missing.push('hangar');
     if (!c.taxiwayLines) missing.push('taxiway lines');
-    note.textContent = `Original chart: ${chartFile} (unchanged). ` +
+    note.textContent = `Radar chart: radar-charts/${icao}.svg (clean gold derivative; source: ptfs-charts). ` +
         (missing.length
             ? `The published chart has no ${missing.join(', ')}; nothing is added by hand.`
             : 'Layout overlay: taxiways, runway numbers, gates, fuel, hangars.');
@@ -439,11 +466,13 @@ function updateHeader(icao, airport, data) {
 export async function openGroundView(icao) {
     buildOverlay();
     const code = String(icao || '').toUpperCase();
+    if (overlay.hidden) previousFocus = document.activeElement;
     overlay.hidden = false;
     overlay.setAttribute('aria-hidden', 'false');
     document.body.classList.add('ground-view-open');
     try {
         const data = await loadLayouts();
+        if (overlay.hidden) return;
         const airport = data.airports[code];
         if (!airport) {
             overlay.querySelector('#ground-view-title').textContent = `${code} · NO CHART`;
@@ -452,11 +481,12 @@ export async function openGroundView(icao) {
             overlay.querySelector('#ground-view-note').textContent = 'This build has no original chart for this field.';
             return;
         }
+        const chartView = airport.chart?.radar?.viewBox || airport.view;
         state = {
             icao: code,
             airport,
-            base: { ...airport.view },
-            view: { ...airport.view },
+            base: { ...chartView },
+            view: { ...chartView },
             labels: [],
             labelGroup: null,
             layoutLayer: null,
@@ -481,9 +511,15 @@ export async function openGroundView(icao) {
 
 export function closeGroundView() {
     if (!overlay) return;
+    const wasOpen = !overlay.hidden;
     overlay.hidden = true;
     overlay.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('ground-view-open');
+    if (wasOpen && previousFocus && typeof previousFocus.focus === 'function' &&
+        document.contains(previousFocus)) {
+        previousFocus.focus({ preventScroll: true });
+    }
+    previousFocus = null;
 }
 
 export function isGroundViewOpen() {

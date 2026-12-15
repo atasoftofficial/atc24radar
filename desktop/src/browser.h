@@ -16,6 +16,8 @@ constexpr UINT WM_APP_BROWSER_FOCUS = WM_APP + 43;
 // A connection-level navigation failure asks the UI thread to rebuild the
 // WebView2 environment, which re-reads the system proxy and DNS state.
 constexpr UINT WM_APP_BROWSER_RESTART = WM_APP + 44;
+// The embedded ground view asks the app to close its page (CLOSE button / Esc).
+constexpr UINT WM_APP_BROWSER_CLOSE = WM_APP + 45;
 
 // A WebView2/Chromium child window embedded in the split workspace. The rest
 // of the app is plain Direct2D; this class owns the one native child HWND and
@@ -76,6 +78,8 @@ private:
     friend class SourceChangedHandler;
     friend class FocusChangedHandler;
     friend class NavigationCompletedHandler;
+    friend class WebMessageReceivedHandler;
+    friend class AcceleratorKeyPressedHandler;
 };
 
 } // namespace atc

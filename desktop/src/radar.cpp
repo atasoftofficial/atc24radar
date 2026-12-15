@@ -1,6 +1,8 @@
 #include "app.h"
 #include "aircraft_shapes.h"
 #include "airline_data.h"
+#include "ground_chart_data.h"
+#include "ground_chart_labels.h"
 
 #include "map_data.h"
 #include "runway_data.h"
@@ -223,6 +225,59 @@ bool App::scopeToWorld(float sx, float sy, double& wx, double& wy) const {
 
 namespace {
 
+// 9.1.1: the clean gold ground chart is drawn on the scope again. The world
+// geometry comes from ground_chart_data.h and the labels from the shared
+// airport-layouts.json world transform (ground_chart_labels.h).
+void drawGroundCharts(App& app, Ui& ui, const Projection& p) {
+    if (!app.showGroundChart) return;
+    static const Color gold(1.0f, 0.831f, 0.0f, 0.95f);
+    static const Color labelGold(1.0f, 0.831f, 0.0f, 0.98f);
+    static const Color steel(0.624f, 0.702f, 0.800f, 0.88f);
+    static const Color pavementFill(0.624f, 0.702f, 0.800f, 0.16f);
+    static const Color rampFill(1.0f, 0.831f, 0.0f, 0.10f);
+    for (int chartIndex = 0; chartIndex < grounddata::CHART_COUNT; ++chartIndex) {
+        const auto& chart = grounddata::CHARTS[chartIndex];
+        const auto topLeft = toScreen(p, chart.minX, chart.minY);
+        const auto bottomRight = toScreen(p, chart.maxX, chart.maxY);
+        const float width = bottomRight.x - topLeft.x;
+        const float height = bottomRight.y - topLeft.y;
+        if (width < 10.0f && height < 10.0f) continue;
+        if (bottomRight.x < p.rect.x - 40 || topLeft.x > p.rect.right() + 40 ||
+            bottomRight.y < p.rect.y - 40 || topLeft.y > p.rect.bottom() + 40) continue;
+        for (int pathIndex = 0; pathIndex < chart.pathCount; ++pathIndex) {
+            const auto& path = chart.paths[pathIndex];
+            if (!path.points || path.count < 2) continue;
+            const bool closed = (path.flags & 1) != 0;
+            const bool pavement = (path.flags & 2) != 0;
+            const bool ramp = (path.flags & 4) != 0;
+            const Color fill = pavement ? pavementFill : (ramp ? rampFill : Color(0, 0, 0, 0));
+            const Color stroke = (pavement || ramp) ? steel : gold;
+            ui.worldShape(600000 + chartIndex * 4096 + pathIndex,
+                          path.points, path.count, closed, fill, stroke, 1.0f);
+        }
+        const auto* labelChart = groundlabels::findLabelChart(chart.icao);
+        if (!labelChart || labelChart->count <= 0) continue;
+        if (std::max(width, height) < 60.0f) continue;
+        for (int labelIndex = 0; labelIndex < labelChart->count; ++labelIndex) {
+            const auto& entry = labelChart->labels[labelIndex];
+            const auto screen = toScreen(p, entry.x, entry.y);
+            if (!p.rect.inset(-20).contains(screen.x, screen.y)) continue;
+            const std::wstring value = utf8ToWide(entry.text ? entry.text : "");
+            if (value.empty()) continue;
+            const float px = (entry.kind == 0 || entry.kind == 1) ? 9.4f : 8.2f;
+            float x = screen.x;
+            float y = screen.y;
+            if (entry.centered) {
+                const float half = ui.textWidth(value, px, false, true) * 0.5f;
+                const float rad = entry.rotate * 3.14159265f / 180.0f;
+                x -= std::cos(rad) * half;
+                y -= std::sin(rad) * half;
+            }
+            ui.textOutlinedRotated(x, y, value, labelGold, px, palette::HALO, entry.rotate, false, true);
+        }
+    }
+}
+
 void drawMap(App& app, Ui& ui, const Projection& p) {
     const float ox = p.cx - p.airportWorldX * p.scale;
     const float oy = p.cy - p.airportWorldY * p.scale;
@@ -235,8 +290,7 @@ void drawMap(App& app, Ui& ui, const Projection& p) {
                       palette::LAND, palette::LAND_EDGE, 1.0f);
     }
 
-    // 9.1.0: the ground chart is not painted on the radar. It has its own
-    // GROUND page, so traffic, tags and alerts stay clean.
+    drawGroundCharts(app, ui, p);
 
     if (app.airspaceBounds) {
         for (int i = 0; i < mapdata::BOUNDARY_COUNT; ++i) {

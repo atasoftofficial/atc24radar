@@ -24,6 +24,30 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '9.1.1',
+            'date' => '15 December 2026',
+            'title' => 'CLEAN GOLD RADAR CHARTS AND GROUND VIEW FIXES',
+            'summary' => 'v9.1.1 derives clean, transparent, gold radar charts for all 31 airports from the untouched ptfs-charts originals. The web and Windows scopes draw the clean chart again, the ground view uses it as the bottom layer, and LAYOUT ON/OFF hides only the layout overlay so the chart always stays visible. Ground view input, LAYOUT, Esc/CLOSE and focus are fixed on web and Windows, and the Windows WebView2 chart no longer stacks over a Direct2D copy.',
+            'sections' => [
+                ['heading' => 'Clean gold radar charts', 'items' => [
+                    'All 63 original ptfs-charts SVG plates stay byte-identical. Clean derivatives are written to public/assets/radar-charts/<ICAO>.svg for all 31 airports.',
+                    'Coastline fills (#d0d0ff), page frames, Layout/Water/Screenshot/Guides layers, magenta #ad005b hotspot furniture, title block and legend text are removed. The background is transparent.',
+                    'Taxiway lines and taxiway letters/labels are bright gold (#FFD400); runways, aprons and buildings stay as subtle steel/gold surfaces. Each chart is cropped to the airport only.',
+                    'The web radar and the Windows scope draw the clean chart again. The chart library and All Airports overview show the clean charts; approach plates stay the untouched originals.',
+                ]],
+                ['heading' => 'Ground view and LAYOUT', 'items' => [
+                    'The web ground view and the embedded Windows ground view use the clean radar chart as the bottom layer, mapped one-to-one in the chart page coordinates.',
+                    'LAYOUT ON/OFF now hides only the airport-layouts.json data overlay; the clean chart always remains visible.',
+                    'Wheel, pointer, keyboard shortcuts and Tab stay inside the ground view modal; Esc and CLOSE close it and restore focus to the scope.',
+                    'The Windows ground page handles Esc and CLOSE through the WebView2 message/accelerator bridge, and the Direct2D fallback is skipped while WebView2 is active so the two chart layers never stack.',
+                ]],
+                ['heading' => 'Shared data', 'items' => [
+                    'airport-layouts.json is version 9.1.1 and carries chart.radar { file, viewBox } for all 31 airports plus page-to-world placements for the 20 scope fields.',
+                    '.htaccess explicitly allows airport-layouts.json for the web radar, ground view and Windows app.',
+                ]],
+            ],
+        ],
+        [
             'version' => '9.1.0',
             'date' => '15 December 2026',
             'title' => 'SECTOR DESK, CHART LIBRARY, GROUND VIEW AND CONTROLLER TOOLS',

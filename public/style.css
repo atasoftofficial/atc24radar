@@ -3687,6 +3687,7 @@ body.emergency-mode-active {
 /* ATASOFT 9.1.0 - E20 chart clarity: crisp high-DPI vector art, readable
    haloed labels and zoom-proof strokes on map and ground charts. */
 .chart-offset svg, .chart-panel svg, #map-svg { shape-rendering: geometricPrecision; text-rendering: geometricPrecision; image-rendering: high-quality; }
+.chart-offset .radar-chart-image { display: block; pointer-events: none; }
 .chart-offset svg text, .chart-offset svg tspan, .chart-panel svg text, .chart-panel svg tspan { paint-order: stroke fill; stroke: rgba(3, 7, 18, 0.88); stroke-width: 2px; stroke-linejoin: round; }
 .chart-offset svg [data-chart-hidden='1'], .chart-panel svg [data-chart-hidden='1'] { pointer-events: none; }
 
@@ -7282,9 +7283,10 @@ body[data-radar-mode="transparent"] #top-bar {
 /* =====================================================================
    ATASOFT 9.1.0 - dedicated ground view
    ---------------------------------------------------------------------
-   The radar never paints a ground chart. This overlay is the only surface
-   that shows taxiways, gates, fuel points and hangars, so traffic and tags
-   stay clean on the scope. All geometry comes from airport-layouts.json.
+   9.1.1: the clean gold radar chart is visible on the scope again, and this
+   overlay opens the dedicated ground view. Its base is the same clean radar
+   chart; the layout toggle hides only the airport-layouts.json overlay, so the
+   chart always stays visible.
    ===================================================================== */
 body.ground-view-open { overflow: hidden; }
 
@@ -7342,18 +7344,20 @@ body.ground-view-open { overflow: hidden; }
 .ground-view-actions button[data-ground="close"] { color: var(--accent); }
 .ground-view-actions button[data-ground="layout"] { color: #ffe08a; min-width: 96px; }
 
-.ground-view-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.ground-view-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .ground-view-svg {
     display: block;
     width: 100%;
-    height: 100%;
+    flex: 1;
+    min-height: 0;
+    height: auto;
     cursor: grab;
     touch-action: none;
 }
 .ground-view-svg.is-panning { cursor: grabbing; }
 
-/* 9.1.0: the original chart is the bottom layer; the layout overlay is a
-   separate sibling group. Hiding the overlay leaves the chart visible. */
+/* 9.1.1: the clean gold radar chart is the bottom layer; the layout overlay
+   is a separate sibling group. Hiding the overlay leaves the chart visible. */
 .ground-view-svg .ground-chart-base { pointer-events: none; }
 .ground-view-svg .ground-chart-image { display: block; }
 .ground-view-svg .ground-layout-layer { pointer-events: none; }
@@ -7411,9 +7415,10 @@ body.ground-view-open { overflow: hidden; }
 }
 
 .ground-view-legend {
-    position: absolute;
-    left: 14px;
-    bottom: 14px;
+    position: static;
+    align-self: flex-start;
+    flex: 0 0 auto;
+    margin: 4px 14px 10px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;

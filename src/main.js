@@ -20,6 +20,8 @@ import { shapeForModel } from '../src/data/AircraftShapes.js?v=1'; // ?v= = cach
 import GroundOffsets from "../src/data/GroundOffsets.js?v=2"; // ?v= = cache-bust, bump when this data changes
 import ChartOffsets from '../src/data/ChartOffsets.js?v=1'; // ?v= = cache-bust, bump when this data changes
 import ChartPlacement from '../src/data/ChartPlacement.js?v=1'; // measured placement (R / rotation / offset)
+// ATASOFT 9.1.1: clean gold radar chart derivatives and their page -> world matrix.
+import { RadarChartPlacements } from '../src/data/RadarChartPlacements.js?v=1';
 // ATASOFT 9.1.0: the dedicated ground view. It reads the ONE layout file that
 // the Windows app also ships; the radar itself no longer paints a chart.
 import { openGroundView, refreshGroundView } from './groundView.js?v=1';
@@ -1265,11 +1267,10 @@ function chooseLabelAnchor(label, screenX, blockWidthPx, offsetPx, preferred) {
 let aircraftData = {};
 let groundAircraftHidden = false;
 let defaultLabelOffset = 5;
-// ATASOFT 9.1.0: the ground layout is not painted on the radar. It opens in
-// the dedicated ground view (src/groundView.js), so traffic, tags and alerts
-// keep a clean scope. The old chart mount code stays for reference but is no
-// longer started.
-let groundViewVisible = false;
+// ATASOFT 9.1.1: the clean gold radar chart is drawn on the scope again.
+// GROUND still opens the dedicated ground view (src/groundView.js) with the
+// layout overlay; the chart itself is always visible.
+let groundViewVisible = true;
 let start = { x: 0, y: 0 };
 let curentAircraftId = null;
 // ATASOFT: manual departure/arrival tags an ATC/pilot can set per aircraft
@@ -4093,48 +4094,45 @@ function applyGroundChartVisibility() {
     scheduleRunwayNumberRedraw();
 }
 
-/** Parse one GROUND.svg and put it on the map. Throws when the file is unusable. */
-function mountGroundChart(folder, svgText) {
+/** Mount one field's clean gold radar chart from public/assets/radar-charts. */
+function mountRadarChart(folder, placement) {
     const mapSvg = document.getElementById('boundaries-svg');
     if (!mapSvg) throw new Error('no map layer to draw on');
+    const icao = String(folder || '').toUpperCase();
+    const NS = 'http://www.w3.org/2000/svg';
 
-    // ATASOFT: apply this airport's chart correction, if it has one
-    const shift = chartOffsetTransform(folder);
-    const wrap = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    wrap.setAttribute('class', 'chart-offset');
-    wrap.dataset.icao = folder;
+    const wrap = document.createElementNS(NS, 'g');
+    wrap.setAttribute('class', 'chart-offset radar-chart');
+    wrap.dataset.icao = icao;
+    wrap.dataset.groundChart = icao;
+    const shift = chartOffsetTransform(icao);
     if (shift) wrap.setAttribute('transform', shift);
 
-    // The drawing program's own bookkeeping (<metadata>, <sodipodi:namedview>)
-    // is dead weight on every render, and it is a large share of a chart's
-    // bytes - dropped before the markup is parsed.
-    wrap.innerHTML = String(svgText)
-        .replace(/<metadata[\s\S]*?<\/metadata>/gi, '')
-        .replace(/<sodipodi:namedview[\s\S]*?(?:\/>|<\/sodipodi:namedview>)/gi, '');
+    const world = placement.world || {};
+    const placed = document.createElementNS(NS, 'g');
+    placed.setAttribute('class', 'radar-chart-placement');
+    placed.setAttribute('transform',
+        `matrix(${world.a} ${world.b} ${world.c} ${world.d} ${world.e} ${world.f})`);
 
-    const chart = wrap.querySelector('svg');
-    if (!chart) throw new Error('No <svg> element found in GROUND.svg');
-
-    // One id per field: the scope can name any of them, and nothing has to be
-    // looked up by "the last svg that got appended" any more.
-    chart.setAttribute('id', `groundview-svg-${folder}`);
-    chart.dataset.groundChart = folder;
-    chart.style.display = groundViewVisible ? 'block' : 'none';
+    const view = placement.viewBox;
+    const image = document.createElementNS(NS, 'image');
+    image.setAttribute('class', 'radar-chart-image');
+    image.setAttribute('href', assetUrl(placement.file));
+    image.setAttribute('x', String(view.x));
+    image.setAttribute('y', String(view.y));
+    image.setAttribute('width', String(view.width));
+    image.setAttribute('height', String(view.height));
+    // The image viewport is the chart's own cropped viewBox, so the world
+    // matrix maps every chart-page coordinate onto the scope one-to-one.
+    image.setAttribute('preserveAspectRatio', 'none');
+    image.setAttribute('pointer-events', 'none');
+    placed.appendChild(image);
+    wrap.appendChild(placed);
+    wrap.style.display = 'block';
     mapSvg.appendChild(wrap);
-
-    // ATASOFT: lay the chart out for the dark map - see applyChartMapStyle()
-    // for what that entails. The line weight is zoom-independent
-    // (non-scaling-stroke), so this is a one-off; the lettering is kept in step
-    // by the ticker in refreshChartPresentation(), which does not care HOW the
-    // view zoomed.
-    applyChartMapStyle(chart);
-    setActiveChartSvg(chart);
-    groundChartElements.set(folder, chart);
-    // The designators are drawn from the threshold data, but only while the
-    // field's chart is on screen at a readable size. A chart that arrives after
-    // the last zoom event needs to ask for its numbers now.
+    groundChartElements.set(icao, wrap);
     scheduleRunwayNumberRedraw();
-    return chart;
+    return wrap;
 }
 
 /** Mount one field's chart (idempotent, one request in flight per field). */
@@ -4147,25 +4145,21 @@ function ensureGroundChart(folder) {
     if (mounted) return Promise.resolve(mounted);
     if (groundChartPending.has(icao)) return groundChartPending.get(icao);
 
-    const request = fetch(assetUrl(`public/assets/maps/${icao}/GROUND.svg`))
-        .then(response => {
-            if (!response.ok) throw new Error('Failed to load ground SVG: ' + response.status);
-            return response.text();
-        })
-        .then(svgText => mountGroundChart(icao, svgText))
-        .catch(err => {
-            // ATASOFT: was a blocking alert('Error loading groundview') - a
-            // chart that answered 404 (or a stale cache entry) put a modal in
-            // front of the controller in the middle of the data loop, which
-            // reads as "the site crashed". The scope has its other layers; the
-            // console is where a missing chart belongs.
-            console.warn('[ATASOFT] ground chart for', icao, 'did not load:', err.message);
-            return null;
-        })
-        .finally(() => groundChartPending.delete(icao));
+    const placement = RadarChartPlacements[icao];
+    if (placement) {
+        try {
+            const chart = mountRadarChart(icao, placement);
+            const resolved = Promise.resolve(chart);
+            groundChartPending.set(icao, resolved);
+            resolved.finally(() => groundChartPending.delete(icao));
+            return resolved;
+        } catch (err) {
+            console.warn('[ATASOFT] radar chart for', icao, 'did not load:', err.message);
+            return Promise.resolve(null);
+        }
+    }
 
-    groundChartPending.set(icao, request);
-    return request;
+    return Promise.resolve(null);
 }
 
 /**
@@ -4206,9 +4200,11 @@ function mountAllGroundCharts(priorityField) {
 function loadAirportData(airportSelector) {
     const folder = airportSelector.value;
 
-    // 9.1.0: the ground layout is a separate view. If it is open, follow the
-    // newly selected field; never mount a chart on the radar.
+    // 9.1.1: follow the selected field in the ground view when it is open,
+    // and keep the clean gold chart mounted on the radar for every field.
     refreshGroundView(folder);
+    ensureGroundChart(folder);
+    mountAllGroundCharts(folder);
 
     const stationCenter = stationMap.get(folder) || folder;
     // ATASOFT: an unknown folder used to throw here, which the ground layer's
@@ -4531,8 +4527,8 @@ groundAircraftButton.addEventListener('click', () => {
 });
 
 groundButton.addEventListener('click', () => {
-    // 9.1.0: GROUND opens the clean layout view for the selected field. The
-    // radar keeps its traffic and never gets a chart painted over it.
+    // 9.1.1: GROUND opens the ground view (chart + layout overlay) for the
+    // selected field. The radar keeps its own chart visible underneath.
     openGroundView(airportSelector.value);
 });
 
@@ -8015,11 +8011,9 @@ function preserveFocusWhileUpdating(updateFunction) { //note
 }
 
 function addAirportChart(container) {
-    // 9.1.0: show the unchanged original ptfs-charts plate, never a redraw or
-    // an external dark PNG that can disappear. All selectable fields ship
-    // <ICAO> Ground Chart.svg under public/assets/maps/.
-    const chartFile = `${airportSelector.value} Ground Chart.svg`;
-    const chartUrl = assetUrl(`public/assets/maps/${airportSelector.value}/${encodeURIComponent(chartFile)}`);
+    // 9.1.1: the chart library shows the clean, transparent, gold radar chart.
+    // The untouched originals stay under public/assets/maps/<ICAO>/.
+    const chartUrl = assetUrl(`public/assets/radar-charts/${airportSelector.value}.svg`);
 
     if (container.querySelector('.charts-container')) {
         container.querySelector('.charts-container').remove();
@@ -8037,7 +8031,7 @@ function addAirportChart(container) {
 
     const img = document.createElement('img');
     img.src = chartUrl;
-    img.alt = `${airportSelector.value} Ground Chart`;
+    img.alt = `${airportSelector.value} Radar Chart`;
     img.style.display = "block";
     wrapper.appendChild(img);
 
@@ -11967,10 +11961,12 @@ fetch('public/assets/rings.svg')
     async function chartUrl(icao, file) {
         const key = `${icao}/${file}`;
         if (chartUrls.has(key)) return chartUrls.get(key);
-        // 9.1.0: the published originals are complete A4 plates with their own
-        // 210 x 297 viewBox. The browser renders the unchanged SVG directly;
-        // there is no world-coordinate re-framing that could crop the chart.
-        const url = `public/assets/maps/${icao}/${String(file).split('/').map(encodeURIComponent).join('/')}`;
+        // 9.1.1: ground/heliport plates show the clean gold radar chart; the
+        // approach plates stay the untouched originals.
+        const isGround = / (?:Ground|Heliport) Chart.svg$/i.test(String(file || ''));
+        const url = isGround
+            ? `public/assets/radar-charts/${icao}.svg`
+            : `public/assets/maps/${icao}/${String(file).split('/').map(encodeURIComponent).join('/')}`;
         chartUrls.set(key, url);
         return url;
     }

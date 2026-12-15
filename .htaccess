@@ -172,6 +172,22 @@ AddType application/json .json
     </IfModule>
 </Files>
 
+# ATASOFT 9.1.1: the shared airport chart/layout catalogue is public data read
+# by the web radar, the ground view and the Windows app.
+<Files "airport-layouts.json">
+    <IfModule mod_authz_core.c>
+        Require all granted
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Allow from all
+    </IfModule>
+    <IfModule mod_headers.c>
+        Header set Access-Control-Allow-Origin "*"
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </IfModule>
+</Files>
+
 # ATASOFT: revalidate every asset instead of letting a browser/CDN keep a
 # long-lived copy. index.php cache-busts main.js by file mtime, but the ES
 # module imports INSIDE it (centre.js, emergency.js, src/data/*.js) carry

@@ -231,6 +231,7 @@ struct App {
     int fixFontTenths = 104;
     int fixSizePercent = 90;
     bool airspaceBounds = true;
+    bool showGroundChart = true;
     // Ground layout page camera. The view is the JSON file's own fitted view;
     // wheel and drag change it exactly like the website overlay.
     std::string layoutIcao;

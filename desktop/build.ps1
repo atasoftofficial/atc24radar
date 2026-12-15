@@ -156,6 +156,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: runway_data.h generator' }
 # charts on every build, so a chart edit cannot leave a stale layout behind.
 & $node.Source (Join-Path $project 'tools/build-airport-layouts.mjs') | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: airport-layouts.json generator' }
+# Clean gold radar charts + page->world placements + desktop labels are derived
+# from the untouched originals and the layout JSON above.
+& $node.Source (Join-Path $project 'tools/build-radar-charts.mjs') | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: radar charts generator' }
 
 $baseObjects = @($tweetObj)
 $baseObjects += Compile (Join-Path $src 'common.cpp') 'common'

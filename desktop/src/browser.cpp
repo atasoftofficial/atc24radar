@@ -83,11 +83,15 @@ struct AtcBrowser::Impl {
     EventRegistrationToken sourceToken{};
     EventRegistrationToken focusToken{};
     EventRegistrationToken navigationDoneToken{};
+    EventRegistrationToken webMessageToken{};
+    EventRegistrationToken acceleratorToken{};
     bool navigationAdded = false;
     bool newWindowAdded = false;
     bool sourceAdded = false;
     bool focusAdded = false;
     bool navigationDoneAdded = false;
+    bool webMessageAdded = false;
+    bool acceleratorAdded = false;
 
     RECT bounds{};
     bool hasBounds = false;
@@ -132,6 +136,9 @@ struct AtcBrowser::Impl {
     void onNewWindow(ICoreWebView2NewWindowRequestedEventArgs* args);
     void onSourceChanged();
     void onFocus();
+    void onWebMessage(ICoreWebView2WebMessageReceivedEventArgs* args);
+    void onAcceleratorKey(ICoreWebView2AcceleratorKeyPressedEventArgs* args);
+    void postClose();
     void postBlocked(const std::wstring& address);
     void postInvalid(const std::wstring& address);
     void postRestart(const std::wstring& address);
@@ -232,6 +239,32 @@ protected:
     const IID& interfaceIid() const override { return IID_ICoreWebView2FocusChangedEventHandler; }
 };
 
+class WebMessageReceivedHandler final
+    : public ComBase<ICoreWebView2WebMessageReceivedEventHandler> {
+public:
+    explicit WebMessageReceivedHandler(AtcBrowser* browser) : ComBase(browser) {}
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,
+                                     ICoreWebView2WebMessageReceivedEventArgs* args) override {
+        if (owner) owner->m_impl->onWebMessage(args);
+        return S_OK;
+    }
+protected:
+    const IID& interfaceIid() const override { return IID_ICoreWebView2WebMessageReceivedEventHandler; }
+};
+
+class AcceleratorKeyPressedHandler final
+    : public ComBase<ICoreWebView2AcceleratorKeyPressedEventHandler> {
+public:
+    explicit AcceleratorKeyPressedHandler(AtcBrowser* browser) : ComBase(browser) {}
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2Controller*,
+                                     ICoreWebView2AcceleratorKeyPressedEventArgs* args) override {
+        if (owner) owner->m_impl->onAcceleratorKey(args);
+        return S_OK;
+    }
+protected:
+    const IID& interfaceIid() const override { return IID_ICoreWebView2AcceleratorKeyPressedEventHandler; }
+};
+
 bool AtcBrowser::Impl::init(HWND window, const std::wstring& directory) {
     shutdown();
     parent = window;
@@ -295,9 +328,12 @@ void AtcBrowser::Impl::shutdown() {
         if (navigationDoneAdded) webview->remove_NavigationCompleted(navigationDoneToken);
         if (newWindowAdded) webview->remove_NewWindowRequested(newWindowToken);
         if (sourceAdded) webview->remove_SourceChanged(sourceToken);
+        if (webMessageAdded) webview->remove_WebMessageReceived(webMessageToken);
     }
     if (controller && focusAdded) controller->remove_GotFocus(focusToken);
+    if (controller && acceleratorAdded) controller->remove_AcceleratorKeyPressed(acceleratorToken);
     navigationAdded = newWindowAdded = sourceAdded = focusAdded = navigationDoneAdded = false;
+    webMessageAdded = acceleratorAdded = false;
     if (controller) {
         controller->Close();
         controller->Release();
@@ -370,7 +406,11 @@ void AtcBrowser::Impl::setVisible(bool shown) {
     visible = shown;
     if (!controller) return;
     controller->put_IsVisible(shown ? TRUE : FALSE);
-    if (!shown) {
+    if (shown) {
+        // Give the embedded chart the keyboard so Esc/arrow/shortcut input is
+        // captured by the page instead of leaking to the scope underneath.
+        controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+    } else {
         HWND focus = GetFocus();
         if (focus && (focus == parent || IsChild(parent, focus))) SetFocus(parent);
     }
@@ -518,6 +558,18 @@ void AtcBrowser::Impl::onController(HRESULT result, ICoreWebView2Controller* cre
     }
     completed->Release();
 
+    auto* message = new WebMessageReceivedHandler(owner);
+    if (SUCCEEDED(webview->add_WebMessageReceived(message, &webMessageToken))) {
+        webMessageAdded = true;
+    }
+    message->Release();
+
+    auto* accelerator = new AcceleratorKeyPressedHandler(owner);
+    if (SUCCEEDED(controller->add_AcceleratorKeyPressed(accelerator, &acceleratorToken))) {
+        acceleratorAdded = true;
+    }
+    accelerator->Release();
+
     error.clear();
     ready = true;
     navigationFailed = false;
@@ -639,6 +691,41 @@ void AtcBrowser::Impl::onSourceChanged() {
 
 void AtcBrowser::Impl::onFocus() {
     if (parent) PostMessageW(parent, WM_APP_BROWSER_FOCUS, 0, 0);
+}
+
+void AtcBrowser::Impl::onWebMessage(ICoreWebView2WebMessageReceivedEventArgs* args) {
+    if (!args) return;
+    LPWSTR raw = nullptr;
+    if (FAILED(args->TryGetWebMessageAsString(&raw)) || !raw) return;
+    const std::wstring message(raw);
+    CoTaskMemFree(raw);
+    if (message == L"ground:close") postClose();
+}
+
+void AtcBrowser::Impl::onAcceleratorKey(ICoreWebView2AcceleratorKeyPressedEventArgs* args) {
+    if (!args) return;
+    COREWEBVIEW2_KEY_EVENT_KIND kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+    args->get_KeyEventKind(&kind);
+    if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN &&
+        kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN) return;
+    UINT key = 0;
+    args->get_VirtualKey(&key);
+    if (key != VK_ESCAPE) return;
+    std::wstring current = url;
+    if (webview && current.empty()) {
+        LPWSTR raw = nullptr;
+        if (SUCCEEDED(webview->get_Source(&raw)) && raw) {
+            current = raw;
+            CoTaskMemFree(raw);
+        }
+    }
+    if (current.find(L"ground-view.html") == std::wstring::npos) return;
+    args->put_Handled(TRUE);
+    postClose();
+}
+
+void AtcBrowser::Impl::postClose() {
+    if (parent) PostMessageW(parent, WM_APP_BROWSER_CLOSE, 0, 0);
 }
 
 void AtcBrowser::Impl::postBlocked(const std::wstring& address) {

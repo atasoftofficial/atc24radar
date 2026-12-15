@@ -4351,6 +4351,7 @@ void App::handleAction(const std::string& id) {
         split = false;
         pageOnly = false;
         focusField = 0;
+        browserViewRect = {};
         saveUiPrefs();
         invalidate();
         return;
@@ -5734,6 +5735,9 @@ void App::handleKey(WPARAM key) {
         } else if (chatOpen) {
             chatOpen = false;
             saveUiPrefs();
+        } else if (page == 22 && (pageOnly || split)) {
+            handleAction("nav:radar");
+            return;
         }
         invalidate();
         return;
@@ -6239,6 +6243,16 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 app->focusField = 0;
                 app->browserAddressEditing = false;
                 app->invalidate();
+            }
+            return 0;
+        case WM_APP_BROWSER_CLOSE:
+            if (app) {
+                if (app->page == 22 && (app->pageOnly || app->split)) {
+                    app->handleAction("nav:radar");
+                } else {
+                    app->browserViewRect = {};
+                    app->invalidate();
+                }
             }
             return 0;
         case WM_NCCALCSIZE:
