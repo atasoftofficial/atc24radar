@@ -46,7 +46,7 @@ const expected = [
     'ISAU', 'ISCM', 'ISKP', 'ITEY', 'ITKO', 'ITRC', 'IUFO', 'IZCG', 'IZOL', 'SHV', 'TVO',
 ];
 
-check('the layout file is version 9.1.2', json.version === '9.1.2', String(json.version));
+check('the layout file is version 9.1.2.1', json.version === '9.1.2.1', String(json.version));
 check('the layout file names its original chart source',
     /(?:Ground|Heliport) Chart\.svg/.test(json.source || '') && !/\bGROUND\.svg\b/.test(json.source || ''));
 check('the layout file keeps the CC BY-SA 4.0 attribution',

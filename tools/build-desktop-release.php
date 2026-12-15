@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '9.1.2';
+$version = $argv[1] ?? '9.1.2.1';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -111,8 +111,9 @@ $manifest = [
         'Clean radar charts keep airport concrete/aprons (#b3b3b3), runways, helipads and buildings visible on all 31 airports: concrete is solid gray, runways/buildings are solid asphalt with a light edge, taxiway lines are finer gold, taxiway labels are gold and 12% larger, and runway numbers/all other labels are bold black with a thin light outline.',
         'The ground view uses the clean radar chart as its bottom layer; LAYOUT ON/OFF hides only the layout overlay, and the overlay adds only taxiway lines plus gate/fuel/hangar markers so chart labels are not duplicated.',
         'Web ground view focus moves to CLOSE immediately, the background is inert, document-level input capture keeps shortcuts out, Tab is trapped, and Esc/CLOSE restore focus. The Windows WebView2 ground page covers the whole pane (one window/toolbar) with deduplicated Esc/CLOSE and working reopen.',
-        '9.1.2 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
-        'Version 9.1.2.',
+        'Emergency mode red overlay can be dismissed with the visible ESC key or the KAPAT (×) button; the radar stays usable, the emergency stays visible as a small top warning banner with DETAY, and a new emergency reopens the overlay.',
+        '9.1.2.1 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        'Version 9.1.2.1.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

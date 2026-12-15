@@ -182,7 +182,7 @@ console.log('\n4) the callsign everywhere');
         /ac1\.callsign \|\| ac1\.id/.test(emergencySource)
         && /ac2\.callsign \|\| ac2\.id/.test(emergencySource));
     check('main.js cache-busts the changed emergency module',
-        /emergency\.js\?v=24/.test(mainSrc));
+        /emergency\.js\?v=25/.test(mainSrc));
 }
 
 console.log('');

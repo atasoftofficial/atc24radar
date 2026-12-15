@@ -611,7 +611,7 @@ for (const icao of readdirSync(mapsDir).sort()) {
 }
 
 const payload = {
-    version: '9.1.2',
+    version: '9.1.2.1',
     generated: new Date().toISOString(),
     source: 'public/assets/maps/<ICAO>/<ICAO> Ground Chart.svg (Treelon/ptfs-charts original, unchanged)',
     license: 'CC BY-SA 4.0',

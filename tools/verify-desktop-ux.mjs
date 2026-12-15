@@ -74,8 +74,8 @@ check('the ground layout page and clean radar chart are both wired in',
 check('the Windows chart page has search and plate types',
   extrasSource.includes('field:chartsearch') && extrasSource.includes('kindOf') &&
   extrasSource.includes('GROUND.SVG'));
-check('the Suggested preset is 9.1.2 with traffic on and 20%',
-  commonHeader.includes('SUGGESTED_AUTO_VERSION = L"9.1.2"') &&
+check('the Suggested preset is 9.1.2.1 with traffic on and 20%',
+  commonHeader.includes('SUGGESTED_AUTO_VERSION = L"9.1.2.1"') &&
   /notifyTraffic = true;[\s\S]{0,400}masterVolume = 20;/.test(app));
 check('release notes describe the updater recovery',
   updates.includes('retries the same HTTPS request without a proxy')

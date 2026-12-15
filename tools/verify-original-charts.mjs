@@ -40,7 +40,7 @@ function check(name, ok, detail = '') {
     }
 }
 
-check('manifest is version 9.1.2', manifest.version === '9.1.2', String(manifest.version));
+check('manifest is version 9.1.2.1', manifest.version === '9.1.2.1', String(manifest.version));
 check('manifest lists 63 original charts for 31 airports',
     manifest.count === 63 && manifest.airports === 31 && manifest.files.length === 63,
     `${manifest.count}/${manifest.airports}/${manifest.files.length}`);
@@ -94,7 +94,7 @@ for (const icao of ['IRFD', 'IPPH', 'ITKO', 'ISAU', 'IGRV']) {
 }
 check('old derived chart files were not deleted', legacyKept.length >= 5, legacyKept.join(', '));
 
-check('layout JSON is version 9.1.2', layout.version === '9.1.2', String(layout.version));
+check('layout JSON is version 9.1.2.1', layout.version === '9.1.2.1', String(layout.version));
 check('layout JSON covers all 31 airports with an original chart',
     Object.keys(layout.airports).length === 31 && manifestIcaos.every((code) => !!layout.airports[code]),
     String(Object.keys(layout.airports).length));

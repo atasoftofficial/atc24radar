@@ -529,11 +529,14 @@ void App::draw() {
 
 void App::syncBrowser() {
     // WebView2 paints above every Direct2D surface. A settings overlay, the
-    // chat drawer, the notepad, ATIS full text or the airport menu would be
-    // hidden behind it, so the child is made invisible while any of them is
-    // open. The page keeps its scroll position and history while hidden.
+    // chat drawer, the notepad, ATIS full text, the airport menu or the
+    // emergency mode overlay would be hidden behind it, so the child is made
+    // invisible while any of them is open. This also keeps Esc and the KAPAT
+    // button on the emergency overlay in the native window. The page keeps its
+    // scroll position and history while hidden.
+    const bool emergencyOverlay = !emergencyModeItems.empty() && !emergencyModeDismissed;
     const bool overlay = settingsOpen || notepadOpen || chatOpen || airportMenu ||
-                         searchOpen || shortcutsOpen || !atisReportAirport.empty();
+                         searchOpen || shortcutsOpen || !atisReportAirport.empty() || emergencyOverlay;
     const bool show = browser.ready() && browserViewRect.valid() && !overlay;
     browser.setBounds(browserViewRect, ui.scale());
     browser.setVisible(show);
@@ -1076,6 +1079,29 @@ void App::drawEmergencyMode() {
     if (emergencyModeItems.empty()) return;
     const float W = (float)ui.width();
     const float H = (float)ui.height();
+    if (emergencyModeDismissed) {
+        std::wstring bannerItems;
+        for (size_t i = 0; i < emergencyModeItems.size(); ++i) {
+            if (i) bannerItems += L"  ·  ";
+            bannerItems += utf8ToWide(emergencyModeItems[i].callsign) + L" SQUAWK " +
+                           utf8ToWide(emergencyModeItems[i].code);
+        }
+        const float bw = std::min(680.0f, W - 24.0f);
+        const Rect banner((W - bw) * 0.5f, 8.0f, bw, 30.0f);
+        const bool bannerHover = hovered(banner);
+        ui.fill(banner, Color(0.28f, 0.02f, 0.05f, 0.96f), 8.0f);
+        ui.stroke(banner, bannerHover ? Color(1.0f, 0.62f, 0.66f, 1.0f) : Color(1.0f, 0.37f, 0.43f, 0.95f),
+                  bannerHover ? 1.6f : 1.2f, 8.0f);
+        ui.text({banner.x + 12, banner.y, std::max(80.0f, banner.w - 96.0f), banner.h},
+                L"EMERGENCY MODE  ·  " + bannerItems, Color(1.0f, 0.90f, 0.91f, 1.0f),
+                11.0f, true, Align::Leading, true, false, Align::Center);
+        const Rect details(banner.right() - 76, banner.y + 4, 68, 22);
+        ui.fill(details, Color(0.85f, 0.15f, 0.19f, 1.0f), 5.0f);
+        ui.text(details, L"DETAY", Color(1.0f, 0.97f, 0.97f, 1.0f), 9.0f, true,
+                Align::Center, true, false, Align::Center);
+        hit(banner, "emergency:show");
+        return;
+    }
     // Translucent red wash over the whole scope.
     ui.fill({0, 0, W, H}, Color(0.60f, 0.025f, 0.04f, 0.78f));
     ui.stroke({0, 0, W, H}, Color(1.0f, 0.20f, 0.23f, 0.95f), 4.0f);
@@ -1086,7 +1112,7 @@ void App::drawEmergencyMode() {
     const float stepsSize = 14.0f;
 
     // Measure first so the panel can grow with the checklist, capped to screen.
-    float bodyH = 18.0f + 34.0f; // kicker + frequencies strip
+    float bodyH = 30.0f + 38.0f; // header with ESC/KAPAT + frequencies strip
     for (const auto& item : emergencyModeItems) {
         bodyH += 34.0f;
         const atc::EmergencyModeDefinition* def = atc::emergencyModeFor(item.code);
@@ -1105,8 +1131,23 @@ void App::drawEmergencyMode() {
 
     float y = py + padY;
     const float x = px + padX;
-    ui.text({x, y, contentW, 16}, L"EMERGENCY MODE", Color(1.0f, 0.54f, 0.57f, 1.0f), 11.0f, true);
-    y += 20.0f;
+    ui.text({x, y, std::max(100.0f, contentW - 196.0f), 18}, L"EMERGENCY MODE",
+            Color(1.0f, 0.54f, 0.57f, 1.0f), 11.0f, true);
+    const float closeW = 108.0f, escW = 54.0f, buttonGap = 8.0f;
+    const Rect closeBtn(px + panelW - padX - closeW, y - 4.0f, closeW, 28.0f);
+    const Rect escBtn(closeBtn.x - buttonGap - escW, y - 4.0f, escW, 28.0f);
+    ui.fill(escBtn, hovered(escBtn) ? Color(1.0f, 0.95f, 0.70f, 1.0f) : Color(0.96f, 0.86f, 0.48f, 1.0f), 5.0f);
+    ui.stroke(escBtn, Color(1.0f, 0.97f, 0.82f, 0.9f), 1.0f, 5.0f);
+    ui.text(escBtn, L"ESC", Color(0.16f, 0.05f, 0.03f, 1.0f), 11.0f, true,
+            Align::Center, true, false, Align::Center);
+    hit(escBtn, "emergency:close");
+    const bool closeHover = hovered(closeBtn);
+    ui.fill(closeBtn, closeHover ? Color(1.0f, 0.26f, 0.31f, 1.0f) : Color(0.92f, 0.14f, 0.19f, 1.0f), 5.0f);
+    ui.stroke(closeBtn, Color(1.0f, 0.78f, 0.80f, 0.95f), 1.2f, 5.0f);
+    ui.text(closeBtn, L"KAPAT ×", Color(1.0f, 0.97f, 0.97f, 1.0f), 11.0f, true,
+            Align::Center, true, false, Align::Center);
+    hit(closeBtn, "emergency:close");
+    y += 30.0f;
 
     // Published station frequencies, in the same role order as the website.
     std::wstring freqs = L"FREQUENCIES";

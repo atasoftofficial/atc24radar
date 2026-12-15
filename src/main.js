@@ -41,7 +41,7 @@ import { parseAtisRunways, atisApproachCue } from './approachAtis.js?v=1';
 // centre.js / emergency.js change and you need every client to pick the new
 // one up immediately; .htaccess also forces revalidation on /src/*.js so an
 // unchanged version string can't silently keep serving old code.
-import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, isAircraftInEmergency, setActiveStation, setTrafficArea, playEmergencySiren, setTrafficNudgeGate } from './emergency.js?v=24';
+import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, isAircraftInEmergency, setActiveStation, setTrafficArea, playEmergencySiren, setTrafficNudgeGate } from './emergency.js?v=25';
 // ATASOFT: the pure glide maths behind the smooth aircraft symbols (see
 // moveAircraftTo / stepAircraftMotion below). No DOM in there, so
 // tools/verify-aircraft-motion.mjs can test it in Node.

@@ -819,6 +819,8 @@ struct App {
     // B6: UI-thread snapshot of aircraft in a 7700/7600/7500 emergency.
     struct EmergencyModeItem { std::string callsign; std::string code; };
     std::vector<EmergencyModeItem> emergencyModeItems;
+    bool emergencyModeDismissed = false;
+    std::string emergencyModeKey;
     void pushToast(const std::string& title, const std::string& text, int tone = 0);
     void alertTone(int kind);
     void refreshAirspaceZone();

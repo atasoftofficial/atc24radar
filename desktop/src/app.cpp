@@ -3470,6 +3470,20 @@ void App::checkLiveNotifications(const Snapshot& snap) {
                      [](const App::EmergencyModeItem& a, const App::EmergencyModeItem& b) {
                          return (a.code == "7500") > (b.code == "7500");
                      });
+    std::string emergencyKey;
+    for (const auto& item : emergencyModeItems) {
+        emergencyKey += item.callsign;
+        emergencyKey += '\x1f';
+        emergencyKey += item.code;
+        emergencyKey += '\n';
+    }
+    if (emergencyModeItems.empty()) {
+        emergencyModeDismissed = false;
+        emergencyModeKey.clear();
+    } else if (emergencyKey != emergencyModeKey) {
+        emergencyModeKey = emergencyKey;
+        emergencyModeDismissed = false;
+    }
     g_activeAircraftCount.store(activeAirborne);
     if (!snap.signedIn) return;
     observeParity(snap);
@@ -4006,6 +4020,20 @@ void App::runSearchResult(int index) {
 }
 
 void App::handleAction(const std::string& id) {
+    if (id == "emergency:close") {
+        if (!emergencyModeItems.empty()) {
+            emergencyModeDismissed = true;
+            invalidate();
+        }
+        return;
+    }
+    if (id == "emergency:show") {
+        if (!emergencyModeItems.empty()) {
+            emergencyModeDismissed = false;
+            invalidate();
+        }
+        return;
+    }
     if (handleExtraAction(id)) return;
     // Settings is the website's docked overlay. The status-bar gear toggles
     // it without moving the radar into a split workspace.
@@ -5646,6 +5674,11 @@ void App::handleKey(WPARAM key) {
     }
     if (shortcutsOpen) {
         if (key == VK_ESCAPE) { shortcutsOpen = false; invalidate(); }
+        return;
+    }
+    if (key == VK_ESCAPE && !emergencyModeItems.empty() && !emergencyModeDismissed) {
+        emergencyModeDismissed = true;
+        invalidate();
         return;
     }
     if (key == VK_ESCAPE && extras.routeDrawing) {

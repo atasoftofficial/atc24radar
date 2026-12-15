@@ -24,6 +24,26 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '9.1.2.1',
+            'date' => '15 December 2026',
+            'title' => 'EMERGENCY MODE OVERLAY CAN BE CLOSED',
+            'summary' => 'v9.1.2.1 lets the controller close the red emergency mode overlay with the ESC key or the KAPAT (×) button on web and Windows. The radar stays usable, the emergency callsign and squawk stay visible in a small top warning banner with DETAY, and a new emergency reopens the overlay.',
+            'sections' => [
+                ['heading' => 'Emergency mode', 'items' => [
+                    'The red full-screen overlay now shows a visible ESC key and a prominent KAPAT (×) button. Esc or either button closes the overlay and removes the red wash; the scope is usable immediately.',
+                    'A small top warning banner keeps the emergency callsign, squawk code and DETAY button visible while the emergency lasts. DETAY reopens the checklist and station frequencies.',
+                    'The overlay resets when the emergency clears, and a new emergency callsign or squawk reopens it automatically. Web and Windows use the same behaviour.',
+                ]],
+                ['heading' => 'Web and Windows', 'items' => [
+                    'Web and Windows use the same close, ESC and banner behaviour. The overlay clears when the emergency clears and reopens for a new callsign or squawk.',
+                    'DETAY on the top banner reopens the checklist and station frequencies; the scope stays usable while the banner is shown.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    'Version 9.1.2.1: inc/version.php, package.json, configuration manifest, Windows app/installer/updater/uninstaller resources, update notes and release notes.',
+                ]],
+            ],
+        ],
+        [
             'version' => '9.1.2',
             'date' => '15 December 2026',
             'title' => 'SOLID AIRPORT CHARTS, READABLE LABELS AND GROUND VIEW FIXES',

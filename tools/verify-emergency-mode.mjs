@@ -93,4 +93,53 @@ check('C++ desktop has the same 7700/7600/7500 mode, steps and frequencies', () 
     assert.match(shell, /ui\.fill\(\{0, 0, W, H\}/);
 });
 
+check('web overlay can be dismissed with ESC or KAPAT, keeps a top banner and resets on new emergency', () => {
+    const emergency = readFileSync(new URL('../src/emergency.js', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+    assert.match(emergency, /export function updateEmergencyMode\(aircraftData\)/);
+    assert.match(emergency, /data-emergency-action="close"/);
+    assert.match(emergency, /data-emergency-action="show"/);
+    assert.match(emergency, /emergency-mode-esc/);
+    assert.match(emergency, /emergency-mode-close/);
+    assert.match(emergency, /KAPAT ×/);
+    assert.match(emergency, /emergency-mode-banner/);
+    assert.match(emergency, /addEventListener\('keydown', handleEmergencyModeKeydown, true\)/);
+    assert.match(emergency, /event\.key !== 'Escape'/);
+    assert.match(emergency, /overlay\.hidden = emergencyModeDismissed/);
+    assert.match(emergency, /banner\.hidden = !emergencyModeDismissed/);
+    assert.match(emergency, /document\.body\.classList\.toggle\('emergency-mode-active', !emergencyModeDismissed\)/);
+    assert.match(emergency, /emergencyModeDismissedSignature !== identity/);
+    assert.match(emergency, /emergencyModeIdentity\(emergencyModeState\)/);
+    assert.match(css, /\.emergency-mode-overlay\[hidden\]/);
+    assert.match(css, /\.emergency-mode-panel\s*\{[^}]*pointer-events:\s*auto/s);
+    assert.match(css, /\.emergency-mode-banner\s*\{/);
+    assert.match(css, /\.emergency-mode-banner\[hidden\]\s*\{\s*display:\s*none !important/);
+    assert.match(css, /\.emergency-mode-esc\s*\{/);
+    assert.match(css, /\.emergency-mode-close\s*\{/);
+});
+
+check('C++ desktop overlay can be dismissed with ESC or KAPAT, keeps a top banner and resets on new emergency', () => {
+    const header = readFileSync(new URL('../desktop/src/app.h', import.meta.url), 'utf8');
+    const app = readFileSync(new URL('../desktop/src/app.cpp', import.meta.url), 'utf8');
+    const shell = readFileSync(new URL('../desktop/src/shell.cpp', import.meta.url), 'utf8');
+    assert.match(header, /bool emergencyModeDismissed = false;/);
+    assert.match(header, /std::string emergencyModeKey;/);
+    assert.match(app, /id == "emergency:close"/);
+    assert.match(app, /id == "emergency:show"/);
+    assert.match(app, /emergencyModeDismissed = true;/);
+    assert.match(app, /emergencyModeDismissed = false;/);
+    assert.match(app, /key == VK_ESCAPE && !emergencyModeItems\.empty\(\) && !emergencyModeDismissed/);
+    assert.match(app, /emergencyKey != emergencyModeKey/);
+    assert.match(shell, /if \(emergencyModeDismissed\)/);
+    assert.match(shell, /L"ESC"/);
+    assert.match(shell, /KAPAT/);
+    assert.match(shell, /L"DETAY"/);
+    assert.match(shell, /hit\(escBtn, "emergency:close"\)/);
+    assert.match(shell, /hit\(closeBtn, "emergency:close"\)/);
+    assert.match(shell, /hit\(banner, "emergency:show"\)/);
+    assert.match(shell, /EMERGENCY MODE  ·  /);
+    assert.match(shell, /!emergencyModeItems\.empty\(\) && !emergencyModeDismissed/);
+    assert.match(shell, /!atisReportAirport\.empty\(\) \|\| emergencyOverlay/);
+});
+
 console.log(`\n${passed} checks passed, exit=${process.exitCode || 0}`);

@@ -1,5 +1,13 @@
 # Changelog
 
+## 9.1.2.1 - 2026-12-15
+
+### Emergency mode can be closed
+
+- The red emergency mode overlay now shows a visible ESC key and a prominent KAPAT (×) button on web and Windows. Esc or either button removes the red overlay and leaves the radar usable.
+- A small top warning banner keeps the emergency callsign and squawk visible; DETAY reopens the checklist and station frequencies. The overlay resets when the emergency clears and reopens for a new emergency.
+- Version 9.1.2.1: version files, Windows resources, update notes, CHANGELOG and release notes.
+
 ## 9.1.2 - 2026-12-15
 
 ### Solid airport charts and readable labels

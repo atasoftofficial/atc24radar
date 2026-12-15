@@ -51,6 +51,10 @@ import { collectEmergencyMode, emergencyFrequencyList } from './emergencyMode.js
 import { createDiveWatcher } from './diveAlert.js?v=1';
 let diveWatcher = null;
 let emergencyModeSignature = '';
+let emergencyModeState = null;
+let emergencyModeDismissed = false;
+let emergencyModeDismissedSignature = '';
+let emergencyModeElements = null;
 
 // 250 kt below 3000 ft is a condition: it speaks, then repeats at most every
 // 20 s while it lasts. The Windows app carries the same rule in app.cpp.
@@ -1331,30 +1335,110 @@ function escapeEmergencyHtml(value) {
 }
 
 // B6: squawk 7700/7600/7500 turns the whole scope red and puts the checklist
-// and the station frequencies in front of the controller. It stays until the
-// squawk clears. Pointer events pass through so the scope remains usable.
-function updateEmergencyMode(aircraftData) {
+// and the station frequencies in front of the controller. The red overlay can
+// be dismissed with ESC or the KAPAT (×) button; the emergency stays visible as
+// a small top banner and the radar is usable again. It clears only when the
+// squawk clears. A new emergency reopens the overlay.
+function emergencyModeOverlayVisible() {
+    return !!(emergencyModeState && emergencyModeState.active && emergencyModeElements && !emergencyModeDismissed);
+}
+
+function applyEmergencyModeVisibility() {
+    if (!emergencyModeElements) return;
+    const { overlay, banner } = emergencyModeElements;
+    overlay.hidden = emergencyModeDismissed;
+    overlay.classList.toggle('is-dismissed', emergencyModeDismissed);
+    overlay.setAttribute('aria-hidden', emergencyModeDismissed ? 'true' : 'false');
+    banner.hidden = !emergencyModeDismissed;
+    document.body.classList.toggle('emergency-mode-active', !emergencyModeDismissed);
+}
+
+function emergencyModeIdentity(state) {
+    const list = state && Array.isArray(state.aircraft) ? state.aircraft : [];
+    return list.map(item => `${item.callsign ?? ''}\x1f${item.code ?? ''}`).join('\n');
+}
+
+function dismissEmergencyMode() {
+    if (!emergencyModeState || !emergencyModeState.active || !emergencyModeElements) return;
+    emergencyModeDismissed = true;
+    emergencyModeDismissedSignature = emergencyModeIdentity(emergencyModeState);
+    applyEmergencyModeVisibility();
+}
+
+function showEmergencyMode() {
+    if (!emergencyModeState || !emergencyModeState.active || !emergencyModeElements) return;
+    emergencyModeDismissed = false;
+    applyEmergencyModeVisibility();
+}
+
+function handleEmergencyModeClick(event) {
+    const target = event && event.target && event.target.closest
+        ? event.target.closest('[data-emergency-action]') : null;
+    if (!target) return;
+    const action = target.getAttribute('data-emergency-action');
+    if (action !== 'close' && action !== 'show') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (action === 'close') dismissEmergencyMode();
+    else showEmergencyMode();
+}
+
+function handleEmergencyModeKeydown(event) {
+    if (!event || event.key !== 'Escape') return;
+    if (!emergencyModeOverlayVisible()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    dismissEmergencyMode();
+}
+
+if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('keydown', handleEmergencyModeKeydown, true);
+}
+
+export function updateEmergencyMode(aircraftData) {
     if (typeof collectEmergencyMode !== 'function' || typeof emergencyFrequencyList !== 'function') return;
     if (typeof document === 'undefined' || !document.body) return;
     const state = collectEmergencyMode(aircraftData);
     const signature = JSON.stringify(state) + '|' + String(activeStationIcao || '');
     if (signature === emergencyModeSignature) return;
     emergencyModeSignature = signature;
-    const existing = document.getElementById('emergency-mode-overlay');
+    emergencyModeState = state;
+    const identity = emergencyModeIdentity(state);
+    const existingOverlay = document.getElementById('emergency-mode-overlay');
+    const existingBanner = document.getElementById('emergency-mode-banner');
     if (!state.active) {
-        if (existing) existing.remove();
+        if (existingOverlay) existingOverlay.remove();
+        if (existingBanner) existingBanner.remove();
         document.body.classList.remove('emergency-mode-active');
+        emergencyModeDismissed = false;
+        emergencyModeDismissedSignature = '';
+        emergencyModeElements = null;
         return;
     }
-    let overlay = existing;
+    if (emergencyModeDismissed && emergencyModeDismissedSignature !== identity) {
+        emergencyModeDismissed = false;
+        emergencyModeDismissedSignature = '';
+    }
+    let overlay = existingOverlay;
     if (!overlay) {
         overlay = document.createElement('div');
         overlay.id = 'emergency-mode-overlay';
         overlay.className = 'emergency-mode-overlay';
         overlay.setAttribute('role', 'alert');
+        overlay.addEventListener('click', handleEmergencyModeClick);
         document.body.appendChild(overlay);
     }
-    document.body.classList.add('emergency-mode-active');
+    let banner = existingBanner;
+    if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'emergency-mode-banner';
+        banner.className = 'emergency-mode-banner';
+        banner.setAttribute('role', 'status');
+        banner.addEventListener('click', handleEmergencyModeClick);
+        document.body.appendChild(banner);
+    }
+    emergencyModeElements = { overlay, banner };
     const stationInfo = activeStationIcao ? airportInfoData[activeStationIcao] : null;
     const frequencies = emergencyFrequencyList(stationInfo, activeStationIcao);
     const freqHtml = frequencies.length
@@ -1371,10 +1455,23 @@ function updateEmergencyMode(aircraftData) {
         </div>`).join('');
     overlay.innerHTML = `
         <div class="emergency-mode-panel">
-            <div class="emergency-mode-kicker">EMERGENCY MODE</div>
+            <div class="emergency-mode-head">
+                <div class="emergency-mode-kicker">EMERGENCY MODE</div>
+                <div class="emergency-mode-actions">
+                    <button type="button" class="emergency-mode-esc" data-emergency-action="close" title="Kırmızı ekranı kapat (Esc)">ESC</button>
+                    <button type="button" class="emergency-mode-close" data-emergency-action="close" title="Kırmızı ekranı kapat">KAPAT ×</button>
+                </div>
+            </div>
             <div class="emergency-mode-frequencies"><span class="emergency-mode-freq-title">${escapeEmergencyHtml(activeStationIcao || 'STATION')} FREQUENCIES</span>${freqHtml}</div>
             ${targetHtml}
+            <div class="emergency-mode-hint">ESC veya KAPAT (×) kırmızı ekranı kapatır; radar kullanılabilir kalır. Acil durum bilgisi üstteki şeritte kalır.</div>
         </div>`;
+    const bannerItems = state.aircraft.map(item => `${item.callsign} SQUAWK ${item.code}`).join(' · ');
+    banner.innerHTML = `
+        <span class="emergency-mode-banner-kicker">EMERGENCY MODE</span>
+        <span class="emergency-mode-banner-text">${escapeEmergencyHtml(bannerItems)}</span>
+        <button type="button" class="emergency-mode-reopen" data-emergency-action="show" title="Acil durum panelini aç">DETAY</button>`;
+    applyEmergencyModeVisibility();
 }
 
 /**

@@ -1,6 +1,6 @@
 {
   "name": "atc24radar-atasoft",
-  "version": "9.1.2",
+  "version": "9.1.2.1",
   "private": true,
   "type": "module",
   "scripts": {

@@ -8,7 +8,7 @@
 // =====================================================================
 // 9.1.0: the automatic preset now also turns Traffic Advisory on and sets
 // every notification volume to 20%, so the marker has to move with it.
-export const SUGGESTED_AUTO_VERSION = '9.1.2';
+export const SUGGESTED_AUTO_VERSION = '9.1.2.1';
 export const SUGGESTED_AUTO_KEY = 'atasoft_suggested_auto_version';
 
 export function needsSuggestedAuto(storage) {

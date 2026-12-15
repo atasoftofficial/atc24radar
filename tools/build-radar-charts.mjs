@@ -982,7 +982,7 @@ for (const [icao, airport] of Object.entries(layout.airports)) {
         (placement ? ` | world pairs ${placement.pairs} err ${placement.maxError}` : ' | chart-only'));
 }
 
-layout.version = '9.1.2';
+layout.version = '9.1.2.1';
 layout.generated = new Date().toISOString();
 const metaLines = ['{'];
 metaLines.push(`  "version": ${JSON.stringify(layout.version)},`);

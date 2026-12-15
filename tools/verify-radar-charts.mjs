@@ -35,18 +35,19 @@ function ok(condition, message) {
 }
 
 // 1. Release version and explicit layout file allowance.
-ok(read('inc/version.php').includes("'9.1.2'"), 'inc/version.php is not 9.1.2');
-ok(JSON.parse(read('package.json')).version === '9.1.2', 'package.json is not 9.1.2');
-ok(common.includes('APP_VERSION = L"9.1.2"') && common.includes('APP_VERSION_A = "9.1.2"') &&
-    common.includes('SUGGESTED_AUTO_VERSION = L"9.1.2"'), 'desktop common.h versions are not 9.1.2');
-ok(rc.includes('"FileVersion", "9.1.2"') && rc.includes('"ProductVersion", "9.1.2"'),
-    'desktop app.rc versions are not 9.1.2');
-ok(manifest.version === '9.1.2' && layout.version === '9.1.2', 'manifest/layout version is not 9.1.2');
-ok(read('inc/updates.php').includes("'version' => '9.1.2'") && read('inc/updates.php').includes("'version' => '9.1.1'"),
-    'release notes lack a 9.1.2 entry or lost 9.1.1 history');
-ok(read('src/suggestedSettings.js').includes("SUGGESTED_AUTO_VERSION = '9.1.2'") &&
-    common.includes('SUGGESTED_AUTO_VERSION = L"9.1.2"'), 'Suggested migration version differs between web and Windows');
-ok(!/9\.1\.1/.test(read('404.html')), '404.html still has a 9.1.1 cache-buster');
+ok(read('inc/version.php').includes("'9.1.2.1'"), 'inc/version.php is not 9.1.2.1');
+ok(JSON.parse(read('package.json')).version === '9.1.2.1', 'package.json is not 9.1.2.1');
+ok(common.includes('APP_VERSION = L"9.1.2.1"') && common.includes('APP_VERSION_A = "9.1.2.1"') &&
+    common.includes('SUGGESTED_AUTO_VERSION = L"9.1.2.1"'), 'desktop common.h versions are not 9.1.2.1');
+ok(rc.includes('"FileVersion", "9.1.2.1"') && rc.includes('"ProductVersion", "9.1.2.1"'),
+    'desktop app.rc versions are not 9.1.2.1');
+ok(manifest.version === '9.1.2.1' && layout.version === '9.1.2.1', 'manifest/layout version is not 9.1.2.1');
+ok(read('inc/updates.php').includes("'version' => '9.1.2.1'") && read('inc/updates.php').includes("'version' => '9.1.2'") &&
+    read('inc/updates.php').includes("'version' => '9.1.1'"),
+    'release notes lack a 9.1.2.1 entry or lost 9.1.2/9.1.1 history');
+ok(read('src/suggestedSettings.js').includes("SUGGESTED_AUTO_VERSION = '9.1.2.1'") &&
+    common.includes('SUGGESTED_AUTO_VERSION = L"9.1.2.1"'), 'Suggested migration version differs between web and Windows');
+ok(!/9\.1\.1/.test(read('404.html')) && /9\.1\.2\.1/.test(read('404.html')), '404.html lacks the 9.1.2.1 cache-buster');
 const htaccess = read('.htaccess');
 ok(/airport-layouts\.json/.test(htaccess) && /Allow from all|Require all granted/.test(htaccess),
     '.htaccess does not explicitly allow airport-layouts.json');
