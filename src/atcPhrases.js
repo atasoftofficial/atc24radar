@@ -35,7 +35,6 @@ const FEED_POSITION_ROLES = {
     GND: 'GROUND', SFC: 'GROUND', GROUND: 'GROUND',
     TWR: 'TOWER', TOWER: 'TOWER',
     CTR: 'CENTER', CENTER: 'CENTER', ENR: 'CENTER', ENROUTE: 'CENTER',
-    APP: 'APPROACH', APPROACH: 'APPROACH',
     DEL: 'DELIVERY', CLR: 'DELIVERY', DELIVERY: 'DELIVERY',
 };
 
@@ -43,13 +42,25 @@ const ROLE_LABELS = {
     GROUND: 'Ground',
     TOWER: 'Tower',
     CENTER: 'Center',
-    APPROACH: 'Approach',
     DELIVERY: 'Delivery',
     // Not an ATC position at all: the pilot side of the radio. Used only by the
     // Flight Planner's own ready-made phrases (see PILOT_PHRASE_TEMPLATES
     // below), so the aircraft panel's helper never offers them to a controller.
     PILOT: 'Pilot',
 };
+
+// Ground is worked over Tower when the field publishes no GND, and over Centre
+// when it publishes no Tower either. The phrase says so instead of leaving the
+// controller without a frequency.
+function groundFrequency(entry) {
+    const freq = entry && entry.frequency ? entry.frequency : null;
+    if (!freq) return '';
+    const has = (value) => value !== null && value !== undefined && value !== '';
+    if (has(freq.GND)) return String(freq.GND);
+    if (has(freq.TWR)) return `${freq.TWR} (via TWR)`;
+    if (has(freq.CTR)) return `${freq.CTR} (via CTR)`;
+    return '';
+}
 
 // Every placeholder a template may use, with the one source it is allowed to
 // come from. `editor` marks the ones only a human can supply (a heading the
@@ -82,7 +93,6 @@ const PHRASE_VARIABLES = {
     SQUAWK: { label: 'Squawk', source: 'shared flight board' },
     FREQ_GROUND: { label: 'Ground frequency', source: 'airport records' },
     FREQ_TOWER: { label: 'Tower frequency', source: 'airport records' },
-    FREQ_APP: { label: 'Approach frequency', source: 'airport records' },
     FREQ_CENTER: { label: 'Center frequency', source: 'airport records' },
     FREQ_DELIVERY: { label: 'Delivery frequency', source: 'airport records' },
     // --- pilot-side phrases (the Flight Planner's own) ---
@@ -130,7 +140,7 @@ const PHRASE_TEMPLATES = [
         template: '{CALLSIGN}, descend and maintain {ASSIGNED_LEVEL}.',
     },
     {
-        id: 'ctr-heading', roles: ['CENTER', 'TOWER', 'APPROACH'], category: 'Heading', editor: ['ASSIGNED_HEADING'],
+        id: 'ctr-heading', roles: ['CENTER', 'TOWER'], category: 'Heading', editor: ['ASSIGNED_HEADING'],
         template: '{CALLSIGN}, fly heading {ASSIGNED_HEADING}.',
     },
     {
@@ -149,11 +159,6 @@ const PHRASE_TEMPLATES = [
         id: 'ctr-handoff-twr-name', roles: ['CENTER'], category: 'Handoff',
         template: '{CALLSIGN}, contact {ARR_NAME} Tower on {FREQ_TOWER}.',
     },
-    {
-        id: 'ctr-handoff-app', roles: ['CENTER'], category: 'Handoff',
-        template: '{CALLSIGN}, contact {ARR_NAME} Approach on {FREQ_APP}.',
-    },
-
     // ---- TOWER / TWR ----
     {
         id: 'twr-line-up-wait', roles: ['TOWER'], category: 'Runway',
@@ -195,7 +200,7 @@ const PHRASE_TEMPLATES = [
     // ---- GROUND / GND ----
     {
         id: 'gnd-ifr-clearance', roles: ['GROUND', 'DELIVERY'], category: 'Clearance',
-        template: '{CALLSIGN}, cleared to {ARR_NAME} as filed, climb {FLIGHT_LEVEL}, departure frequency {FREQ_APP}, squawk {SQUAWK}.',
+        template: '{CALLSIGN}, cleared to {ARR_NAME} as filed, climb {FLIGHT_LEVEL}, squawk {SQUAWK}.',
     },
     {
         id: 'gnd-ifr-clearance-lite', roles: ['GROUND', 'DELIVERY'], category: 'Clearance',
@@ -220,24 +225,6 @@ const PHRASE_TEMPLATES = [
     {
         id: 'gnd-standby', roles: ['GROUND', 'TOWER', 'DELIVERY'], category: 'Coordination',
         template: '{CALLSIGN}, standby.',
-    },
-
-    // ---- APPROACH (only when the feed reports APP) ----
-    {
-        id: 'app-cleared-ils', roles: ['APPROACH'], category: 'Runway',
-        template: '{CALLSIGN}, cleared ILS approach runway {RWY}.',
-    },
-    {
-        id: 'app-descend-assigned', roles: ['APPROACH'], category: 'Altitude', editor: ['ASSIGNED_LEVEL'],
-        template: '{CALLSIGN}, descend and maintain {ASSIGNED_LEVEL}.',
-    },
-    {
-        id: 'app-direct-next', roles: ['APPROACH'], category: 'Route',
-        template: '{CALLSIGN}, proceed direct {NEXT_FIX}.',
-    },
-    {
-        id: 'app-handoff-tower', roles: ['APPROACH'], category: 'Handoff',
-        template: '{CALLSIGN}, contact {ARR_NAME} Tower on {FREQ_TOWER}.',
     },
 
     // ---- DELIVERY (only when the feed reports DEL) ----
@@ -508,6 +495,7 @@ function buildPhraseVars(input) {
     const station = roleCtx && roleCtx.airport ? String(roleCtx.airport).toUpperCase() : '';
     const freq = (key) => {
         const entry = station ? table[station] : null;
+        if (key === 'GND') return groundFrequency(entry);
         const value = entry && entry.frequency ? entry.frequency[key] : null;
         return value === null || value === undefined || value === '' ? '' : String(value);
     };
@@ -546,7 +534,6 @@ function buildPhraseVars(input) {
         SQUAWK: src.squawk ? String(src.squawk) : '',
         FREQ_GROUND: freq('GND'),
         FREQ_TOWER: freq('TWR'),
-        FREQ_APP: freq('APP'),
         FREQ_CENTER: freq('CTR'),
         FREQ_DELIVERY: freq('DEL'),
         // Controller-supplied: never pre-filled with a plausible value.
@@ -621,9 +608,8 @@ function buildPilotVars(input) {
         SPEED: telemetry && telemetry.speed !== null && telemetry.speed !== undefined ? `${telemetry.speed} kt` : '',
         DIST_TO_NEXT: telemetry && telemetry.distanceNm !== null && telemetry.distanceNm !== undefined
             ? `${Number(telemetry.distanceNm).toFixed(1)} NM` : '',
-        FREQ_GROUND: (table[depIcao] && table[depIcao].frequency && table[depIcao].frequency.GND) ? String(table[depIcao].frequency.GND) : '',
+        FREQ_GROUND: groundFrequency(table[depIcao]),
         FREQ_TOWER: (table[depIcao] && table[depIcao].frequency && table[depIcao].frequency.TWR) ? String(table[depIcao].frequency.TWR) : '',
-        FREQ_APP: (table[depIcao] && table[depIcao].frequency && table[depIcao].frequency.APP) ? String(table[depIcao].frequency.APP) : '',
         FREQ_CENTER: (table[depIcao] && table[depIcao].frequency && table[depIcao].frequency.CTR) ? String(table[depIcao].frequency.CTR) : '',
         // Pilot-supplied only - never pre-filled with a plausible value.
         ASSIGNED_LEVEL: '',

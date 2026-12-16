@@ -1,4 +1,5 @@
 #include "app.h"
+#include "aircraft_shapes.h"
 #include "flightplan.h"
 #include "layout_data.h"
 #include "runway_data.h"
@@ -14,6 +15,28 @@ namespace atc {
 
 
 namespace {
+// The radar's shapeForType() is private to radar.cpp. The fallback ground view
+// needs the same planform lookup, so keep a small copy here.
+const aircraft::Shape* groundShapeForType(const std::string& value) {
+    const std::string code = upper(trim(value));
+    const std::string folded = lower(trim(value));
+    for (int i = 0; i < aircraft::MODEL_SHAPE_COUNT; ++i) {
+        if (folded == lower(aircraft::MODEL_SHAPES[i].model)) {
+            const std::string shapeCode = aircraft::MODEL_SHAPES[i].code;
+            for (int s = 0; s < aircraft::SHAPE_COUNT; ++s) {
+                if (shapeCode == aircraft::SHAPES[s].code) return &aircraft::SHAPES[s];
+            }
+        }
+    }
+    for (int s = 0; s < aircraft::SHAPE_COUNT; ++s) {
+        if (code == aircraft::SHAPES[s].code) return &aircraft::SHAPES[s];
+    }
+    for (int s = 0; s < aircraft::SHAPE_COUNT; ++s) {
+        if (std::string(aircraft::SHAPES[s].code) == aircraft::DEFAULT_SHAPE_CODE) return &aircraft::SHAPES[s];
+    }
+    return nullptr;
+}
+
 // src/positionClaim.js airspaceFieldFor(): IRCC CTR is the centre over IRFD,
 // IOCC CTR over ITKO. The online list must group a centre under the field it
 // covers, or those seats disappear from the selected airport's card group.
@@ -1090,7 +1113,7 @@ void App::drawPane(Rect rect) {
                  "The scope draws the coast, sector boundaries, fixes, runways and every live aircraft from the same data as the website. The rings are range rings around your selected field.",
                  "The range readout sits at the bottom of the scope."},
                 {"Move and zoom",
-                 "Use the mouse wheel over the scope to zoom in and out. Drag the map to move the view. One wheel notch is a 10% step, and the closest view is a one-NM window.",
+                 "Use the mouse wheel over the scope to zoom in and out. Drag the map to move the view. One wheel notch is a 10% step. The closest view is a 0.015 NM range (about a 0.034 NM window), so an apron can fill the scope for ground work.",
                  "The view is clamped to the fitted whole map, so the scope cannot scroll into empty space."},
                 {"Pick an aircraft",
                  "Click an aircraft to select it. The aircraft panel opens with its photo, route, altitude and airline logo. Drag the top bar to move the whole window.",
@@ -2095,7 +2118,7 @@ void App::drawCentre(Rect body) {
         ui.text(Rect(debug.x + 10, debug.y + 24, debug.w - 20, 14), utf8ToWide(selectedInfo),
                 palette::TEXT_COLOR, 8.6f, true, Align::Leading, true);
         wchar_t line[180];
-        swprintf(line, 180, L"airport %s · radius %d NM · range %.0f NM · pan %.0f/%.0f · traffic %d",
+        swprintf(line, 180, L"airport %s · radius %d NM · range %.2f NM · pan %.0f/%.0f · traffic %d",
                  utf8ToWide(airport).c_str(), centreRadius, range, panX, panY, (int)snap->aircraft.size());
         ui.text(Rect(debug.x + 10, debug.y + 40, debug.w - 20, 14), line, palette::DIM, 8.4f, false,
                 Align::Leading, true);
@@ -3336,6 +3359,7 @@ void App::drawGroundLayout(Rect body) {
     ui.fill(body, palette::BG);
     ui.clip(body);
 
+    auto snap = snapshot();
     const LayoutAirport* layout = findAirportLayout(airport);
     if (!layout) {
         ui.text(Rect(body.x + 18, body.y + 22, body.w - 36, 24),
@@ -3357,17 +3381,76 @@ void App::drawGroundLayout(Rect body) {
         layoutViewH = std::max(0.01f, layout->viewH);
     }
 
+    const std::wstring chartUrl = client.origin + L"/public/ground-view.html?icao=" + utf8ToWide(airport) +
+        L"&v=" + utf8ToWide(APP_VERSION_A);
+    if (browser.groundPageActive() && !browserOverlayOpen()) {
+        // 9.1.3: WebView2 paints the whole ground pane above Direct2D. Skip
+        // the hidden header, frequency strip, chips and fallback canvas while
+        // the child is visible so a split frame does not draw the ground view
+        // twice. Keep the rect and navigation bookkeeping for wheel/drag.
+        layoutRect = Rect(body.x + 14.0f, body.y + 106.0f, body.w - 28.0f,
+                          std::max(60.0f, body.bottom() - (body.y + 106.0f) - 42.0f));
+        browserViewRect = body.inset(1.0f);
+        if (!browser.showing(chartUrl) && browser.failedUrl() != chartUrl) browser.navigateGroundUrl(chartUrl);
+        ui.clipPop();
+        return;
+    }
+    // WebView2 is ready but the ground document is not active yet (loading,
+    // blocked, or failed). Keep the native chart and live traffic visible
+    // instead of leaving the right pane black; the child is hidden until the
+    // page commits.
+    if (browser.ready() && !browserOverlayOpen() &&
+        !browser.showing(chartUrl) && browser.failedUrl() != chartUrl) {
+        browser.navigateGroundUrl(chartUrl);
+    }
+
     float y = body.y + 8.0f;
     ui.text(Rect(body.x + 14, y, body.w - 300, 22),
             utf8ToWide("GROUND VIEW - " + airport), palette::TEXT_COLOR, 12.5f, true,
             Align::Leading, true);
+    const std::wstring liveState = layout->hasWorld
+        ? L"PUBLISHED LAYOUT  ·  LIVE TRAFFIC"
+        : L"PUBLISHED LAYOUT  ·  NO TRAFFIC MAP";
     ui.text(Rect(body.x + 14, y, body.w - 300, 22),
-            L"PUBLISHED LAYOUT  ·  NO LIVE TRAFFIC", palette::FAINT, 7.6f, false,
+            liveState, palette::FAINT, 7.6f, false,
             Align::Trailing, true);
     button(Rect(body.right() - 274, y - 3, 56, 26), "FIT", "layout:fit", false, true);
     button(Rect(body.right() - 212, y - 3, 88, 26), "CHARTS", "nav:page:20", false, true);
     button(Rect(body.right() - 118, y - 3, 104, 26), "CLOSE", "nav:radar", false, true);
-    y += 34.0f;
+
+    // 9.1.3: the same three-role frequency strip as the web ground view. A
+    // missing position is an em dash; Ground falls back to Tower (via TWR),
+    // then to Centre (via CTR). The strip sits on its own full-width line
+    // below the header buttons so a narrow split cannot clip or overlap it.
+    {
+        auto freqText = [](float mhz) {
+            if (mhz <= 0.0f) return std::string("—");
+            char buffer[16];
+            std::snprintf(buffer, sizeof buffer, "%.3f", mhz);
+            return std::string(buffer);
+        };
+        // The same airport-layouts.json record the web ground view reads, so a
+        // chart-only field (IBAR) shows its published TWR here too.
+        const float ctr = layout->freqCtr;
+        const float twr = layout->freqTwr;
+        const float gnd = layout->freqGnd;
+        float gndMhz = gnd;
+        const char* gndVia = "";
+        if (gndMhz <= 0.0f && twr > 0.0f) {
+            gndMhz = twr;
+            gndVia = " (via TWR)";
+        } else if (gndMhz <= 0.0f && ctr > 0.0f) {
+            gndMhz = ctr;
+            gndVia = " (via CTR)";
+        }
+        const std::string line = "CTR " + freqText(ctr) + "  ·  TWR " + freqText(twr) +
+                                 "  ·  GND " + freqText(gndMhz) + gndVia;
+        const float freqWidth = std::max(1.0f, body.w - 28.0f);
+        const std::wstring fitted = ui.ellipsis(utf8ToWide(line), freqWidth, 8.2f, false, true);
+        ui.text(Rect(body.x + 14, y + 26, freqWidth, 16), fitted,
+                palette::DIM, 8.2f, false, Align::Leading, true);
+    }
+    y += 52.0f;
 
     struct Chip { const wchar_t* label; int value; Color color; };
     const Chip chips[] = {
@@ -3402,17 +3485,11 @@ void App::drawGroundLayout(Rect body) {
     // only one ground-view window is visible (no stacked toolbar or double
     // chart). The Direct2D drawing below stays as the fallback while the
     // viewer starts or when an overlay hides WebView2.
-    browserViewRect = body.inset(1.0f);
-    if (browser.ready()) {
-        const std::wstring chartUrl = client.origin + L"/public/ground-view.html?icao=" + utf8ToWide(airport);
-        if (!browser.showing(chartUrl) && browser.failedUrl() != chartUrl) browser.navigateUrl(chartUrl);
-    }
     ui.fill(canvas, Color(0.035f, 0.055f, 0.090f, 1.0f), 8.0f);
     ui.stroke(canvas, palette::BORDER, 1.0f, 8.0f);
     ui.clip(canvas);
     ui.circle(canvas.cx(), canvas.cy(), canvas.w * 0.5f, Color(0.07f, 0.11f, 0.18f, 0.35f), false, 1.0f);
 
-    if (!browser.ready()) {
     const float scale = std::min(canvas.w / std::max(0.001f, layoutViewW),
                                  canvas.h / std::max(0.001f, layoutViewH));
     const float worldCX = layoutViewX + layoutViewW * 0.5f;
@@ -3505,6 +3582,64 @@ void App::drawGroundLayout(Rect body) {
         }
         ui.textOutlinedRotated(x, labelY, value, entry.color, entry.px, palette::BG, angle, true, true);
     }
+
+    // 9.1.3: live traffic on the fallback ground view. WebView2 normally owns
+    // this pane and receives the same snapshot through PostWebMessageAsJson;
+    // this path keeps the ground radar live when WebView2 is unavailable.
+    if (layout->hasWorld) {
+        const float det = layout->worldA * layout->worldD - layout->worldB * layout->worldC;
+        if (std::fabs(det) > 1e-6f) {
+            const float ia = layout->worldD / det;
+            const float ib = -layout->worldB / det;
+            const float ic = -layout->worldC / det;
+            const float id = layout->worldA / det;
+            const float ie = (layout->worldC * layout->worldF - layout->worldD * layout->worldE) / det;
+            const float iff = (layout->worldB * layout->worldE - layout->worldA * layout->worldF) / det;
+            std::vector<Box> trafficKept;
+            for (const auto& ac : snap->aircraft) {
+                if (ac.callsign.empty()) continue;
+                const float px = ia * (float)ac.x + ic * (float)ac.y + ie;
+                const float py = ib * (float)ac.x + id * (float)ac.y + iff;
+                const auto point = project(px, py);
+                if (point.x < canvas.x - 24 || point.x > canvas.right() + 24 ||
+                    point.y < canvas.y - 24 || point.y > canvas.bottom() + 24) continue;
+                const aircraft::Shape* shape = groundShapeForType(ac.type);
+                Color fill = ac.ground ? Color(0.72f, 0.73f, 0.76f) : Color(1.0f, 0.847f, 0.302f);
+                Color stroke = ac.ground ? Color(0.35f, 0.38f, 0.44f) : Color(0.604f, 0.455f, 0.071f);
+                if (ac.emergency) { fill = palette::DANGER; stroke = Color(1, 1, 1); }
+                if (shape) {
+                    const int shapeIndex = (int)(shape - aircraft::SHAPES);
+                    for (int i = 0; i < shape->polygonCount; ++i) {
+                        const auto& polygon = shape->polygons[i];
+                        ui.glyph(30000000 + shapeIndex * 64 + i, polygon.points, polygon.count,
+                                 0.65f, point.x, point.y, (float)ac.displayHeading, fill, stroke, 0.7f);
+                    }
+                } else {
+                    ui.circle(point.x, point.y, 4.0f, fill);
+                }
+                const std::wstring label = utf8ToWide(ac.callsign + (ac.ground ? " GND" : " " + std::to_string(ac.altitude)));
+                const float labelW = ui.textWidth(label, 8.2f, true, true);
+                float labelX = point.x + 7.0f;
+                float labelY = point.y - 7.0f;
+                if (labelX + labelW > canvas.right() - 4.0f) labelX = point.x - 7.0f - labelW;
+                if (labelY < canvas.y + 2.0f) labelY = point.y + 7.0f;
+                const Box labelBox{labelX - 2.0f, labelY - 8.0f, labelX + labelW + 2.0f, labelY + 4.0f};
+                bool labelOverlap = false;
+                for (const auto& other : trafficKept) {
+                    if (labelBox.left < other.right && labelBox.right > other.left &&
+                        labelBox.top < other.bottom && labelBox.bottom > other.top) {
+                        labelOverlap = true;
+                        break;
+                    }
+                }
+                if (!labelOverlap) {
+                    trafficKept.push_back(labelBox);
+                    ui.text(Rect(labelX, labelY, 120, 12), label,
+                            ac.emergency ? palette::DANGER : (ac.ground ? Color(0.81f, 0.88f, 0.96f) : Color(1.0f, 0.88f, 0.55f)),
+                            8.2f, true, Align::Leading, true);
+                }
+            }
+        }
     }
     ui.clipPop();
 
@@ -3522,7 +3657,7 @@ void App::drawGroundLayout(Rect body) {
             utf8ToWide(missing + "layout data: ptfs-charts, CC BY-SA 4.0. Nothing is added by hand."),
             palette::FAINT, 7.4f, false, Align::Leading, true);
     ui.text(Rect(body.x + 16, body.bottom() - 20, body.w - 32, 12),
-            L"SURUKLE: PAN  ·  TEKERLEK: ZOOM  ·  ESC: CLOSE", palette::FAINT, 7.0f, false,
+            L"DRAG: PAN  ·  WHEEL: ZOOM  ·  ESC: CLOSE", palette::FAINT, 7.0f, false,
             Align::Leading, true);
 }
 

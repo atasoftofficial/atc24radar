@@ -17,7 +17,6 @@ const airports = {
             "DEL": 119.250,
             "GND": 120.400,
             "TWR": 118.100,
-            "APP": 119.300,
             "CTR": 124.850
         },
     },
@@ -33,7 +32,6 @@ const airports = {
             "DEL": 121.930,
             "GND": null,
             "TWR": 133.850,
-            "APP": 125.650,
             "CTR": null
         }
     },
@@ -49,7 +47,6 @@ const airports = {
             "DEL": null,
             "GND": null,
             "TWR": 125.600,
-            "APP": null,
             "CTR": null
         }
     },
@@ -65,7 +62,6 @@ const airports = {
             "DEL": null,
             "GND": null,
             "TWR": 120.250,
-            "APP": null,
             "CTR": null
         }
     },
@@ -81,7 +77,6 @@ const airports = {
             "DEL": 120.575,
             "GND": 119.400,
             "TWR": 121.200,
-            "APP": 130.200,
             "CTR": 126.300
         }
     },
@@ -97,7 +92,6 @@ const airports = {
             "DEL": null,
             "GND": 120.800,
             "TWR": 119.900,
-            "APP": 130.625,
             "CTR": null
         }
     },
@@ -113,7 +107,6 @@ const airports = {
             "DEL": null,
             "GND": 118.000,
             "TWR": 127.250,
-            "APP": 130.200,
             "CTR": null
         }
     },
@@ -129,7 +122,6 @@ const airports = {
             "DEL": null,
             "GND": null,
             "TWR": 130.250,
-            "APP": null,
             "CTR": null
         }
     },
@@ -145,7 +137,6 @@ const airports = {
             "DEL": null,
             "GND": null,
             "TWR": 118.750,
-            "APP": null,
             "CTR": null
         }
     },
@@ -161,7 +152,6 @@ const airports = {
             "DEL": 128.200,
             "GND": 121.900,
             "TWR": 118.700,
-            "APP": 124.300,
             "CTR": 124.650
         }
     },
@@ -177,7 +167,6 @@ const airports = {
             "DEL": null,
             "GND": 121.700,
             "TWR": 119.100,
-            "APP": 120.200,
             "CTR": null
         }
     },
@@ -193,7 +182,6 @@ const airports = {
             "DEL": null,
             "GND": null,
             "TWR": 121.300,
-            "APP": null,
             "CTR": null
         }
     },
@@ -209,7 +197,6 @@ const airports = {
             "DEL": 121.825,
             "GND": 118.225,
             "TWR": 118.800,
-            "APP": 119.100,
             "CTR": 132.300
         }
     },
@@ -225,7 +212,6 @@ const airports = {
             "DEL": null,
             "GND": null,
             "TWR": 118.250,
-            "APP": null,
             "CTR": null
         }
     },
@@ -241,7 +227,6 @@ const airports = {
             "DEL": 118.550,
             "GND": 121.700,
             "TWR": 127.400,
-            "APP": 118.700,
             "CTR": 135.250
         }
     },
@@ -257,7 +242,6 @@ const airports = {
             "DEL": null,
             "GND": null,
             "TWR": 120.150,
-            "APP": null,
             "CTR": null
         }
     },
@@ -273,7 +257,6 @@ const airports = {
             "DEL": null,
             "GND": null,
             "TWR": 118.700,
-            "APP": null,
             "CTR": 128.600
         }
     },
@@ -289,7 +272,6 @@ const airports = {
             "DEL": null,
             "GND": null,
             "TWR": 123.250,
-            "APP": null,
             "CTR": null
         }
     },
@@ -311,7 +293,6 @@ const airports = {
             "DEL": null,
             "GND": 121.900,
             "TWR": 118.300,
-            "APP": null,
             "CTR": 126.750
         }
     },
@@ -327,7 +308,6 @@ const airports = {
             "DEL": null,
             "GND": 130.880,
             "TWR": 118.200,
-            "APP": 122.730,
             "CTR": 127.825
         }
     }

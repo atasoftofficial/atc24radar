@@ -21,7 +21,7 @@
  */
 
 import { createReplayPlayer, formatReplayClock, formatReplayStamp } from './replay.js?v=7041';
-import { startReplayScope, stopReplayScope } from './replayScope.js?v=7072';
+import { startReplayScope, stopReplayScope } from './replayScope.js?v=7073';
 import AcftTypeMap from './data/AcftTypeMap.js';
 import GroundOffsets from './data/GroundOffsets.js?v=2';
 import AirportInfo from './data/AirportInfo.js';

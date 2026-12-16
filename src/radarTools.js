@@ -391,7 +391,11 @@ function sortCounts(map, keyName, limit = 99) {
         .slice(0, limit);
 }
 
-/** Group raw go-around events into the daily statistic shape. */
+/**
+ * Group raw go-around events into the daily statistic shape. Detectors only
+ * post an event after the shared rule (src/goAroundRule.js) confirms a steep
+ * descent (VS <= -1200 ft/min) followed by a +500 ft rise.
+ */
 export function groupGoAroundEvents(events, options = {}) {
     const list = Array.isArray(events) ? events : [];
     const icao = upper(options.airport);

@@ -900,8 +900,12 @@ ok(/flight-planner(\.php)?"?/.test(fs.readFileSync('index.php', 'utf8')), 'the r
 ok(/sentence-helper-toggle/.test(fs.readFileSync('index.php', 'utf8')), 'the radar has no sentence helper setting');
 // The fix names got slightly larger and gained a halo - the requested change.
 ok(/let fixFontSize = 10\.4;/.test(mainSrc), 'the fix label size did not increase to the Suggested 104');
-ok(/fixLabelStrokeWidth\(\)/.test(mainSrc) && /paint-order/.test(mainSrc), 'fix names have no halo, so they are still hard to read over the map');
-ok(/function fixLabelStrokeWidth\(\)[\s\S]{0,200}currentZoom/.test(mainSrc), 'the fix halo does not follow the zoom, so it will be wrong at some scales');
+ok(/fixLabelStrokeWidth\(/.test(mainSrc) && /paint-order/.test(mainSrc), 'fix names have no halo, so they are still hard to read over the map');
+ok(/function fixLabelStrokeWidth\(unit = getWorldUnitsPerPixel\(\)\)/.test(mainSrc) &&
+   /function fixLabelStrokeWidth\([\s\S]{0,260}getWorldUnitsPerPixel/.test(mainSrc),
+    'the fix halo does not follow the live map scale, so it will be wrong at some zoom levels');
+ok(!/Math\.max\(0\.6,\s*fixFontSize/.test(mainSrc),
+    'the fix halo still has a map-unit floor that explodes at close zoom');
 ok(/id="fix-font-size"[^>]*value="104"/.test(fs.readFileSync('index.php', 'utf8')), 'the fix font size default was not set to the Suggested 104 for a fresh install');
 
 // ---------------------------------------------------------------------------

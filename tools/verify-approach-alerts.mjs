@@ -26,7 +26,7 @@
  *   node tools/verify-approach-alerts.mjs
  */
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -38,6 +38,14 @@ const importSource = async (relative) => import(
 );
 
 const approachSource = read('src/approachAlerts.js');
+const ruleSource = read('src/goAroundRule.js');
+const {
+    GO_AROUND_MIN_DESCENT_FPM: RULE_MIN_DESCENT_FPM,
+    GO_AROUND_MIN_RISE_FT: RULE_MIN_RISE_FT,
+    isSteepGoAroundDescent,
+    isGoAroundRise,
+    isGoAround,
+} = await import(pathToFileURL(join(root, 'src', 'goAroundRule.js')).href);
 const {
     APPROACH_STAGES,
     CONE_HALF_ANGLE_DEG,
@@ -47,6 +55,7 @@ const {
     CLOSING_MIN_KT,
     ESTABLISHED_PERP_NM,
     HANDOFF_NM,
+    GO_AROUND_MIN_DESCENT_FPM,
     GO_AROUND_MIN_RISE_FT,
     LANDING_MAX_ALT_FT,
     approachGeometry,
@@ -56,9 +65,7 @@ const {
     arrivalsForFields,
     stageFor,
     createApproachWatcher,
-} = await import(
-    'data:text/javascript;base64,' + Buffer.from(approachSource, 'utf8').toString('base64')
-);
+} = await import(pathToFileURL(join(root, 'src', 'approachAlerts.js')).href);
 const { lostClaims, parseClaimKey } = await importSource('src/positionClaim.js');
 const { SOUND_LEGEND } = await importSource('src/soundLog.js');
 
@@ -174,6 +181,31 @@ const runway = (overrides = {}) => ({ key: 'IRFD-25L', icao: 'IRFD', rwy: '25L',
 }
 
 // ---------------------------------------------------------------------------
+// 2b. The shared go-around rule: VS <= -1200 ft/min, THEN +500 ft rise
+// ---------------------------------------------------------------------------
+{
+    ok(GO_AROUND_MIN_DESCENT_FPM === 1200 && RULE_MIN_DESCENT_FPM === 1200,
+        'the go-around steep-descent floor is not 1200 ft/min');
+    ok(GO_AROUND_MIN_RISE_FT === 500 && RULE_MIN_RISE_FT === 500,
+        'the go-around rise is not the requested 500 ft');
+    ok(/GO_AROUND_MIN_DESCENT_FPM = 1200/.test(ruleSource) &&
+       /GO_AROUND_MIN_RISE_FT = 500/.test(ruleSource),
+        'src/goAroundRule.js does not hold the 1200/500 constants');
+    ok(isSteepGoAroundDescent(-1200) && isSteepGoAroundDescent(-1800),
+        '-1200 ft/min or steeper descent is not accepted');
+    ok(!isSteepGoAroundDescent(-1199) && !isSteepGoAroundDescent(0) &&
+       !isSteepGoAroundDescent(1500) && !isSteepGoAroundDescent(NaN) &&
+       !isSteepGoAroundDescent(null),
+        'a non-steep or missing vertical speed passed the descent rule');
+    ok(isGoAroundRise(500) && isGoAroundRise(900) && !isGoAroundRise(499) &&
+       !isGoAroundRise(NaN) && !isGoAroundRise(null),
+        'the +500 ft rise boundary is wrong');
+    ok(isGoAround(true, 500) && !isGoAround(true, 499) &&
+       !isGoAround(false, 500) && !isGoAround(false, 2000),
+        'the go-around helper does not require both steep descent and +500 ft rise');
+}
+
+// ---------------------------------------------------------------------------
 // 3. The stage machine, in the order a real arrival goes through it
 // ---------------------------------------------------------------------------
 const poll = (watcher, feed) => watcher.update(feed, [runway()]);
@@ -207,8 +239,9 @@ const poll = (watcher, feed) => watcher.update(feed, [runway()]);
     ok(landed.landed.length === 1, 'the touchdown was not reported');
     ok(landed.goAround.length === 0, 'a normal touchdown was reported as a go-around');
 
-    const after = poll(watcher, { A: { ...at(0.6, 0.2), altitude: 200, heading: 180, fpm: -400 } });
+    const after = poll(watcher, { A: { ...at(0.6, 0.2), altitude: 200, heading: 180, fpm: -1300 } });
     ok(after.landed.length === 0, 'the touchdown repeated on the next poll');
+    ok(after.goAround.length === 0, 'a steep descent without a +500 ft rise fired a go-around');
 
     // A go-around: the aircraft leaves the cone, comes back, and is a NEW
     // approach - it must be announced again instead of staying "landed".
@@ -228,48 +261,81 @@ const poll = (watcher, feed) => watcher.update(feed, [runway()]);
     const setup = poll(watcher, { G: { ...at(5, 0.1), altitude: 2500, heading: 180, speed: 150, fpm: -700 } });
     ok(setup.handoff.length === 1, 'the go-around test did not reach the handoff stage');
 
-    const ga = poll(watcher, { G: { ...at(4.2, 0.1), altitude: 2900, heading: 180, speed: 150, fpm: 1200 } });
-    ok(ga.goAround.length === 1 && ga.goAround[0].id === 'G', 'the climbing reversal was not reported');
+    // First the steep descent: VS -1300 ft/min takes the lowest altitude down
+    // to 2300 ft. A later climb must clear +500 ft above that point.
+    const steep = poll(watcher, { G: { ...at(4.8, 0.1), altitude: 2300, heading: 180, speed: 150, fpm: -1300 } });
+    ok(steep.goAround.length === 0, 'a steep descent alone was reported as a go-around');
+    const ga = poll(watcher, { G: { ...at(4.2, 0.1), altitude: 2800, heading: 180, speed: 150, fpm: 1200 } });
+    ok(ga.goAround.length === 1 && ga.goAround[0].id === 'G', 'the steep-descent +500 ft reversal was not reported');
     ok(ga.goAround[0].rwy === '25L' && ga.goAround[0].icao === 'IRFD', 'the go-around lost its runway');
+    ok(ga.goAround[0].riseFt === 500, 'the go-around card lost the 500 ft height rise');
 
     const repeat = poll(watcher, { G: { ...at(4, 0.1), altitude: 3000, heading: 180, speed: 150, fpm: 1100 } });
     ok(repeat.goAround.length === 0, 'the same go-around repeated every poll');
 }
 
 // ---------------------------------------------------------------------------
-// 3c. A short +300 ft climb is a go-around, and correcting it stays quiet
+// 3c. The rule needs BOTH conditions: +499 is short, -1199 is gentle, and a
+//     +500 ft bob without the steep descent is not a go-around
 // ---------------------------------------------------------------------------
 {
-    ok(GO_AROUND_MIN_RISE_FT === 300, 'the go-around rise is not the requested 300 ft');
     const watcher = createApproachWatcher();
     watcher.setActive(true);
     poll(watcher, {});
 
     const setup = poll(watcher, { H: { ...at(10, 0.1), altitude: 3000, heading: 180, speed: 150, fpm: -700 } });
-    ok(setup.established.length === 1, 'the +300 ft test did not reach the established stage');
+    ok(setup.established.length === 1, 'the go-around rule test did not reach the established stage');
 
-    // 299 ft is still a normal approach bob; 300 ft is the go-around.
-    const under = poll(watcher, { H: { ...at(9.9, 0.1), altitude: 3299, heading: 180, speed: 150, fpm: 350 } });
-    ok(under.goAround.length === 0, 'a +299 ft climb was reported as a go-around');
-    const climb = poll(watcher, { H: { ...at(9.8, 0.1), altitude: 3300, heading: 180, speed: 150, fpm: 350 } });
-    ok(climb.goAround.length === 1 && climb.goAround[0].id === 'H',
-        'a +300 ft climb at a low rate was not reported as a go-around');
-    ok(climb.goAround[0].riseFt === 300, 'the go-around card lost the height rise');
+    // -1199 ft/min is just above the steep-descent limit. The later +600 ft
+    // climb is ignored because no steep descent was ever seen.
+    const gentle = poll(watcher, { H: { ...at(9.9, 0.1), altitude: 2000, heading: 180, speed: 150, fpm: -1199 } });
+    ok(gentle.goAround.length === 0, 'a -1199 ft/min descent fired a go-around');
+    const bob = poll(watcher, { H: { ...at(9.8, 0.1), altitude: 2600, heading: 180, speed: 150, fpm: 350 } });
+    ok(bob.goAround.length === 0, 'a +600 ft climb without a steep descent was a go-around');
+
+    // Exactly -1200 ft/min is a steep descent. 499 ft is still short; 500 ft fires.
+    const drop = poll(watcher, { H: { ...at(9.7, 0.1), altitude: 1500, heading: 180, speed: 150, fpm: -1200 } });
+    ok(drop.goAround.length === 0, 'the steep-descent sample itself fired a go-around');
+    const under = poll(watcher, { H: { ...at(9.6, 0.1), altitude: 1999, heading: 180, speed: 150, fpm: 350 } });
+    ok(under.goAround.length === 0, 'a +499 ft climb after a steep descent was reported as a go-around');
+    const climb = poll(watcher, { H: { ...at(9.5, 0.1), altitude: 2000, heading: 180, speed: 150, fpm: 350 } });
+    ok(climb.goAround.length === 1 && climb.goAround[0].id === 'H' && climb.goAround[0].riseFt === 500,
+        'a +500 ft climb after a -1200 ft/min descent was not reported as a go-around');
 
     // The crew corrects the go-around and descends back onto the same approach.
     // This must NOT announce established again; the lock holds until it leaves.
-    const correction = poll(watcher, { H: { ...at(9.5, 0.1), altitude: 3200, heading: 180, speed: 150, fpm: -500 } });
+    const correction = poll(watcher, { H: { ...at(9.2, 0.1), altitude: 1900, heading: 180, speed: 150, fpm: -500 } });
     ok(correction.established.length === 0 && correction.handoff.length === 0,
         'a corrected go-around re-announced established on the same approach');
 
-    const leave = poll(watcher, { H: { ...at(3, 4), altitude: 3500, heading: 180, speed: 150, fpm: 500 } });
+    const leave = poll(watcher, { H: { ...at(3, 4), altitude: 2200, heading: 180, speed: 150, fpm: 500 } });
     ok(leave.goAround.length === 0, 'leaving the corridor repeated the go-around');
     const again = poll(watcher, { H: { ...at(12, 0.9), altitude: 4000, heading: 180, speed: 150, fpm: -700 } });
     ok(again.cone.length === 1, 'a new approach after the go-around was swallowed');
 }
 
 // ---------------------------------------------------------------------------
-// 3d. A +300 ft climb in the ILS cone is already a go-around
+// 3c-2. An earlier +500 ft climb before the steep descent does not count; the
+//       rise must happen AFTER the steep descent.
+// ---------------------------------------------------------------------------
+{
+    const watcher = createApproachWatcher();
+    watcher.setActive(true);
+    poll(watcher, {});
+    poll(watcher, { N: { ...at(10, 0.1), altitude: 4000, heading: 180, speed: 150, fpm: -700 } });
+    const earlyClimb = poll(watcher, { N: { ...at(9.9, 0.1), altitude: 4700, heading: 180, speed: 150, fpm: 350 } });
+    ok(earlyClimb.goAround.length === 0, 'an early climb without a steep descent fired a go-around');
+    const steep = poll(watcher, { N: { ...at(9.8, 0.1), altitude: 4500, heading: 180, speed: 150, fpm: -1500 } });
+    ok(steep.goAround.length === 0, 'the steep descent fired a go-around without a rise');
+    const shortRise = poll(watcher, { N: { ...at(9.7, 0.1), altitude: 4900, heading: 180, speed: 150, fpm: 350 } });
+    ok(shortRise.goAround.length === 0, 'a rise measured from an altitude before the steep descent fired a go-around');
+    const rise = poll(watcher, { N: { ...at(9.6, 0.1), altitude: 5000, heading: 180, speed: 150, fpm: 350 } });
+    ok(rise.goAround.length === 1 && rise.goAround[0].riseFt === 500,
+        'the +500 ft rise above the post-steep-descent low was not reported');
+}
+
+// ---------------------------------------------------------------------------
+// 3d. A steep descent and +500 ft climb in the ILS cone is a go-around
 // ---------------------------------------------------------------------------
 {
     const watcher = createApproachWatcher();
@@ -277,25 +343,42 @@ const poll = (watcher, feed) => watcher.update(feed, [runway()]);
     poll(watcher, {});
     const cone = poll(watcher, { C: { ...at(12, 0.9), altitude: 6000, heading: 180, speed: 150, fpm: -700 } });
     ok(cone.cone.length === 1, 'the cone go-around test did not enter the cone');
-    const climb = poll(watcher, { C: { ...at(11.9, 0.9), altitude: 6300, heading: 180, speed: 150, fpm: 350 } });
-    ok(climb.goAround.length === 1, 'a +300 ft climb in the ILS cone was not a go-around');
+    const drop = poll(watcher, { C: { ...at(11.9, 0.9), altitude: 4500, heading: 180, speed: 150, fpm: -1300 } });
+    ok(drop.goAround.length === 0, 'the steep descent in the ILS cone fired before the rise');
+    const shortClimb = poll(watcher, { C: { ...at(11.8, 0.9), altitude: 4999, heading: 180, speed: 150, fpm: 350 } });
+    ok(shortClimb.goAround.length === 0, 'a +499 ft climb in the ILS cone fired a go-around');
+    const climb = poll(watcher, { C: { ...at(11.7, 0.9), altitude: 5000, heading: 180, speed: 150, fpm: 350 } });
+    ok(climb.goAround.length === 1 && climb.goAround[0].riseFt === 500,
+        'a steep descent then +500 ft climb in the ILS cone was not a go-around');
 }
 
 // ---------------------------------------------------------------------------
-// 3e. A +300 ft climb after touchdown is a go-around too
+// 3e. A steep descent and +500 ft climb after touchdown is a go-around
 // ---------------------------------------------------------------------------
 {
     const watcher = createApproachWatcher();
     watcher.setActive(true);
     poll(watcher, {});
-    const handoff = poll(watcher, { L: { ...at(5, 0.1), altitude: 2500, heading: 180, speed: 140, fpm: -700 } });
+    const handoff = poll(watcher, { L: { ...at(5, 0.1), altitude: 2500, heading: 180, speed: 140, fpm: -1300 } });
     ok(handoff.handoff.length === 1, 'the landing test did not reach the Tower handoff');
     const landed = poll(watcher, { L: { ...at(0.8, 0.2), altitude: 700, heading: 180, speed: 140, fpm: -600 } });
     ok(landed.landed.length === 1, 'the landing test did not reach touchdown');
     const low = poll(watcher, { L: { ...at(0.7, 0.2), altitude: 200, heading: 180, speed: 140, fpm: -300 } });
     ok(low.goAround.length === 0, 'a normal rollout was reported as a go-around');
-    const bounce = poll(watcher, { L: { ...at(0.7, 0.2), altitude: 500, heading: 180, speed: 140, fpm: 0 } });
-    ok(bounce.goAround.length === 1, 'a +300 ft climb after touchdown was not a go-around');
+    const bounce = poll(watcher, { L: { ...at(0.7, 0.2), altitude: 700, heading: 180, speed: 140, fpm: 0 } });
+    ok(bounce.goAround.length === 1 && bounce.goAround[0].riseFt === 500,
+        'a steep descent then +500 ft climb after touchdown was not a go-around');
+
+    // The same +500 ft bounce without a steep descent is not a go-around.
+    const quiet = createApproachWatcher();
+    quiet.setActive(true);
+    poll(quiet, {});
+    poll(quiet, { Q: { ...at(5, 0.1), altitude: 2500, heading: 180, speed: 140, fpm: -700 } });
+    const quietLanded = poll(quiet, { Q: { ...at(0.8, 0.2), altitude: 700, heading: 180, speed: 140, fpm: -600 } });
+    ok(quietLanded.landed.length === 1, 'the no-steep rollout test did not reach touchdown');
+    poll(quiet, { Q: { ...at(0.7, 0.2), altitude: 200, heading: 180, speed: 140, fpm: -300 } });
+    const quietBounce = poll(quiet, { Q: { ...at(0.7, 0.2), altitude: 700, heading: 180, speed: 140, fpm: 0 } });
+    ok(quietBounce.goAround.length === 0, 'a +500 ft bounce without a steep descent was reported as a go-around');
 }
 
 // A touchdown at sea level (0 ft) must still seed the reference. The Windows
@@ -304,12 +387,13 @@ const poll = (watcher, feed) => watcher.update(feed, [runway()]);
     const watcher = createApproachWatcher();
     watcher.setActive(true);
     poll(watcher, {});
-    const handoff = poll(watcher, { Z: { ...at(5, 0.1), altitude: 2500, heading: 180, speed: 140, fpm: -700 } });
+    const handoff = poll(watcher, { Z: { ...at(5, 0.1), altitude: 2500, heading: 180, speed: 140, fpm: -1300 } });
     ok(handoff.handoff.length === 1, 'the sea-level test did not reach the Tower handoff');
     const touch = poll(watcher, { Z: { ...at(0.8, 0.1), altitude: 0, heading: 180, speed: 140, fpm: -300 } });
     ok(touch.landed.length === 1, 'a touchdown at 0 ft was not a landing');
-    const climb = poll(watcher, { Z: { ...at(0.7, 0.1), altitude: 300, heading: 180, speed: 140, fpm: 0 } });
-    ok(climb.goAround.length === 1, 'a +300 ft climb from a 0 ft touchdown was not a go-around');
+    const climb = poll(watcher, { Z: { ...at(0.7, 0.1), altitude: 500, heading: 180, speed: 140, fpm: 0 } });
+    ok(climb.goAround.length === 1 && climb.goAround[0].riseFt === 500,
+        'a steep descent then +500 ft climb from a 0 ft touchdown was not a go-around');
 }
 
 // ---------------------------------------------------------------------------
@@ -417,11 +501,19 @@ const poll = (watcher, feed) => watcher.update(feed, [runway()]);
         'main.js never turns a detected go-around into a notification');
     ok(/approachWatcher\.reset\(\)/.test(mainSrc) && /approachStation/.test(mainSrc),
         'changing the field does not re-arm the approach alerts quietly');
-    ok(/GO_AROUND_MIN_RISE_FT = 300/.test(approachSource),
-        'the web go-around is not the +300 ft rise rule');
+    ok(/goAroundRule\.js/.test(approachSource) &&
+       /isSteepGoAroundDescent/.test(approachSource) && /isGoAround\(/.test(approachSource),
+        'the web approach watcher does not use the shared steep-descent +500 ft rule');
     const appSrc = read('desktop/src/app.cpp');
-    ok(/ac\.altitude - row\.minAltitude >= 300\.0/.test(appSrc),
-        'the Windows go-around is not the +300 ft rise rule');
+    const ruleHeader = read('desktop/src/goaround_rule.h');
+    ok(/kMinDescentFpm = 1200\.0/.test(ruleHeader) && /kMinRiseFt = 500\.0/.test(ruleHeader) &&
+       /isSteepDescent/.test(ruleHeader) && /isReversal/.test(ruleHeader),
+        'desktop/src/goaround_rule.h does not hold the 1200/500 rule');
+    ok(/goaround_rule\.h/.test(appSrc) && /row\.tracker\.observe\(/.test(appSrc) &&
+       /tracker\.confirmed\(/.test(appSrc),
+        'the Windows go-around is not the steep-descent +500 ft rule');
+    ok(!/ac\.altitude - row\.minAltitude >= 300\.0/.test(appSrc),
+        'the Windows go-around still uses the old +300 ft rule');
     ok(/if \(row\.goAround\) continue;/.test(appSrc),
         'the Windows scope re-announces established after a go-around');
     ok(!/ac\.altitude > 0/.test(appSrc),

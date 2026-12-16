@@ -2,6 +2,7 @@
 
 #include "browser.h"
 #include "client.h"
+#include "goaround_rule.h"
 #include "extras.h"
 #include "runway_queue.h"
 #include "traffic.h"
@@ -11,6 +12,7 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <set>
 #include <unordered_set>
 
 namespace atc {
@@ -140,7 +142,6 @@ struct AirportPoint {
     // surface cards name these exactly like the website does.
     float twr = -1.0f;
     float gnd = -1.0f;
-    float app = -1.0f;
     float ctr = -1.0f;
 };
 
@@ -189,8 +190,8 @@ struct App {
     // 13 ONLINE ATCS, 14 APP SETTINGS, 15 ATC24BROWSER, 16 RADAR TOOLS,
     // 17 OPS, 18 PILOT / FOLLOW / SKY ART, 19 SOUNDS, 20 APPROACH CHARTS,
     // 21 ATC DESK (the whole sector on one page), 22 GROUND VIEW (the published
-    // airport layout, with no traffic over it), 23 SHIFT (report, history,
-    // traffic load and team mode).
+    // airport layout with live traffic, split beside the airspace scope),
+    // 23 SHIFT (report, history, traffic load and team mode).
     int page = 0;
     // The website's three screen layouts: radar only, radar + page (split),
     // page only. `split` is kept as the second case so every existing draw
@@ -332,6 +333,12 @@ struct App {
     bool showGroundAircraft = true;
     bool utcClock = false;
     float splitRatio = 0.34f;
+    // 9.1.3: the ground split pushes the live snapshot into WebView2 at most
+    // once per data change (and no faster than 900 ms), so the page stays live
+    // without a second feed request.
+    DWORD groundTrafficPushAt = 0;
+    long long groundTrafficDataAt = -1;
+    bool groundTrafficPageActive = false;
     bool draggingSplit = false;
     bool draggingWindow = false;
     bool draggingRadar = false;
@@ -558,6 +565,15 @@ struct App {
     std::unordered_map<std::string, AircraftGlide> aircraftGlides;
     std::shared_ptr<Snapshot> renderSnapshot;
     long long glideDataAt = -1;
+    // 9.1.3: snapshot() is called from several panels during one paint. Cache
+    // the evaluated frame for the current tick and raw snapshot pointer so a
+    // split-ground frame copies the fleet once instead of five times.
+    const Snapshot* snapshotRaw = nullptr;
+    DWORD snapshotTick = 0;
+    // 9.1.3: split-ground repaint budget (30 Hz animation, 2 Hz idle tick).
+    DWORD splitFrameAt = 0;
+    DWORD splitIdlePaintAt = 0;
+    DWORD lastFrameAt = 0;
     DWORD animationUntil = 0;
     DWORD aircraftPanelOpenedAt = 0;
     DWORD settingsOpenedAt = 0;
@@ -650,15 +666,18 @@ struct App {
     struct ApproachWatch {
         std::string runway;
         int stage = 0;
-        // The lowest altitude since the aircraft entered the approach. A climb
-        // of 300 ft above it is a go-around (src/approachAlerts.js).
-        double minAltitude = 0;
-        bool hasMinAltitude = false;
+        // Shared go-around tracker: steep descent (VS <= -1200 ft/min) then
+        // a +500 ft climb above the lowest altitude after it.
+        goaround::Tracker tracker;
         // A go-around locks the arrival stages while the aircraft stays in the
         // corridor, so a corrected go-around cannot re-announce "established".
         bool goAround = false;
     };
     std::unordered_map<std::string, ApproachWatch> approachWatches;
+    // Approach-alert altitude rate, independent of the radar draw loop so an
+    // off-screen aircraft still gets the same steep-descent go-around check.
+    struct ApproachRateSample { int altitude = 0; DWORD at = 0; double fpm = 0; bool valid = false; };
+    std::unordered_map<std::string, ApproachRateSample> approachRates;
     std::string approachWatchAirport;
     bool approachSeeded = false;
     std::unordered_map<std::string, bool> onlineSeen;
@@ -732,6 +751,8 @@ struct App {
     // 9.1.0: dedicated airport layout page. Reads the same JSON file as the
     // website; the radar itself draws no ground chart.
     void drawGroundLayout(Rect rect);
+    bool browserOverlayOpen() const;
+    void pushGroundTraffic(const Snapshot& snap);
     void drawPilot(Rect rect);
     void drawSounds(Rect rect);
     void drawCharts(Rect rect);
@@ -768,6 +789,9 @@ struct App {
     void handleAction(const std::string& id);
     void handleChar(wchar_t character);
     void handleKey(WPARAM key);
+    // 9.1.3: route wheel/zoom/pan keys to the native scope while the split
+    // ground page (WebView2) holds focus or sits under the pointer.
+    bool routeSplitGroundInput(MSG& message);
     void wheel(float delta, float x, float y);
     void zoomTo(float value, float anchorX = -1.0f, float anchorY = -1.0f);
     void tick();
@@ -820,7 +844,8 @@ struct App {
     struct EmergencyModeItem { std::string callsign; std::string code; };
     std::vector<EmergencyModeItem> emergencyModeItems;
     bool emergencyModeDismissed = false;
-    std::string emergencyModeKey;
+    std::set<std::string> emergencyModeDismissedKeys;
+    void dismissEmergencyMode();
     void pushToast(const std::string& title, const std::string& text, int tone = 0);
     void alertTone(int kind);
     void refreshAirspaceZone();

@@ -1,5 +1,6 @@
 #include "app.h"
 #include "airline_data.h"
+#include "goaround_rule.h"
 #include "layout_data.h"
 #include "map_data.h"
 
@@ -18,7 +19,9 @@
 
 #include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <cstring>
+#include <iomanip>
 #include <ctime>
 #include <mutex>
 #include <random>
@@ -40,6 +43,29 @@ constexpr int TIMER_FRAME = 2;
 
 App* g_app = nullptr;
 constexpr wchar_t PREFS_KEY[] = L"Software\\ATASOFT\\ATC24 Radar";
+
+std::string jsonEscapeText(const std::string& value) {
+    std::string out;
+    out.reserve(value.size() + 8);
+    for (char c : value) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if ((unsigned char)c < 0x20) {
+                    char buffer[7];
+                    std::snprintf(buffer, sizeof(buffer), "\\u%04x", (unsigned char)c);
+                    out += buffer;
+                } else {
+                    out += c;
+                }
+        }
+    }
+    return out;
+}
 
 
 // ---------------------------------------------------------------------------
@@ -412,8 +438,6 @@ std::string contactForField(const std::string& icao) {
     if (const AirportPoint* hub = findAirport(station)) {
         const std::string ctr = frequencyText(hub->ctr);
         if (!ctr.empty()) return fieldLabel(station) + " Control " + ctr;
-        const std::string app = frequencyText(hub->app);
-        if (!app.empty()) return fieldLabel(station) + " Approach " + app;
     }
     if (const AirportPoint* field = findAirport(code)) {
         const std::string twr = frequencyText(field->twr);
@@ -423,7 +447,9 @@ std::string contactForField(const std::string& icao) {
 }
 
 // "Tower 118.100" / "Ground 120.400" / "Centre 124.850" for the surface and
-// approach cards. An unpublished frequency leaves the position word alone.
+// arrival cards. An unpublished frequency leaves the position word alone;
+// Ground falls back to Tower (via TWR) when the field has no GND, then to
+// Centre (via CTR) when Tower is missing too.
 std::string positionContact(const std::string& icao, const std::string& role) {
     const std::string code = upper(icao);
     const AirportPoint* field = findAirport(code);
@@ -432,7 +458,19 @@ std::string positionContact(const std::string& icao, const std::string& role) {
     if (role == "CTR") {
         if (const AirportPoint* hub = findAirport(stationGroupFor(code))) frequency = frequencyText(hub->ctr);
     } else if (field) {
-        frequency = frequencyText(role == "GND" ? field->gnd : field->twr);
+        if (role == "GND") {
+            frequency = frequencyText(field->gnd);
+            if (frequency.empty()) {
+                frequency = frequencyText(field->twr);
+                if (!frequency.empty()) frequency += " (via TWR)";
+            }
+            if (frequency.empty()) {
+                frequency = frequencyText(field->ctr);
+                if (!frequency.empty()) frequency += " (via CTR)";
+            }
+        } else {
+            frequency = frequencyText(field->twr);
+        }
     }
     return frequency.empty() ? word : word + " " + frequency;
 }
@@ -2088,6 +2126,11 @@ void App::loadUiPrefs() {
         if (notepadText.size() > 4000) notepadText.resize(4000);
     }
     if (pageOnly && resumePage > 0 && resumePage != 10) page = resumePage;
+    // 9.1.3: the ground view is always a split. An old saved PAGE state on
+    // page 22 must not hide the airspace scope.
+    if (page == 22 && pageOnly) { pageOnly = false; split = true; }
+    // 9.1.3: a resumed ground view opens at 50/50, matching the web 50vw pane.
+    if (page == 22) splitRatio = 0.5f;
     if (resumePage == 10) resumePage = 0;
     if (tutorialProgress > 0 && tutorialLesson >= 0 && tutorialLesson < 6 &&
         (tutorialProgress & (1 << tutorialLesson)) != 0) {
@@ -2195,9 +2238,7 @@ std::string App::rpcActivityText(const Snapshot& snap) const {
 
 std::string App::rpcDetailsText(const Snapshot& snap) const {
     if (rpcPrivacy == 1 || snap.position.queued || !snap.position.label().empty()) return "ATC24 Radar";
-    wchar_t rangeText[16];
-    swprintf(rangeText, 16, L"%.0f NM", range);
-    return "ATC24 Radar · " + airport + " · " + wideToUtf8(rangeText);
+    return "ATC24 Radar · " + airport + " · " + wideToUtf8(scopeRangeText(range));
 }
 
 std::string App::rpcStatusLabel() const {
@@ -2361,7 +2402,57 @@ void App::tick() {
         }
     }
     scanChatNotifications(*snap);
+    const DWORD repaintNow = GetTickCount();
+    if (IsIconic(hwnd)) return;
+    // The ground page lives in a separate WebView2 process. Push its traffic
+    // from the timer, not only from draw(): while the user drags or holds the
+    // pointer in either pane, Windows can delay WM_PAINT, and the right pane
+    // must still receive every new live snapshot.
+    if (page == 22 && (split || pageOnly)) pushGroundTraffic(*snap);
+    if (page == 22 && split) {
+        // 9.1.3: the split ground view combines D2D and WebView2. Do not force
+        // a full-window repaint every tick; glides/zoom/pan use frame(), and
+        // the idle clock/alerts refresh twice a second.
+        if (repaintNow < animationUntil) { invalidate(); return; }
+        if (splitIdlePaintAt == 0 || repaintNow - splitIdlePaintAt >= 500) {
+            splitIdlePaintAt = repaintNow;
+            invalidate();
+        }
+        return;
+    }
     invalidate();
+}
+
+void App::pushGroundTraffic(const Snapshot& snap) {
+    if (page != 22 || !(split || pageOnly) || !browser.ready() || !browser.groundPageActive()) {
+        groundTrafficPageActive = false;
+        groundTrafficDataAt = -1;
+        groundTrafficPushAt = 0;
+        return;
+    }
+    const DWORD now = GetTickCount();
+    if (groundTrafficPageActive && snap.dataAt == groundTrafficDataAt && now - groundTrafficPushAt < 900) return;
+    groundTrafficPageActive = true;
+    groundTrafficDataAt = snap.dataAt;
+    groundTrafficPushAt = now;
+    std::ostringstream json;
+    json << "{\"type\":\"traffic\",\"aircraft\":[";
+    bool first = true;
+    for (const auto& ac : snap.aircraft) {
+        if (ac.callsign.empty()) continue;
+        if (!first) json << ',';
+        first = false;
+        json << "{\"callsign\":\"" << jsonEscapeText(ac.callsign) << "\","
+             << "\"x\":" << std::fixed << std::setprecision(2) << ac.x << ','
+             << "\"y\":" << ac.y << ','
+             << "\"heading\":" << ac.displayHeading << ','
+             << "\"altitude\":" << ac.altitude << ','
+             << "\"speed\":" << ac.groundspeed << ','
+             << "\"ground\":" << (ac.ground ? "true" : "false") << ','
+             << "\"emergency\":" << (ac.emergency ? "true" : "false") << '}';
+    }
+    json << "]}";
+    browser.postTraffic(json.str());
 }
 
 void App::frame() {
@@ -2371,6 +2462,19 @@ void App::frame() {
     // Only a live glide drives the loop - the selection pulse's animationUntil
     // is deliberately not enough on its own to burn 60 Hz forever.
     const DWORD frameNow = GetTickCount();
+    if (IsIconic(hwnd)) return;
+    const bool splitGround = page == 22 && split;
+    // 9.1.3: in the split ground view the D2D scope shares the window with
+    // WebView2. Cap the animation loop at ~30 Hz there so the scope stays
+    // responsive instead of queueing full-window paints on every 16 ms tick.
+    if (splitGround && splitFrameAt != 0 && (DWORD)(frameNow - splitFrameAt) < 30) return;
+    const DWORD previousFrameAt = lastFrameAt;
+    lastFrameAt = frameNow;
+    // 9.1.3: keep the 60 Hz easing/inertia constants time-based when the split
+    // loop runs at ~30 Hz, so panning, wheel scrolling and zoom feel the same.
+    const float frameScale = splitGround && previousFrameAt != 0
+        ? std::clamp((float)(DWORD)(frameNow - previousFrameAt) / 16.0f, 0.8f, 2.5f)
+        : 1.0f;
     bool active = false;
     for (const auto& entry : aircraftGlides) {
         const AircraftGlide& glide = entry.second;
@@ -2384,11 +2488,11 @@ void App::frame() {
     if (std::fabs(targetRange - range) > 0.002f) {
         const float next = std::fabs(targetRange - range) < 0.06f
             ? targetRange
-            : range + (targetRange - range) * 0.32f;
+            : range + (targetRange - range) * (1.0f - std::pow(0.68f, frameScale));
         if (zoomAnchorValid && radarRect.valid()) {
             const float radius = std::min(radarRect.w, radarRect.h) * 0.44f;
-            const float oldScale = radius / (std::max(1.0f, range) * 33.0714286f);
-            const float newScale = radius / (std::max(1.0f, next) * 33.0714286f);
+            const float oldScale = scopePixelsPerUnit(radius, range);
+            const float newScale = scopePixelsPerUnit(radius, next);
             if (oldScale > 0.0f && newScale > 0.0f) {
                 panX = zoomAnchorX - radarRect.cx() - (float)zoomWorldX * newScale;
                 panY = zoomAnchorY - radarRect.cy() - (float)zoomWorldY * newScale;
@@ -2405,10 +2509,11 @@ void App::frame() {
     // Fling inertia after a pan drag. 0.90 per 16 ms is a short, controlled
     // coast, not a scroll that keeps running after the hand has stopped.
     if (!draggingRadar && (std::fabs(panVelX) > 0.015f || std::fabs(panVelY) > 0.015f)) {
-        panX += panVelX;
-        panY += panVelY;
-        panVelX *= 0.90f;
-        panVelY *= 0.90f;
+        panX += panVelX * frameScale;
+        panY += panVelY * frameScale;
+        const float panDecay = std::pow(0.90f, frameScale);
+        panVelX *= panDecay;
+        panVelY *= panDecay;
         if (std::fabs(panVelX) < 0.015f) panVelX = 0.0f;
         if (std::fabs(panVelY) < 0.015f) panVelY = 0.0f;
         active = true;
@@ -2424,7 +2529,7 @@ void App::frame() {
     scrollSettingsTarget = std::clamp(scrollSettingsTarget, 0.0f, settingsMax);
     const float settingsDelta = scrollSettingsTarget - scrollSettings;
     if (std::fabs(settingsDelta) > 0.05f) {
-        scrollSettings += settingsDelta * 0.30f;
+        scrollSettings += settingsDelta * (1.0f - std::pow(0.70f, frameScale));
         if (std::fabs(scrollSettingsTarget - scrollSettings) < 0.05f) scrollSettings = scrollSettingsTarget;
         active = true;
     } else if (scrollSettings != scrollSettingsTarget) {
@@ -2435,14 +2540,68 @@ void App::frame() {
     scrollAircraftTarget = std::clamp(scrollAircraftTarget, 0.0f, aircraftMax);
     const float aircraftDelta = scrollAircraftTarget - scrollAircraftPanel;
     if (std::fabs(aircraftDelta) > 0.05f) {
-        scrollAircraftPanel += aircraftDelta * 0.30f;
+        scrollAircraftPanel += aircraftDelta * (1.0f - std::pow(0.70f, frameScale));
         if (std::fabs(scrollAircraftTarget - scrollAircraftPanel) < 0.05f) scrollAircraftPanel = scrollAircraftTarget;
         active = true;
     } else if (scrollAircraftPanel != scrollAircraftTarget) {
         scrollAircraftPanel = scrollAircraftTarget;
         active = true;
     }
-    if (active) invalidate();
+    if (active) {
+        if (splitGround) splitFrameAt = frameNow;
+        invalidate();
+    }
+}
+
+bool App::routeSplitGroundInput(MSG& message) {
+    if (page != 22 || !split) return false;
+    if (message.message == WM_MOUSEWHEEL) {
+        POINT screen{GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam)};
+        POINT client = screen;
+        ScreenToClient(hwnd, &client);
+        const float scale = ui.scale() > 0.0f ? ui.scale() : 1.0f;
+        const float x = (float)client.x / scale;
+        const float y = (float)client.y / scale;
+        if (radarRect.contains(x, y)) {
+            wheel((float)GET_WHEEL_DELTA_WPARAM(message.wParam), x, y);
+            return true;
+        }
+        if (browser.ready() && browserViewRect.contains(x, y) && message.hwnd == hwnd) {
+            // The main window has focus but the pointer is over the WebView2
+            // ground pane: hand the wheel to the embedded page so its own
+            // zoom still works.
+            HWND child = ChildWindowFromPointEx(hwnd, client,
+                                                CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT);
+            if (child && child != hwnd) {
+                SendMessageW(child, WM_MOUSEWHEEL, message.wParam, message.lParam);
+                return true;
+            }
+        }
+        return false;
+    }
+    if (message.message == WM_KEYDOWN && message.hwnd != hwnd) {
+        const WPARAM key = message.wParam;
+        if (key == VK_ESCAPE) {
+            if (!browserOverlayOpen()) {
+                handleAction("nav:radar");
+                return true;
+            }
+            return false;
+        }
+        const bool radarKey = key == VK_OEM_PLUS || key == VK_ADD ||
+                              key == VK_OEM_MINUS || key == VK_SUBTRACT ||
+                              key == VK_HOME || key == VK_LEFT || key == VK_RIGHT ||
+                              key == VK_UP || key == VK_DOWN;
+        if (!radarKey) return false;
+        POINT cursor{};
+        if (!GetCursorPos(&cursor)) return false;
+        ScreenToClient(hwnd, &cursor);
+        const float scale = ui.scale() > 0.0f ? ui.scale() : 1.0f;
+        if (!radarRect.contains((float)cursor.x / scale, (float)cursor.y / scale)) return false;
+        handleKey(key);
+        return true;
+    }
+    return false;
 }
 
 void App::speak(const std::string& text, int volume, bool force, int rate, int priority) {
@@ -2767,9 +2926,10 @@ void App::refreshAirspaceZone() {
 // does not announce every aircraft already parked or rolling.
 // Port of src/approachAlerts.js: the four arrival stages the website cards
 // announce (cone, established, Tower handoff, touchdown), plus the go-around.
-// The geometry and thresholds are the website's own. A go-around is a +300 ft rise
-// above the lowest altitude seen on approach, not a vertical-rate spike, and it
-// locks the arrival stages until the aircraft leaves the corridor.
+// The geometry and thresholds are the website's own. The shared go-around rule
+// (goaround_rule.h / src/goAroundRule.js) needs BOTH a steep descent
+// (VS <= -1200 ft/min) and then a +500 ft climb above the lowest altitude
+// after it. It locks the arrival stages until the aircraft leaves the corridor.
 void App::checkApproachAlerts(const Snapshot& snap) {
     // The Runway / surface / handoff row is a VOICE switch. Keep the detector
     // alive when the cards and the chime are off, or that row would have
@@ -2780,12 +2940,14 @@ void App::checkApproachAlerts(const Snapshot& snap) {
     if (!wanted || airport.empty() || (!approachLines && !ilsCones) ||
         (followAtis && !atisApproachAllowed)) {
         approachWatches.clear();
+        approachRates.clear();
         approachSeeded = false;
         return;
     }
     if (approachWatchAirport != airport) {
         approachWatchAirport = airport;
         approachWatches.clear();
+        approachRates.clear();
         approachSeeded = false;
     }
     const auto* fieldRunways = runwaydata::findAirport(airport.c_str());
@@ -2810,15 +2972,30 @@ void App::checkApproachAlerts(const Snapshot& snap) {
         return diff > 180 ? 360 - diff : diff;
     };
     std::unordered_set<std::string> present;
+    const DWORD rateNow = GetTickCount();
     for (const auto& ac : snap.aircraft) {
         if (ac.key.empty()) continue;
         // src/approachAlerts.js arrivalsForFields(): a filed destination that
         // names another field of this build is not an arrival to this one.
         if (!ac.arr.empty() && upper(ac.arr) != airport && findAirport(upper(ac.arr))) continue;
         present.insert(ac.key);
-        int fpm = 0;
-        const auto altitude = altTrack.find(ac.key);
-        if (altitude != altTrack.end()) fpm = altitude->second.fpm;
+        // Compute the approach vertical speed here, from the snapshot stream,
+        // not from radar.cpp's draw loop (which skips off-screen aircraft and
+        // can lag one paint behind a new snapshot).
+        ApproachRateSample& rate = approachRates[ac.key];
+        if (rate.valid) {
+            const double dt = (double)(DWORD)(rateNow - rate.at) / 1000.0;
+            if (dt >= 0.4 && dt <= 10.0) {
+                rate.fpm = (double)(ac.altitude - rate.altitude) * 60.0 / dt;
+                if (std::fabs(rate.fpm) < 60.0) rate.fpm = 0.0;
+            } else if (dt > 10.0) {
+                rate.fpm = 0.0;
+            }
+        }
+        rate.altitude = ac.altitude;
+        rate.at = rateNow;
+        rate.valid = true;
+        const double fpm = rate.fpm;
         struct Candidate {
             const runwaydata::Threshold* threshold = nullptr;
             const char* runway = nullptr;
@@ -2871,11 +3048,11 @@ void App::checkApproachAlerts(const Snapshot& snap) {
         };
         auto previous = approachWatches.find(ac.key);
         if (!best.threshold) {
-            // The aircraft left the corridor. A +300 ft rise above the lowest
-            // altitude on final is still a go-around, even at a low climb rate.
+            // The aircraft left the corridor. A steep descent (VS <= -1200)
+            // followed by a +500 ft climb above the lowest altitude after it
+            // is still a go-around.
             if (previous != approachWatches.end() && previous->second.stage >= 1 &&
-                previous->second.hasMinAltitude && ac.altitude >= 0 &&
-                ac.altitude - previous->second.minAltitude >= 300.0) {
+                ac.altitude >= 0 && previous->second.tracker.confirmed((double)ac.altitude)) {
                 goAround(previous->second.runway.c_str(), 0.0);
             }
             approachWatches.erase(ac.key);
@@ -2885,26 +3062,20 @@ void App::checkApproachAlerts(const Snapshot& snap) {
         if (row.runway != best.runway) {
             row.runway = best.runway;
             row.stage = 0;
-            row.minAltitude = 0;
-            row.hasMinAltitude = false;
+            row.tracker.reset();
             row.goAround = false;
         }
         // A corrected go-around stays in the corridor. Do not repeat the
         // established or handoff stage until the aircraft leaves it.
         if (row.goAround) continue;
-        if (row.stage >= 1 && ac.altitude >= 0) {
-            if (!row.hasMinAltitude || ac.altitude < row.minAltitude) {
-                row.minAltitude = ac.altitude;
-                row.hasMinAltitude = true;
-            }
-            if (row.hasMinAltitude && ac.altitude - row.minAltitude >= 300.0) {
-                goAround(best.runway, best.distanceNm);
-                row.stage = 0;
-                row.minAltitude = 0;
-                row.hasMinAltitude = false;
-                row.goAround = true;
-                continue;
-            }
+        const bool confirmedGoAround = ac.altitude >= 0
+            && row.tracker.observe((double)ac.altitude, fpm);
+        if (row.stage >= 1 && confirmedGoAround) {
+            goAround(best.runway, best.distanceNm);
+            row.stage = 0;
+            row.tracker.reset();
+            row.goAround = true;
+            continue;
         }
         const bool looksLikeArrival = [&]() {
             if (fpm > 250) return false;
@@ -2934,10 +3105,6 @@ void App::checkApproachAlerts(const Snapshot& snap) {
         if (ac.ground && stage < 4) stage = 0;
         if (stage <= row.stage) continue;
         row.stage = stage;
-        if (stage >= 1 && ac.altitude >= 0 && !row.hasMinAltitude) {
-            row.minAltitude = ac.altitude;
-            row.hasMinAltitude = true;
-        }
         if (seed) continue;
         const std::string prefix = ac.callsign + " ";
         if (stage == 1) {
@@ -2964,6 +3131,9 @@ void App::checkApproachAlerts(const Snapshot& snap) {
     }
     for (auto it = approachWatches.begin(); it != approachWatches.end();) {
         if (!present.count(it->first)) it = approachWatches.erase(it); else ++it;
+    }
+    for (auto it = approachRates.begin(); it != approachRates.end();) {
+        if (!present.count(it->first)) it = approachRates.erase(it); else ++it;
     }
     if (!snap.aircraft.empty()) approachSeeded = true;
 }
@@ -3470,19 +3640,29 @@ void App::checkLiveNotifications(const Snapshot& snap) {
                      [](const App::EmergencyModeItem& a, const App::EmergencyModeItem& b) {
                          return (a.code == "7500") > (b.code == "7500");
                      });
-    std::string emergencyKey;
+    std::set<std::string> activeEmergencyKeys;
     for (const auto& item : emergencyModeItems) {
-        emergencyKey += item.callsign;
-        emergencyKey += '\x1f';
-        emergencyKey += item.code;
-        emergencyKey += '\n';
+        activeEmergencyKeys.insert(item.callsign + '\x1f' + item.code);
+    }
+    for (auto it = emergencyModeDismissedKeys.begin(); it != emergencyModeDismissedKeys.end();) {
+        if (activeEmergencyKeys.count(*it) == 0) it = emergencyModeDismissedKeys.erase(it);
+        else ++it;
     }
     if (emergencyModeItems.empty()) {
         emergencyModeDismissed = false;
-        emergencyModeKey.clear();
-    } else if (emergencyKey != emergencyModeKey) {
-        emergencyModeKey = emergencyKey;
-        emergencyModeDismissed = false;
+        emergencyModeDismissedKeys.clear();
+    } else if (emergencyModeDismissed) {
+        bool hasNewEmergency = false;
+        for (const auto& key : activeEmergencyKeys) {
+            if (emergencyModeDismissedKeys.count(key) == 0) {
+                hasNewEmergency = true;
+                break;
+            }
+        }
+        if (hasNewEmergency) {
+            emergencyModeDismissed = false;
+            emergencyModeDismissedKeys.clear();
+        }
     }
     g_activeAircraftCount.store(activeAirborne);
     if (!snap.signedIn) return;
@@ -3924,7 +4104,7 @@ void App::checkLiveNotifications(const Snapshot& snap) {
             // going to and prints the published frequency on the card. That is
             // the half of an exit a controller cannot work out from the scope:
             // "left ITKO" says nothing about whether the next call is Tokyo
-            // Control, Approach or a neighbouring Tower.
+            // Control or a neighbouring Tower.
             const float limitNm = (float)std::max(30, airspaceCapNm);
             std::map<std::string, std::vector<std::string>> groups;
             for (const Aircraft* ac : exitedAircraft) {
@@ -4019,17 +4199,25 @@ void App::runSearchResult(int index) {
     invalidate();
 }
 
+void App::dismissEmergencyMode() {
+    if (emergencyModeItems.empty()) return;
+    emergencyModeDismissed = true;
+    emergencyModeDismissedKeys.clear();
+    for (const auto& item : emergencyModeItems) {
+        emergencyModeDismissedKeys.insert(item.callsign + '\x1f' + item.code);
+    }
+    invalidate();
+}
+
 void App::handleAction(const std::string& id) {
     if (id == "emergency:close") {
-        if (!emergencyModeItems.empty()) {
-            emergencyModeDismissed = true;
-            invalidate();
-        }
+        dismissEmergencyMode();
         return;
     }
     if (id == "emergency:show") {
         if (!emergencyModeItems.empty()) {
             emergencyModeDismissed = false;
+            emergencyModeDismissedKeys.clear();
             invalidate();
         }
         return;
@@ -4317,6 +4505,25 @@ void App::handleAction(const std::string& id) {
         invalidate();
         return;
     }
+    if (id == "nav:page:22") {
+        // 9.1.3: GROUND is a split toggle, not a page swap. The airspace
+        // scope stays on the left; the ground radar opens on the right.
+        if (page == 22 && split && !pageOnly) {
+            handleAction("nav:radar");
+            return;
+        }
+        page = 22;
+        split = true;
+        pageOnly = false;
+        // 9.1.3: the ground split opens at 50/50, matching the web 50vw pane.
+        splitRatio = 0.5f;
+        focusField = 0;
+        airportMenu = false;
+        introDismissed = true;
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
     if (id.rfind("nav:page:", 0) == 0 || id.rfind("stats:", 0) == 0) {
         if (id == "stats:aircraft") page = 12;
         else if (id == "stats:atc") page = 13;
@@ -4378,15 +4585,30 @@ void App::handleAction(const std::string& id) {
     if (id == "nav:radar") {
         split = false;
         pageOnly = false;
+        page = 0;
         focusField = 0;
         browserViewRect = {};
+        layoutDragging = false;
+        layoutRect = {};
+        if (mouseDown || draggingRadar || draggingSplit) ReleaseCapture();
+        mouseDown = false;
+        draggingRadar = false;
+        draggingSplit = false;
         saveUiPrefs();
         invalidate();
         return;
     }
-    if (id == "nav:mode:radar") { split = false; pageOnly = false; focusField = 0; airportMenu = false; saveUiPrefs(); invalidate(); return; }
-    if (id == "nav:mode:split") { split = true; pageOnly = false; saveUiPrefs(); invalidate(); return; }
-    if (id == "nav:mode:page") { split = true; pageOnly = true; saveUiPrefs(); invalidate(); return; }
+    if (id == "nav:mode:radar") { split = false; pageOnly = false; page = 0; focusField = 0; airportMenu = false; browserViewRect = {}; layoutDragging = false; layoutRect = {}; if (mouseDown || draggingRadar || draggingSplit) ReleaseCapture(); mouseDown = false; draggingRadar = false; draggingSplit = false; saveUiPrefs(); invalidate(); return; }
+    if (id == "nav:mode:split") { split = true; pageOnly = false; if (page == 22) splitRatio = 0.5f; saveUiPrefs(); invalidate(); return; }
+    if (id == "nav:mode:page") {
+        // The ground view is always a split; PAGE mode on page 22 would hide
+        // the airspace scope, so keep both halves visible.
+        if (page == 22) { split = true; pageOnly = false; }
+        else { split = true; pageOnly = true; }
+        saveUiPrefs();
+        invalidate();
+        return;
+    }
     if (id == "nav:split") {
         split = !split;
         pageOnly = false;
@@ -4598,8 +4820,11 @@ void App::handleAction(const std::string& id) {
         }
         return;
     }
-    if (id == "range:+") { zoomTo(range + 5.0f); return; }
-    if (id == "range:-") { zoomTo(range - 5.0f); return; }
+    // Zoom out (+) / in (-) in 5 NM steps. The fixed step is kept above the
+    // old 0.5 NM floor; inside the ground band the view halves/doubles so one
+    // press cannot jump straight to the apron floor.
+    if (id == "range:+") { zoomTo(steppedScopeRange(range, 5.0f, false)); return; }
+    if (id == "range:-") { zoomTo(steppedScopeRange(range, 5.0f, true)); return; }
     if (id.rfind("field:", 0) == 0) {
         std::string fieldName = id.substr(6);
         if (fieldName == "radar") focusField = 1;
@@ -5282,7 +5507,7 @@ void App::handleAction(const std::string& id) {
             const float cx = radarRect.cx() + panX;
             const float cy = radarRect.cy() + panY;
             const float radius = std::min(radarRect.w, radarRect.h) * 0.44f;
-            const float scale = radius / (std::max(1.0f, range) * 33.0714286f);
+            const float scale = scopePixelsPerUnit(radius, range);
             if (scale > 0.0f) {
                 hdgAimX = (field ? field->x : 0.0f) + (mouseX - cx) / scale;
                 hdgAimY = (field ? field->y : 0.0f) + (mouseY - cy) / scale;
@@ -5677,8 +5902,7 @@ void App::handleKey(WPARAM key) {
         return;
     }
     if (key == VK_ESCAPE && !emergencyModeItems.empty() && !emergencyModeDismissed) {
-        emergencyModeDismissed = true;
-        invalidate();
+        dismissEmergencyMode();
         return;
     }
     if (key == VK_ESCAPE && extras.routeDrawing) {
@@ -5727,8 +5951,8 @@ void App::handleKey(WPARAM key) {
         return;
     }
     if (focusField == 0) {
-        if (key == VK_OEM_PLUS || key == VK_ADD) { zoomTo(targetRange - 2.0f); return; }
-        if (key == VK_OEM_MINUS || key == VK_SUBTRACT) { zoomTo(targetRange + 2.0f); return; }
+        if (key == VK_OEM_PLUS || key == VK_ADD) { zoomTo(steppedScopeRange(targetRange, 2.0f, true)); return; }
+        if (key == VK_OEM_MINUS || key == VK_SUBTRACT) { zoomTo(steppedScopeRange(targetRange, 2.0f, false)); return; }
         if (key == VK_HOME) { panX = panY = 0.0f; panVelX = panVelY = 0.0f; zoomAnchorValid = false; zoomTo(20.0f); return; }
         if (key == VK_LEFT || key == VK_RIGHT || key == VK_UP || key == VK_DOWN) {
             const float step = 48.0f;
@@ -5817,24 +6041,23 @@ void App::handleKey(WPARAM key) {
 }
 
 void App::zoomTo(float value, float anchorX, float anchorY) {
-    // src/main.js clamps the viewBox between a one-NM window and the fitted
-    // whole-map width; the native scope stopped at a fixed 3-60 NM, so zooming
-    // out never reached the full map and zooming in stopped far too early.
+    // The fitted whole-map width is the zoom-out ceiling, like src/main.js.
+    // Zooming in goes down to MIN_SCOPE_RANGE_NM for ground work; the old 1 NM
+    // clamp in the projection cancelled the closer floor here, so the wheel
+    // never reached the apron. The web scope keeps its one-NM limit.
     float maxRange = 60.0f;
     if (radarRect.valid()) {
         const float radius = std::min(radarRect.w, radarRect.h) * 0.44f;
-        maxRange = std::max(3.0f, radius / 33.0714286f);
+        maxRange = std::max(3.0f, radius / SCOPE_NM_UNITS);
     }
-    // Ground controllers need a close view of the apron and the taxiways.
-    // The old 1 NM floor stopped the wheel before the field filled the scope.
-    const float next = std::clamp(value, 0.5f, maxRange);
+    const float next = std::clamp(value, MIN_SCOPE_RANGE_NM, maxRange);
     if (anchorX < 0.0f || anchorY < 0.0f) {
         anchorX = radarRect.cx();
         anchorY = radarRect.cy();
     }
     if (radarRect.valid()) {
         const float radius = std::min(radarRect.w, radarRect.h) * 0.44f;
-        const float scale = radius / (std::max(1.0f, range) * 33.0714286f);
+        const float scale = scopePixelsPerUnit(radius, range);
         if (scale > 0.0f) {
             zoomAnchorX = anchorX;
             zoomAnchorY = anchorY;
@@ -6278,6 +6501,17 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 app->invalidate();
             }
             return 0;
+        case WM_APP_BROWSER_READY:
+            if (app) {
+                // The shared ground page has installed its message listener.
+                // Reset the throttle so the next draw pushes the current
+                // snapshot immediately instead of waiting for a data change.
+                app->groundTrafficDataAt = -1;
+                app->groundTrafficPushAt = 0;
+                app->groundTrafficPageActive = false;
+                app->invalidate();
+            }
+            return 0;
         case WM_APP_BROWSER_CLOSE:
             if (app) {
                 if (app->page == 22 && (app->pageOnly || app->split)) {
@@ -6286,6 +6520,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     app->browserViewRect = {};
                     app->invalidate();
                 }
+                // Reset the one-message latch after every close so reopening
+                // the split and pressing CLOSE/Esc works again.
+                app->browser.resetGroundClose();
             }
             return 0;
         case WM_NCCALCSIZE:
@@ -6379,6 +6616,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     app->layoutDragX = app->mouseX;
                     app->layoutDragY = app->mouseY;
                     app->invalidate();
+                    UpdateWindow(hwnd);
                 }
                 return 0;
             }
@@ -6412,6 +6650,10 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     app->downX = app->mouseX;
                     app->downY = app->mouseY;
                     app->invalidate();
+                    // Force the scope frame out now. A stream of mouse moves
+                    // can otherwise starve the low-priority WM_PAINT and make
+                    // the pane being dragged look frozen.
+                    UpdateWindow(hwnd);
                 }
             } else {
                 app->invalidate();
@@ -6773,6 +7015,10 @@ int runApp(HINSTANCE instance, const std::string& initialDeepLink, bool teamWind
 
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        // 9.1.3: in the split ground view the WebView2 pane can own focus or
+        // sit under the pointer. Route scope wheel/zoom keys before the child
+        // window sees them; the embedded ground page keeps its own wheel/pan.
+        if (g_app && g_app->routeSplitGroundInput(message)) continue;
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }

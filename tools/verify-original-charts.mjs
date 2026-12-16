@@ -24,8 +24,8 @@ const manifest = JSON.parse(read('public/assets/maps/ptfs-charts-manifest.json')
 const layout = JSON.parse(read('public/assets/maps/airport-layouts.json'));
 const chartsPhp = read('api/controllers/Charts.php');
 const approaches = read('approaches.php');
-const groundView = read('src/groundView.js');
-const desktopView = read('public/ground-view.html');
+const groundPage = read('public/ground-view.html');
+const split = read('src/groundView.js');
 const pages = read('desktop/src/pages.cpp');
 const extras = read('desktop/src/extras.cpp');
 
@@ -40,7 +40,7 @@ function check(name, ok, detail = '') {
     }
 }
 
-check('manifest is version 9.1.2.1', manifest.version === '9.1.2.1', String(manifest.version));
+check('manifest is version 9.1.5', manifest.version === '9.1.5', String(manifest.version));
 check('manifest lists 63 original charts for 31 airports',
     manifest.count === 63 && manifest.airports === 31 && manifest.files.length === 63,
     `${manifest.count}/${manifest.airports}/${manifest.files.length}`);
@@ -94,7 +94,7 @@ for (const icao of ['IRFD', 'IPPH', 'ITKO', 'ISAU', 'IGRV']) {
 }
 check('old derived chart files were not deleted', legacyKept.length >= 5, legacyKept.join(', '));
 
-check('layout JSON is version 9.1.2.1', layout.version === '9.1.2.1', String(layout.version));
+check('layout JSON is version 9.1.5', layout.version === '9.1.5', String(layout.version));
 check('layout JSON covers all 31 airports with an original chart',
     Object.keys(layout.airports).length === 31 && manifestIcaos.every((code) => !!layout.airports[code]),
     String(Object.keys(layout.airports).length));
@@ -181,23 +181,25 @@ check('overlay geometry is in the original chart page coordinates',
 
 // Web ground view: unchanged original chart is the base image; overlay is a
 // separate group with its own visibility toggle.
-check('web ground view loads the clean gold radar chart as the base layer',
-    groundView.includes('ground-chart-base') && groundView.includes('ground-chart-image') &&
-    groundView.includes("svgEl('image'") && groundView.includes('public/assets/radar-charts/') &&
-    groundView.includes("preserveAspectRatio: 'none'"));
-check('web ground view keeps the layout in a separate sibling layer',
-    groundView.includes("class: 'ground-layout-layer'") &&
-    /content\.appendChild\(base\)[\s\S]{0,400}content\.appendChild\(layoutLayer\)/.test(groundView));
-check('web ground view can hide the layout while the original chart stays',
-    groundView.includes('data-ground="layout"') && groundView.includes('layoutVisible') &&
-    groundView.includes('state.layoutLayer.style.display'));
+check('shared ground page loads the clean gold radar chart as the base layer',
+    groundPage.includes('ground-chart-base') && groundPage.includes('ground-chart-image') &&
+    groundPage.includes("el('image'") && groundPage.includes('assets/radar-charts/') &&
+    groundPage.includes("preserveAspectRatio: 'none'"));
+check('shared ground page keeps the layout in a separate sibling layer',
+    groundPage.includes("id: 'ground-layout-layer'") &&
+    /svg\.appendChild\(base\)[\s\S]{0,400}svg\.appendChild\(layoutLayer\)/.test(groundPage));
+check('shared ground page can hide the layout while the original chart stays',
+    groundPage.includes('layoutVisible') && groundPage.includes('layoutLayer.style.display'));
 check('standalone Windows ground view has the same clean base + overlay + toggle',
-    desktopView.includes('ground-chart-base') && desktopView.includes("id: 'ground-layout-layer'") &&
-    desktopView.includes('LAYOUT: ON') && desktopView.includes('ground-chart-image') &&
-    desktopView.includes('assets/radar-charts/') && desktopView.includes('chart.radar'));
+    groundPage.includes('ground-chart-base') && groundPage.includes("id: 'ground-layout-layer'") &&
+    groundPage.includes('LAYOUT: ON') && groundPage.includes('ground-chart-image') &&
+    groundPage.includes('assets/radar-charts/') && groundPage.includes('chart.radar'));
+check('web split embeds the same shared ground page',
+    split.includes('public/ground-view.html') && split.includes("document.createElement('iframe')") &&
+    split.includes('embed=1'));
 check('C++ ground page opens that clean radar chart viewer without double drawing',
     pages.includes('ground-view.html?icao=') && pages.includes('browserViewRect = body.inset') &&
-    pages.includes('if (!browser.ready())'));
+    pages.includes('browser.groundPageActive()') && pages.includes('browser.navigateGroundUrl(chartUrl)'));
 check('Windows chart library labels the original ground/heliport chart',
     /GROUND CHART\.SVG/.test(extras) && /HELIPORT CHART\.SVG/.test(extras) &&
     !extras.includes('plates.push_back("GROUND.svg")'));

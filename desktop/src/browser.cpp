@@ -103,6 +103,12 @@ struct AtcBrowser::Impl {
     // One ground:close message is enough per page load (CLOSE click and Esc
     // can arrive together); reset on the next navigation.
     bool closePosted = false;
+    // 9.1.3: set only from the committed source so the split draw loop can
+    // check the active ground page without a COM get_Source() call per frame.
+    bool groundPage = false;
+    // True while the native split is loading/owning the shared ground page.
+    // Kept across restartTo() so a failed ground load can be retried.
+    bool groundNavigation = false;
     int generation = 0;
     std::wstring url;
     std::wstring error;
@@ -124,6 +130,8 @@ struct AtcBrowser::Impl {
     void setVisible(bool shown);
     void navigate(const std::wstring& input);
     void navigateUrl(const std::wstring& address);
+    void navigateGroundUrl(const std::wstring& address);
+    void navigateUrlInternal(const std::wstring& address, bool allowGround);
     void home();
     void back();
     void forward();
@@ -144,6 +152,9 @@ struct AtcBrowser::Impl {
     std::wstring currentAddress() const;
     bool isGroundPage() const;
     void postClose();
+    void postReady();
+    void postTraffic(const std::string& json);
+    void resetGroundClose();
     void postBlocked(const std::wstring& address);
     void postInvalid(const std::wstring& address);
     void postRestart(const std::wstring& address);
@@ -355,6 +366,7 @@ void AtcBrowser::Impl::shutdown() {
     appliedScale = 0.0f;
     url.clear();
     lastRequestedUrl.clear();
+    groundPage = false;
     closePosted = false;
     error.clear();
 }
@@ -369,6 +381,7 @@ bool AtcBrowser::Impl::restart() {
 bool AtcBrowser::Impl::restartTo(const std::wstring& address) {
     // restartScheduled deliberately stays set: the rebuilt environment retries
     // the address once, and a second failure must not rebuild it forever.
+    groundNavigation = browserGroundDocumentUrl(address);
     pendingUrl = address;
     return restart();
 }
@@ -427,6 +440,7 @@ void AtcBrowser::Impl::navigate(const std::wstring& input) {
     if (!ready || !webview) return;
     restartScheduled = false;
     navigationFailed = false;
+    groundNavigation = false;
     pendingUrl.clear();
     const std::wstring address = browserResolveInput(input);
     if (address.empty()) {
@@ -437,15 +451,27 @@ void AtcBrowser::Impl::navigate(const std::wstring& input) {
 }
 
 void AtcBrowser::Impl::navigateUrl(const std::wstring& address) {
+    navigateUrlInternal(address, false);
+}
+
+void AtcBrowser::Impl::navigateGroundUrl(const std::wstring& address) {
+    navigateUrlInternal(address, true);
+}
+
+void AtcBrowser::Impl::navigateUrlInternal(const std::wstring& address, bool allowGround) {
     if (!ready || !webview) return;
-    if (browserUrlBlocked(address)) {
+    const bool groundDocument = allowGround && browserGroundDocumentUrl(address);
+    groundNavigation = groundDocument;
+    if (browserUrlBlocked(address) && !groundDocument) {
         showBlocked(address);
         return;
     }
-    if (!browserUrlNavigable(address)) {
+    if (!browserUrlNavigable(address) && !groundDocument) {
         showBlocked(address, L"Only HTTP and HTTPS addresses can be opened in ATC24Browser.");
         return;
     }
+    navigationFailed = false;
+    lastRequestedUrl = address;
     webview->Navigate(address.c_str());
 }
 
@@ -453,6 +479,8 @@ void AtcBrowser::Impl::home() {
     if (!webview) return;
     restartScheduled = false;
     navigationFailed = false;
+    groundNavigation = false;
+    groundPage = false;
     pendingUrl.clear();
     webview->NavigateToString(browserHomeHtml().c_str());
     url.clear();
@@ -483,6 +511,8 @@ bool AtcBrowser::Impl::canGoForward() const {
 
 void AtcBrowser::Impl::showBlocked(const std::wstring& address, const std::wstring& reason) {
     if (!webview) return;
+    groundNavigation = false;
+    groundPage = false;
     webview->NavigateToString(browserBlockedHtml(address, reason).c_str());
     url.clear();
     InvalidateRect(parent, nullptr, FALSE);
@@ -583,7 +613,7 @@ void AtcBrowser::Impl::onController(HRESULT result, ICoreWebView2Controller* cre
     if (!pendingUrl.empty()) {
         const std::wstring target = pendingUrl;
         pendingUrl.clear();
-        navigateUrl(target);
+        navigateUrlInternal(target, groundNavigation);
     } else {
         home();
     }
@@ -603,15 +633,21 @@ void AtcBrowser::Impl::onNavigationStarting(ICoreWebView2NavigationStartingEvent
     // like a failure of the page that was already open.
     lastRequestedUrl = uri;
     closePosted = false;
-    if (browserUrlBlocked(uri)) {
+    const bool groundDocument = groundNavigation && browserGroundDocumentUrl(uri);
+    if (!groundDocument) groundNavigation = false;
+    if (browserUrlBlocked(uri) && !groundDocument) {
         args->put_Cancel(TRUE);
         postBlocked(uri);
         return;
     }
-    if (!browserUrlNavigable(uri)) {
+    if (!browserUrlNavigable(uri) && !groundDocument) {
         args->put_Cancel(TRUE);
         postInvalid(uri);
         return;
+    }
+    if (groundDocument) {
+        groundPage = false;
+        navigationFailed = false;
     }
 }
 
@@ -622,6 +658,7 @@ void AtcBrowser::Impl::onNavigationCompleted(ICoreWebView2NavigationCompletedEve
     args->get_IsSuccess(&success);
     args->get_WebErrorStatus(&status);
     navigationFailed = success == FALSE;
+    if (!success) groundPage = false;
     if (success) {
         restartScheduled = false;
         lastFailedUrl.clear();
@@ -639,8 +676,9 @@ void AtcBrowser::Impl::onNavigationCompleted(ICoreWebView2NavigationCompletedEve
     logNavigationFailure(lastFailedUrl, (int)status);
     // A blocked or non-HTTP address never came from the network; do not reset
     // the embedded browser for it.
-    if (lastFailedUrl.empty() || browserUrlBlocked(lastFailedUrl) ||
-        !browserUrlNavigable(lastFailedUrl)) {
+    const bool groundDocument = browserGroundDocumentUrl(lastFailedUrl);
+    if (lastFailedUrl.empty() ||
+        (!groundDocument && (browserUrlBlocked(lastFailedUrl) || !browserUrlNavigable(lastFailedUrl)))) {
         return;
     }
 
@@ -672,11 +710,12 @@ void AtcBrowser::Impl::onNewWindow(ICoreWebView2NewWindowRequestedEventArgs* arg
     if (FAILED(args->get_Uri(&raw)) || !raw) return;
     const std::wstring uri(raw);
     CoTaskMemFree(raw);
-    if (browserUrlBlocked(uri)) {
+    const bool groundDocument = groundNavigation && browserGroundDocumentUrl(uri);
+    if (browserUrlBlocked(uri) && !groundDocument) {
         postBlocked(uri);
         return;
     }
-    if (!browserUrlNavigable(uri)) {
+    if (!browserUrlNavigable(uri) && !groundDocument) {
         postInvalid(uri);
         return;
     }
@@ -689,11 +728,13 @@ void AtcBrowser::Impl::onSourceChanged() {
     if (FAILED(webview->get_Source(&raw)) || !raw) return;
     const std::wstring source(raw);
     CoTaskMemFree(raw);
-    if (browserUrlBlocked(source)) {
+    const bool groundDocument = groundNavigation && browserGroundDocumentUrl(source);
+    if (browserUrlBlocked(source) && !groundDocument) {
         postBlocked(source);
         return;
     }
     url = lowerW(source) == L"about:blank" ? std::wstring() : source;
+    groundPage = groundDocument;
     InvalidateRect(parent, nullptr, FALSE);
 }
 
@@ -717,16 +758,35 @@ std::wstring AtcBrowser::Impl::currentAddress() const {
 }
 
 bool AtcBrowser::Impl::isGroundPage() const {
-    return lowerW(currentAddress()).find(L"ground-view.html") != std::wstring::npos;
+    // 9.1.3: called from the split draw loop through groundPageActive().
+    // Use the flag updated by onSourceChanged() from the committed source:
+    // no get_Source() COM call per frame and no stale requested-URL match.
+    return groundPage && !navigationFailed;
 }
 
 void AtcBrowser::Impl::onWebMessage(ICoreWebView2WebMessageReceivedEventArgs* args) {
-    if (!args || !isGroundPage()) return;
+    // Accept the message while the document is committed OR while its
+    // navigation is still being recorded: a fast CLOSE/Esc can race
+    // onSourceChanged(). Reject only messages from an unrelated page.
+    if (!args || (!isGroundPage() && !groundNavigation)) return;
     LPWSTR raw = nullptr;
-    if (FAILED(args->TryGetWebMessageAsString(&raw)) || !raw) return;
-    const std::wstring message(raw);
-    CoTaskMemFree(raw);
+    std::wstring message;
+    if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
+        message = raw;
+        CoTaskMemFree(raw);
+    } else {
+        raw = nullptr;
+        if (FAILED(args->get_WebMessageAsJson(&raw)) || !raw) return;
+        message = raw;
+        CoTaskMemFree(raw);
+        // chrome.webview.postMessage('ground:close') can arrive as the JSON
+        // string literal "ground:close"; strip the outer quotes.
+        if (message.size() >= 2 && message.front() == L'"' && message.back() == L'"') {
+            message = message.substr(1, message.size() - 2);
+        }
+    }
     if (message == L"ground:close") postClose();
+    else if (message == L"ground:ready") postReady();
 }
 
 void AtcBrowser::Impl::onAcceleratorKey(ICoreWebView2AcceleratorKeyPressedEventArgs* args) {
@@ -738,7 +798,10 @@ void AtcBrowser::Impl::onAcceleratorKey(ICoreWebView2AcceleratorKeyPressedEventA
     UINT key = 0;
     args->get_VirtualKey(&key);
     if (key != VK_ESCAPE) return;
-    if (!isGroundPage()) return;
+    // Esc is the native way out of the split ground view. Accept it while the
+    // document is committed or still navigating, so a focus change cannot
+    // leave the user trapped in the ground pane.
+    if (!isGroundPage() && !groundNavigation) return;
     args->put_Handled(TRUE);
     postClose();
 }
@@ -747,6 +810,20 @@ void AtcBrowser::Impl::postClose() {
     if (!parent || closePosted) return;
     closePosted = true;
     if (!PostMessageW(parent, WM_APP_BROWSER_CLOSE, 0, 0)) closePosted = false;
+}
+
+void AtcBrowser::Impl::resetGroundClose() {
+    closePosted = false;
+}
+
+void AtcBrowser::Impl::postReady() {
+    if (parent) PostMessageW(parent, WM_APP_BROWSER_READY, 0, 0);
+}
+
+void AtcBrowser::Impl::postTraffic(const std::string& json) {
+    if (!ready || !webview || !isGroundPage()) return;
+    const std::wstring wide = utf8ToWide(json);
+    webview->PostWebMessageAsJson(wide.c_str());
 }
 
 void AtcBrowser::Impl::postBlocked(const std::wstring& address) {
@@ -845,6 +922,14 @@ bool AtcBrowser::groundPageActive() const {
     return m_impl->isGroundPage();
 }
 
+void AtcBrowser::postTraffic(const std::string& json) {
+    m_impl->postTraffic(json);
+}
+
+void AtcBrowser::resetGroundClose() {
+    m_impl->resetGroundClose();
+}
+
 std::wstring AtcBrowser::error() const {
     return m_impl->error;
 }
@@ -863,6 +948,10 @@ void AtcBrowser::navigate(const std::wstring& input) {
 
 void AtcBrowser::navigateUrl(const std::wstring& url) {
     m_impl->navigateUrl(url);
+}
+
+void AtcBrowser::navigateGroundUrl(const std::wstring& url) {
+    m_impl->navigateGroundUrl(url);
 }
 
 void AtcBrowser::home() {

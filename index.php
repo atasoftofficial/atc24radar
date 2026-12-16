@@ -370,7 +370,7 @@ $seoSchema = [
             <option value="ITRC">ITRC</option>
             <option value="IZOL">★IZOL</option>
         </select>
-        <button id="ground-button" class="menu-button">GROUND</button>
+        <button id="ground-button" class="menu-button" title="Open or close the ground split view" aria-pressed="false">GROUND</button>
         <button id="approach-button" class="menu-button">APP Sel</button>
         <button id="all-airports-button" class="menu-button" title="View ground/approach charts for all airports">ALL APT</button>
         <button id="atc-button" class="menu-button" title="View online ATC positions">ONLINE ATCS</button>
@@ -476,7 +476,7 @@ $seoSchema = [
     <div id="side-display" style="width: 0vw;">
         <div id="side-panel-content" style="display: none;">
             <div id="side-window-1" class="side-window">
-                <button id="groundview-button" class="sidebar-button">Ground view</button>
+                <button id="groundview-button" class="sidebar-button" title="Open the ground split view">Ground view</button>
                 <button id="charts-button" class="sidebar-button">Charts</button>
                 <!-- ATASOFT: what each tone means, and the ones this session has
                      played (src/soundLog.js) - a sound has to leave a sentence
@@ -485,7 +485,7 @@ $seoSchema = [
                 <button id="side-window-1-button" class="side-window-button menu-button">▲</button>
             </div>
             <div id="side-window-2" class="side-window" style="display: none">
-                <button id="groundview-button" class="sidebar-button">Ground view</button>
+                <button id="groundview-button" class="sidebar-button" title="Open the ground split view">Ground view</button>
                 <button id="charts-button" class="sidebar-button">Charts</button>
                 <button id="soundlog-button" class="sidebar-button">Sounds</button>
                 <button id="side-window-2-button" class="side-window-button menu-button">▲</button>

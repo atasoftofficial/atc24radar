@@ -24,7 +24,7 @@ import ChartPlacement from '../src/data/ChartPlacement.js?v=1'; // measured plac
 import { RadarChartPlacements } from '../src/data/RadarChartPlacements.js?v=1';
 // ATASOFT 9.1.0: the dedicated ground view. It reads the ONE layout file that
 // the Windows app also ships; the radar itself no longer paints a chart.
-import { openGroundView, refreshGroundView } from './groundView.js?v=1';
+import { openGroundView, refreshGroundView, toggleGroundView, updateGroundViewTraffic, closeGroundView, isGroundViewOpen } from './groundView.js?v=3';
 import fixes from '../src/data/fixes.js';
 import airportInfo from '../src/data/AirportInfo.js';
 import RunwayThresholds from '../src/data/RunwayThresholds.js?v=4'; // ?v= = cache-bust, bump when this data changes
@@ -41,7 +41,7 @@ import { parseAtisRunways, atisApproachCue } from './approachAtis.js?v=1';
 // centre.js / emergency.js change and you need every client to pick the new
 // one up immediately; .htaccess also forces revalidation on /src/*.js so an
 // unchanged version string can't silently keep serving old code.
-import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, isAircraftInEmergency, setActiveStation, setTrafficArea, playEmergencySiren, setTrafficNudgeGate } from './emergency.js?v=25';
+import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, isAircraftInEmergency, setActiveStation, setTrafficArea, playEmergencySiren, setTrafficNudgeGate } from './emergency.js?v=31';
 // ATASOFT: the pure glide maths behind the smooth aircraft symbols (see
 // moveAircraftTo / stepAircraftMotion below). No DOM in there, so
 // tools/verify-aircraft-motion.mjs can test it in Node.
@@ -68,12 +68,12 @@ import { claimsForName, claimKeys, newClaims, sameClaimKeys, lostClaims, claimRa
 // Tower, touchdown - as a pure stage machine over the drawn approach lines, so
 // a busy final reports each aircraft once and a departure along the same
 // centreline does not cry "arrival" (see that module's header).
-import { createApproachWatcher, arrivalsForFields } from './approachAlerts.js?v=4';
+import { createApproachWatcher, arrivalsForFields } from './approachAlerts.js?v=5';
 // ATASOFT: ...and the surface handoffs a ground/tower controller owes: an
 // aircraft that stopped at the holding point, one that vacated the runway after
 // landing, one that climbed through 1500 ft after departure (see that module).
 import { createHandoffWatcher } from './handoffAlerts.js?v=1';
-import { buildHandoffRows } from './handoffPanel.js?v=1';
+import { buildHandoffRows } from './handoffPanel.js?v=2';
 import { spokenCallsign } from './callsignSpeech.js?v=1';
 // ATASOFT: the 5-second pop-up cards those alerts appear in (dismissible, text
 // only, bounded stack). Its own module so the card handling can be tested
@@ -1086,14 +1086,16 @@ let isDraggingLabel = { bool: false, label: null, group: null, start: { x: 0, y:
 let isDraggingGroundLabel = { bool: false, label: null, group: null, start: { x: 0, y: 0 } };
 let isDraggingOverlay = false;
 let currentZoom = 1;
-// ATASOFT v6.1.3: the scope has a floor and a ceiling. The wheel can never
-// shrink the fitted, whole-map view (the first viewBox is the maximum extent),
-// and it can never zoom closer than a one-nautical-mile window. At that point a
-// single aircraft and its data block still fit, but the controller cannot get
-// lost in empty pixels at an absurd magnification. Both limits are applied to
-// the viewBox, not to a wheel counter, so a programmatic fit or a resize cannot
-// leave the scope outside them either.
-const MAP_MAX_ZOOM_IN_NM = 1;
+// ATASOFT: the scope has a floor and a ceiling. The wheel can never shrink the
+// fitted, whole-map view (the first viewBox is the maximum extent), and it can
+// never zoom closer than a 0.1-nautical-mile window. That gives the web radar
+// a 10x closer view than the old one-NM limit, enough to read a runway/apron
+// without letting the controller get lost in empty pixels at an absurd
+// magnification. Both limits are applied to the viewBox, not to a wheel
+// counter, so a programmatic fit or a resize cannot leave the scope outside
+// them either. The native Windows scope has its own range floor and is not
+// governed by this web constant.
+const MAP_MAX_ZOOM_IN_NM = 0.1;
 const MAP_MAX_ZOOM_IN_WIDTH = MAP_MAX_ZOOM_IN_NM * NM_TO_UNITS;
 
 function mapZoomWidthBounds(initialWidth) {
@@ -1267,9 +1269,9 @@ function chooseLabelAnchor(label, screenX, blockWidthPx, offsetPx, preferred) {
 let aircraftData = {};
 let groundAircraftHidden = false;
 let defaultLabelOffset = 5;
-// ATASOFT 9.1.2: the clean concrete/asphalt radar chart is drawn on the scope again.
-// GROUND still opens the dedicated ground view (src/groundView.js) with the
-// layout overlay; the chart itself is always visible.
+// ATASOFT 9.1.3: the clean concrete/asphalt radar chart is drawn on the scope.
+// GROUND toggles the split ground view (src/groundView.js) with the layout
+// overlay; the chart itself is always visible.
 let groundViewVisible = true;
 let start = { x: 0, y: 0 };
 let curentAircraftId = null;
@@ -2042,11 +2044,28 @@ function approachLinesForStation(station) {
     return lines;
 }
 
-/** A published frequency of the field (TWR/GND/CTR), as "118.100", or ''. */
+/**
+ * A published frequency of the field (TWR/GND/CTR), as "118.100", or ''.
+ * Ground is worked over Tower when the field publishes no GND: the GND lookup
+ * returns the Tower value with " (via TWR)" so a handoff card cannot read as a
+ * Ground frequency that does not exist. When Tower is missing too, the GND
+ * lookup falls back to the Centre frequency and marks it " (via CTR)".
+ */
 function frequencyFor(station, position) {
     const info = airportInfo[station];
-    const freq = info && info.frequency ? Number(info.frequency[position]) : NaN;
-    return Number.isFinite(freq) && freq > 0 ? freq.toFixed(3) : '';
+    const published = (role) => {
+        const freq = info && info.frequency ? Number(info.frequency[role]) : NaN;
+        return Number.isFinite(freq) && freq > 0 ? freq : NaN;
+    };
+    const direct = published(position);
+    if (Number.isFinite(direct)) return direct.toFixed(3);
+    if (position === 'GND') {
+        const tower = published('TWR');
+        if (Number.isFinite(tower)) return `${tower.toFixed(3)} (via TWR)`;
+        const centre = published('CTR');
+        if (Number.isFinite(centre)) return `${centre.toFixed(3)} (via CTR)`;
+    }
+    return '';
 }
 
 /** The published Tower frequency, as "118.100", or '' when this field has none. */
@@ -2163,18 +2182,16 @@ function filedAirportCode(value) {
  * The frequency is looked up on the STATION that works the field, not on the
  * field itself: an aircraft leaving for Lukla is handed to Perth Control, which
  * is what the chart's own field -> station table says works that airspace (the
- * field publishes only a tower frequency of its own). CTR before APP - the
+ * field publishes only a tower frequency of its own). Control first - the
  * airspace is the centre's job - and a field's own tower only when the station
- * publishes no airspace frequency at all.
+ * publishes no centre frequency at all.
  */
 function contactForField(icao) {
     const code = String(icao || '').toUpperCase();
     if (!code) return '';
     const station = stationGroupFor(code);
-    for (const [position, word] of [['CTR', 'Control'], ['APP', 'Approach']]) {
-        const freq = frequencyFor(station, position);
-        if (freq) return `${fieldLabelFor(station)} ${word} ${freq}`;
-    }
+    const control = frequencyFor(station, 'CTR');
+    if (control) return `${fieldLabelFor(station)} Control ${control}`;
     const tower = frequencyFor(code, 'TWR');
     if (tower) return `${fieldLabelFor(code)} Tower ${tower}`;
     return fieldLabelFor(code);
@@ -3902,11 +3919,12 @@ function buildAltitudeHistoryHTML(id) {
 // size (the same currentZoom the font-size uses) or it becomes a grey blob at
 // one zoom and vanishes at another - the exact bug the aircraft data block's
 // halo is sized to avoid. See --label-halo in public/style.css.
-function fixLabelStrokeWidth() {
-    // ATASOFT: a halo is a screen-space width. `currentZoom` is a zoom factor,
-    // so using it here made the halo - and, in drawFixes, the label itself -
-    // grow with the square of the zoom. See getWorldUnitsPerPixel().
-    return Math.max(0.6, fixFontSize * getWorldUnitsPerPixel() * 0.26).toFixed(2);
+function fixLabelStrokeWidth(unit = getWorldUnitsPerPixel()) {
+    // ATASOFT: a halo is a screen-space width, so it is sized in pixels and
+    // converted with the live units-per-pixel. The old 0.6-map-unit floor only
+    // made sense at the wide fitted view; at the 0.1-NM zoom limit it became
+    // ~180 px of grey around every fix name, so there is no map-unit floor.
+    return (fixFontSize * unit * 0.26).toFixed(4);
 }
 
 function drawFixes() {
@@ -3926,6 +3944,7 @@ function drawFixes() {
     // ATASOFT: one conversion for every fix on this pass - the labels' size
     // and their gap from the symbol are screen pixels (see below).
     const fixUnit = getWorldUnitsPerPixel();
+    const fixHalo = fixLabelStrokeWidth(fixUnit);
 
     fixes.forEach(fix => {
         // Translate coordinates
@@ -3945,10 +3964,10 @@ function drawFixes() {
         // pixels, converted with the live units-per-pixel (not the zoom
         // factor - see fixLabelStrokeWidth).
         const customSVG = `
-            <g transform="translate(${x - fixSize * fixUnit}, ${y - fixSize * fixUnit})" class="fix-svg fix-type-${fixType}" data-fix-type="${fixType}" data-fix-id="${fix.identifier}">
+            <g data-fix-x="${x}" data-fix-y="${y}" transform="translate(${x - fixSize * fixUnit}, ${y - fixSize * fixUnit})" class="fix-svg fix-type-${fixType}" data-fix-type="${fixType}" data-fix-id="${fix.identifier}">
                 ${icon}
-                <text class="fix-name" x="${2 * fixUnit}" y="${-2 * fixUnit}" fill="#ffffff" font-size="${fixFontSize * fixUnit}" font-weight="600" letter-spacing="0.03em" stroke="var(--label-halo)" stroke-width="${fixLabelStrokeWidth()}" paint-order="stroke">${fix.identifier}</text>
-                <text class="fix-type-label" x="${2 * fixUnit}" y="${(fixFontSize * 0.72 + 2) * fixUnit}" font-size="${fixFontSize * 0.56 * fixUnit}" font-weight="500" letter-spacing="0.04em" stroke="var(--label-halo)" stroke-width="${fixLabelStrokeWidth()}" paint-order="stroke">${typeTag}</text>
+                <text class="fix-name" x="${2 * fixUnit}" y="${-2 * fixUnit}" fill="#ffffff" font-size="${fixFontSize * fixUnit}" font-weight="600" letter-spacing="0.03em" stroke="var(--label-halo)" stroke-width="${fixHalo}" paint-order="stroke">${fix.identifier}</text>
+                <text class="fix-type-label" x="${2 * fixUnit}" y="${(fixFontSize * 0.72 + 2) * fixUnit}" font-size="${fixFontSize * 0.56 * fixUnit}" font-weight="500" letter-spacing="0.04em" stroke="var(--label-halo)" stroke-width="${fixHalo}" paint-order="stroke">${typeTag}</text>
             </g>
         `;
 
@@ -3965,6 +3984,43 @@ function drawFixes() {
     document.querySelectorAll('.fix-svg').forEach(el => {
         el.querySelector('svg').setAttribute('width', fixSize * fixUnit);
         el.querySelector('svg').setAttribute('height', fixSize * fixUnit);
+    });
+}
+
+// Re-derive the whole fix overlay from the live scope scale. On a wheel step
+// the map grows in world units, so the icon, both text lines, their offsets
+// and the halo all have to be resized together; updating only the first text
+// node left the type label and fitted-view offsets at the old magnification
+// (thousands of pixels at the 0.1-NM limit).
+function refreshFixPresentation() {
+    const unit = getWorldUnitsPerPixel();
+    if (!(unit > 0) || !Number.isFinite(unit)) return;
+    const halo = fixLabelStrokeWidth(unit);
+    document.querySelectorAll('.fix-svg').forEach(el => {
+        const x = Number(el.dataset.fixX);
+        const y = Number(el.dataset.fixY);
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+            el.setAttribute('transform', `translate(${x - fixSize * unit}, ${y - fixSize * unit})`);
+        }
+        const icon = el.querySelector('svg');
+        if (icon) {
+            icon.setAttribute('width', fixSize * unit);
+            icon.setAttribute('height', fixSize * unit);
+        }
+        const name = el.querySelector('.fix-name');
+        if (name) {
+            name.setAttribute('x', 2 * unit);
+            name.setAttribute('y', -2 * unit);
+            name.setAttribute('font-size', fixFontSize * unit);
+            name.setAttribute('stroke-width', halo);
+        }
+        const type = el.querySelector('.fix-type-label');
+        if (type) {
+            type.setAttribute('x', 2 * unit);
+            type.setAttribute('y', (fixFontSize * 0.72 + 2) * unit);
+            type.setAttribute('font-size', fixFontSize * 0.56 * unit);
+            type.setAttribute('stroke-width', halo);
+        }
     });
 }
 
@@ -4082,14 +4138,10 @@ function groundChartFields() {
     return Object.keys(GroundOffsets).filter(hasGroundChart);
 }
 
-/** Charts follow the GROUND button; the button shows what it did. */
+/** Charts stay visible; GROUND now toggles the split ground view. */
 function applyGroundChartVisibility() {
     for (const chart of groundChartElements.values()) {
         chart.style.display = groundViewVisible ? 'block' : 'none';
-    }
-    if (groundButton) {
-        groundButton.style.background = groundViewVisible ? '#3e3e3e' : '#303030';
-        groundButton.style.border = groundViewVisible ? '3px solid #4B5DA3' : 'none';
     }
     scheduleRunwayNumberRedraw();
 }
@@ -4527,12 +4579,15 @@ groundAircraftButton.addEventListener('click', () => {
 });
 
 groundButton.addEventListener('click', () => {
-    // 9.1.2: GROUND opens the ground view (chart + layout overlay) for the
-    // selected field. The radar keeps its own chart visible underneath.
-    openGroundView(airportSelector.value);
+    // 9.1.3: GROUND toggles the split ground view. The radar stays on the
+    // left with its own zoom/pan; the ground radar opens on the right.
+    toggleGroundView(airportSelector.value);
 });
 
 displayButton.addEventListener('click', () => {
+    // The side display and the ground split share the right half; opening
+    // one closes the other instead of stacking two panes.
+    if (isGroundViewOpen()) closeGroundView();
     if (sideDisplay.style.width == '100vw') {
         expandCollapse();
         return;
@@ -6561,6 +6616,7 @@ async function fetchData() {
             window.dispatchEvent(new CustomEvent('atasoft:feed', { detail: enrichedAircraftMap }));
         } catch (_) { /* the scope is drawn either way */ }
         updateAircraftLayer(enrichedAircraftMap);
+        updateGroundViewTraffic(enrichedAircraftMap);
         maybeAutoFollowOwnFlight(enrichedAircraftMap);
         // ATASOFT: airspace in/out chimes + marks for a CENTRE controller, on
         // the same snapshot that was just drawn (see updateScopeAirspace).
@@ -8824,17 +8880,13 @@ function updateAircraftLayer(data) {
     //console.log(aircraftElements);
 }
 
-// ATASOFT: on-screen size of the aircraft symbol, in world units per zoom
-// step. It used to be 0.55 for every view, which drew each aircraft about 8 px
-// long - below the size at which a wing planform or an engine nacelle can be
-// seen at all, so every class looked like the same dot with a label on it.
-// 0.85 is the size at which the real top-view drawings read (a Cessna ~10 px
-// across, a 737 ~15 px, a 747 ~18 px on a 750 px-wide scope); the shapes are
-// already sized relative to each other, so this is the only size knob left.
-// RADAR_LABEL_OFFSET is the data block's x offset floor; the ground view keeps
-// the 0.55 it was calibrated against its own diagrams with.
-const RADAR_GLYPH_SCALE = 0.85;
-const GROUND_GLYPH_SCALE = 0.55;
+// ATASOFT 9.1.3: one size step up from 9.1.2. The old 0.55 drew every
+// aircraft as a dot; 0.85 made the planform readable but still a little shy
+// next to the Windows scope. 1.0 matches the desktop glyphScale (1.0f), and
+// the existing counter-scale keeps a close zoom from growing the icon into the
+// map. The ground view uses 0.65, the desktop groundGlyphScale.
+const RADAR_GLYPH_SCALE = 1.0;
+const GROUND_GLYPH_SCALE = 0.65;
 // Minimum gap between the widest point of a symbol and the start of its data
 // block, in map units (RADAR_LABEL_OFFSET is the floor for the narrow ones).
 const RADAR_LABEL_OFFSET = 7.6;
@@ -9992,6 +10044,7 @@ window.addEventListener('resize', () => {
     const mapSvg = document.getElementById('map-svg');
     updateAircraftLayer(aircraftData, mapSvg);
     reflowAircraftLabels();
+    refreshFixPresentation();
 });
 
 // ATASOFT: the scope's scale also changes with NO event to listen for at all.
@@ -10032,6 +10085,7 @@ if (typeof ResizeObserver === 'function') {
             lastW = rect.width;
             lastH = rect.height;
             reflowAircraftLabels();
+            refreshFixPresentation();
         }).observe(mapContainer);
     }
 }
@@ -10761,7 +10815,7 @@ function fetchMapLayer(container) {
                 const zoomPointY = viewBox.y + (e.clientY - rect.top) / rect.height * viewBox.height;
 
                 //zoom in or out - the fit is the widest allowed view, and a
-                // one-NM window is the closest. `appliedDelta` is what the
+                // 0.1-NM window is the closest. `appliedDelta` is what the
                 // viewBox actually changed by, so when a wheel step is clipped
                 // at a limit the aircraft symbols and data blocks do not keep
                 // scaling as if the full step had happened.
@@ -10832,13 +10886,9 @@ function fetchMapLayer(container) {
                 // the previous zoom until the next feed poll.
                 refreshAllSpeedVectors();
 
-                document.querySelectorAll('.fix-svg').forEach(el => {
-                    el.querySelector('svg').setAttribute('width', fixSize * currentZoom);
-                    el.querySelector('svg').setAttribute('height', fixSize * currentZoom);
-                    const text = el.querySelector('text');
-                    text.setAttribute('font-size', fixFontSize * currentZoom);
-                    text.setAttribute('stroke-width', fixLabelStrokeWidth());
-                });
+                // Keep icons, both fix text lines, offsets and halo at a
+                // constant screen size while the viewBox changes.
+                refreshFixPresentation();
                 if (typeof window.updateIncidentMarkers === 'function') {
                     window.updateIncidentMarkers(svg, currentZoom);
                 }

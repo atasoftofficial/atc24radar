@@ -15,7 +15,7 @@ function check(name, fn) {
     }
 }
 
-const info = { frequency: { GND: 120.4, TWR: 118.1, CTR: 124.85, APP: 119.3 } };
+const info = { frequency: { GND: 120.4, TWR: 118.1, CTR: 124.85 } };
 
 check('holding point: GND -> TWR in the field sector with frequency', () => {
     const rows = buildHandoffRows('tower', [{ id: 'A', callsign: 'TAWJY', rwy: '27R' }], 'IRFD', { positions: ['GND'], acting: [] }, info, 5000);
@@ -35,20 +35,43 @@ check('runway vacated: TWR -> GND with Ground frequency', () => {
     assert.equal(rows[0].reason, 'Runway vacated');
 });
 
-check('departure: TWR -> CTR and approach: APP -> TWR', () => {
+check('runway vacated: GND falls back to TWR when the field has no Ground', () => {
+    const noGnd = { frequency: { GND: null, TWR: 125.6, CTR: null } };
+    const rows = buildHandoffRows('ground', [{ callsign: 'N1' }], 'IGAR', { positions: ['TWR'], acting: [] }, noGnd);
+    assert.equal(rows[0].to, 'Ground 125.600 (via TWR)');
+});
+
+check('runway vacated: GND falls back to CTR when the field has neither GND nor TWR', () => {
+    const noTower = { frequency: { GND: null, TWR: null, CTR: 124.85 } };
+    const rows = buildHandoffRows('ground', [{ callsign: 'N2' }], 'IGAR', { positions: ['TWR'], acting: [] }, noTower);
+    assert.equal(rows[0].to, 'Ground 124.850 (via CTR)');
+});
+
+check('departure: TWR -> CTR and arrival handoff: CTR -> TWR', () => {
     const centre = buildHandoffRows('centre', [{ callsign: 'DAL64' }], 'IRFD', { positions: ['TWR'], acting: [] }, info);
     assert.equal(centre[0].from, 'TWR');
     assert.equal(centre[0].to, 'Centre 124.850');
-    const approach = buildHandoffRows('approach', [{ callsign: 'AAL1' }], 'IRFD', { positions: ['APP'], acting: [] }, info);
-    assert.equal(approach[0].sector, 'IRFD APP');
-    assert.equal(approach[0].from, 'APP');
-    assert.equal(approach[0].to, 'Tower 118.100');
+    const arrival = buildHandoffRows('approach', [{ callsign: 'AAL1' }], 'IRFD', { positions: ['CTR'], acting: [] }, info);
+    assert.equal(arrival[0].sector, 'IRFD CTR');
+    assert.equal(arrival[0].from, 'CTR');
+    assert.equal(arrival[0].to, 'Tower 118.100');
 });
 
 check('offline target and uncovered source are labelled honestly', () => {
     const rows = buildHandoffRows('tower', [{ callsign: 'AAL1' }], 'IRFD', { positions: ['CTR'], acting: ['TWR', 'GND'] }, info);
     assert.match(rows[0].to, /Tower.*offline/);
     assert.match(rows[0].from, /GND.*not on duty/);
+});
+
+check('no handoff row carries an APP sector, source or approach frequency', () => {
+    const all = [
+        ...buildHandoffRows('tower', [{ callsign: 'A' }], 'IRFD', { positions: ['GND'], acting: [] }, info),
+        ...buildHandoffRows('ground', [{ callsign: 'B' }], 'IRFD', { positions: ['TWR'], acting: [] }, info),
+        ...buildHandoffRows('centre', [{ callsign: 'C' }], 'IRFD', { positions: ['TWR'], acting: [] }, info),
+        ...buildHandoffRows('approach', [{ callsign: 'D' }], 'IRFD', { positions: ['CTR'], acting: [] }, info),
+    ];
+    assert.equal(JSON.stringify(all).includes('APP'), false);
+    assert.equal(JSON.stringify(all).includes('Approach'), false);
 });
 
 check('main.js keeps a panel and populates it from surface and approach handoffs', () => {

@@ -1,11 +1,61 @@
 # Changelog
 
+## 9.1.5 - 2026-12-16
+
+### Ground split input isolation
+
+- Web: public/ground-view.html now applies every traffic snapshot immediately instead of waiting only for requestAnimationFrame. Drag and wheel update only the interacted pane; chart-label work is coalesced and a watchdog flushes pending layout when animation frames are throttled.
+- Windows: App::tick() pushes ground traffic to WebView2 from the timer as well as the paint path, so the right pane keeps receiving live snapshots while the user clicks, drags or wheels. Scope drags force an immediate paint so the left pane does not freeze under a stream of mouse moves.
+- Both panes keep their own pan and zoom, and one pane's pointer capture cannot stop the other pane's live traffic or animation.
+
+### Ground view can always close
+
+- Web: CLOSE, Esc, the GROUND button, the side display and any workspace tab close the split and restore the full-screen radar. The iframe close latch resets, so CLOSE stays usable after an ignored message.
+- Windows: the one-message close latch resets after every close, so CLOSE/Esc works again after reopening. Escape is handled in the message loop while WebView2 owns focus, and RADAR plus tab changes clear page 22 and the layout drag state.
+- Version 9.1.5: version files, Windows resources, update notes, CHANGELOG and release notes; airport-layouts.json and ptfs-charts-manifest.json are version 9.1.5.
+
+## 9.1.4 - 2026-12-16
+
+### Ground split fixed on web and Windows
+
+- Web: public/ground-view.html is now allowed in the same-origin split iframe (X-Frame-Options: SAMEORIGIN and frame-ancestors 'self' for that file only). The pane starts below the host top bar, so the ground toolbar is not hidden under it.
+- Windows: the native split may load only the shared ground-view.html document from the radar origin. ATC24Browser still blocks the radar host, and the ground page is no longer cancelled by the address filter.
+- If WebView2 is unavailable, still loading, or the ground page fails, the Windows pane draws the Direct2D chart and live traffic instead of an empty dark surface. The WebView2 child is hidden until the page commits.
+- Both panes keep live traffic and independent pan/zoom; the 9.1.3 split performance throttles and cached text layouts are unchanged.
+
+### Emergency mode latch
+
+- After ESC or CLOSE, the red emergency overlay stays dismissed while the same emergency targets remain. A target that clears is forgotten; only a new callsign/squawk target reopens the overlay.
+- Web and Windows use the same dismissed-target rule. DETAILS still reopens the panel manually.
+- All emergency mode text is English only; the remaining Turkish pan/zoom hint on the Windows ground fallback is now English.
+
+### Release
+
+- Version 9.1.4: version files, Windows resources, update notes, CHANGELOG and release notes; airport-layouts.json and ptfs-charts-manifest.json are version 9.1.4.
+
+## 9.1.3 - 2026-12-15
+
+### Split ground radar with live traffic
+
+- GROUND now toggles a split workspace on web and Windows: the live airspace radar stays on the left, the ground radar opens on the right. Both panes are live and keep independent zoom/pan; CLOSE, Esc or GROUND restores the previous full-screen radar.
+- The right pane is the shared `public/ground-view.html` page on both platforms. The web host posts the live aircraft snapshot into the iframe; the Windows app posts the same JSON through WebView2. The page never polls `data.php` a second time.
+- The ground page draws live aircraft with fixed screen-size symbols and callsign/altitude labels: airborne gold, ground grey, emergency red. Labels deconflict and symbols counter-scale at every zoom.
+- The Windows Direct2D fallback draws the same live traffic when WebView2 is unavailable, using `chart.world` to map world positions onto the published chart.
+- Web radar aircraft symbols are one size step larger (`RADAR_GLYPH_SCALE` 1.0, ground 0.65), matching the Windows scope; the existing counter-scale keeps them proportional at close zoom.
+- Version 9.1.3: version files, Windows resources, update notes, CHANGELOG and release notes; `airport-layouts.json` and `ptfs-charts-manifest.json` are version 9.1.3.
+
+### Airport frequencies
+
+- Every airport now shows CTR, TWR and GND together in the ground view bar and the emergency strip on web and Windows. A position the field does not publish is an em dash, never a guessed frequency.
+- When a field has no GND, the GND row shows the Tower frequency and marks it `(via TWR)`. When Tower is missing too, the GND row shows the Centre frequency and marks it `(via CTR)`. The same fallback is used by handoff cards, phrase templates and the Windows surface handoff, so "contact Ground" always carries a real frequency.
+- The web ground view reads the same `frequency` object from `airport-layouts.json`; the Windows app reads `AirportPoint` in `radar.cpp`. A parity test compares both stores with `AirportInfo.js` and confirms that no APP/approach frequency is present anywhere.
+
 ## 9.1.2.1 - 2026-12-15
 
 ### Emergency mode can be closed
 
-- The red emergency mode overlay now shows a visible ESC key and a prominent KAPAT (×) button on web and Windows. Esc or either button removes the red overlay and leaves the radar usable.
-- A small top warning banner keeps the emergency callsign and squawk visible; DETAY reopens the checklist and station frequencies. The overlay resets when the emergency clears and reopens for a new emergency.
+- The red emergency mode overlay now shows a visible ESC key and a prominent CLOSE (×) button on web and Windows. Esc or either button removes the red overlay and leaves the radar usable.
+- A small top warning banner keeps the emergency callsign and squawk visible; DETAILS reopens the checklist and station frequencies. The overlay resets when the emergency clears and reopens for a new emergency.
 - Version 9.1.2.1: version files, Windows resources, update notes, CHANGELOG and release notes.
 
 ## 9.1.2 - 2026-12-15

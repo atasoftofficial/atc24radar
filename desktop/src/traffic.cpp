@@ -799,7 +799,11 @@ std::string nearestFieldCode(double x, double y, const std::vector<TrafficField>
     double bestDistance = std::numeric_limits<double>::infinity();
     for (const auto& field : fields) {
         const double distance = std::hypot(x - field.x, y - field.y) / NM;
-        if (distance < bestDistance) {
+        // Same tie-break as the website's sorted GroundOffsets table, so an
+        // exact midpoint between two fields resolves to the same station.
+        if (distance < bestDistance - 1e-9
+            || (std::fabs(distance - bestDistance) <= 1e-9
+                && (best.empty() || field.code < best))) {
             bestDistance = distance;
             best = field.code;
         }
@@ -821,16 +825,50 @@ bool pointInPolygon(double x, double y, const std::vector<std::pair<float, float
     return inside;
 }
 
+std::string fieldCodeForStation(const std::string& code, const std::vector<TrafficField>& fields)
+{
+    std::string raw;
+    raw.reserve(code.size());
+    for (unsigned char ch : code) raw.push_back((char)std::toupper(ch));
+    if (raw.empty()) return raw;
+    for (const auto& field : fields) {
+        if (field.code == raw) return raw;
+    }
+    static const std::pair<const char*, const char*> centreAliases[] = {
+        {"IOCC", "ITKO"}, {"IBCC", "IBTH"}, {"IPCC", "IPPH"}, {"IGCC", "IGRV"},
+    };
+    for (const auto& entry : centreAliases) {
+        if (raw == entry.first) return entry.second;
+    }
+    if (raw.size() == 4 && raw.substr(2) == "CC") {
+        const std::string prefix = raw.substr(0, 2);
+        std::string best;
+        for (const auto& field : fields) {
+            if (field.code.size() == 4 && field.code.substr(0, 2) == prefix) {
+                if (best.empty() || field.code < best) best = field.code;
+            }
+        }
+        if (!best.empty()) return best;
+    }
+    return raw;
+}
+
 bool pointInArea(double x, double y, const std::vector<TrafficField>& fields,
                  const std::string& airport,
                  const std::vector<std::pair<float, float>>* sector, int scope)
 {
     if (scope == 2) return false;
     if (scope == 1) return true;
-    // The website's first rule: a conflict inside the selected sector is the
-    // controller's even when the nearest field is more than 25 NM away.
+    const std::string station = fieldCodeForStation(airport, fields);
+    if (station.empty()) return false;
+    const std::string nearestField = nearestFieldCode(x, y, fields);
+    // Nearest field owns a conflict near any field: the selected station's
+    // sector can be a wide fallback circle covering a neighbouring field
+    // (IBTH/IBCC and IRFD are only ~7.8 NM apart), so this test runs FIRST.
+    // The sector only claims a conflict far from every field.
+    if (!nearestField.empty()) return nearestField == station;
     if (sector != nullptr && sector->size() >= 3 && pointInPolygon(x, y, *sector)) return true;
-    return nearestFieldCode(x, y, fields) == airport;
+    return false;
 }
 
 } // namespace

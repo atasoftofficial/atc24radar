@@ -31,6 +31,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 
 const emergencySource = readFileSync(join(root, 'src', 'emergency.js'), 'utf8');
+const goAroundRuleSource = readFileSync(join(root, 'src', 'goAroundRule.js'), 'utf8');
 
 // emergency.js imports the app's data modules, so it cannot be loaded through a
 // data: URL (a data URL has no base to resolve './data/...' against). It is
@@ -44,7 +45,7 @@ function loadDataModule(path) {
     return new Function(`${src}\nreturn __def;`)();
 }
 const emergency = (function loadEmergencyModule() {
-    const body = emergencySource
+    const body = goAroundRuleSource.replace(/^export /gm, '') + '\n' + emergencySource
         .replace(/^import .*$/gm, '')
         .replace(/^export /gm, '');
     const factory = new Function('GroundOffsets', 'RunwayThresholds', 'airportInfoData', 'createApproachLines', 'assetUrl', 'createTrafficEngine', 'announceTraffic', `
@@ -182,7 +183,7 @@ console.log('\n4) the callsign everywhere');
         /ac1\.callsign \|\| ac1\.id/.test(emergencySource)
         && /ac2\.callsign \|\| ac2\.id/.test(emergencySource));
     check('main.js cache-busts the changed emergency module',
-        /emergency\.js\?v=25/.test(mainSrc));
+        /emergency\.js\?v=31/.test(mainSrc));
 }
 
 console.log('');

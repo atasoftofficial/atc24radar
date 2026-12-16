@@ -38,6 +38,7 @@ import { assetUrl } from './assetUrl.js?v=1';
 // from there precisely because it must NOT be gated on the voice-alert setting:
 // a controller who switched the recordings off still has to be nudged.
 import { playScopeChime } from './scopeAlerts.js?v=9';
+import { observeGoAround, resetGoAround } from './goAroundRule.js?v=1';
 // The pairwise traffic check and its wording. Both are pure modules so Node
 // can drive every case (tools/verify-traffic-advice.mjs); desktop/src/traffic.cpp
 // carries the same rule for the Windows scope.
@@ -47,13 +48,13 @@ import { createTrafficEngine } from './trafficEngine.js?v=4';
 import { announceTraffic, setActiveAircraftCount } from './voice.js?v=16';
 import { spokenCallsign, isHeavyType } from './callsignSpeech.js?v=1';
 import { createSpeedLimitWatcher } from './speedLimit.js?v=1';
-import { collectEmergencyMode, emergencyFrequencyList } from './emergencyMode.js?v=1';
+import { collectEmergencyMode, emergencyFrequencyList, emergencyModeKeys, pruneEmergencyModeDismissedKeys, hasNewEmergencyModeKey } from './emergencyMode.js?v=4';
 import { createDiveWatcher } from './diveAlert.js?v=1';
 let diveWatcher = null;
 let emergencyModeSignature = '';
 let emergencyModeState = null;
 let emergencyModeDismissed = false;
-let emergencyModeDismissedSignature = '';
+let emergencyModeDismissedKeys = new Set();
 let emergencyModeElements = null;
 
 // 250 kt below 3000 ft is a condition: it speaks, then repeats at most every
@@ -208,8 +209,32 @@ try {
     if (savedScope === 'station' || savedScope === 'all' || savedScope === 'off') alertScope = savedScope;
 } catch (_) {}
 
+const CENTRE_STATION_ALIASES = {
+    IOCC: 'ITKO',
+    IBCC: 'IBTH',
+    IPCC: 'IPPH',
+    IGCC: 'IGRV',
+};
+
+// Centre codes (IBCC = IBTH, IRCC = IRFD ...) select the same field station.
+// Keep this in step with src/positionClaim.js and desktop/src/app.cpp.
+function normaliseStationCode(code) {
+    const raw = String(code == null ? '' : code).trim().toUpperCase();
+    if (!raw) return null;
+    if (CENTRE_STATION_ALIASES[raw]) return CENTRE_STATION_ALIASES[raw];
+    if (raw.length === 4 && raw.slice(2) === 'CC') {
+        const prefix = raw.slice(0, 2);
+        const match = airportCenters
+            .map(a => a.code)
+            .filter(c => c.slice(0, 2) === prefix)
+            .sort()[0];
+        if (match) return match;
+    }
+    return raw;
+}
+
 export function setActiveStation(icao) {
-    activeStationIcao = icao ? String(icao).toUpperCase() : null;
+    activeStationIcao = normaliseStationCode(icao);
 }
 
 export function setAlertScope(scope) {
@@ -232,21 +257,21 @@ export function getAlertScope() {
 // ---------------------------------------------------------------------------
 // ATASOFT: WHICH TRAFFIC IS MINE.
 //
-// The TCAS-style checks run over EVERY pair in the feed, so a converging pair
-// two sectors away was carded and beeped here as well - the reported "what am I
-// supposed to do with traffic outside my airspace?". A traffic alert now has to
-// happen in the area this controller actually works:
+// The TCAS-style checks run over EVERY pair in the feed, so traffic alerts
+// have to be filtered to the station this controller is working. Open fields
+// are close together (IBTH/IBCC and IRFD are only about 7.8 NM apart), and the
+// selected field's drawn sector can be a 40 NM fallback circle that covers a
+// neighbouring field. The nearest-field ownership test therefore runs FIRST:
 //
-//   1. inside the DRAWN sector of the open field (main.js hands over the same
-//      zone the airspace in/out watcher uses - see setTrafficArea), or
-//   2. failing that, within ALERT_STATION_RADIUS_NM of the field the engine is
-//      scoped to (setActiveStation). That is the rule the runway alerts already
-//      use, so a controller without a drawn boundary still gets his own field
-//      instead of silence.
+//   1. A point within ALERT_STATION_RADIUS_NM of any field belongs to the
+//      NEAREST field. If that is not the selected station, the pair is not
+//      ours - even when the selected sector polygon/circle contains it.
+//   2. A point farther than the station radius from every field belongs to
+//      the selected station only when it is inside the drawn sector handed
+//      over by main.js (setTrafficArea).
 //
 // The alert SCOPE still wins: 'off' silences traffic entirely, and 'all' means
-// what it says (every station in the feed, for the controller who asked for it
-// in Settings -> Alert Scope).
+// every station in the feed (Settings -> Alert Scope).
 // ---------------------------------------------------------------------------
 let trafficArea = null; // { station, contains(x, y) } | null - see setTrafficArea
 
@@ -255,7 +280,14 @@ let trafficArea = null; // { station, contains(x, y) } | null - see setTrafficAr
  * @param {{station?: string, contains?: (x: number, y: number) => boolean}|null} area
  */
 export function setTrafficArea(area) {
-    trafficArea = area && typeof area.contains === 'function' ? area : null;
+    if (!area || typeof area.contains !== 'function') {
+        trafficArea = null;
+        return;
+    }
+    trafficArea = {
+        ...area,
+        station: area.station ? normaliseStationCode(area.station) : null,
+    };
 }
 
 /**
@@ -266,16 +298,21 @@ function trafficPointInArea(x, y) {
     if (alertScope === 'off') return false;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
     if (alertScope === 'all') return true;
-    if (trafficArea) {
-        try {
-            if (trafficArea.contains(x, y)) return true;
-        } catch (_) {
-            // A broken zone test falls through to the station rule below -
-            // a geometry bug must not silence the scope.
-        }
-    }
+    if (!activeStationIcao) return false;
     const near = stationForPoint(x, y);
-    return !!near && !!activeStationIcao && near === activeStationIcao;
+    // A pair near another field belongs to that field's station, never to the
+    // selected one - even if the selected field's sector circle/reach covers
+    // it (IBTH/IBCC and IRFD are close neighbours).
+    if (near) return near === activeStationIcao;
+    // En-route, far from every field: only the selected field's drawn sector
+    // may claim it.
+    if (!trafficArea) return false;
+    if (trafficArea.station && trafficArea.station !== activeStationIcao) return false;
+    try {
+        return trafficArea.contains(x, y) === true;
+    } catch (_) {
+        return false;
+    }
 }
 
 /** Exposed for the tools: "would a conflict at this point be mine?". */
@@ -313,7 +350,11 @@ function nearestAirportForPoint(x, y) {
     let best = null, bestD = Infinity;
     for (const a of airportCenters) {
         const d = Math.hypot(x - a.cx, y - a.cy) / NM_TO_UNITS;
-        if (d < bestD) { bestD = d; best = a; }
+        if (d < bestD - 1e-9
+            || (Math.abs(d - bestD) <= 1e-9 && (!best || a.code < best.code))) {
+            bestD = d;
+            best = a;
+        }
     }
     return best ? { code: best.code, distanceNm: bestD } : null;
 }
@@ -338,7 +379,7 @@ function visibleActiveIncidents() {
 // --- Low altitude ("MSAW-style") + go-around detection state ---
 const pendingLowAltitude = new Map(); // id -> ms timestamp first seen low+away-from-airport
 const LOWALT_CONFIRM_MS = 2000;
-const goAroundTrendMap = new Map(); // id -> 'up' | 'down', last sustained vertical trend
+const goAroundState = new Map(); // id -> { steepDescent, minAltitude }, shared go-around rule
 const GOAROUND_TTL_MS = 15000; // how long a go-around marker stays visible
 
 // --- Runway safety (incursion / stopped-on-runway) state + geometry -----
@@ -550,6 +591,9 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
         if (hist.length > 20) hist.shift();
 
         if (isOnGround) {
+            // A landed aircraft starts a fresh approach/rule state if it flies
+            // again; the steep-descent state must not survive the landing.
+            goAroundState.delete(id);
             groundList.push({ id, ac, alt, spd, hdg, posX, posY });
         }
 
@@ -647,37 +691,45 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
             }
 
             // E) Atasoft-Detected Go-Around / Missed Approach - informational,
-            // not an alarm (no sound): a sustained descent that reverses into
-            // a sustained climb while still low and near an airport. Edge-
-            // triggered (fires once per reversal, via the up/down trend
-            // flip), and each detection is its own short-lived marker that
-            // clears itself after GOAROUND_TTL_MS (see the cleanup step
-            // below) rather than needing the condition to stay true.
-            if (hist.length >= 5 && alt < 3000 && isNearAnyAirport(posX, posY, 3)) {
-                const older = hist[hist.length - 5];
-                const dt = (now - older.ts) / 1000;
-                if (dt > 1.5) {
-                    const fpm = ((alt - older.alt) / dt) * 60;
-                    const trendPrev = goAroundTrendMap.get(id);
-                    if (fpm > 400) {
-                        if (trendPrev === 'down') {
-                            const key = `goaround-${id}-${now}`;
-                            registerIncident({
-                                key,
-                                type: 'ATASOFT_GO_AROUND',
-                                severity: 'WARNING',
-                                title: 'GO-AROUND / MISSED APPROACH',
-                                description: `Aircraft ${callsignOf(id, ac)} climbing again after a sustained descent near an airport.`,
-                                aircraft1: formatAcSnapshot(id, ac, posX, posY),
-                                location: { x: posX, y: posY },
-                                soundSeq: []
-                            });
-                        }
-                        goAroundTrendMap.set(id, 'up');
-                    } else if (fpm < -400) {
-                        goAroundTrendMap.set(id, 'down');
+            // not an alarm (no sound): the shared rule needs a steep descent
+            // (VS <= -1200 ft/min) FIRST, then a climb of at least +500 ft
+            // above the lowest altitude after it, while still low and near an
+            // airport. Measure VS over the closest sample at least 0.4 s old
+            // (not a 5-sample average, which hides a short steep descent).
+            if (hist.length >= 2 && alt < 3000 && isNearAnyAirport(posX, posY, 3)) {
+                let older = null;
+                for (let i = hist.length - 2; i >= 0 && i >= hist.length - 6; i--) {
+                    const dt = (now - hist[i].ts) / 1000;
+                    if (dt >= 0.4 && dt <= 10) {
+                        older = hist[i];
+                        break;
                     }
                 }
+                if (older) {
+                    const dt = (now - older.ts) / 1000;
+                    const fpm = ((alt - older.alt) / dt) * 60;
+                    let state = goAroundState.get(id);
+                    if (!state) {
+                        state = { steepDescent: false, minAltitude: 0, hasMinAltitude: false };
+                        goAroundState.set(id, state);
+                    }
+                    if (observeGoAround(state, alt, fpm)) {
+                        const key = `goaround-${id}-${now}`;
+                        registerIncident({
+                            key,
+                            type: 'ATASOFT_GO_AROUND',
+                            severity: 'WARNING',
+                            title: 'GO-AROUND / MISSED APPROACH',
+                            description: `Aircraft ${callsignOf(id, ac)} climbing ${Math.round(alt - state.minAltitude)} ft after a steep descent near an airport.`,
+                            aircraft1: formatAcSnapshot(id, ac, posX, posY),
+                            location: { x: posX, y: posY },
+                            soundSeq: []
+                        });
+                        resetGoAround(state);
+                    }
+                }
+            } else {
+                goAroundState.delete(id);
             }
         }
     }
@@ -769,11 +821,11 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
             separationAlt: altDiff,
             minSepNm: Number(Math.min(conflict.minSepNm, distNM).toFixed(2)),
             urgent: conflict.urgent,
+            acute: conflict.acute === true,
             location: { x: conflict.midX, y: conflict.midY },
-            // Already confirmed to be in this controller's area, so the ring
-            // and the alert row belong to his station (the nearest-airport
-            // guess would lose an en-route conflict that is inside the sector
-            // but far from any field).
+            // Already confirmed by the traffic filter to be this controller's
+            // own station (nearest field, or the drawn sector far from every
+            // field), so the ring and alert row belong to this station.
             station: activeStationIcao,
             soundSeq: tier === 'RA' ? ['emergency.mp3', 'traffic-emergency.mp3'] : []
         });
@@ -1064,9 +1116,33 @@ function formatAcSnapshot(id, ac, posX, posY) {
     };
 }
 
+// Traffic conflict rings match the native scope's traffic markers
+// (desktop/src/radar.cpp 9.1.4): one hollow ring at the pair's midpoint, amber
+// for a Traffic Advisory (TA) and red for a confirmed Traffic Alert (RA), with
+// a heavier ring and a second outer ring when the pair is acute. All sizes are
+// screen pixels converted with the live units-per-pixel.
+const TRAFFIC_RING_RADIUS_PX = 18;
+const TRAFFIC_RING_ACUTE_RADIUS_PX = 24;
+const TRAFFIC_RING_STROKE_TA_PX = 1.3;
+const TRAFFIC_RING_STROKE_RA_PX = 2.0;
+const TRAFFIC_RING_STROKE_ACUTE_PX = 2.6;
+const TRAFFIC_RING_OUTER_STROKE_PX = 1.2;
+const TRAFFIC_RING_BADGE_FONT_PX = 8.4;
+const TRAFFIC_RING_TA_COLOR = '#ffb454';
+const TRAFFIC_RING_RA_COLOR = '#ff3b30';
+
+function trafficAlertTier(inc) {
+    if (!inc) return '';
+    if (inc.type === 'ATASOFT_TRAFFIC_CONFLICT') return 'RA';
+    if (inc.type === 'ATASOFT_TRAFFIC_ADVISORY' || inc.type === 'ATASOFT_TRAFFIC_PROXIMITY') return 'TA';
+    if (String(inc.type || '').includes('TRAFFIC')) return inc.severity === 'CRITICAL' ? 'RA' : 'TA';
+    return '';
+}
+
 // Short badge text drawn next to each incident's map marker.
 function getIncidentBadgeLabel(inc) {
-    if (inc.type === 'ATASOFT_TRAFFIC_PROXIMITY') return 'TA';
+    const trafficTier = trafficAlertTier(inc);
+    if (trafficTier) return trafficTier;
     if (inc.severity === 'ADVISORY') return 'TA';
     if (inc.type.includes('TRAFFIC')) return '⚠️ TRAFFIC';
     if (inc.type === 'ATASOFT_RUNWAY_INCURSION' || inc.type === 'ATASOFT_RUNWAY_OBSTRUCTION') return '🚧 RWY';
@@ -1115,6 +1191,7 @@ function registerIncident(data) {
         if (data.station) inc.station = data.station;
         if (data.separationNM) inc.separationNM = data.separationNM;
         if (data.separationAlt !== undefined) inc.separationAlt = data.separationAlt;
+        if (data.acute !== undefined) inc.acute = data.acute === true;
         // The wording follows the pair: the distance and the clock position in
         // the card are the CURRENT ones, not the ones at first detection. The
         // card itself is sticky (see getActiveTrafficConflicts), so without this
@@ -1140,6 +1217,16 @@ function registerIncident(data) {
             if (Array.isArray(data.soundSeq) && data.soundSeq.length > 0 && incidentInScope(inc)) {
                 playAudioAlertSequence(data.soundSeq, `${data.key}-escalated`, 40000);
             }
+        } else if (data.type && data.type !== inc.type
+            && String(inc.type || '').includes('TRAFFIC')
+            && String(data.type || '').includes('TRAFFIC')) {
+            // 9.1.4: the pair is still active but the engine's current tier
+            // dropped (RA -> TA, or TA -> passing). Follow the current tier
+            // like the native marker's critical flag, without replaying the
+            // escalation voice clips.
+            inc.type = data.type;
+            if (data.severity) inc.severity = data.severity;
+            if (data.title) inc.title = data.title;
         }
     }
     return inc;
@@ -1162,10 +1249,10 @@ function registerIncident(data) {
  * passed within a mile - so both now own a sticky card. The title says which
  * tier it is; the advisory is the quieter wording, not a second alarm.
  *
- * NOT re-filtered by the alert scope here, because the ENGINE already only
- * raises pairs that are in this controller's area (see trafficPointInArea): the
- * tone and the card are created together, so a card can never describe a pair
- * the engine kept quiet about, and no pair outside the sector is ever carded.
+ * The engine already raises only pairs that pass the station filter (see
+ * trafficPointInArea), and the list is re-checked with incidentInScope() too,
+ * so an old record surviving a station change cannot show another station's
+ * traffic card.
  */
 const TRAFFIC_CARD_TITLES = {
     ATASOFT_TRAFFIC_CONFLICT: 'TRAFFIC ALERT - CONVERGING',
@@ -1190,6 +1277,7 @@ export function getActiveTrafficConflicts() {
         if (!inc) continue;
         const title = TRAFFIC_CARD_TITLES[inc.type];
         if (!title) continue;
+        if (!incidentInScope(inc)) continue;
         if (!inc.lastSeenAt || now - inc.lastSeenAt > TRAFFIC_CARD_STALE_MS) continue;
         out.push({
             key,
@@ -1202,7 +1290,9 @@ export function getActiveTrafficConflicts() {
 }
 
 /**
- * Render red hollow circles on the radar map for active incidents, scaled to zoom
+ * Render hollow rings on the radar map for active incidents, scaled to screen
+ * pixels. Traffic conflicts use the TA (amber) / RA (red) circles from the
+ * native scope; other incidents keep the original dashed ring and badge.
  */
 export function updateIncidentMarkers(mapSvg, zoom = 1) {
     try { window.updateIncidentMarkers = updateIncidentMarkers; } catch (_) {}
@@ -1245,13 +1335,20 @@ export function updateIncidentMarkers(mapSvg, zoom = 1) {
             grp.setAttribute('data-incident-key', key);
             grp.style.cursor = 'pointer';
 
-            // Pulsing hollow ring (color set below, per-severity)
+            // Hollow ring (color/size set below, per tier/severity)
             const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
             circle.setAttribute('class', 'incident-red-ring');
             circle.setAttribute('fill', 'none');
             grp.appendChild(circle);
 
-            // Inner danger dot
+            // Second outer ring for an acute traffic pair (hidden until acute)
+            const outer = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            outer.setAttribute('class', 'incident-traffic-ring-outer incident-red-ring incident-traffic-ring');
+            outer.setAttribute('fill', 'none');
+            outer.setAttribute('display', 'none');
+            grp.appendChild(outer);
+
+            // Inner danger dot (traffic rings keep only the hollow circle)
             const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
             dot.setAttribute('class', 'incident-red-dot');
             grp.appendChild(dot);
@@ -1272,35 +1369,67 @@ export function updateIncidentMarkers(mapSvg, zoom = 1) {
             layer.appendChild(grp);
         }
 
-        // Color/label by severity - CRITICAL stays red; WARNING and the new
-        // ADVISORY (Traffic Advisory) tier render amber, so a controller can
-        // tell "keep an eye on this" apart from "this needs action now" at a
-        // glance. Re-applied every cycle (not just at creation) so a pair
-        // that escalates from ADVISORY to CRITICAL updates in place.
+        // Traffic conflicts use the native scope's TA/RA rings; every other
+        // incident keeps the original dashed ring and badge.
+        const trafficTier = trafficAlertTier(inc);
+        const isTraffic = trafficTier !== '';
         const severityColor = inc.severity === 'CRITICAL' ? '#ff3b30' : '#ffb454';
-        const badgeLabel = getIncidentBadgeLabel(inc);
+        const ringTone = isTraffic
+            ? (trafficTier === 'RA' ? TRAFFIC_RING_RA_COLOR : TRAFFIC_RING_TA_COLOR)
+            : severityColor;
+        const badgeLabel = isTraffic ? trafficTier : getIncidentBadgeLabel(inc);
+        const acute = inc.acute === true;
 
         // Dynamically scale with zoom
         const circle = grp.querySelector('.incident-red-ring');
         if (circle) {
-            circle.setAttribute('stroke', severityColor);
-            circle.setAttribute('r', 11 * unitsPerPx);
-            circle.setAttribute('stroke-width', 1.4 * unitsPerPx);
-            circle.setAttribute('stroke-dasharray', `${3 * unitsPerPx},${2 * unitsPerPx}`);
+            circle.setAttribute('class', isTraffic
+                ? 'incident-red-ring incident-traffic-ring'
+                : 'incident-red-ring');
+            circle.setAttribute('stroke', ringTone);
+            circle.setAttribute('r', (isTraffic ? TRAFFIC_RING_RADIUS_PX : 11) * unitsPerPx);
+            if (isTraffic) {
+                const strokePx = acute ? TRAFFIC_RING_STROKE_ACUTE_PX
+                    : (trafficTier === 'RA' ? TRAFFIC_RING_STROKE_RA_PX : TRAFFIC_RING_STROKE_TA_PX);
+                circle.setAttribute('stroke-width', strokePx * unitsPerPx);
+                circle.removeAttribute('stroke-dasharray');
+            } else {
+                circle.setAttribute('stroke-width', 1.4 * unitsPerPx);
+                circle.setAttribute('stroke-dasharray', `${3 * unitsPerPx},${2 * unitsPerPx}`);
+            }
+        }
+
+        const outer = grp.querySelector('.incident-traffic-ring-outer');
+        if (outer) {
+            if (isTraffic && acute) {
+                outer.setAttribute('display', 'inline');
+                outer.setAttribute('stroke', ringTone);
+                outer.setAttribute('r', TRAFFIC_RING_ACUTE_RADIUS_PX * unitsPerPx);
+                outer.setAttribute('stroke-width', TRAFFIC_RING_OUTER_STROKE_PX * unitsPerPx);
+            } else {
+                outer.setAttribute('display', 'none');
+            }
         }
 
         const dot = grp.querySelector('.incident-red-dot');
         if (dot) {
-            dot.setAttribute('fill', severityColor);
-            dot.setAttribute('r', 2 * unitsPerPx);
+            dot.setAttribute('fill', ringTone);
+            dot.setAttribute('r', isTraffic ? 0 : 2 * unitsPerPx);
         }
 
         const text = grp.querySelector('.incident-badge-text');
         if (text) {
-            text.setAttribute('fill', severityColor);
+            text.setAttribute('fill', ringTone);
             text.textContent = badgeLabel;
-            text.setAttribute('y', -13 * unitsPerPx);
-            text.setAttribute('font-size', 7 * unitsPerPx);
+            if (isTraffic) {
+                text.setAttribute('y', -25 * unitsPerPx);
+                text.setAttribute('font-size', TRAFFIC_RING_BADGE_FONT_PX * unitsPerPx);
+                text.setAttribute('dominant-baseline', 'middle');
+            } else {
+                text.setAttribute('y', -13 * unitsPerPx);
+                text.setAttribute('font-size', 7 * unitsPerPx);
+                text.removeAttribute('dominant-baseline');
+            }
         }
 
         // Update position in real-time
@@ -1336,7 +1465,7 @@ function escapeEmergencyHtml(value) {
 
 // B6: squawk 7700/7600/7500 turns the whole scope red and puts the checklist
 // and the station frequencies in front of the controller. The red overlay can
-// be dismissed with ESC or the KAPAT (×) button; the emergency stays visible as
+// be dismissed with ESC or the CLOSE (×) button; the emergency stays visible as
 // a small top banner and the radar is usable again. It clears only when the
 // squawk clears. A new emergency reopens the overlay.
 function emergencyModeOverlayVisible() {
@@ -1353,21 +1482,17 @@ function applyEmergencyModeVisibility() {
     document.body.classList.toggle('emergency-mode-active', !emergencyModeDismissed);
 }
 
-function emergencyModeIdentity(state) {
-    const list = state && Array.isArray(state.aircraft) ? state.aircraft : [];
-    return list.map(item => `${item.callsign ?? ''}\x1f${item.code ?? ''}`).join('\n');
-}
-
 function dismissEmergencyMode() {
     if (!emergencyModeState || !emergencyModeState.active || !emergencyModeElements) return;
     emergencyModeDismissed = true;
-    emergencyModeDismissedSignature = emergencyModeIdentity(emergencyModeState);
+    emergencyModeDismissedKeys = new Set(emergencyModeKeys(emergencyModeState));
     applyEmergencyModeVisibility();
 }
 
 function showEmergencyMode() {
     if (!emergencyModeState || !emergencyModeState.active || !emergencyModeElements) return;
     emergencyModeDismissed = false;
+    emergencyModeDismissedKeys.clear();
     applyEmergencyModeVisibility();
 }
 
@@ -1404,7 +1529,6 @@ export function updateEmergencyMode(aircraftData) {
     if (signature === emergencyModeSignature) return;
     emergencyModeSignature = signature;
     emergencyModeState = state;
-    const identity = emergencyModeIdentity(state);
     const existingOverlay = document.getElementById('emergency-mode-overlay');
     const existingBanner = document.getElementById('emergency-mode-banner');
     if (!state.active) {
@@ -1412,13 +1536,14 @@ export function updateEmergencyMode(aircraftData) {
         if (existingBanner) existingBanner.remove();
         document.body.classList.remove('emergency-mode-active');
         emergencyModeDismissed = false;
-        emergencyModeDismissedSignature = '';
+        emergencyModeDismissedKeys.clear();
         emergencyModeElements = null;
         return;
     }
-    if (emergencyModeDismissed && emergencyModeDismissedSignature !== identity) {
+    emergencyModeDismissedKeys = pruneEmergencyModeDismissedKeys(emergencyModeDismissedKeys, state);
+    if (emergencyModeDismissed && hasNewEmergencyModeKey(state, emergencyModeDismissedKeys)) {
         emergencyModeDismissed = false;
-        emergencyModeDismissedSignature = '';
+        emergencyModeDismissedKeys.clear();
     }
     let overlay = existingOverlay;
     if (!overlay) {
@@ -1440,9 +1565,9 @@ export function updateEmergencyMode(aircraftData) {
     }
     emergencyModeElements = { overlay, banner };
     const stationInfo = activeStationIcao ? airportInfoData[activeStationIcao] : null;
-    const frequencies = emergencyFrequencyList(stationInfo, activeStationIcao);
+    const frequencies = activeStationIcao ? emergencyFrequencyList(stationInfo) : [];
     const freqHtml = frequencies.length
-        ? frequencies.map(row => `<span class="emergency-mode-freq"><b>${escapeEmergencyHtml(row.role)}</b> ${escapeEmergencyHtml(row.mhz)}</span>`).join('')
+        ? frequencies.map(row => `<span class="emergency-mode-freq"><b>${escapeEmergencyHtml(row.role)}</b> ${escapeEmergencyHtml(row.mhz)}${row.via ? ` <em>via ${escapeEmergencyHtml(row.via)}</em>` : ''}</span>`).join('')
         : '<span class="emergency-mode-freq">No station selected</span>';
     const targetHtml = state.aircraft.map(item => `
         <div class="emergency-mode-target">
@@ -1458,19 +1583,19 @@ export function updateEmergencyMode(aircraftData) {
             <div class="emergency-mode-head">
                 <div class="emergency-mode-kicker">EMERGENCY MODE</div>
                 <div class="emergency-mode-actions">
-                    <button type="button" class="emergency-mode-esc" data-emergency-action="close" title="Kırmızı ekranı kapat (Esc)">ESC</button>
-                    <button type="button" class="emergency-mode-close" data-emergency-action="close" title="Kırmızı ekranı kapat">KAPAT ×</button>
+                    <button type="button" class="emergency-mode-esc" data-emergency-action="close" title="Close the red screen (Esc)">ESC</button>
+                    <button type="button" class="emergency-mode-close" data-emergency-action="close" title="Close the red screen">CLOSE ×</button>
                 </div>
             </div>
             <div class="emergency-mode-frequencies"><span class="emergency-mode-freq-title">${escapeEmergencyHtml(activeStationIcao || 'STATION')} FREQUENCIES</span>${freqHtml}</div>
             ${targetHtml}
-            <div class="emergency-mode-hint">ESC veya KAPAT (×) kırmızı ekranı kapatır; radar kullanılabilir kalır. Acil durum bilgisi üstteki şeritte kalır.</div>
+            <div class="emergency-mode-hint">ESC or CLOSE (×) closes the red screen; the radar stays usable. The emergency information stays in the top banner.</div>
         </div>`;
     const bannerItems = state.aircraft.map(item => `${item.callsign} SQUAWK ${item.code}`).join(' · ');
     banner.innerHTML = `
         <span class="emergency-mode-banner-kicker">EMERGENCY MODE</span>
         <span class="emergency-mode-banner-text">${escapeEmergencyHtml(bannerItems)}</span>
-        <button type="button" class="emergency-mode-reopen" data-emergency-action="show" title="Acil durum panelini aç">DETAY</button>`;
+        <button type="button" class="emergency-mode-reopen" data-emergency-action="show" title="Open the emergency panel">DETAILS</button>`;
     applyEmergencyModeVisibility();
 }
 

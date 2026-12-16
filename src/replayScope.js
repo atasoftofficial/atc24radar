@@ -1260,7 +1260,7 @@ export async function startReplayScope(flight) {
             }
             node.g.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
             node.rot.setAttribute('transform', `rotate(${Number(row.hdg) || 0})`);
-            node.scale.setAttribute('transform', `scale(${glyphScale.toFixed(4)})`);
+            node.scale.setAttribute('transform', `scale(${glyphScale.toFixed(6)})`);
         }
         for (const [key, node] of trafficNodes) {
             if (!seen.has(key)) {
@@ -1639,15 +1639,17 @@ export async function startReplayScope(flight) {
         noteView();
         // Exactly the live scope's formula: scale = 0.85 * (visible width /
         // fitted width). It shrinks as the view zooms in, which keeps the
-        // planform at a constant number of screen pixels.
-        const glyphScale = Math.min(20, Math.max(0.02, RADAR_GLYPH_SCALE * (viewBox.width / fittedWidth)));
+        // planform at a constant number of screen pixels. No lower clamp: a
+        // floor in this scale becomes a map-sized symbol at deep zoom (the old
+        // 0.02 was 8x too large at the web 0.1-NM zoom limit).
+        const glyphScale = Math.min(20, RADAR_GLYPH_SCALE * (viewBox.width / fittedWidth));
         // Re-read the live label size: a Settings change while a replay is open
         // must resize the replay tags exactly as it resizes the live ones.
         const blockPx = metrics.labelPx || labelPx;
         const fontWorld = blockPx / pxPerUnit;
 
         plane.setAttribute('transform', `translate(${at.x.toFixed(2)} ${at.y.toFixed(2)}) rotate(${Number(at.hdg) || 0})`);
-        symbolScaleEl.setAttribute('transform', `scale(${glyphScale.toFixed(4)})`);
+        symbolScaleEl.setAttribute('transform', `scale(${glyphScale.toFixed(6)})`);
         symbolScaleEl.dataset.scale = String(glyphScale);
         planeGlow.setAttribute('r', (18 / pxPerUnit).toFixed(3));
 

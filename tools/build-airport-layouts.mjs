@@ -17,6 +17,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import airportInfo from '../src/data/AirportInfo.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const mapsDir = join(root, 'public', 'assets', 'maps');
@@ -579,6 +580,10 @@ for (const icao of readdirSync(mapsDir).sort()) {
     };
     airports[icao] = {
         source: [groundName],
+        // 9.1.3: the same published frequencies the radar and the Windows app
+        // use (src/data/AirportInfo.js). The ground view shows CTR, TWR and GND
+        // in its three-role strip; a chart-only field has no record and gets null.
+        frequency: airportInfo[icao] ? airportInfo[icao].frequency : null,
         chart: {
             file: groundName,
             viewBox: {
@@ -611,7 +616,7 @@ for (const icao of readdirSync(mapsDir).sort()) {
 }
 
 const payload = {
-    version: '9.1.2.1',
+    version: '9.1.5',
     generated: new Date().toISOString(),
     source: 'public/assets/maps/<ICAO>/<ICAO> Ground Chart.svg (Treelon/ptfs-charts original, unchanged)',
     license: 'CC BY-SA 4.0',

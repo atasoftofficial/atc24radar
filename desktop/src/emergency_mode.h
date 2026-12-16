@@ -24,7 +24,7 @@ inline const EmergencyModeDefinition* emergencyModeFor(const std::string& code) 
             "Clear the frequency for the crew.",
             "Ask intentions, souls on board, fuel and endurance.",
             "Vector to the nearest suitable airport and give priority.",
-            "Notify Approach, Tower and emergency services; keep traffic clear.",
+            "Notify Tower, Ground and emergency services; keep traffic clear.",
         },
         5,
     };
@@ -44,7 +44,7 @@ inline const EmergencyModeDefinition* emergencyModeFor(const std::string& code) 
             "Do not alarm the crew; acknowledge discreetly.",
             "Follow the security checklist and notify the supervisor.",
             "Keep other traffic clear; do not query intentions openly.",
-            "Coordinate with Approach, Tower and emergency services.",
+            "Coordinate with Tower, Ground and emergency services.",
         },
         4,
     };

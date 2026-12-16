@@ -1,16 +1,16 @@
-// ATASOFT 9.1.2 ground view line-weight and input check.
+// ATASOFT 9.1.3 ground split line-weight, live-traffic and input check.
 //
 // The old regression: chart lines were weighted in map units, so a zoomed view
-// became a magenta slab, and the chart was painted on the radar. The 9.1.2
+// became a magenta slab, and the chart was painted on the radar. The 9.1.3
 // contract is:
 //
 //   1. the web radar draws the clean gold radar chart (not the old magenta chart);
-//   2. the separate ground view draws the clean chart + shared layout overlay;
-//   3. its strokes use `non-scaling-stroke` and fixed device-pixel widths;
-//   4. labels use a fixed screen size and hide when they collide;
-//   5. LAYOUT hides only the overlay, input/ESC/focus stay inside the view;
-//   6. the Windows app reads the same JSON, draws the clean chart on the radar
-//      and uses WebView2 alone for the ground page (no double layer).
+//   2. GROUND opens a split pane, not a modal or a separate page;
+//   3. the shared ground page draws the clean chart + layout overlay + live
+//      traffic, with fixed device-pixel strokes and screen-size labels;
+//   4. LAYOUT hides only the overlay; both panes keep their own zoom/pan;
+//   5. the Windows app embeds the same page and pushes the same traffic JSON
+//      through WebView2, with a live Direct2D fallback.
 //
 // This reads the source the same way the other wiring checks do.
 import fs from 'node:fs';
@@ -18,7 +18,8 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
-const ground = read('src/groundView.js');
+const ground = read('public/ground-view.html');
+const split = read('src/groundView.js');
 const main = read('src/main.js');
 const css = read('public/style.css');
 const pages = read('desktop/src/pages.cpp');
@@ -26,6 +27,12 @@ const radar = read('desktop/src/radar.cpp');
 const extras = read('desktop/src/extras.cpp');
 const build = read('desktop/build.ps1');
 const layoutData = read('desktop/src/layout_data.cpp');
+const layoutHeader = read('desktop/src/layout_data.h');
+const browser = read('desktop/src/browser.cpp');
+const browserHeader = read('desktop/src/browser.h');
+const app = read('desktop/src/app.cpp');
+const appHeader = read('desktop/src/app.h');
+const shell = read('desktop/src/shell.cpp');
 
 let checks = 0;
 const failures = [];
@@ -52,24 +59,24 @@ function functionBody(source, name) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. The ground view draws fixed, screen-space strokes
+// 1. The shared ground page draws fixed, screen-space strokes
 // ---------------------------------------------------------------------------
 {
-    ok(ground.includes("public/assets/maps/airport-layouts.json"),
-        'the ground view does not fetch the shared layout JSON');
+    ok(ground.includes('assets/maps/airport-layouts.json'),
+        'the ground page does not fetch the shared layout JSON');
     ok(/Array\.isArray\(points\[0\]\)/.test(ground),
-        'the ground view does not read the JSON [x, y] point pairs');
+        'the ground page does not read the JSON [x, y] point pairs');
     ok(/item\.isArray\(\)/.test(layoutData),
         'the Windows loader does not read the JSON [x, y] point pairs');
-    ok((ground.match(/'vector-effect': 'non-scaling-stroke'/g) || []).length >= 1,
+    ok(/'vector-effect': 'non-scaling-stroke'|vector-effect: non-scaling-stroke/.test(ground),
         'chart paths are missing non-scaling-stroke (their weight would follow the zoom)');
     ok(/ground-label-inner/.test(ground) && /r: '2\.6'/.test(ground),
         'gate/fuel/hangar markers are not drawn at a fixed screen size');
-    ok(ground.includes("'stroke-width': '1.35'") && !ground.includes("'stroke-width': '0.8'") &&
+    ok(ground.includes("'stroke-width': '1.35px'") && !ground.includes("'stroke-width': '0.8'") &&
         /ground-taxiway/.test(ground),
         'the taxiway-line stroke is not a fixed device-pixel width (or the overlay still repaints surfaces)');
     ok(!/getWorldUnitsPerPixel|groundCurrentZoom/.test(ground),
-        'the ground view still weights a stroke from the map or panel zoom');
+        'the ground page still weights a stroke from the map or panel zoom');
     ok(!/stroke-width[^\n]*(\$\{|zoom|scale)/i.test(ground),
         'a stroke width is still computed from a zoom or scale');
 }
@@ -78,23 +85,22 @@ function functionBody(source, name) {
 // 2. Labels are a fixed screen size and collide cleanly
 // ---------------------------------------------------------------------------
 {
-    const labels = functionBody(ground, 'sizeLabelsAndCollide');
-    ok(!!labels, 'sizeLabelsAndCollide() is gone');
-    ok(/entry\.inner\.setAttribute\('transform', `scale\(\$\{\(1 \/ pxPerUnit\)\.toFixed\(5\)\}\)`\)/.test(labels),
+    const labels = functionBody(ground, 'sizeLabels');
+    ok(!!labels, 'sizeLabels() is gone');
+    ok(/entry\.inner\.setAttribute\('transform', 'scale\(' \+ \(1 \/ pxPerUnit\)\.toFixed\(5\) \+ '\)'\)/.test(labels),
         'labels are not inverse-scaled to a fixed screen-pixel size');
-    ok(/MARKER_PRIORITY/.test(ground) && !/text\.style\.fontSize = `\$\{LABEL_PX/.test(ground) &&
-        !/text\.textContent = label\.text/.test(ground),
+    ok(/priorities/.test(ground) && !/text\.textContent = label\.text/.test(ground),
         'layout overlay still duplicates chart label text instead of drawing markers only');
     ok(/getBoundingClientRect/.test(labels), 'labels are not measured on screen');
     ok(/is-hidden/.test(labels), 'overlapping labels are not hidden');
-    ok(/'wheel'/.test(ground) && /zoomAt/.test(ground),
-        'the ground view has no wheel zoom');
+    ok(/'wheel'/.test(ground) && /zoomBy|zoomAt/.test(ground),
+        'the ground page has no wheel zoom');
     ok(/pointerdown/.test(ground) && /pointermove/.test(ground),
-        'the ground view has no pointer pan');
+        'the ground page has no pointer pan');
 }
 
 // ---------------------------------------------------------------------------
-// 3. The radar stays clean; GROUND is the separate overlay
+// 3. The radar stays clean; GROUND toggles the split
 // ---------------------------------------------------------------------------
 {
     ok(/let groundViewVisible = true;/.test(main),
@@ -108,43 +114,54 @@ function functionBody(source, name) {
     ok(/import \{ RadarChartPlacements \}/.test(main) && /mountRadarChart\(/.test(main) &&
         /radar-charts/.test(main) && /dataset\.groundChart/.test(main),
         'the radar chart image is not mounted from RadarChartPlacements/radar-charts');
-    ok(/groundButton\.addEventListener\('click'[\s\S]{0,300}?openGroundView\(airportSelector\.value\)/.test(main),
-        'the GROUND button does not open the separate view');
+    ok(/groundButton\.addEventListener\('click'[\s\S]{0,300}?toggleGroundView\(airportSelector\.value\)/.test(main),
+        'the GROUND button does not toggle the split');
     ok(/id == 'groundview-button'[\s\S]{0,120}?openGroundView/.test(main),
-        'the sidebar ground button does not open the separate view');
-    ok(/import \{ openGroundView, refreshGroundView \}/.test(main),
-        'main.js does not import the ground view');
+        'the sidebar ground button does not open the split');
+    ok(/import \{ openGroundView, refreshGroundView, toggleGroundView, updateGroundViewTraffic, closeGroundView, isGroundViewOpen \}/.test(main),
+        'main.js does not import the split controller');
+    ok(/updateGroundViewTraffic\(enrichedAircraftMap\);/.test(main),
+        'the live snapshot is not pushed to the ground pane');
 }
 
 // ---------------------------------------------------------------------------
-// 4. The overlay has its own unobstructed stage
+// 4. The split pane is not a modal; both sides stay interactive
 // ---------------------------------------------------------------------------
 {
-    ok(/\.ground-view-overlay\s*\{/.test(css) && /\.ground-view-stage\s*\{/.test(css) &&
-        /\.ground-view-svg\s*\{/.test(css),
-        'the ground view overlay has no full-screen stage style');
-    ok(/#ground-view-overlay/.test(ground) || /ground-view-overlay/.test(ground),
-        'the ground view does not build its own overlay');
-    ok(/role.*dialog|aria-modal/.test(ground),
-        'the ground view is not an accessible dialog');
-    ok(/Escape/.test(ground) && /closeGroundView/.test(ground),
-        'the ground view cannot be closed with Escape');
-    ok(/isolatedEvents/.test(ground) && /stopPropagation\(\)/.test(ground),
-        'ground view input can leak to the radar underneath');
-    ok(/previousFocus/.test(ground) && /event\.key === 'Tab'/.test(ground),
-        'ground view does not trap or restore keyboard focus');
-    ok(ground.includes('public/assets/radar-charts/') && /layoutVisible/.test(ground) &&
-        /state\.layoutLayer\.style\.display/.test(ground),
-        'LAYOUT toggle or clean base layer is wrong in the web ground view');
-    const desktopView = read('public/ground-view.html');
-    ok(desktopView.includes('assets/radar-charts/') && desktopView.includes('chart.radar') &&
-        desktopView.includes("postMessage('ground:close')") && /Escape/.test(desktopView) &&
-        desktopView.includes('layoutLayer.style.display'),
-        'standalone ground view lacks clean chart, Esc/CLOSE message or layout-only toggle');
+    ok(/#ground-split\s*\{/.test(css) && /\.ground-split-frame\s*\{/.test(css) &&
+        /body\.ground-split-open #svg-container\s*\{/.test(css),
+        'the split pane has no left-radar/right-ground layout style');
+    ok(split.includes("document.createElement('iframe')") && split.includes('public/ground-view.html') &&
+        split.includes('embed=1') && split.includes('ground:ready') && split.includes('ground:close'),
+        'the split controller does not embed the shared ground page');
+    ok(split.includes('postMessage') && split.includes('updateGroundViewTraffic') &&
+        split.includes('toggleGroundView') && split.includes('closeGroundView') &&
+        split.includes('isGroundViewOpen'),
+        'the split controller is missing the traffic/toggle/close contract');
+    ok(split.includes("radar.style.width = '50vw'") && split.includes("radar.style.width = '100vw'"),
+        'closing the split does not restore the full-screen radar');
+    ok(!/inert|aria-modal|role="dialog"|previousFocus|event\.key === 'Tab'/.test(split),
+        'the split still locks the radar like a modal');
+    ok(/Escape/.test(split) && /Escape/.test(ground),
+        'the split cannot be closed with Escape');
+    ok(ground.includes('ground-traffic-layer') && ground.includes('setTraffic') &&
+        ground.includes('inverseWorld') && ground.includes('sizeTraffic') &&
+        ground.includes('collideTrafficLabels') && ground.includes('LIVE'),
+        'the ground page has no live traffic layer');
+    ok(ground.includes('window.chrome') && ground.includes('window.addEventListener(\'message\'') &&
+        ground.includes('ground:ready'),
+        'the ground page does not accept the web/WebView2 traffic contract');
+    ok(ground.includes('public/assets/radar-charts/') === false &&
+        ground.includes('assets/radar-charts/') && /layoutVisible/.test(ground) &&
+        /layoutLayer\.style\.display/.test(ground),
+        'LAYOUT toggle or clean base layer is wrong in the shared ground page');
+    ok(ground.includes('chart.radar') && ground.includes("postMessage('ground:close')") &&
+        /Escape/.test(ground),
+        'the shared ground page lacks the clean chart, Esc/CLOSE message or layout-only toggle');
 }
 
 // ---------------------------------------------------------------------------
-// 5. Windows page 22 uses the same file and the same camera
+// 5. Windows page 22 uses the same file, the same camera and live traffic
 // ---------------------------------------------------------------------------
 {
     ok(/App::drawGroundLayout\(Rect body\)/.test(pages),
@@ -154,21 +171,33 @@ function functionBody(source, name) {
     ok(/layoutViewX|layoutViewW/.test(pages) && /layout->viewW|layout->viewH/.test(pages),
         'the Windows ground page has no fitted camera');
     ok(radar.includes('ground_chart_data.h') && radar.includes('ground_chart_labels.h') &&
-        radar.includes('drawGroundCharts') && /#FFD400|labelGold/.test(read('desktop/src/radar.cpp')),
+        radar.includes('drawGroundCharts') && /#FFD400|labelGold/.test(radar),
         'the Windows radar does not draw the clean gold chart again');
     ok(!/ground_chart_data\.h/.test(extras),
         'the extras page still includes the old chart header');
     ok(/layout_data\.cpp/.test(build) && /build-airport-layouts\.mjs/.test(build) &&
         /build-radar-charts\.mjs/.test(build) && /airport-layouts\.json/.test(build),
         'the Windows build does not generate, compile or copy the shared layout/radar charts');
-    ok(/if \(!browser\.ready\(\)\)/.test(pages) && pages.includes('browserViewRect = body.inset'),
-        'the Direct2D fallback is not skipped while WebView2 is active (double layer)');
-    const browser = read('desktop/src/browser.cpp');
-    const app = read('desktop/src/app.cpp');
+    ok(pages.includes('browser.groundPageActive()') && pages.includes('browser.navigateGroundUrl(chartUrl)') &&
+        pages.includes('browserViewRect = body.inset'),
+        'the Direct2D fallback is not used when the ground page is not active');
+    ok(pages.includes('snapshot()') && pages.includes('layout->hasWorld') &&
+        pages.includes('groundShapeForType') && pages.includes('ui.glyph') &&
+        pages.includes('LIVE TRAFFIC') && pages.includes('&v='),
+        'the Windows fallback does not draw live traffic or version the page URL');
+    ok(layoutHeader.includes('hasWorld') && layoutHeader.includes('worldA') &&
+        layoutData.includes('value["chart"]["world"]'),
+        'the Windows layout loader does not read chart.world');
     ok(browser.includes('WebMessageReceivedHandler') && browser.includes('AcceleratorKeyPressedHandler') &&
         browser.includes('WM_APP_BROWSER_CLOSE') && browser.includes('ground:close') &&
-        app.includes('case WM_APP_BROWSER_CLOSE:') && /page == 22[\s\S]{0,120}nav:radar/.test(app),
-        'Windows ground view does not close through WebView2 Esc/CLOSE message');
+        browser.includes('PostWebMessageAsJson') && browser.includes('postTraffic') &&
+        browserHeader.includes('void postTraffic(const std::string& json);'),
+        'Windows ground view does not close through WebView2 Esc/CLOSE or push traffic');
+    ok(app.includes('case WM_APP_BROWSER_CLOSE:') && /page == 22[\s\S]{0,120}nav:radar/.test(app) &&
+        app.includes('nav:page:22') && app.includes('pushGroundTraffic') &&
+        appHeader.includes('pushGroundTraffic') && appHeader.includes('groundTrafficPushAt') &&
+        shell.includes('pushGroundTraffic(*snap)'),
+        'Windows GROUND is not a split toggle with a live traffic push');
     ok(/MoveFocus\(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC\)/.test(browser),
         'shown WebView2 does not receive keyboard focus');
 }
@@ -178,4 +207,4 @@ if (failures.length) {
     for (const message of failures) console.log(`  - ${message}`);
     process.exit(1);
 }
-console.log(`PASS (${checks} ground-view checks)`);
+console.log(`PASS (${checks} ground-split checks)`);

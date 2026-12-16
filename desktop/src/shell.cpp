@@ -280,6 +280,13 @@ std::shared_ptr<Snapshot> App::snapshot() {
     }
     if (!raw) return raw;
     const DWORD now = GetTickCount();
+    // 9.1.3: a single paint calls snapshot() from the top bar, scope bar,
+    // scope, pane and status bar. Copying the whole snapshot and evaluating
+    // every glide five times per frame made the split view stutter; reuse the
+    // frame built for this tick until new data arrives.
+    if (renderSnapshot && snapshotRaw == raw.get() && snapshotTick == now) return renderSnapshot;
+    snapshotRaw = raw.get();
+    snapshotTick = now;
     if (!renderSnapshot) renderSnapshot = std::make_shared<Snapshot>(*raw);
     else *renderSnapshot = *raw;
 
@@ -524,20 +531,24 @@ void App::draw() {
     drawSearchOverlay();
     drawShortcutsOverlay();
     drawTooltip();
+    if (page == 22 && (split || pageOnly)) pushGroundTraffic(*snap);
     syncBrowser();
+}
+
+bool App::browserOverlayOpen() const {
+    const bool emergencyOverlay = !emergencyModeItems.empty() && !emergencyModeDismissed;
+    return settingsOpen || notepadOpen || chatOpen || airportMenu ||
+           searchOpen || shortcutsOpen || !atisReportAirport.empty() || emergencyOverlay;
 }
 
 void App::syncBrowser() {
     // WebView2 paints above every Direct2D surface. A settings overlay, the
     // chat drawer, the notepad, ATIS full text, the airport menu or the
     // emergency mode overlay would be hidden behind it, so the child is made
-    // invisible while any of them is open. This also keeps Esc and the KAPAT
+    // invisible while any of them is open. This also keeps Esc and the CLOSE
     // button on the emergency overlay in the native window. The page keeps its
     // scroll position and history while hidden.
-    const bool emergencyOverlay = !emergencyModeItems.empty() && !emergencyModeDismissed;
-    const bool overlay = settingsOpen || notepadOpen || chatOpen || airportMenu ||
-                         searchOpen || shortcutsOpen || !atisReportAirport.empty() || emergencyOverlay;
-    const bool show = browser.ready() && browserViewRect.valid() && !overlay;
+    const bool show = browser.ready() && browserViewRect.valid() && !browserOverlayOpen();
     browser.setBounds(browserViewRect, ui.scale());
     browser.setVisible(show);
 }
@@ -1097,7 +1108,7 @@ void App::drawEmergencyMode() {
                 11.0f, true, Align::Leading, true, false, Align::Center);
         const Rect details(banner.right() - 76, banner.y + 4, 68, 22);
         ui.fill(details, Color(0.85f, 0.15f, 0.19f, 1.0f), 5.0f);
-        ui.text(details, L"DETAY", Color(1.0f, 0.97f, 0.97f, 1.0f), 9.0f, true,
+        ui.text(details, L"DETAILS", Color(1.0f, 0.97f, 0.97f, 1.0f), 9.0f, true,
                 Align::Center, true, false, Align::Center);
         hit(banner, "emergency:show");
         return;
@@ -1112,7 +1123,7 @@ void App::drawEmergencyMode() {
     const float stepsSize = 14.0f;
 
     // Measure first so the panel can grow with the checklist, capped to screen.
-    float bodyH = 30.0f + 38.0f; // header with ESC/KAPAT + frequencies strip
+    float bodyH = 30.0f + 38.0f; // header with ESC/CLOSE + frequencies strip
     for (const auto& item : emergencyModeItems) {
         bodyH += 34.0f;
         const atc::EmergencyModeDefinition* def = atc::emergencyModeFor(item.code);
@@ -1144,27 +1155,50 @@ void App::drawEmergencyMode() {
     const bool closeHover = hovered(closeBtn);
     ui.fill(closeBtn, closeHover ? Color(1.0f, 0.26f, 0.31f, 1.0f) : Color(0.92f, 0.14f, 0.19f, 1.0f), 5.0f);
     ui.stroke(closeBtn, Color(1.0f, 0.78f, 0.80f, 0.95f), 1.2f, 5.0f);
-    ui.text(closeBtn, L"KAPAT ×", Color(1.0f, 0.97f, 0.97f, 1.0f), 11.0f, true,
+    ui.text(closeBtn, L"CLOSE ×", Color(1.0f, 0.97f, 0.97f, 1.0f), 11.0f, true,
             Align::Center, true, false, Align::Center);
     hit(closeBtn, "emergency:close");
     y += 30.0f;
 
-    // Published station frequencies, in the same role order as the website.
+    // Published station frequencies, in the same role order as the website:
+    // CTR, TWR, GND. A missing position is an em dash; Ground falls back to
+    // Tower (via TWR), then to Centre (via CTR), because that is who works the
+    // surface there.
     std::wstring freqs = L"FREQUENCIES";
-    if (const AirportPoint* field = findAirport(airport)) {
-        char buf[32];
-        auto append = [&](const char* role, float mhz) {
-            if (mhz <= 0.0f) return;
-            std::snprintf(buf, sizeof(buf), "%.3f", mhz);
+    {
+        const AirportPoint* field = findAirport(airport);
+        const float ctr = field ? field->ctr : -1.0f;
+        const float twr = field ? field->twr : -1.0f;
+        const float gnd = field ? field->gnd : -1.0f;
+        auto append = [&](const wchar_t* role, float mhz, const wchar_t* via) {
             freqs += L"   ";
-            freqs += utf8ToWide(role);
+            freqs += role;
             freqs += L" ";
+            if (mhz <= 0.0f) {
+                freqs += L"—";
+                return;
+            }
+            char buf[32];
+            std::snprintf(buf, sizeof(buf), "%.3f", mhz);
             freqs += utf8ToWide(buf);
+            if (via) {
+                freqs += L" (via ";
+                freqs += via;
+                freqs += L")";
+            }
         };
-        append("GND", field->gnd);
-        append("TWR", field->twr);
-        append("APP", field->app);
-        append("CTR", field->ctr);
+        float gndMhz = gnd;
+        const wchar_t* gndVia = nullptr;
+        if (gndMhz <= 0.0f && twr > 0.0f) {
+            gndMhz = twr;
+            gndVia = L"TWR";
+        } else if (gndMhz <= 0.0f && ctr > 0.0f) {
+            gndMhz = ctr;
+            gndVia = L"CTR";
+        }
+        append(L"CTR", ctr, nullptr);
+        append(L"TWR", twr, nullptr);
+        append(L"GND", gndMhz, gndVia);
     }
     const Rect freqRect(x, y, contentW, 28);
     ui.fill(freqRect, Color(1.0f, 0.24f, 0.24f, 0.16f), 8.0f);

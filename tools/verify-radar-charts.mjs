@@ -14,7 +14,7 @@ const manifest = JSON.parse(read('public/assets/maps/ptfs-charts-manifest.json')
 const layout = JSON.parse(read('public/assets/maps/airport-layouts.json'));
 const placementsSource = read('src/data/RadarChartPlacements.js');
 const main = read('src/main.js');
-const ground = read('src/groundView.js');
+const split = read('src/groundView.js');
 const html = read('public/ground-view.html');
 const css = read('public/style.css');
 const radar = read('desktop/src/radar.cpp');
@@ -35,19 +35,19 @@ function ok(condition, message) {
 }
 
 // 1. Release version and explicit layout file allowance.
-ok(read('inc/version.php').includes("'9.1.2.1'"), 'inc/version.php is not 9.1.2.1');
-ok(JSON.parse(read('package.json')).version === '9.1.2.1', 'package.json is not 9.1.2.1');
-ok(common.includes('APP_VERSION = L"9.1.2.1"') && common.includes('APP_VERSION_A = "9.1.2.1"') &&
-    common.includes('SUGGESTED_AUTO_VERSION = L"9.1.2.1"'), 'desktop common.h versions are not 9.1.2.1');
-ok(rc.includes('"FileVersion", "9.1.2.1"') && rc.includes('"ProductVersion", "9.1.2.1"'),
-    'desktop app.rc versions are not 9.1.2.1');
-ok(manifest.version === '9.1.2.1' && layout.version === '9.1.2.1', 'manifest/layout version is not 9.1.2.1');
-ok(read('inc/updates.php').includes("'version' => '9.1.2.1'") && read('inc/updates.php').includes("'version' => '9.1.2'") &&
-    read('inc/updates.php').includes("'version' => '9.1.1'"),
-    'release notes lack a 9.1.2.1 entry or lost 9.1.2/9.1.1 history');
+ok(read('inc/version.php').includes("'9.1.5'"), 'inc/version.php is not 9.1.5');
+ok(JSON.parse(read('package.json')).version === '9.1.5', 'package.json is not 9.1.5');
+ok(common.includes('APP_VERSION = L"9.1.5"') && common.includes('APP_VERSION_A = "9.1.5"') &&
+    common.includes('SUGGESTED_AUTO_VERSION = L"9.1.2.1"'), 'desktop common.h versions are not 9.1.5 with Suggested 9.1.2.1');
+ok(rc.includes('"FileVersion", "9.1.5"') && rc.includes('"ProductVersion", "9.1.5"'),
+    'desktop app.rc versions are not 9.1.5');
+ok(manifest.version === '9.1.5' && layout.version === '9.1.5', 'manifest/layout version is not 9.1.5');
+ok(read('inc/updates.php').includes("'version' => '9.1.5'") && read('inc/updates.php').includes("'version' => '9.1.2.1'") &&
+    read('inc/updates.php').includes("'version' => '9.1.2'") && read('inc/updates.php').includes("'version' => '9.1.1'"),
+    'release notes lack a 9.1.3 entry or lost 9.1.2.1/9.1.2/9.1.1 history');
 ok(read('src/suggestedSettings.js').includes("SUGGESTED_AUTO_VERSION = '9.1.2.1'") &&
     common.includes('SUGGESTED_AUTO_VERSION = L"9.1.2.1"'), 'Suggested migration version differs between web and Windows');
-ok(!/9\.1\.1/.test(read('404.html')) && /9\.1\.2\.1/.test(read('404.html')), '404.html lacks the 9.1.2.1 cache-buster');
+ok(!/9\.1\.2\.1/.test(read('404.html')) && /9\.1\.5/.test(read('404.html')), '404.html lacks the 9.1.5 cache-buster');
 const htaccess = read('.htaccess');
 ok(/airport-layouts\.json/.test(htaccess) && /Allow from all|Require all granted/.test(htaccess),
     '.htaccess does not explicitly allow airport-layouts.json');
@@ -218,25 +218,25 @@ ok(/openGroundView\(airportSelector\.value\)/.test(main),
     'GROUND button no longer opens the ground view');
 
 // 5. Web ground view: clean base, layout overlay only, isolated input.
-ok(ground.includes('ground-chart-base') && ground.includes('public/assets/radar-charts/') &&
-    /radar\.viewBox|chart\.radar/.test(ground) && /preserveAspectRatio: 'none'/.test(ground),
-    'web ground view does not use the clean radar chart base');
-ok(/content\.appendChild\(base\)[\s\S]{0,500}content\.appendChild\(layoutLayer\)/.test(ground),
+ok(html.includes('ground-chart-base') && html.includes('assets/radar-charts/') &&
+    /chart\.radar/.test(html) && /preserveAspectRatio: 'none'/.test(html),
+    'shared ground page does not use the clean radar chart base');
+ok(/svg\.appendChild\(base\)[\s\S]{0,500}svg\.appendChild\(layoutLayer\)/.test(html),
     'layout layer is not a sibling over the clean base');
-ok(/state\.layoutLayer\.style\.display = state\.layoutVisible \? '' : 'none'/.test(ground) &&
-    !/base\.style\.display|groundChartImage\.style\.display/.test(ground),
+ok(/layoutLayer\.style\.display = layoutVisible \? '' : 'none'/.test(html) &&
+    !/base\.style\.display|groundChartImage\.style\.display/.test(html),
     'LAYOUT toggle must hide only the layout layer');
-ok(/const isolatedEvents = \[/.test(ground) && /overlay\.addEventListener\(type, event => event\.stopPropagation\(\)/.test(ground) &&
-    /event\.key === 'Escape'/.test(ground) && /event\.key === 'Tab'/.test(ground) &&
-    /previousFocus/.test(ground), 'ground view input/Escape/Tab/focus isolation incomplete');
-ok(/function installInputLock\(/.test(ground) && /setBackgroundInert\(true\)/.test(ground) &&
-    /setAttribute\('inert', ''\)/.test(ground) && /stopImmediatePropagation/.test(ground) &&
-    /openToken/.test(ground) && /document\.addEventListener\('keydown', onKeyDown, true\)/.test(ground) &&
-    /document\.addEventListener\('focusin', onFocusIn, true\)/.test(ground),
-    'ground view document-level input lock / inert background / stale-open guard incomplete');
-ok(!/text\.style\.fontSize = `\$\{LABEL_PX/.test(ground) && !/text\.textContent = label\.text/.test(ground) &&
-    /MARKER_PRIORITY/.test(ground), 'web ground view overlay still duplicates chart labels');
-ok(!/ground-pavement|ground-apron/.test(ground) && !/ground-pavement|ground-apron/.test(html),
+ok(split.includes('ground-split') && split.includes("document.createElement('iframe')") &&
+    split.includes('public/ground-view.html') && split.includes('ground:close') &&
+    /Escape/.test(split) && !/inert|aria-modal|role="dialog"/.test(split),
+    'web ground split is not a two-pane, non-modal view');
+ok(split.includes('toggleGroundView') && split.includes('closeGroundView') &&
+    split.includes('updateGroundViewTraffic') && split.includes('postMessage'),
+    'web ground split lacks toggle/close/live-traffic wiring');
+ok(!/text\.textContent = label\.text/.test(html) &&
+    /var priorities = \{ fuel: 5, hangar: 5, stand: 4 \}/.test(html),
+    'shared ground page overlay still duplicates chart labels');
+ok(!/ground-pavement|ground-apron/.test(html),
     'ground view overlay still repaints pavement/apron fills over the clean chart');
 
 // 6. Standalone / desktop ground view.
@@ -249,7 +249,8 @@ ok(html.includes("id: 'ground-layout-layer'") && /layoutLayer\.style\.display = 
 ok(html.includes("postMessage('ground:close')") && /event\.key !== 'Escape'/.test(html) &&
     /var closing = false/.test(html) && /window\.opener/.test(html) &&
     /window\.location\.href = '\.\.\/index\.php'/.test(html) &&
-    /closing = false; \}, 450\)/.test(html), 'standalone ground view lacks complete Esc/CLOSE or close reset');
+    /closingTimer = window\.setTimeout\(clearClosing, 650\)/.test(html) &&
+    /closingTimer = window\.setTimeout\(clearClosing, 650\)/.test(html), 'standalone ground view lacks complete Esc/CLOSE or close reset');
 ok(!/text\.textContent = label\.text/.test(html) &&
     /var priorities = \{ fuel: 5, hangar: 5, stand: 4 \}/.test(html),
     'standalone ground view overlay still duplicates chart labels');
@@ -269,9 +270,9 @@ ok(!/(?<![\d.])0f\b/.test(labels) && /0\.0f/.test(labels) && labels.includes('Gr
     'ground_chart_labels.h has an invalid C++ float literal');
 
 // 8. Desktop ground view bridge and no double drawing.
-ok(/if \(!browser\.ready\(\)\)/.test(pages) && pages.includes('ground-view.html?icao=') &&
+ok(pages.includes('browser.groundPageActive()') && pages.includes('ground-view.html?icao=') &&
     pages.includes('browserViewRect = body.inset') && pages.includes('browser.showing(chartUrl)') &&
-    pages.includes('browser.failedUrl() != chartUrl'),
+    pages.includes('browser.failedUrl() != chartUrl') && pages.includes('browser.navigateGroundUrl(chartUrl)'),
     'desktop ground page does not prefer a single full-pane WebView2 with a D2D fallback');
 ok(!pages.includes('browserViewRect = canvas.inset'), 'Windows ground view still leaves the Direct2D toolbar visible beside WebView2');
 ok(browserH.includes('WM_APP_BROWSER_CLOSE') && browser.includes('WebMessageReceivedHandler') &&

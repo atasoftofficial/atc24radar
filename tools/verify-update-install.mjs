@@ -123,7 +123,8 @@ if (releaseManifestPath && fs.existsSync(releaseManifestPath)) {
     skip(`the packaged release carries the ${releaseVersion} manifest`, 'signed payload not built');
 }
 
-const exe = path.join(root, 'desktop', 'build', 'ATC24RadarUpdater.exe');
+const buildDir = process.env.ATC24_DESKTOP_BUILD || path.join(root, 'desktop', 'build');
+const exe = path.join(buildDir, 'ATC24RadarUpdater.exe');
 check('the updater EXE exists', fs.existsSync(exe));
 if (fs.existsSync(exe)) {
     const binary = fs.readFileSync(exe);

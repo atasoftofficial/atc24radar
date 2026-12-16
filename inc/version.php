@@ -9,7 +9,7 @@ declare(strict_types=1);
  * (which is an mtime-based cache-busting token, not a human version).
  */
 if (!defined('ATASOFT_VERSION')) {
-    define('ATASOFT_VERSION', '9.1.2.1');
+    define('ATASOFT_VERSION', '9.1.5');
 }
 
 /**

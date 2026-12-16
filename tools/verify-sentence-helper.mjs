@@ -106,7 +106,8 @@ ok(ground.includes('gnd-ifr-clearance'), 'GROUND lost the IFR clearance');
 ok(!tower.includes('gnd-taxi-to-runway'), 'TOWER is offered a taxi routing');
 ok(idsFor('').length === 0, 'an unknown role still produced phrases');
 ok(idsFor('NOPE').length === 0, 'an unknown role still produced phrases');
-log(`CENTER: ${center.length}, TOWER: ${tower.length}, GROUND: ${ground.length}, APPROACH: ${idsFor('APPROACH').length}, DELIVERY: ${idsFor('DELIVERY').length}`);
+ok(idsFor('APPROACH').length === 0, 'the removed APPROACH role is still offered phrases');
+log(`CENTER: ${center.length}, TOWER: ${tower.length}, GROUND: ${ground.length}, DELIVERY: ${idsFor('DELIVERY').length}`);
 
 // ---------------------------------------------------------------------------
 // 3. Rendering: a missing value is never invented
@@ -172,7 +173,11 @@ if (!arrivalRecord) ok(vars.ARR_NAME === '', `an unknown arrival (${realFp.arriv
 eq(vars.FLIGHT_LEVEL, String(realFp.flightlevel), 'FLIGHT_LEVEL did not come from the filed plan');
 eq(vars.STATION, 'IRFD', 'STATION did not come from the held position');
 eq(vars.FREQ_TOWER, String(airportInfo.IRFD.frequency.TWR), 'FREQ_TOWER did not come from the airport record');
-eq(vars.FREQ_APP, String(airportInfo.IRFD.frequency.APP), 'FREQ_APP did not come from the airport record');
+ok(!Object.prototype.hasOwnProperty.call(airportInfo.IRFD.frequency, 'APP'), 'the airport record still carries an APP frequency');
+ok(!('FREQ_APP' in vars), 'buildPhraseVars still provides an approach frequency');
+ok(!('FREQ_APP' in api.PHRASE_VARIABLES), 'PHRASE_VARIABLES still defines FREQ_APP');
+ok(!api.PHRASE_TEMPLATES.some(t => /\{FREQ_APP\}|\bAPPROACH\b|\bctr-handoff-app\b/.test(t.template) || /\bapp-/.test(t.id) || (t.roles || []).includes('APPROACH')),
+    'a phrase template still offers an approach frequency or APPROACH role');
 eq(vars.RWY, '25L', 'the published runway was not used');
 eq(vars.ATIS_LETTER, 'N', 'the ATIS letter was not used');
 eq(vars.WIND, '248/03', 'the ATIS wind was not used');
@@ -189,8 +194,12 @@ log('filled vars from real data:', {
 });
 
 // A frequency the airport record does not have must be missing, not guessed.
+// Ground is the exception: IGAR has no GND, so Ground is worked over its TWR.
 const noFreq = api.buildPhraseVars({ id: 'X-1', info: {}, airportInfo, roleContext: { role: 'GROUND', airport: 'IGAR' }, fixIdentifiers });
-eq(noFreq.FREQ_GROUND, '', 'a frequency the airport record does not publish was invented');
+eq(noFreq.FREQ_GROUND, '125.6 (via TWR)', 'Ground did not fall back to the published Tower frequency');
+ok(!('FREQ_APP' in noFreq), 'an approach frequency placeholder was still produced');
+const noTwr = api.buildPhraseVars({ id: 'X-2', info: {}, airportInfo: { IGAR: { frequency: { CTR: 124.85 } } }, roleContext: { role: 'GROUND', airport: 'IGAR' }, fixIdentifiers });
+eq(noTwr.FREQ_GROUND, '124.85 (via CTR)', 'Ground did not fall back to Centre when Tower and Ground are missing');
 eq(noFreq.ALTITUDE, '', 'an altitude appeared with no live data');
 
 // ---------------------------------------------------------------------------

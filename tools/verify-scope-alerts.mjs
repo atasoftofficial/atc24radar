@@ -886,8 +886,9 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
         'the exit card does not look up where the aircraft went');
     ok(/contact \$\{group\.contact\}/.test(mainSrc),
         'the exit card never prints the frequency to hand off to');
-    ok(/\['CTR', 'Control'\], \['APP', 'Approach'\]/.test(mainSrc),
-        'the handoff contact does not prefer the airspace (CTR) frequency');
+    ok(/const control = frequencyFor\(station, 'CTR'\);[\s\S]{0,160}const tower = frequencyFor\(code, 'TWR'\)/.test(mainSrc)
+        && !/\['APP', 'Approach'\]/.test(mainSrc),
+        'the handoff contact does not prefer the centre (CTR) frequency and has no APP branch');
     ok(/groupOf: stationGroupFor/.test(mainSrc),
         'the handoff picker is not told which fields share one station');
     ok(/frequencyFor\(station, position\)/.test(mainSrc),
@@ -995,7 +996,9 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
     const nudges = []; // every tone the engine tried to play
     const spoken = []; // every urgent instruction the engine asked to hear
     const traffic = (function loadEmergencyModule() {
-        const body = emergencySrc
+        const goAroundRuleSrc = readFileSync(join(root, 'src', 'goAroundRule.js'), 'utf8')
+            .replace(/^export /gm, '');
+        const body = goAroundRuleSrc + '\n' + emergencySrc
             .replace(/^import .*$/gm, '')
             .replace(/^export /gm, '');
         // The module paints its own alert list from setAlertScope, so it needs a
@@ -1037,8 +1040,10 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
         );
     })();
     const offsets = loadDataModule('src/data/GroundOffsets.js');
+    const NM = 33.0714286;
     const ibth = offsets.IBTH;
     const ipph = offsets.IPPH;
+    const irfd = offsets.IRFD;
 
     ok(typeof traffic.isTrafficPointInMyArea === 'function',
         'the traffic engine cannot be asked whether a point is in my area');
@@ -1053,6 +1058,27 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
     // the field's name (this is the reported noise).
     ok(traffic.isTrafficPointInMyArea(ipph.x, ipph.y) === false,
         'a conflict at another field still reaches this controller');
+
+    // The reported IBTH/IBCC vs IRFD leak: the fields are only ~7.8 NM apart, so
+    // a 40 NM fallback circle or an overbroad sector around IBTH also contains
+    // IRFD. IRFD traffic still belongs to IRFD and must never become an IBTH
+    // alert. The nearest field wins before the sector test.
+    traffic.setTrafficArea({ station: 'IBTH', contains: (x, y) => Math.hypot(x - ibth.x, y - ibth.y) < 40 * NM });
+    ok(traffic.isTrafficPointInMyArea(ibth.x, ibth.y) === true,
+        'IBTH traffic inside the 40 NM IBTH circle is not treated as mine');
+    ok(traffic.isTrafficPointInMyArea(irfd.x, irfd.y) === false,
+        'IRFD traffic inside the 40 NM IBTH circle reaches IBTH');
+    ok(traffic.isTrafficPointInMyArea(irfd.x + 2 * NM, irfd.y) === false,
+        'IRFD traffic near IRFD inside the IBTH circle reaches IBTH');
+    traffic.setTrafficArea({ station: 'IBTH', contains: () => true });
+    ok(traffic.isTrafficPointInMyArea(irfd.x, irfd.y) === false,
+        'an overbroad IBTH sector lets IRFD traffic through');
+    traffic.setActiveStation('IBCC');
+    ok(traffic.isTrafficPointInMyArea(ibth.x, ibth.y) === true,
+        'IBTH traffic is dropped when the controller holds the IBCC centre seat');
+    ok(traffic.isTrafficPointInMyArea(irfd.x, irfd.y) === false,
+        'IRFD traffic reaches the IBCC centre controller');
+    traffic.setActiveStation('IBTH');
 
     // The sector wins over "nearest airport": an en-route conflict over my
     // sector, far from any field, is mine.
@@ -1101,15 +1127,14 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
     // --- End to end: the pairs a scope actually sees -------------------------
     // Two aircraft closing head-on, 0.8 NM apart on the same level. The card AND
     // the tone have to appear for a pair over MY field...
-    const NM = 33.0714286;
     const ac = (x, y, hdg) => ({
         position: { x: x * 100, y: y * 100 },
         altitude: 3000, speed: 250, heading: hdg,
         isOnGround: false, isTaxiing: false,
     });
-    const pairAt = (cx, cy) => ({
-        'TEST-A': ac(cx - 0.4 * NM, cy, 90),
-        'TEST-B': ac(cx + 0.4 * NM, cy, 270),
+    const pairAt = (cx, cy, idA = 'TEST-A', idB = 'TEST-B') => ({
+        [idA]: ac(cx - 0.4 * NM, cy, 90),
+        [idB]: ac(cx + 0.4 * NM, cy, 270),
     });
     const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -1117,7 +1142,9 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
     traffic.setVoiceAlerts(false);
     traffic.setAlertScope('station');
     traffic.setActiveStation('IBTH');
-    traffic.setTrafficArea({ station: 'IBTH', contains: (x, y) => Math.hypot(x - ibth.x, y - ibth.y) < 40 });
+    // The real settings default is 40 NM: this circle covers IRFD too, which is
+    // exactly the reported leak if the nearest-field ownership is not checked.
+    traffic.setTrafficArea({ station: 'IBTH', contains: (x, y) => Math.hypot(x - ibth.x, y - ibth.y) < 40 * NM });
 
     // Two cycles of confirmation plus the 1.2 s hold on a conflict, as the
     // engine's own guards require.
@@ -1132,13 +1159,32 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
 
     // ...and nothing at all for the same pair working another field's traffic.
     const nudgesBefore = nudges.length;
-    traffic.evaluateEmergenciesAndTraffic(pairAt(ipph.x, ipph.y), null, null, 1);
+    traffic.evaluateEmergenciesAndTraffic(pairAt(ipph.x, ipph.y, 'IPPH-A', 'IPPH-B'), null, null, 1);
     ok(traffic.getActiveTrafficConflicts().length === 0,
         'a pair outside my sector keeps its traffic card');
     ok(traffic.getActiveIncidents().filter(inc => /TRAFFIC/.test(inc.type)).length === 0,
         'a pair outside my sector is still tracked as an incident');
     ok(nudges.length === nudgesBefore,
         'a pair outside my sector still taps the nudge tone');
+
+    // The reported IBTH/IBCC vs IRFD case, end to end: IRFD is 7.8 NM from
+    // IBTH, inside the default 40 NM IBTH fallback circle. Its traffic must
+    // produce no card, no incident and no nudge at IBTH or on the IBCC seat.
+    const nudgesBeforeIrfd = nudges.length;
+    traffic.evaluateEmergenciesAndTraffic(pairAt(irfd.x, irfd.y, 'IRFD-A', 'IRFD-B'), null, null, 1);
+    ok(traffic.getActiveTrafficConflicts().length === 0,
+        'an IRFD pair inside the IBTH 40 NM circle raises a traffic card at IBTH');
+    ok(traffic.getActiveIncidents().filter(inc => /TRAFFIC/.test(inc.type)).length === 0,
+        'an IRFD pair inside the IBTH 40 NM circle is tracked as an incident at IBTH');
+    ok(nudges.length === nudgesBeforeIrfd,
+        'an IRFD pair inside the IBTH 40 NM circle taps the nudge at IBTH');
+    traffic.setActiveStation('IBCC');
+    traffic.evaluateEmergenciesAndTraffic(pairAt(irfd.x, irfd.y, 'IRFD-A', 'IRFD-B'), null, null, 1);
+    ok(traffic.getActiveTrafficConflicts().length === 0,
+        'an IRFD pair raises a traffic card for the IBCC centre controller');
+    ok(nudges.length === nudgesBeforeIrfd,
+        'an IRFD pair taps the nudge for the IBCC centre controller');
+    traffic.setActiveStation('IBTH');
 }
 
 // ---------------------------------------------------------------------------

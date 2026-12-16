@@ -159,6 +159,16 @@ bool isHttpUrl(const std::wstring& lowerUrl) {
 // The chart viewer is the only native surface that needs a radar-origin
 // document. It may read a published SVG plate and nothing else: the app shell,
 // the API and every HTML page stay blocked in ATC24Browser.
+bool isGroundDocumentPath(const std::wstring& lowerUrl) {
+    const size_t scheme = lowerUrl.find(L"://");
+    if (scheme == std::wstring::npos) return false;
+    const size_t slash = lowerUrl.find(L'/', scheme + 3);
+    if (slash == std::wstring::npos) return false;
+    size_t end = lowerUrl.find_first_of(L"?#", slash);
+    const std::wstring path = lowerUrl.substr(slash, end == std::wstring::npos ? std::wstring::npos : end - slash);
+    return path == L"/public/ground-view.html";
+}
+
 bool isChartAssetUrl(const std::wstring& lowerUrl) {
     const size_t scheme = lowerUrl.find(L"://");
     if (scheme == std::wstring::npos) return false;
@@ -181,6 +191,20 @@ bool browserUrlBlocked(const std::wstring& url) {
         (host.size() > suffix.size() && host.compare(host.size() - suffix.size(), suffix.size(), suffix) == 0);
     if (!blockedHost) return false;
     return !isChartAssetUrl(lowerUrl);
+}
+
+bool browserGroundDocumentUrl(const std::wstring& url) {
+    const std::wstring lowerUrl = lowerAscii(trim(url));
+    if (!isHttpUrl(lowerUrl)) return false;
+    const std::wstring host = hostOf(lowerUrl);
+    const std::wstring suffix = std::wstring(L".") + BLOCKED_HOST;
+    const bool blockedHost = host == BLOCKED_HOST ||
+        (host.size() > suffix.size() && host.compare(host.size() - suffix.size(), suffix.size(), suffix) == 0);
+    // The app also accepts a loopback origin override for local testing. The
+    // shared ground page must stay an embedded ground document there too, so
+    // the native split uses the same WebView2 page as the live site.
+    const bool loopbackHost = host == L"127.0.0.1" || host == L"localhost";
+    return (blockedHost || loopbackHost) && isGroundDocumentPath(lowerUrl);
 }
 
 bool browserUrlNavigable(const std::wstring& url) {

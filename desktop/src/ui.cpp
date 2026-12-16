@@ -353,6 +353,9 @@ bool Ui::init(HWND hwnd) {
 void Ui::shutdown() {
     for (auto& [key, brush] : m_brushes) if (brush) brush->Release();
     m_brushes.clear();
+    for (auto& [key, layout] : m_layouts) if (layout) layout->Release();
+    m_layouts.clear();
+    m_textWidths.clear();
     for (auto& [key, format] : m_formats) if (format) format->Release();
     m_formats.clear();
     // A preloaded logo is owned by m_images; releasing it separately would be
@@ -534,16 +537,23 @@ void Ui::gradient(Rect rect, Color top, Color bottom, float radius) {
     collection->Release();
 }
 
-IDWriteTextFormat* Ui::format(float size, bool bold, bool mono, Align align, Align vertical, bool wrap,
-                              const wchar_t* family) {
+std::wstring Ui::formatKey(float size, bool bold, bool mono, Align align, Align vertical, bool wrap,
+                           const wchar_t* family) const {
     const wchar_t* chosen = family && *family ? family : palette::uiFont();
     // mono is a contract, not a theme suggestion: every scope data block and
     // readout asks for it. The gold theme used to leave those in Georgia,
     // which is what made aircraft tags and the HDG line hard to read.
     if (mono) chosen = L"Consolas";
-    std::wstring key = std::to_wstring((int)(size * 10)) + L"|" + (bold ? L"1" : L"0") +
+    return std::to_wstring((int)(size * 10)) + L"|" + (bold ? L"1" : L"0") +
         (mono ? L"1" : L"0") + std::to_wstring((int)align) + L"|" + std::to_wstring((int)vertical) +
         (wrap ? L"1" : L"0") + L"|" + chosen;
+}
+
+IDWriteTextFormat* Ui::format(float size, bool bold, bool mono, Align align, Align vertical, bool wrap,
+                              const wchar_t* family) {
+    const wchar_t* chosen = family && *family ? family : palette::uiFont();
+    if (mono) chosen = L"Consolas";
+    const std::wstring key = formatKey(size, bold, mono, align, vertical, wrap, family);
     auto found = m_formats.find(key);
     if (found != m_formats.end()) return found->second;
     IDWriteTextFormat* created = nullptr;
@@ -564,29 +574,58 @@ IDWriteTextFormat* Ui::format(float size, bool bold, bool mono, Align align, Ali
     return created;
 }
 
+IDWriteTextLayout* Ui::layoutFor(const std::wstring& value, float size, bool bold, bool mono, Align align,
+                                 Align vertical, bool wrap, const wchar_t* family,
+                                 float maxWidth, float maxHeight) {
+    if (!m_dwrite || value.empty()) return nullptr;
+    const int w10 = std::max(1, (int)std::lround(maxWidth * 10.0f));
+    const int h10 = std::max(1, (int)std::lround(maxHeight * 10.0f));
+    std::wstring key = formatKey(size, bold, mono, align, vertical, wrap, family) + L"|" +
+        std::to_wstring(w10) + L"x" + std::to_wstring(h10) + L"|" + value;
+    auto found = m_layouts.find(key);
+    if (found != m_layouts.end()) return found->second;
+    IDWriteTextFormat* fmt = format(size, bold, mono, align, vertical, wrap, family);
+    if (!fmt) return nullptr;
+    if (m_layouts.size() >= 6000) {
+        for (auto& [oldKey, layout] : m_layouts) if (layout) layout->Release();
+        m_layouts.clear();
+    }
+    IDWriteTextLayout* layout = nullptr;
+    if (FAILED(m_dwrite->CreateTextLayout(value.c_str(), (UINT32)value.size(), fmt,
+                                          (float)w10 / 10.0f, (float)h10 / 10.0f, &layout))) {
+        return nullptr;
+    }
+    m_layouts[key] = layout;
+    return layout;
+}
+
 void Ui::text(Rect rect, const std::wstring& value, Color color, float size, bool bold,
               Align align, bool mono, bool wrap, Align vertical, const wchar_t* family) {
     if (!m_target || value.empty() || !rect.valid()) return;
-    auto fmt = format(size, bold, mono, align, vertical, wrap, family);
-    if (!fmt) return;
+    auto layout = layoutFor(value, size, bold, mono, align, vertical, wrap, family, rect.w, rect.h);
+    if (!layout) return;
     auto b = brush(color);
     if (!b) return;
-    D2D1_RECT_F layout = D2D1::RectF(rect.x, rect.y, rect.right(), rect.bottom());
-    m_target->DrawTextW(value.c_str(), (UINT32)value.size(), fmt, layout, b,
-                        D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    m_target->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 float Ui::textWidth(const std::wstring& value, float size, bool bold, bool mono) {
     if (!m_dwrite || value.empty()) return 0;
+    const std::wstring key = formatKey(size, bold, mono, Align::Leading, Align::Leading, false, nullptr) + L"|" + value;
+    auto cached = m_textWidths.find(key);
+    if (cached != m_textWidths.end()) return cached->second;
     IDWriteTextFormat* fmt = format(size, bold, mono, Align::Leading, Align::Leading, false, nullptr);
     IDWriteTextLayout* layout = nullptr;
-    if (!fmt || FAILED(m_dwrite->CreateTextLayout(value.c_str(), (UINT32)value.size(), fmt, 4096, 80, &layout))) {
-        return 0;
+    float width = 0.0f;
+    if (fmt && SUCCEEDED(m_dwrite->CreateTextLayout(value.c_str(), (UINT32)value.size(), fmt, 4096, 80, &layout)) && layout) {
+        DWRITE_TEXT_METRICS metrics{};
+        layout->GetMetrics(&metrics);
+        width = metrics.widthIncludingTrailingWhitespace;
+        layout->Release();
     }
-    DWRITE_TEXT_METRICS metrics{};
-    layout->GetMetrics(&metrics);
-    layout->Release();
-    return metrics.widthIncludingTrailingWhitespace;
+    if (m_textWidths.size() >= 8000) m_textWidths.clear();
+    m_textWidths[key] = width;
+    return width;
 }
 
 std::wstring Ui::ellipsis(const std::wstring& value, float maxWidth, float size,
@@ -845,15 +884,13 @@ void Ui::glyph(int key, const void* points, int count, float scale, float ox, fl
 void Ui::textRotated(float x, float y, const std::wstring& value, Color color, float size,
                      float angleDegrees, bool mono) {
     if (!m_target || value.empty()) return;
+    auto layout = layoutFor(value, size, false, mono, Align::Leading, Align::Leading, false, nullptr,
+                            420.0f, size * 2.22f);
+    if (!layout) return;
     m_target->SetTransform(D2D1::Matrix3x2F::Rotation(angleDegrees) *
                            D2D1::Matrix3x2F::Translation(x, y));
-    auto fmt = format(size, false, mono, Align::Leading, Align::Leading, false, nullptr);
     auto b = brush(color);
-    if (fmt && b) {
-        D2D1_RECT_F layout = D2D1::RectF(0, -size * 0.82f, 420, size * 1.4f);
-        m_target->DrawTextW(value.c_str(), (UINT32)value.size(), fmt, layout, b,
-                            D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-    }
+    if (b) m_target->DrawTextLayout(D2D1::Point2F(0, -size * 0.82f), layout, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     m_target->SetTransform(D2D1::Matrix3x2F::Identity());
 }
 
@@ -863,14 +900,22 @@ void Ui::textOutlined(Rect rect, const std::wstring& value, Color color, float s
     // .aircraft-label has paint-order: stroke fill and stroke-width: 0.15em.
     // SVG centres that stroke on the glyph, so the visible outside halo is
     // half of it; eight offset copies reproduce exactly that outer half.
+    // Look the layout up once for all nine draws.
+    auto layout = layoutFor(value, size, bold, mono, align, Align::Leading, false, nullptr, rect.w, rect.h);
+    if (!layout) return;
     constexpr float kHaloEm = 0.15f;
     const float o = std::max(0.9f, size * kHaloEm * 0.5f);
-    for (int i = 0; i < 8; ++i) {
-        static const float dx[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
-        static const float dy[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
-        text({rect.x + dx[i] * o, rect.y + dy[i] * o, rect.w, rect.h}, value, halo, size, bold, align, mono);
+    auto haloBrush = brush(halo);
+    if (haloBrush) {
+        for (int i = 0; i < 8; ++i) {
+            static const float dx[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
+            static const float dy[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+            m_target->DrawTextLayout(D2D1::Point2F(rect.x + dx[i] * o, rect.y + dy[i] * o),
+                                     layout, haloBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
     }
-    text(rect, value, color, size, bold, align, mono);
+    auto ink = brush(color);
+    if (ink) m_target->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout, ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 void Ui::textOutlinedRotated(float x, float y, const std::wstring& value, Color color, float size,
@@ -879,28 +924,28 @@ void Ui::textOutlinedRotated(float x, float y, const std::wstring& value, Color 
     // Map labels rotate in screen space, but the caller's world transform must
     // survive the label. Leaving identity behind drew the selected airspace at
     // raw chart coordinates (the reported "airspace flew to the left").
+    auto layout = layoutFor(value, size, bold, mono, Align::Leading, Align::Leading, false, nullptr,
+                            420.0f, size * 2.22f);
+    if (!layout) return;
     D2D1_MATRIX_3X2_F previous{};
     m_target->GetTransform(&previous);
     m_target->SetTransform(D2D1::Matrix3x2F::Rotation(angleDegrees) *
                            D2D1::Matrix3x2F::Translation(x, y));
-    auto fmt = format(size, bold, mono, Align::Leading, Align::Leading, false, nullptr);
     auto haloTone = brush(halo);
     auto ink = brush(color);
     constexpr float kHaloEm = 0.15f;
     const float o = std::max(0.8f, size * kHaloEm * 0.5f);
     static const float dx[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
     static const float dy[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
-    if (fmt && haloTone) {
+    if (haloTone) {
         for (int i = 0; i < 8; ++i) {
-            D2D1_RECT_F layout = D2D1::RectF(dx[i] * o, -size * 0.82f + dy[i] * o, 420, size * 1.4f);
-            m_target->DrawTextW(value.c_str(), (UINT32)value.size(), fmt, layout, haloTone,
-                                D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            m_target->DrawTextLayout(D2D1::Point2F(dx[i] * o, -size * 0.82f + dy[i] * o),
+                                     layout, haloTone, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
-    if (fmt && ink) {
-        D2D1_RECT_F layout = D2D1::RectF(0, -size * 0.82f, 420, size * 1.4f);
-        m_target->DrawTextW(value.c_str(), (UINT32)value.size(), fmt, layout, ink,
-                            D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    if (ink) {
+        m_target->DrawTextLayout(D2D1::Point2F(0, -size * 0.82f), layout, ink,
+                                 D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
     m_target->SetTransform(previous);
 }

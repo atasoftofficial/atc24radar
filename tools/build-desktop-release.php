@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '9.1.2.1';
+$version = $argv[1] ?? '9.1.5';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -97,23 +97,12 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
-        'ATC Desk: every arrival and departure with its runway queue, status and ETA, plus the sector flow counters and the selected flight detail.',
-        'COPY BRIEF writes the sector picture to the clipboard as plain text.',
-        'All 63 original ptfs-charts plates stay byte-identical. Clean transparent radar charts are derived for all 31 airports and drawn on the web and Windows scopes; the ground view shows the clean chart with the separate airport-layouts.json overlay, and LAYOUT hides only the overlay.',
-        'The Windows chart page, approaches.php and /api/charts keep listing the untouched original plates; the web chart library and All Airports overview show the clean gold ground/heliport derivatives, and the old derived files stay on disk untouched.',
-        'Callsign speech, bounded speech queue and density-aware voice speed use the same rules as the web console.',
-        'Emergency squawks, steep dive, 250 kt below 3000 ft and 30-second conflict warnings show on the scope and in the ATC Desk.',
-        'Replay opens on the last 2 minutes; the published ATIS page shows the same fields and order as the web board.',
-        'Shift report, position rating, traffic load heat map, team mode and training mode are included.',
-        'Suggested applies itself once: Traffic Advisory on, every channel at 20%, and the transparent theme stays the default.',
-        'The transparent console uses translucent glass panels with a soft blur.',
-        'Charts stay CC BY-SA 4.0; the required credit and the GPL-3.0 compatibility note are in CHART-LICENSE.md.',
-        'Clean radar charts keep airport concrete/aprons (#b3b3b3), runways, helipads and buildings visible on all 31 airports: concrete is solid gray, runways/buildings are solid asphalt with a light edge, taxiway lines are finer gold, taxiway labels are gold and 12% larger, and runway numbers/all other labels are bold black with a thin light outline.',
-        'The ground view uses the clean radar chart as its bottom layer; LAYOUT ON/OFF hides only the layout overlay, and the overlay adds only taxiway lines plus gate/fuel/hangar markers so chart labels are not duplicated.',
-        'Web ground view focus moves to CLOSE immediately, the background is inert, document-level input capture keeps shortcuts out, Tab is trapped, and Esc/CLOSE restore focus. The Windows WebView2 ground page covers the whole pane (one window/toolbar) with deduplicated Esc/CLOSE and working reopen.',
-        'Emergency mode red overlay can be dismissed with the visible ESC key or the KAPAT (×) button; the radar stays usable, the emergency stays visible as a small top warning banner with DETAY, and a new emergency reopens the overlay.',
-        '9.1.2.1 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
-        'Version 9.1.2.1.',
+        'Ground split input is isolated on web and Windows: clicking, dragging or zooming one pane does not freeze live traffic or animation in either pane. Both panes keep independent pan/zoom and live traffic.',
+        'Web: the ground page applies every traffic snapshot immediately instead of waiting for requestAnimationFrame, and coalesces chart-label work so a wheel burst cannot stall the other pane. A watchdog flushes pending layout if animation frames are throttled.',
+        'Windows: the ground traffic push runs from the timer as well as the paint path, so WebView2 keeps receiving live snapshots during clicks, drags and wheel zoom. Scope drags force an immediate paint.',
+        'The ground view can always be closed: CLOSE, Esc, GROUND or a tab change restores the full-screen radar. The close latch resets after every close, and RADAR clears page 22 state.',
+        'Version 9.1.5 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
+        'Version 9.1.5.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

@@ -90,7 +90,8 @@ check('the state lives on the app', appHeader.includes('int tutorialLesson = 0;'
     && appHeader.includes('int tutorialStep = 0;')
     && appHeader.includes('int tutorialProgress = 0;'));
 
-const exe = path.join(root, 'desktop', 'build', 'ATC24Radar.exe');
+const buildDir = process.env.ATC24_DESKTOP_BUILD || path.join(root, 'desktop', 'build');
+const exe = path.join(buildDir, 'ATC24Radar.exe');
 if (fs.existsSync(exe)) {
     const binary = fs.readFileSync(exe);
     check('the built EXE carries the lesson titles',

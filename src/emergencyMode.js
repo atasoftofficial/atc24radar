@@ -4,6 +4,8 @@
 // do next plus the station frequencies. The detector is data-in/data-out so
 // tools/verify-emergency-mode.mjs can drive every code without a DOM.
 
+import { frequencyRows } from './frequencyPanel.js?v=2';
+
 export const EMERGENCY_CODES = Object.freeze({
     '7700': {
         label: 'General Emergency',
@@ -12,7 +14,7 @@ export const EMERGENCY_CODES = Object.freeze({
             'Clear the frequency for the crew.',
             'Ask intentions, souls on board, fuel and endurance.',
             'Vector to the nearest suitable airport and give priority.',
-            'Notify Approach, Tower and emergency services; keep traffic clear.',
+            'Notify Tower, Ground and emergency services; keep traffic clear.',
         ],
     },
     '7600': {
@@ -30,7 +32,7 @@ export const EMERGENCY_CODES = Object.freeze({
             'Do not alarm the crew; acknowledge discreetly.',
             'Follow the security checklist and notify the supervisor.',
             'Keep other traffic clear; do not query intentions openly.',
-            'Coordinate with Approach, Tower and emergency services.',
+            'Coordinate with Tower, Ground and emergency services.',
         ],
     },
 });
@@ -46,18 +48,11 @@ export function emergencyCodeFor(aircraft) {
     return '';
 }
 
-export function emergencyFrequencyList(stationInfo, stationCode = '') {
-    const freq = (stationInfo && stationInfo.frequency) || {};
-    const order = ['DEL', 'GND', 'TWR', 'APP', 'CTR'];
-    const rows = [];
-    for (const role of order) {
-        const value = Number(freq[role]);
-        if (Number.isFinite(value) && value > 0) rows.push({ role, mhz: value.toFixed(3) });
-    }
-    if (rows.length === 0 && stationCode) {
-        rows.push({ role: 'CTR', mhz: '124.850', fallback: true });
-    }
-    return rows;
+export function emergencyFrequencyList(stationInfo) {
+    // The emergency strip is the same three-role strip the ground view shows:
+    // CTR, TWR, GND, with GND falling back to TWR and then CTR and an em dash
+    // for a position the field does not publish.
+    return frequencyRows(stationInfo);
 }
 
 export function collectEmergencyMode(aircraftData) {
@@ -81,4 +76,26 @@ export function collectEmergencyMode(aircraftData) {
         codes: [...new Set(items.map((item) => item.code))],
         aircraft: items,
     };
+}
+
+// A dismissed emergency is remembered by callsign + code, not by the whole
+// list. If one target clears while another stays, the overlay must stay
+// dismissed; only a target that was not on screen at dismissal reopens it.
+export function emergencyModeKeys(state) {
+    const list = state && Array.isArray(state.aircraft) ? state.aircraft : [];
+    return list.map((item) => `${item.callsign ?? ''}\x1f${item.code ?? ''}`);
+}
+
+export function pruneEmergencyModeDismissedKeys(dismissedKeys, state) {
+    const active = new Set(emergencyModeKeys(state));
+    const kept = new Set();
+    for (const key of dismissedKeys || []) {
+        if (active.has(key)) kept.add(key);
+    }
+    return kept;
+}
+
+export function hasNewEmergencyModeKey(state, dismissedKeys) {
+    const dismissed = dismissedKeys instanceof Set ? dismissedKeys : new Set(dismissedKeys || []);
+    return emergencyModeKeys(state).some((key) => !dismissed.has(key));
 }

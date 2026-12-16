@@ -64,6 +64,22 @@ bool loadAirportLayouts(const std::wstring& path) {
         airport.viewW = (float)view["width"].num(0.0);
         airport.viewH = (float)view["height"].num(0.0);
         airport.rotation = (float)view["rotation"].num(0.0);
+        const J& world = value["chart"]["world"];
+        if (world.isObject()) {
+            airport.hasWorld = true;
+            airport.worldA = (float)world["a"].num(1.0);
+            airport.worldB = (float)world["b"].num(0.0);
+            airport.worldC = (float)world["c"].num(0.0);
+            airport.worldD = (float)world["d"].num(1.0);
+            airport.worldE = (float)world["e"].num(0.0);
+            airport.worldF = (float)world["f"].num(0.0);
+        }
+        const J& frequency = value["frequency"];
+        if (frequency.isObject()) {
+            airport.freqCtr = (float)frequency["CTR"].num(-1.0);
+            airport.freqTwr = (float)frequency["TWR"].num(-1.0);
+            airport.freqGnd = (float)frequency["GND"].num(-1.0);
+        }
         const J& bounds = value["bounds"];
         airport.minX = (float)bounds["minX"].num(0.0);
         airport.minY = (float)bounds["minY"].num(0.0);

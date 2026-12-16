@@ -9,7 +9,9 @@ const SURFACE_TARGETS = {
     tower: { from: 'GND', to: 'TWR', label: 'Tower', role: 'TWR' },
     ground: { from: 'TWR', to: 'GND', label: 'Ground', role: 'GND' },
     centre: { from: 'TWR', to: 'CTR', label: 'Centre', role: 'CTR' },
-    approach: { from: 'APP', to: 'TWR', label: 'Tower', role: 'TWR' },
+    // Arrivals are handed to Tower by the Centre controller: ATC24 has no
+    // separate Approach position or frequency.
+    approach: { from: 'CTR', to: 'TWR', label: 'Tower', role: 'TWR' },
 };
 
 /**
@@ -27,15 +29,28 @@ export function buildHandoffRows(kind, items, station, duty, stationInfo, now = 
     const from = target.from;
     const to = acting.includes(target.role) ? `${target.to} (offline)` : target.to;
     const sector = `${station || '----'} ${from}`;
-    const freqValue = stationInfo && stationInfo.frequency ? Number(stationInfo.frequency[target.role]) : NaN;
-    const frequency = Number.isFinite(freqValue) && freqValue > 0 ? freqValue.toFixed(3) : '';
+    const published = (role) => {
+        const value = stationInfo && stationInfo.frequency ? Number(stationInfo.frequency[role]) : NaN;
+        return Number.isFinite(value) && value > 0 ? value : NaN;
+    };
+    let freqValue = published(target.role);
+    let viaRole = '';
+    if (!Number.isFinite(freqValue) && target.role === 'GND') {
+        freqValue = published('TWR');
+        if (Number.isFinite(freqValue)) viaRole = 'TWR';
+        else {
+            freqValue = published('CTR');
+            if (Number.isFinite(freqValue)) viaRole = 'CTR';
+        }
+    }
+    const frequency = Number.isFinite(freqValue) ? freqValue.toFixed(3) : '';
     return (Array.isArray(items) ? items : []).map((item, index) => ({
         id: `${kind}-${item.id || item.callsign || index}-${now}`,
         callsign: String(item.callsign || item.id || '----'),
         kind,
         sector,
         from: `${from}${positions.includes(from) ? '' : ' (not on duty)'}`,
-        to: `${target.label}${frequency ? ` ${frequency}` : ''}${acting.includes(target.role) ? ' (offline)' : ''}`,
+        to: `${target.label}${frequency ? ` ${frequency}${viaRole ? ` (via ${viaRole})` : ''}` : ''}${acting.includes(target.role) ? ' (offline)' : ''}`,
         runway: item.rwy || '',
         reason: kind === 'tower' ? 'Holding point'
             : kind === 'ground' ? 'Runway vacated'

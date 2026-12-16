@@ -18,6 +18,7 @@ constexpr UINT WM_APP_BROWSER_FOCUS = WM_APP + 43;
 constexpr UINT WM_APP_BROWSER_RESTART = WM_APP + 44;
 // The embedded ground view asks the app to close its page (CLOSE button / Esc).
 constexpr UINT WM_APP_BROWSER_CLOSE = WM_APP + 45;
+constexpr UINT WM_APP_BROWSER_READY = WM_APP + 46;
 
 // A WebView2/Chromium child window embedded in the split workspace. The rest
 // of the app is plain Direct2D; this class owns the one native child HWND and
@@ -47,6 +48,12 @@ public:
     bool showing(const std::wstring& address) const;
     // True while the ground-view.html page is the active WebView2 document.
     bool groundPageActive() const;
+    // Posts one traffic snapshot into the active ground page. The page is the
+    // same public/ground-view.html the web split embeds, so the JSON shape is
+    // shared by both hosts.
+    void postTraffic(const std::string& json);
+    // Clears the one-message close latch after a close/reopen cycle.
+    void resetGroundClose();
     std::wstring error() const;
 
     // rect is in DIPs and includes the main window's client origin. It is
@@ -59,6 +66,9 @@ public:
     // returns to the ATC24Browser start page.
     void navigate(const std::wstring& input);
     void navigateUrl(const std::wstring& url);
+    // The native split's one trusted radar-origin document. ATC24Browser still
+    // uses navigateUrl(), which keeps the radar host blocked.
+    void navigateGroundUrl(const std::wstring& url);
     void home();
     void back();
     void forward();

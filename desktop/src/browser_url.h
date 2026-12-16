@@ -10,6 +10,10 @@ namespace atc {
 // cannot bypass the address bar.
 bool browserUrlBlocked(const std::wstring& url);
 
+// True only for the shared ground page on the radar origin. The native split
+// may load this one document; ATC24Browser still blocks the radar host.
+bool browserGroundDocumentUrl(const std::wstring& url);
+
 // Only HTTP(S) navigation and the internal about:blank document are allowed.
 // file:, javascript: and data: URLs are not accepted from the address bar.
 bool browserUrlNavigable(const std::wstring& url);

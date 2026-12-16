@@ -171,6 +171,11 @@ private:
     ID2D1SolidColorBrush* m_brush = nullptr;
     std::unordered_map<uint32_t, ID2D1SolidColorBrush*> m_brushes;
     std::unordered_map<std::wstring, IDWriteTextFormat*> m_formats;
+    // 9.1.3: chart labels and aircraft tags are redrawn every frame. Keep the
+    // shaped DirectWrite layouts and measured widths instead of rebuilding
+    // thousands of layouts per second.
+    std::unordered_map<std::wstring, IDWriteTextLayout*> m_layouts;
+    std::unordered_map<std::wstring, float> m_textWidths;
     std::unordered_map<std::wstring, ID2D1Bitmap*> m_images;
     ID2D1Bitmap* m_logo = nullptr;
     ID2D1Bitmap* m_map = nullptr;
@@ -182,6 +187,11 @@ private:
     ID2D1SolidColorBrush* brush(Color color);
     IDWriteTextFormat* format(float size, bool bold, bool mono, Align align, Align vertical, bool wrap,
                               const wchar_t* family);
+    std::wstring formatKey(float size, bool bold, bool mono, Align align, Align vertical, bool wrap,
+                           const wchar_t* family) const;
+    IDWriteTextLayout* layoutFor(const std::wstring& value, float size, bool bold, bool mono, Align align,
+                                 Align vertical, bool wrap, const wchar_t* family,
+                                 float maxWidth, float maxHeight);
     ID2D1Bitmap* loadBitmap(const std::wstring& file);
     ID2D1Bitmap* loadResourceBitmap(int id);
     bool loadLogoResource(int id);

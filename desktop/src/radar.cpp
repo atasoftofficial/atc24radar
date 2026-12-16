@@ -16,26 +16,26 @@
 namespace atc {
 
 namespace {
-constexpr float NM = 33.0714286f;
+constexpr float NM = SCOPE_NM_UNITS;
 
 // Names and frequencies are the website's own (src/data/AirportInfo.js), so a
 // card that says "contact Perth Control 135.250" names the same place as web.
 const AirportPoint AIRPORTS[] = {
-    {"IRFD", "Rockford", -40.284f, 192.385f, 118.100f, 120.400f, 119.300f, 124.850f},
-    {"IPPH", "Perth", 149.800f, -188.145f, 127.400f, 121.700f, 118.700f, 135.250f},
-    {"ITKO", "Tokyo", -102.527f, -347.135f, 118.800f, 118.225f, 119.100f, 132.300f},
-    {"IBTH", "Saint Barthelemy", 53.037f, -49.047f, 118.700f, -1.0f, -1.0f, 128.600f},
+    {"IRFD", "Rockford", -40.284f, 192.385f, 118.100f, 120.400f, 124.850f},
+    {"IPPH", "Perth", 149.800f, -188.145f, 127.400f, 121.700f, 135.250f},
+    {"ITKO", "Tokyo", -102.527f, -347.135f, 118.800f, 118.225f, 132.300f},
+    {"IBTH", "Saint Barthelemy", 53.037f, -49.047f, 118.700f, -1.0f, 128.600f},
     {"IBLT", "Boltic", -116.757f, 171.214f, 120.250f},
     {"IGAR", "Garry", -172.201f, 228.842f, 125.600f},
-    {"IGRV", "Grindavik", -439.279f, -35.305f, 118.300f, 121.900f, -1.0f, 126.750f},
-    {"ISAU", "Sauthamptona", -467.809f, 270.469f, 118.200f, 130.880f, 122.730f, 127.825f},
-    {"IMLR", "Mellor", -203.568f, 139.236f, 133.850f, -1.0f, 125.650f},
-    {"ILAR", "Larnaca", 202.706f, 316.396f, 121.200f, 119.400f, 130.200f, 126.300f},
-    {"IPAP", "Paphos", 305.925f, 332.054f, 119.900f, 120.800f, 130.625f},
-    {"IIAB", "McConnell", 215.125f, 387.844f, 127.250f, 118.000f, 130.200f},
+    {"IGRV", "Grindavik", -439.279f, -35.305f, 118.300f, 121.900f, 126.750f},
+    {"ISAU", "Sauthamptona", -467.809f, 270.469f, 118.200f, 130.880f, 127.825f},
+    {"IMLR", "Mellor", -203.568f, 139.236f, 133.850f},
+    {"ILAR", "Larnaca", 202.706f, 316.396f, 121.200f, 119.400f, 126.300f},
+    {"IPAP", "Paphos", 305.925f, 332.054f, 119.900f, 120.800f},
+    {"IIAB", "McConnell", 215.125f, 387.844f, 127.250f, 118.000f},
     {"IHEN", "Henstridge", 167.116f, 408.350f, 130.250f},
-    {"IZOL", "Izolirani", 432.147f, 23.684f, 118.700f, 121.900f, 124.300f, 124.650f},
-    {"IJAF", "Al Najaf", 454.502f, -4.410f, 119.100f, 121.700f, 120.200f},
+    {"IZOL", "Izolirani", 432.147f, 23.684f, 118.700f, 121.900f, 124.650f},
+    {"IJAF", "Al Najaf", 454.502f, -4.410f, 119.100f, 121.700f},
     {"ISCM", "RAF Scampton", 354.007f, -56.652f, 121.300f},
     {"IDCS", "Saba", -51.602f, -451.768f, 118.250f},
     {"ILKL", "Lukla", 221.503f, -169.288f, 120.150f},
@@ -62,7 +62,7 @@ Projection makeProjection(App& app, Rect rect) {
     p.airportWorldX = p.airport ? p.airport->x : 0;
     p.airportWorldY = p.airport ? p.airport->y : 0;
     float radius = std::min(rect.w, rect.h) * 0.44f;
-    p.scale = radius / (std::max(1.0f, app.range) * NM);
+    p.scale = scopePixelsPerUnit(radius, app.range);
     return p;
 }
 
@@ -370,7 +370,7 @@ void drawMap(App& app, Ui& ui, const Projection& p) {
 
 void drawFixes(App& app, Ui& ui, const Projection& p) {
     if (!app.showFixes) return;
-    const float zoom = fittedWorldWidth() / (2.0f * std::max(1.0f, app.range) * NM);
+    const float zoom = fittedWorldWidth() / (2.0f * std::max(MIN_SCOPE_RANGE_NM, app.range) * NM);
     const float symbolSize = std::clamp(9.0f * zoom, 4.0f, 13.0f) * (app.fixSizePercent / 90.0f);
     const float labelSize = std::clamp(10.4f * zoom * ((float)app.fixFontTenths / 104.0f), 8.0f, 13.0f);
     for (int i = 0; i < mapdata::FIX_COUNT; ++i) {
@@ -1548,14 +1548,21 @@ void App::drawRadar(Rect rect) {
     // its top bar, not as floating chips over the scope. They live in
     // App::drawScopeBar() now; the chart itself starts clean.
 
-    // scale bar
-    float fiveNm = 5 * NM * projection.scale;
+    // Scale bar. A 5 NM bar is wider than the scope long before the ground
+    // zoom, so use the largest round length that still fits on screen.
+    static const float barChoices[] = {5.0f, 2.0f, 1.0f, 0.5f, 0.2f, 0.1f, 0.05f, 0.02f};
+    const float barLimit = rect.w * 0.34f;
+    float barNm = barChoices[sizeof(barChoices) / sizeof(barChoices[0]) - 1];
+    for (float nm : barChoices) {
+        if (nm * NM * projection.scale <= barLimit) { barNm = nm; break; }
+    }
+    const float barLength = barNm * NM * projection.scale;
     float barX = rect.x + 18;
     float barY = rect.bottom() - 28;
-    ui.line(barX, barY, barX + fiveNm, barY, palette::DIM, 1.0f);
+    ui.line(barX, barY, barX + barLength, barY, palette::DIM, 1.0f);
     ui.line(barX, barY - 4, barX, barY + 4, palette::DIM, 1.0f);
-    ui.line(barX + fiveNm, barY - 4, barX + fiveNm, barY + 4, palette::DIM, 1.0f);
-    ui.text(Rect(barX, barY - 18, fiveNm + 20, 12), L"5 NM", palette::FAINT, 9.0f, false, Align::Center, true);
+    ui.line(barX + barLength, barY - 4, barX + barLength, barY + 4, palette::DIM, 1.0f);
+    ui.text(Rect(barX, barY - 18, barLength + 20, 12), scopeRangeText(barNm), palette::FAINT, 9.0f, false, Align::Center, true);
 
     if (!selected.empty()) {
         auto found = std::find_if(snap->aircraft.begin(), snap->aircraft.end(), [&](const Aircraft& ac) {

@@ -46,7 +46,7 @@ const expected = [
     'ISAU', 'ISCM', 'ISKP', 'ITEY', 'ITKO', 'ITRC', 'IUFO', 'IZCG', 'IZOL', 'SHV', 'TVO',
 ];
 
-check('the layout file is version 9.1.2.1', json.version === '9.1.2.1', String(json.version));
+check('the layout file is version 9.1.5', json.version === '9.1.5', String(json.version));
 check('the layout file names its original chart source',
     /(?:Ground|Heliport) Chart\.svg/.test(json.source || '') && !/\bGROUND\.svg\b/.test(json.source || ''));
 check('the layout file keeps the CC BY-SA 4.0 attribution',
@@ -186,7 +186,7 @@ const build = read('desktop/build.ps1');
 const radar = read('desktop/src/radar.cpp');
 const extras = read('desktop/src/extras.cpp');
 const pages = read('desktop/src/pages.cpp');
-check('the website reads the shared JSON', groundView.includes('public/assets/maps/airport-layouts.json'));
+check('the website reads the shared JSON', desktopView.includes('assets/maps/airport-layouts.json') && groundView.includes('public/ground-view.html'));
 check('the Windows app reads the shared JSON', app.includes('loadAirportLayouts') &&
     app.includes('airport-layouts.json') && layoutData.includes('findAirportLayout'));
 check('the build copies the JSON beside the exe', build.includes('airport-layouts.json') &&
@@ -195,14 +195,14 @@ check('the radar draws the clean gold chart and not the old ground page only', r
     radar.includes('ground_chart_labels.h') && radar.includes('drawGroundCharts') &&
     !extras.includes('ground_chart_data.h'));
 check('web ground view shows the clean radar chart then the layout layer',
-    groundView.includes('ground-chart-base') && groundView.includes('public/assets/radar-charts/') &&
-    groundView.includes("class: 'ground-layout-layer'") && groundView.includes('data-ground="layout"'));
+    desktopView.includes('ground-chart-base') && desktopView.includes('assets/radar-charts/') &&
+    desktopView.includes("id: 'ground-layout-layer'") && desktopView.includes('LAYOUT: ON'));
 check('standalone Windows ground view shows the clean radar chart then the layout layer',
     desktopView.includes('ground-chart-base') && desktopView.includes('assets/radar-charts/') &&
     desktopView.includes("id: 'ground-layout-layer'") && desktopView.includes('LAYOUT: ON'));
 check('C++ ground page embeds the clean-chart viewer',
     pages.includes('ground-view.html?icao=') && pages.includes('browserViewRect = body.inset') &&
-    pages.includes('if (!browser.ready())'));
+    pages.includes('browser.groundPageActive()') && pages.includes('browser.navigateGroundUrl(chartUrl)'));
 
 if (failed) {
     console.error(`\nFAILED ${failed} of ${checks} checks`);

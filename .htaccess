@@ -249,6 +249,16 @@ AddType application/json .json
     # Do not advertise the PHP build on any response, including errors.
     Header always unset X-Powered-By
     Header set Content-Security-Policy "script-src 'self' https://cdn.tailwindcss.com https://static.cloudflareinsights.com 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https://cloudflareinsights.com https://en.wikipedia.org https://ws.awdevsoftware.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    # The web split embeds this one page in a same-origin iframe. Keep every
+    # other response unframeable, but let the radar page frame its own ground
+    # view; without this the browser refuses the iframe and the right pane is
+    # blank.
+    <Files "ground-view.html">
+        Header always unset X-Frame-Options
+        Header always set X-Frame-Options "SAMEORIGIN"
+        Header unset Content-Security-Policy
+        Header set Content-Security-Policy "script-src 'self' https://cdn.tailwindcss.com https://static.cloudflareinsights.com 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https://cloudflareinsights.com https://en.wikipedia.org https://ws.awdevsoftware.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    </Files>
 </IfModule>
 
 # ATASOFT: the original Flight Planner pretty URL.

@@ -37,9 +37,9 @@
 namespace atc {
 
 constexpr const wchar_t* APP_NAME = L"ATC24 Radar";
-constexpr const wchar_t* APP_VERSION = L"9.1.2.1";
+constexpr const wchar_t* APP_VERSION = L"9.1.5";
 constexpr const wchar_t* APP_PUBLISHER = L"ATASOFT";
-constexpr const char* APP_VERSION_A = "9.1.2.1";
+constexpr const char* APP_VERSION_A = "9.1.5";
 // Feature marker, not the app version: the release that introduced the
 // optional Suggested theme. Keep it pinned so an update does not ask every
 // controller to choose a theme again.
@@ -47,6 +47,42 @@ constexpr const wchar_t* SUGGESTED_AUTO_VERSION = L"9.1.2.1";
 constexpr const wchar_t* DEFAULT_ORIGIN = L"https://atc24radar.atasoft.xyz";
 constexpr const wchar_t* DOWNLOAD_URL = L"https://atc24radar.atasoft.xyz/download/latest-version";
 constexpr const wchar_t* PROTOCOL = L"atc24radar";
+
+// Ground/airport scope zoom. The scope range maps to 44% of the short side, so
+// 0.015 NM shows about a 0.034 NM window: every published apron can fill the
+// scope for ground work, including the smallest pads. The web scope keeps its
+// own one-NM floor; only the Windows scope goes this close.
+constexpr float MIN_SCOPE_RANGE_NM = 0.015f;
+constexpr float OLD_SCOPE_FLOOR_NM = 0.5f;
+constexpr float SCOPE_NM_UNITS = 33.0714286f;
+
+// Screen pixels per world unit at a scope range. The projection, the zoom
+// anchor and the heading tool all call this, so the range floor cannot drift
+// between them (a 1 NM clamp in the projection used to cancel the closer floor
+// in App::zoomTo).
+inline float scopePixelsPerUnit(float radiusPx, float rangeNm) {
+    return radiusPx / (std::max(MIN_SCOPE_RANGE_NM, rangeNm) * SCOPE_NM_UNITS);
+}
+
+// One range-button or +/- key step. Above the old 0.5 NM floor the fixed NM
+// step is unchanged; inside the new ground band the zoom halves/doubles so a
+// single press cannot jump straight to the apron floor.
+inline float steppedScopeRange(float current, float stepNm, bool zoomIn) {
+    if (current <= 0.0f) current = MIN_SCOPE_RANGE_NM;
+    if (zoomIn) {
+        const float additive = current - stepNm;
+        return additive >= OLD_SCOPE_FLOOR_NM ? additive : current * 0.5f;
+    }
+    return current < 1.0f ? current * 2.0f : current + stepNm;
+}
+
+// Range label for the scale bar and the Discord detail line ("20 NM",
+// "2.5 NM", "0.015 NM").
+inline std::wstring scopeRangeText(float rangeNm) {
+    wchar_t text[24];
+    swprintf(text, 24, L"%g NM", (double)rangeNm);
+    return text;
+}
 
 std::wstring utf8ToWide(const std::string& value);
 std::string wideToUtf8(const std::wstring& value);

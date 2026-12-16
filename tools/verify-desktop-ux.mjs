@@ -65,7 +65,7 @@ check('the ground layout page and clean radar chart are both wired in',
   pages.includes('case 22: title = "GROUND VIEW";') &&
   pages.includes('App::drawGroundLayout(Rect body)') &&
   pages.includes('findAirportLayout(airport)') &&
-  pages.includes('if (!browser.ready())') &&
+  pages.includes('browser.groundPageActive()') && pages.includes('browser.navigateGroundUrl(chartUrl)') &&
   shell.includes('case 22: return "GROUND";') &&
   !header.includes('bool showTaxiways = true;') &&
   !pages.includes('settings:taxiways') &&
