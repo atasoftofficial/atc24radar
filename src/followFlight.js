@@ -43,7 +43,7 @@ import {
     airportFieldValue,
     routeFixesFor,
     WAYPOINT_RADIUS_NM,
-} from './flightPlanCore.js?v=13';
+} from './flightPlanCore.js?v=14';
 
 const apiBase = (typeof window !== 'undefined' && window.ATASOFT_API_HOST && window.ATASOFT_API_HOST.trim())
     ? `${window.location.protocol}//${window.ATASOFT_API_HOST.trim()}`

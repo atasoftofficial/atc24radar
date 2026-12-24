@@ -219,23 +219,12 @@ $rows = [
 <!doctype html>
 <html lang="en">
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
     <title>OAuth diagnostic · ATC24 Radar</title>
-    <style>
-        body { margin: 0; padding: 24px; background: #060814; color: #e8ecf8; font: 15px/1.5 system-ui, sans-serif; }
-        main { max-width: 980px; margin: 0 auto; }
-        h1 { font-size: 22px; margin: 0 0 6px; }
-        p.lede { color: #aab4cc; margin: 0 0 18px; }
-        .hint { border-left: 3px solid #66b3ff; background: #0c1428; padding: 12px 14px; margin: 18px 0; border-radius: 6px; }
-        .warn { border-left-color: #ffb84d; }
-        table { width: 100%; border-collapse: collapse; background: #0a1122; border: 1px solid #1d2a47; }
-        th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #1d2a47; vertical-align: top; word-break: break-word; }
-        th { width: 240px; color: #9fb1d1; font-weight: 600; }
-        code { color: #cfe3ff; }
-        .small { color: #8d9ab5; font-size: 13px; margin-top: 16px; }
-    </style>
+    <link rel="stylesheet" href="public/style-oauth-diagnose.css?v=<?= @filemtime(__DIR__ . '/public/style-oauth-diagnose.css') ?: time() ?>">
 </head>
 <body>
 <main>

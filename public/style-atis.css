@@ -1,210 +1,491 @@
 /* =====================================================================
-   ATASOFT ATC24 Radar - ATIS Board
+   ATASOFT ATC24 Radar - ATIS Board (radar theme)
    ---------------------------------------------------------------------
-   A reading page: one search box, then every published report as a card that
-   can be read out. The verbatim text is the point, so it is set in the same
-   monospace block the radar's own published-ATIS panel uses, and the derived
-   fields (runways, wind, QNH) sit above it as short labelled chips - never
-   instead of it.
+   The ATIS board uses the radar's own theme stack: public/style.css holds
+   the :root palette (--bg, --panel, --accent ...), public/style-v10-redesign.css
+   holds the v10 radar surface tokens (--v10-surface, --v10-line, --v10-amber,
+   --v10-ink, --v10-mono). This sheet only lays out the board on those
+   tokens: dark scope background, gold accent, databox cards and mono
+   readouts. No paper, no white cards, no browser default controls.
    ===================================================================== */
 
-.at-body [hidden] {
+/* ---------- Page base: same scope backdrop as the radar ---------- */
+
+html {
+    height: auto;
+    min-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    display: block;
+}
+
+body.at-body {
+    display: block;
+    height: auto;
+    min-height: 100vh;
+    width: auto;
+    margin: 0;
+    padding: 0;
+    overflow-x: clip;
+    overflow-y: visible;
+    user-select: text;
+    -webkit-user-drag: auto;
+    touch-action: auto;
+    color: var(--v10-ink);
+    font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    /* Computed background-color is var(--bg) = #060814 (rgb(6, 8, 20)),
+       the exact value the radar page computes. The dark green scope glow
+       and 64 px grid are the radar scope backdrop (data-surface-map=
+       transparent), drawn as an image so the base colour stays identical. */
+    background-color: var(--bg);
+    background-image:
+        radial-gradient(circle at 50% 0%, rgba(124, 255, 178, 0.055), transparent 58%),
+        linear-gradient(rgba(124, 255, 178, 0.022) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(124, 255, 178, 0.022) 1px, transparent 1px);
+    background-size: 100% 100%, 64px 64px, 64px 64px;
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+}
+
+body.at-body [hidden] {
     display: none !important;
 }
 
-.at-main {
+body.at-body ::selection {
+    background: rgba(229, 169, 60, 0.32);
+    color: var(--v10-ink);
+}
+
+body.at-body a {
+    color: var(--v10-amber-hi);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+}
+
+body.at-body a:hover {
+    color: var(--v10-amber);
+}
+
+body.at-body :focus-visible {
+    outline: 2px solid var(--v10-amber);
+    outline-offset: 1px;
+}
+
+body.at-body *,
+body.at-body *::before,
+body.at-body *::after {
+    box-sizing: border-box;
+}
+
+/* ---------- Public shell (header / footer) in the radar theme ---------- */
+
+body.at-body .public-skip {
+    position: fixed;
+    left: 12px;
+    top: -48px;
+    z-index: 100;
+    padding: 8px 12px;
+    background: var(--v10-amber);
+    color: #05080c;
+    border-radius: 3px;
+    font: 800 11px/1 var(--v10-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    text-decoration: none;
+}
+
+body.at-body .public-skip:focus {
+    top: 10px;
+}
+
+body.at-body .public-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(5, 8, 12, 0.94);
+    border-bottom: 1px solid var(--v10-line);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+body.at-body .public-header__inner {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    width: 100%;
+    max-width: 1400px;
+    min-height: 60px;
+    margin: 0 auto;
+    padding: 8px 20px;
+}
+
+body.at-body .public-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--v10-ink);
+    text-decoration: none;
+}
+
+body.at-body .public-brand__mark {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: 1.5px solid var(--v10-amber);
+    border-radius: 50%;
+    flex: 0 0 auto;
+}
+
+body.at-body .public-brand__mark::before,
+body.at-body .public-brand__mark::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    background: var(--v10-amber);
+}
+
+body.at-body .public-brand__mark::before {
+    width: 14px;
+    height: 1px;
+    transform: translate(-50%, -50%);
+}
+
+body.at-body .public-brand__mark::after {
+    width: 1px;
+    height: 14px;
+    transform: translate(-50%, -50%);
+}
+
+body.at-body .public-brand__mark i {
+    position: relative;
+    z-index: 1;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--v10-amber-hi);
+    box-shadow: 0 0 0 2px #05080c;
+}
+
+body.at-body .public-brand__name {
+    color: var(--v10-ink);
+    font: 800 15px/1 var(--v10-mono);
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+}
+
+body.at-body .public-brand__name b {
+    color: var(--v10-amber-hi);
+    font-weight: 800;
+}
+
+body.at-body .public-brand__by {
+    padding-left: 9px;
+    border-left: 1px solid var(--v10-line-strong);
+    color: var(--v10-dim);
+    font: 600 9px/1 var(--v10-mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+body.at-body .public-nav {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-right: auto;
+    min-width: 0;
+}
+
+body.at-body .public-nav a {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    color: var(--v10-dim);
+    font: 600 10px/1 var(--v10-mono);
+    letter-spacing: 0.09em;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+body.at-body .public-nav a:hover {
+    background: #0e1620;
+    border-color: var(--v10-line);
+    color: var(--v10-ink);
+}
+
+body.at-body .public-nav a.is-active {
+    background: rgba(229, 169, 60, 0.14);
+    border-color: var(--v10-amber);
+    color: var(--v10-amber-hi);
+}
+
+body.at-body .public-header__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+body.at-body .public-header__note {
+    color: var(--v10-dim);
+    font: 600 10px/1 var(--v10-mono);
+    letter-spacing: 0.05em;
+}
+
+body.at-body .public-signin {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--v10-line-strong);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--v10-ink);
+    font: 700 10px/1 var(--v10-mono);
+    letter-spacing: 0.09em;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+body.at-body .public-signin:hover {
+    border-color: var(--v10-amber);
+    color: var(--v10-amber-hi);
+}
+
+body.at-body .public-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--v10-amber);
+    border-radius: 3px;
+    background: var(--v10-amber);
+    color: #0a0803;
+    font: 800 10px/1 var(--v10-mono);
+    letter-spacing: 0.09em;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+body.at-body .public-open:hover {
+    background: var(--v10-amber-hi);
+    border-color: var(--v10-amber-hi);
+    color: #0a0803;
+}
+
+/* ---------- Main column / page head ---------- */
+
+body.at-body .at-main {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 10px 12px 26px;
+    gap: 12px;
+    width: 100%;
     max-width: 1400px;
     margin: 0 auto;
+    padding: 22px 20px 34px;
+}
+
+body.at-body .public-page-head {
+    padding: 4px 0 2px;
+}
+
+body.at-body .public-kicker {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 9px;
+    color: var(--v10-amber-hi);
+    font: 700 10px/1 var(--v10-mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+body.at-body .public-kicker::before {
+    content: "";
+    width: 18px;
+    height: 2px;
+    background: var(--v10-amber);
+}
+
+body.at-body .public-page-head h1 {
+    margin: 0 0 8px;
+    color: var(--v10-ink);
+    font-size: clamp(28px, 4vw, 42px);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+}
+
+body.at-body .public-page-head p:last-child {
+    margin: 0;
+    max-width: 74ch;
+    color: var(--v10-dim);
+    font-size: 13.5px;
+    line-height: 1.55;
 }
 
 /* ---------- The search bar ---------- */
 
-.at-bar {
+body.at-body .at-bar {
     display: flex;
     align-items: center;
-    gap: 8px;
     flex-wrap: wrap;
-    padding: 8px 10px;
-    background: var(--panel-deep);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
+    gap: 8px;
+    padding: 10px 12px;
+    background: var(--v10-surface);
+    border: 1px solid var(--v10-line-strong);
+    border-radius: 6px;
 }
 
-.at-search {
+body.at-body .at-search {
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
 }
 
-.at-search-label {
-    font-size: 0.78em;
-    letter-spacing: 0.14em;
-    opacity: 0.6;
+body.at-body .at-search-label {
+    color: var(--v10-dim);
+    font: 700 10px/1 var(--v10-mono);
+    letter-spacing: 0.12em;
+    white-space: nowrap;
 }
 
-.at-search-input {
-    width: 8.5em;
-    padding: 5px 7px;
-    background: #04050f;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xs);
-    color: var(--text);
-    font-family: var(--font-ui);
-    font-size: 1.25em;
-    font-weight: 700;
-    letter-spacing: 0.18em;
+body.at-body .at-search-input {
+    width: 112px;
+    height: 34px;
+    padding: 0 10px;
+    background: var(--v10-bg);
+    border: 1px solid var(--v10-line-strong);
+    border-radius: 3px;
+    color: var(--v10-ink);
+    caret-color: var(--v10-amber);
+    font: 700 16px/1 var(--v10-mono);
+    letter-spacing: 0.16em;
     text-transform: uppercase;
-}
-
-.at-search-input:focus {
     outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent-ring);
+    appearance: none;
+    -webkit-appearance: none;
 }
 
-.at-count {
-    font-size: 0.85em;
-    opacity: 0.75;
+body.at-body .at-search-input::placeholder {
+    color: var(--v10-faint);
+    opacity: 1;
 }
 
-.at-bar-spacer {
+body.at-body .at-search-input:hover {
+    border-color: var(--v10-dim);
+}
+
+body.at-body .at-search-input:focus {
+    border-color: var(--v10-amber);
+    box-shadow: 0 0 0 2px rgba(229, 169, 60, 0.22);
+}
+
+body.at-body .at-count {
+    color: var(--v10-dim);
+    font: 600 10.5px/1.2 var(--v10-mono);
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+}
+
+body.at-body .at-bar-spacer {
     flex: 1 1 auto;
 }
 
-/* ---------- The list ---------- */
-
-.at-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
-    gap: 9px;
-    align-items: start;
-}
-
-.at-item {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-    padding: 9px 10px;
-    background: var(--panel-deep);
-    border: 1px solid var(--border-strong);
-    border-left: 4px solid var(--accent-2);
-    border-radius: var(--radius-sm);
-}
-
-.at-item-head {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-
-.at-item-apt {
-    font-size: 1.35em;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-}
-
-.at-item-letter {
-    padding: 2px 6px;
-    border: 1px solid var(--accent);
-    border-radius: var(--radius-xs);
-    color: var(--accent-2);
-    font-size: 0.85em;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-}
-
-.at-item-editor {
-    margin-left: auto;
-    font-size: 0.8em;
-    opacity: 0.6;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: 45%;
-}
-
-.at-chip {
+/* Radar top-bar button language (same shape, size and gold hover as the
+   radar's #top-bar menu buttons). */
+body.at-body .fp-mini {
     display: inline-flex;
-    align-items: baseline;
-    gap: 4px;
-    padding: 1px 5px;
-    background: rgba(79, 214, 255, 0.08);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xs);
-    font-size: 0.82em;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    padding: 0 10px;
+    background: var(--v10-surface-2);
+    border: 1px solid var(--v10-line-strong);
+    border-radius: 3px;
+    color: var(--v10-ink);
+    font: 700 10px/1 var(--v10-mono);
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
     white-space: nowrap;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease, transform 100ms ease;
 }
 
-.at-chip-label {
-    font-size: 0.85em;
-    letter-spacing: 0.08em;
-    opacity: 0.55;
+body.at-body .fp-mini:hover {
+    background: #121c27;
+    border-color: var(--v10-amber);
+    color: var(--v10-amber-hi);
 }
 
-.at-chip-value {
-    font-weight: 700;
+body.at-body .fp-mini:active {
+    transform: translateY(1px);
 }
 
-/* The report itself: upstream's own lines, verbatim, and the reason the page
-   exists - so it is the one thing that is not shrunk or truncated. */
-.at-item-text {
+body.at-body .fp-mini:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+body.at-body .fp-toggle.is-on {
+    background: rgba(229, 169, 60, 0.14);
+    border-color: var(--v10-amber);
+    color: var(--v10-amber-hi);
+}
+
+body.at-body #at-voice-test {
+    border-color: rgba(229, 169, 60, 0.55);
+    color: var(--v10-amber-hi);
+}
+
+body.at-body #at-status {
+    height: 28px;
     margin: 0;
-    padding: 7px 8px;
-    background: #04050f;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xs);
-    color: var(--text);
-    /* A published ATIS is a fixed-width report; the data face keeps its
-       wind/visibility/cloud columns where the pilot expects them. */
-    font-family: var(--font-data);
-    font-size: 0.82em;
-    line-height: 1.45;
-    white-space: pre-wrap;
-    word-break: break-word;
+    padding: 0 10px;
+    background: var(--v10-bg);
+    border: 1px solid var(--v10-line-strong);
+    border-radius: 3px;
+    color: var(--v10-dim);
+    font: 700 9.5px/1 var(--v10-mono);
+    letter-spacing: 0.09em;
 }
 
-.at-empty {
-    grid-column: 1 / -1;
-    padding: 14px 12px;
-    border: 1px dashed var(--border-strong);
-    border-radius: var(--radius-sm);
-    opacity: 0.8;
-    font-size: 0.9em;
+/* ---------- Hint + change notice ---------- */
+
+body.at-body .fp-hint,
+body.at-body #at-note {
+    max-width: 110ch;
+    color: var(--v10-dim);
+    font-size: 12px;
+    line-height: 1.55;
 }
 
-@media (max-width: 620px) {
-    .at-search-input {
-        width: 6.5em;
-        font-size: 1.1em;
-    }
-
-    .at-item-editor {
-        max-width: 100%;
-        margin-left: 0;
-    }
-}
-
-/* =====================================================================
-   ATASOFT: ATIS-change notice + robot-voice test
-   ===================================================================== */
-.at-notice {
+body.at-body .at-notice {
     display: none;
-    padding: 8px 10px;
-    background: rgba(79, 214, 255, 0.12);
-    border: 1px solid rgba(79, 214, 255, 0.5);
-    border-left: 4px solid var(--accent-2);
-    border-radius: var(--radius-sm);
-    color: var(--text);
+    padding: 9px 12px;
+    background: rgba(229, 169, 60, 0.12);
+    border: 1px solid rgba(229, 169, 60, 0.5);
+    border-left: 3px solid var(--v10-amber);
+    border-radius: 6px;
+    color: var(--v10-amber-hi);
     font-weight: 700;
 }
 
-.at-notice.show {
+body.at-body .at-notice.show {
     display: block;
     animation: at-notice-in 180ms ease-out;
 }
@@ -214,7 +495,301 @@
     to { opacity: 1; transform: translateY(0); }
 }
 
-#at-voice-test {
-    border-color: var(--accent-2);
-    color: var(--accent-2);
+/* ---------- The list: databox cards ---------- */
+
+body.at-body .at-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+    gap: 12px;
+    align-items: start;
+}
+
+body.at-body .at-item {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 12px 14px 12px 16px;
+    background: var(--v10-surface);
+    border: 1px solid var(--v10-line-strong);
+    border-left: 3px solid var(--v10-amber);
+    border-radius: 6px;
+    transition: border-color 120ms ease, background 120ms ease;
+}
+
+body.at-body .at-item:hover {
+    background: #0c141d;
+    border-color: var(--v10-amber);
+}
+
+body.at-body .at-item-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+
+body.at-body .at-item-apt {
+    color: var(--v10-ink);
+    font: 800 18px/1 var(--v10-mono);
+    letter-spacing: 0.04em;
+}
+
+body.at-body .at-item-letter {
+    padding: 3px 7px;
+    background: rgba(229, 169, 60, 0.14);
+    border: 1px solid var(--v10-amber);
+    border-radius: 3px;
+    color: var(--v10-amber-hi);
+    font: 800 10px/1 var(--v10-mono);
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+}
+
+body.at-body .at-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    padding: 3px 6px;
+    background: var(--v10-bg);
+    border: 1px solid var(--v10-line);
+    border-radius: 3px;
+    font-family: var(--v10-mono);
+    font-size: 10px;
+    line-height: 1.1;
+    white-space: nowrap;
+}
+
+body.at-body .at-chip-label {
+    color: var(--v10-faint);
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+body.at-body .at-chip-value {
+    color: var(--v10-ink);
+    font-weight: 700;
+}
+
+body.at-body .at-item-editor {
+    margin-left: auto;
+    max-width: 100%;
+    color: var(--v10-faint);
+    font: 600 10px/1.2 var(--v10-mono);
+    letter-spacing: 0.02em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The report itself: verbatim, never truncated, wraps long tokens so it can
+   never push the card or the page sideways. */
+body.at-body .at-item-text {
+    margin: 0;
+    padding: 9px 10px;
+    background: var(--v10-bg);
+    border: 1px solid var(--v10-line);
+    border-radius: 3px;
+    color: var(--v10-ink);
+    font-family: var(--v10-mono);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    user-select: text;
+}
+
+body.at-body .at-empty {
+    grid-column: 1 / -1;
+    padding: 18px 14px;
+    background: rgba(10, 16, 23, 0.65);
+    border: 1px dashed var(--v10-line-strong);
+    border-radius: 6px;
+    color: var(--v10-dim);
+    font: 600 11.5px/1.5 var(--v10-mono);
+    letter-spacing: 0.02em;
+}
+
+/* ---------- Footer in the radar theme ---------- */
+
+body.at-body .public-footer {
+    margin-top: 8px;
+    border-top: 1px solid var(--v10-line);
+    background: rgba(5, 8, 12, 0.9);
+    color: var(--v10-dim);
+}
+
+body.at-body .public-footer__inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 24px 44px;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 26px 20px 34px;
+}
+
+body.at-body .public-footer__brand {
+    max-width: 300px;
+}
+
+body.at-body .public-footer__brand p {
+    margin: 10px 0 0;
+    color: var(--v10-dim);
+    font-size: 11.5px;
+    line-height: 1.55;
+}
+
+body.at-body .public-brand--footer .public-brand__name {
+    font-size: 13px;
+}
+
+body.at-body .public-footer__col {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 118px;
+}
+
+body.at-body .public-footer__col span {
+    margin-bottom: 2px;
+    color: var(--v10-amber-hi);
+    font: 700 9px/1 var(--v10-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+body.at-body .public-footer__col a {
+    color: var(--v10-dim);
+    font-size: 12px;
+    text-decoration: none;
+}
+
+body.at-body .public-footer__col a:hover {
+    color: var(--v10-amber-hi);
+}
+
+body.at-body .public-footer__meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    margin-left: auto;
+    color: var(--v10-faint);
+    font: 600 10px/1.4 var(--v10-mono);
+    text-align: right;
+}
+
+body.at-body .public-stamp {
+    padding: 4px 8px;
+    border: 1px solid var(--v10-line);
+    border-radius: 3px;
+    color: var(--v10-dim);
+}
+
+/* ---------- Mobile (390 px and below) ---------- */
+
+@media (max-width: 760px) {
+    body.at-body .public-header__inner {
+        gap: 8px 10px;
+        padding: 8px 12px;
+    }
+
+    body.at-body .public-brand__by {
+        display: none;
+    }
+
+    body.at-body .public-nav {
+        order: 3;
+        flex: 1 1 100%;
+        flex-wrap: nowrap;
+        margin-right: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    body.at-body .public-nav::-webkit-scrollbar {
+        display: none;
+    }
+
+    body.at-body .public-nav a {
+        height: 28px;
+        padding: 0 9px;
+    }
+
+    body.at-body .public-header__note {
+        display: none;
+    }
+
+    body.at-body .public-signin,
+    body.at-body .public-open {
+        height: 30px;
+        padding: 0 9px;
+        font-size: 9.5px;
+    }
+
+    body.at-body .at-main {
+        gap: 10px;
+        padding: 16px 12px 26px;
+    }
+
+    body.at-body .public-page-head h1 {
+        font-size: 30px;
+    }
+
+    body.at-body .public-page-head p:last-child {
+        font-size: 13px;
+    }
+
+    body.at-body .at-bar {
+        padding: 10px;
+    }
+
+    body.at-body .at-search {
+        flex: 1 1 100%;
+    }
+
+    body.at-body .at-search-input {
+        flex: 1 1 auto;
+        width: auto;
+        min-width: 0;
+    }
+
+    body.at-body .at-bar-spacer {
+        display: none;
+    }
+
+    body.at-body .at-count {
+        flex: 1 1 auto;
+        min-width: 0;
+        white-space: normal;
+    }
+
+    body.at-body .at-list {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+
+    body.at-body .at-item {
+        padding: 11px 11px 11px 13px;
+    }
+
+    body.at-body .at-item-editor {
+        margin-left: 0;
+    }
+
+    body.at-body .public-footer__inner {
+        gap: 20px 28px;
+        padding: 22px 14px 28px;
+    }
+
+    body.at-body .public-footer__meta {
+        margin-left: 0;
+        align-items: flex-start;
+        text-align: left;
+    }
 }

@@ -1,6 +1,6 @@
 document.addEventListener('DOMContentLoaded', () => {
 (function () {
-    const CURRENT_VERSION = 'atasoft-1.0.0';
+    const CURRENT_VERSION = 'atasoft-10.0.0';
     const STORAGE_KEY = 'atasoft_changelog_seen_version';
     const overlay = document.getElementById('changes-overlay');
 
@@ -8,10 +8,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
         const seenVersion = localStorage.getItem(STORAGE_KEY);
-        if (seenVersion === CURRENT_VERSION) {
-            overlay.classList.remove('show');
-        } else {
+        const forceOpen = /[?&]changelog=1\b/.test(location.search);
+        if (forceOpen || !seenVersion) {
             overlay.classList.add('show');
+        } else {
+            overlay.classList.remove('show');
         }
     } catch (e) {}     
     // ^^^ if the stored seen version equals CURRENT_VERSION, hide the overlay (the user already saw it and decided to close it.)

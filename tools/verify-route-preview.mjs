@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-route-preview.mjs - the filed-route-ahead contract.
  *
@@ -147,7 +148,7 @@ const PAST_MOGTA = along(MOGTA, LOGAN, 0.2);
 // 4. Wiring: radar layer, Settings toggle, panel line
 // ---------------------------------------------------------------------------
 {
-    const mainSrc = fs.readFileSync('src/main.js', 'utf8');
+    const mainSrc = radarSourceText();
     const pageSrc = fs.readFileSync('index.php', 'utf8');
     ok(/from '\.\/routePreview\.js\?v=/.test(mainSrc), 'main.js does not import the route preview module');
     ok(/route-preview-layer/.test(mainSrc), 'main.js has no route-preview layer');

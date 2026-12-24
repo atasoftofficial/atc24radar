@@ -80,6 +80,33 @@ function atasoft_desktop_versions(): array
     return $versions;
 }
 
+function atasoft_desktop_archive_versions(): array
+{
+    $out = [];
+    foreach (atasoft_desktop_versions() as $version) {
+        $manifest = atasoft_desktop_manifest($version);
+        $dir = atasoft_desktop_release_dir($version);
+        $installerSize = (int) @filesize($dir . '/ATC24RadarInstaller.exe');
+        if ($manifest === null || $installerSize <= 0) {
+            continue;
+        }
+        $paths = array_column($manifest['files'], 'path');
+        $total = (int) $manifest['total_bytes'];
+        if (!in_array('ATC24RadarInstaller.exe', $paths, true)) {
+            $total += $installerSize;
+        }
+        $out[] = [
+            'version' => $version,
+            'released_at' => (string) $manifest['released_at'],
+            'installer' => true,
+            'uninstaller' => in_array('ATC24Uninstaller.exe', $paths, true)
+                && is_file($dir . '/ATC24Uninstaller.exe'),
+            'total_bytes' => $total,
+        ];
+    }
+    return $out;
+}
+
 function atasoft_desktop_latest_version(): string
 {
     // A version directory is not a release until its manifest passes the same
@@ -339,7 +366,8 @@ function atasoft_desktop_installer_theme(): array
             'error_title' => 'Setup could not continue',
             'network_error' => 'The installer could not reach atc24radar.atasoft.xyz. Check your connection and try again.',
             'admin_error' => 'ATC24 Radar installs for every account in C:\\Program Files (x86) and needs administrator approval.',
-            'already_running' => 'Close ATC24 Radar and try again.',
+            'already_running' => 'ATC24 Radar is still running.',
+            'files_locked' => 'Setup could not replace the program files.',
             'legal' => 'By installing you agree to the Terms of Service and Privacy Policy.',
             'back' => 'BACK',
             'close' => 'CLOSE',

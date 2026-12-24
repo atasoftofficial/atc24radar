@@ -28,6 +28,98 @@ let paneBoundsInstalled = false;
 let paneObserver = null;
 let tabCloseInstalled = false;
 
+// v10.0.0: persistent split. The open/closed state and the divider ratio are
+// remembered so a reload or a later visit reopens the same two-pane layout.
+const SPLIT_KEY = 'atasoft_ground_split_v1';
+const RATIO_KEY = 'atasoft_ground_split_ratio_v1';
+const DIVIDER_ID = 'ground-split-divider';
+const MIN_RATIO = 0.3;
+const MAX_RATIO = 0.7;
+const DEFAULT_RATIO = 0.5;
+let divider = null;
+let splitRatio = loadSplitRatio();
+let ratioDrag = null;
+
+function clampSplitRatio(value) {
+    if (value === null || value === undefined || value === '') return DEFAULT_RATIO;
+    const n = Number(value);
+    if (!Number.isFinite(n)) return DEFAULT_RATIO;
+    return Math.min(MAX_RATIO, Math.max(MIN_RATIO, Math.round(n * 1000) / 1000));
+}
+
+function loadSplitRatio() {
+    try { return clampSplitRatio(localStorage.getItem(RATIO_KEY)); } catch (_) { return DEFAULT_RATIO; }
+}
+
+function saveSplitState(isOpen) {
+    // Only the open flag is remembered. The airport always comes from the live
+    // station selector, so radar and ground can never disagree after a reload.
+    try { localStorage.setItem(SPLIT_KEY, JSON.stringify({ open: !!isOpen })); } catch (_) { /* private mode */ }
+}
+
+function saveSplitRatio() {
+    try { localStorage.setItem(RATIO_KEY, String(splitRatio)); } catch (_) { /* private mode */ }
+}
+
+// Radar keeps the left pane; the ground iframe owns the right pane. Both stay
+// open and interactive while the split is open - the radar is never hidden
+// above the narrow-screen breakpoint.
+function applySplitWidths() {
+    const pct = Math.round(splitRatio * 1000) / 10;
+    const half = splitRatio === DEFAULT_RATIO;
+    const radarVw = half ? '50vw' : `${(100 - pct).toFixed(1)}vw`;
+    const paneVw = half ? '50vw' : `${pct.toFixed(1)}vw`;
+    const radar = document.getElementById(RADAR_ID);
+    if (radar) radar.style.width = open ? radarVw : '100vw';
+    if (pane) pane.style.width = paneVw;
+    if (divider) divider.style.left = open ? radarVw : '100vw';
+}
+
+function installDividerDrag() {
+    if (!divider || divider.dataset.ready === '1') return;
+    divider.dataset.ready = '1';
+    divider.addEventListener('pointerdown', (event) => {
+        if (!open || event.button !== 0) return;
+        ratioDrag = { pointerId: event.pointerId };
+        divider.classList.add('is-dragging');
+        try { divider.setPointerCapture(event.pointerId); } catch (_) { /* older engine */ }
+        event.preventDefault();
+    });
+    divider.addEventListener('pointermove', (event) => {
+        if (!ratioDrag || event.pointerId !== ratioDrag.pointerId) return;
+        const vw = window.innerWidth || 1;
+        splitRatio = clampSplitRatio((vw - event.clientX) / vw);
+        applySplitWidths();
+    });
+    const end = (event) => {
+        if (!ratioDrag) return;
+        if (event && typeof event.pointerId === 'number' && event.pointerId !== ratioDrag.pointerId) return;
+        ratioDrag = null;
+        divider.classList.remove('is-dragging');
+        saveSplitRatio();
+    };
+    divider.addEventListener('pointerup', end);
+    divider.addEventListener('pointercancel', end);
+    divider.addEventListener('keydown', (event) => {
+        if (!open) return;
+        let delta = 0;
+        if (event.key === 'ArrowLeft') delta = 0.02;
+        else if (event.key === 'ArrowRight') delta = -0.02;
+        else if (event.key === 'Home') {
+            event.preventDefault();
+            splitRatio = DEFAULT_RATIO;
+            applySplitWidths();
+            saveSplitRatio();
+            return;
+        }
+        if (!delta) return;
+        event.preventDefault();
+        splitRatio = clampSplitRatio(splitRatio + delta);
+        applySplitWidths();
+        saveSplitRatio();
+    });
+}
+
 function ensurePane() {
     if (pane) return pane;
     pane = document.createElement('div');
@@ -45,6 +137,18 @@ function ensurePane() {
     pane.appendChild(frame);
 
     document.body.appendChild(pane);
+
+    divider = document.createElement('div');
+    divider.id = DIVIDER_ID;
+    divider.className = 'ground-split-divider';
+    divider.setAttribute('role', 'separator');
+    divider.setAttribute('aria-orientation', 'vertical');
+    divider.setAttribute('aria-label', 'Resize the ground split');
+    divider.setAttribute('tabindex', '0');
+    divider.title = 'Drag to resize the radar and ground panes. Arrow keys also resize.';
+    document.body.appendChild(divider);
+    installDividerDrag();
+
     window.addEventListener('message', onMessage);
     return pane;
 }
@@ -61,6 +165,10 @@ function syncPaneBounds() {
     const top = topBar ? Math.max(0, Math.ceil(topBar.getBoundingClientRect().bottom)) : 0;
     pane.style.top = top + 'px';
     pane.style.height = Math.max(120, window.innerHeight - top) + 'px';
+    if (divider) {
+        divider.style.top = top + 'px';
+        divider.style.height = Math.max(120, window.innerHeight - top) + 'px';
+    }
 }
 
 function installPaneBounds() {
@@ -158,14 +266,14 @@ export function openGroundView(icao) {
     if (open && code === currentIcao) {
         pane.hidden = false;
         syncPaneBounds();
+        applySplitWidths();
+        saveSplitState(true);
         if (!frame.getAttribute('src') || frame.src === 'about:blank') {
             frame.src = pageUrl(code);
         }
         return;
     }
     closeSideDisplay();
-    const radar = document.getElementById(RADAR_ID);
-    if (radar) radar.style.width = '50vw';
     document.body.classList.add('ground-split-open');
     pane.hidden = false;
     open = true;
@@ -173,9 +281,12 @@ export function openGroundView(icao) {
     installPaneBounds();
     installTabClose();
     syncPaneBounds();
+    // Radar keeps the left pane, the ground view the right; both stay live.
+    applySplitWidths();
     frame.src = pageUrl(code);
     setButtonState();
     installCloseKey();
+    saveSplitState(true);
     postTraffic();
 }
 
@@ -185,9 +296,9 @@ export function closeGroundView() {
     open = false;
     pane.hidden = true;
     try { frame.src = 'about:blank'; } catch (_) {}
-    const radar = document.getElementById(RADAR_ID);
-    if (radar) radar.style.width = '100vw';
     document.body.classList.remove('ground-split-open');
+    applySplitWidths();
+    saveSplitState(false);
     setButtonState();
     if (!wasOpen) return;
     if (closeKeyHandler) {
@@ -215,14 +326,33 @@ export function refreshGroundView(icao) {
     frame.src = pageUrl(code);
 }
 
+// v10.0.0: reopen the remembered split at start-up (main.js calls this once)
+// with the current station selector, so radar and ground show the same field.
+export function restoreGroundView(icao) {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(SPLIT_KEY) || 'null'); } catch (_) { saved = null; }
+    if (!saved || saved.open !== true) return false;
+    const code = String(icao || '').toUpperCase();
+    if (!/^[A-Z]{4}$/.test(code)) return false;
+    openGroundView(code);
+    return true;
+}
+
 // The live feed is already in the page. Send the same compact shape the
 // Windows app posts through WebView2, so the shared ground page has one
 // traffic contract on both platforms.
 export function updateGroundViewTraffic(data) {
+    const selector = typeof document !== 'undefined' ? document.getElementById('airport-dropdown') : null;
+    const station = String(selector && selector.value || '').toUpperCase();
     latestTraffic = [];
     for (const [id, info] of Object.entries(data || {})) {
         const position = info && info.position;
         if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) continue;
+        const fp = info.flightPlan || null;
+        const dep = fp && String(fp.departing || '').toUpperCase() === station;
+        const arr = fp && String(fp.arriving || '').toUpperCase() === station;
+        const vfr = fp && String(fp.flightrules || '').toUpperCase() === 'VFR';
+        const squawk = info.squawk ? String(info.squawk) : '';
         latestTraffic.push({
             callsign: String(id || info.callsign || ''),
             x: position.x / 100,
@@ -230,8 +360,10 @@ export function updateGroundViewTraffic(data) {
             heading: Number(info.heading) || 0,
             altitude: Number(info.altitude) || 0,
             speed: Number(info.groundSpeed ?? info.speed) || 0,
+            type: String(info.aircraftType || ''),
+            squawk,
+            tone: vfr && (dep || arr) ? 'vfr' : arr ? 'arr' : dep ? 'dep' : 'neutral',
             ground: info.isOnGround === true || info.isTaxiing === true,
-            emergency: info.isEmergencyOccuring === true,
         });
     }
     if (open) postTraffic();

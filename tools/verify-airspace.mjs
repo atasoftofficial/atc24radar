@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-airspace.mjs - the airspace is the DRAWN sector, not a circle.
  *
@@ -49,7 +50,7 @@ const {
     AIRSPACE_STEP_DEG,
 } = await import('data:text/javascript;base64,' + Buffer.from(airspaceSource, 'utf8').toString('base64'));
 
-const mainSrc = readFileSync(join(root, 'src', 'main.js'), 'utf8').replace(/\r/g, '');
+const mainSrc = radarSourceText().replace(/\r/g, '');
 const centreSrc = readFileSync(join(root, 'src', 'centre.js'), 'utf8').replace(/\r/g, '');
 const alertSrc = readFileSync(join(root, 'src', 'scopeAlerts.js'), 'utf8').replace(/\r/g, '');
 const indexSrc = readFileSync(join(root, 'index.php'), 'utf8').replace(/\r/g, '');

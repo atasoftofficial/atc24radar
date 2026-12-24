@@ -455,8 +455,11 @@ function atasoft_api_authorize(string $endpoint, bool $sse = false): array
             atasoft_api_error('DOMAIN_NOT_APPROVED', 'Domain ownership has not been verified for this application.', 403);
         }
 
+        if ($origin !== '' && !atasoft_api_origin_matches_domain($origin, (string) ($app['domain'] ?? ''))) {
+            atasoft_api_error('DOMAIN_NOT_APPROVED', 'This origin is not approved for the registered domain.', 403);
+        }
         if ($origin !== '') {
-            atasoft_api_cors_headers($origin);
+            atasoft_api_cors_headers(atasoft_api_origin_header());
         }
         if ($method === 'OPTIONS') {
             if (!headers_sent()) {

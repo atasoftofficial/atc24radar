@@ -15,6 +15,7 @@
 <html lang="en" class="dc-html">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <title>ATC24 Radar User Guide | Every Page, Panel and Tool</title>
     <meta name="description"
@@ -28,10 +29,11 @@
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>">
-    <link rel="stylesheet" href="public/style-docs.css?v=<?= @filemtime(__DIR__ . '/public/style-docs.css') ?: time() ?>">
-    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
-    <link rel="stylesheet" href="public/style-public.css?v=<?= @filemtime(__DIR__ . '/public/style-public.css') ?: time() ?>">
+    <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>" <?= atasoft_sri('public/style.css') ?>>
+    <link rel="stylesheet" href="public/style-docs.css?v=<?= @filemtime(__DIR__ . '/public/style-docs.css') ?: time() ?>" <?= atasoft_sri('public/style-docs.css') ?>>
+    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" <?= atasoft_sri('public/style-gold.css') ?>>
+    <link rel="stylesheet" href="public/style-public.css?v=<?= @filemtime(__DIR__ . '/public/style-public.css') ?: time() ?>" <?= atasoft_sri('public/style-public.css') ?>>
+    <link rel="stylesheet" href="public/style-v10-pages.css?v=<?= @filemtime(__DIR__ . '/public/style-v10-pages.css') ?: time() ?>" <?= atasoft_sri('public/style-v10-pages.css') ?>>
 </head>
 
 <body class="dc-body public-body public-docs">
@@ -316,8 +318,8 @@
                     aircraft, then by whole tag heights down (then up) - and its leader line follows it,
                     so a moved tag is still visibly tied to its own target. A tag never travels further
                     than two tag heights from its aircraft: a tag parked over the next field is not a
-                    deconflicted tag, it is a lost one. The aircraft you have selected (and one in an
-                    emergency) always keeps the tag beside its symbol; a tag you dragged yourself is
+                    deconflicted tag, it is a lost one. The aircraft you have selected
+                    always keeps the tag beside its symbol; a tag you dragged yourself is
                     never moved and the others are laid out around it. Nothing happens on a quiet
                     scope: a tag that fits stays exactly where it was.
                 </p>
@@ -896,7 +898,7 @@
                 <p>
                     The moments a controller must not miss are announced twice: a card in the corner of the
                     scope, and a short tone. Both are built from the live feed; nothing is recorded from a real
-                    radio except the emergency and traffic voice clips. Alerts follow your <em>position</em>: the
+                    radio except the traffic voice clips. Alerts follow your <em>position</em>: the
                     scope reads the Roblox name linked to your Discord account through Bloxlink and checks what
                     the online ATC list says you hold there. With no linked position the position-scoped alerts
                     stay silent.
@@ -921,13 +923,6 @@
                                 <td>An aircraft crossed the <em>drawn</em> sector boundary of the field you work
                                     (the chart's own line, not a circle). The exit card also names the next
                                     frequency to hand it to.</td>
-                            </tr>
-                            <tr>
-                                <td>Emergency entry</td>
-                                <td>TWR, APP, CTR</td>
-                                <td>An aircraft that is <em>already</em> in an emergency entered your airspace.
-                                    Red pulsing card and a klaxon - this one is not controlled by the alert
-                                    switches, because an emergency is not a preference.</td>
                             </tr>
                             <tr>
                                 <td>ILS cone, established, handoff, touchdown</td>
@@ -1077,16 +1072,12 @@
                                 <td>A flight plan was filed to your airport.</td></tr>
                             <tr><td>Two short, identical beeps</td>
                                 <td>Close traffic - repeats every ten seconds while it lasts.</td></tr>
-                            <tr><td>A fast high/low klaxon</td>
-                                <td>An aircraft already in an emergency entered your airspace.</td></tr>
                             <tr><td>A soft rising three-note chime</td>
                                 <td>ATC24 shows you holding a new position, and the radar set itself up for it.</td></tr>
                             <tr><td>A low pair opening upward / two equal mid notes / two long notes with the
                                 second falling / two low soft notes</td>
                                 <td>The four arrival moments: ILS cone, localizer captured, Tower handoff and
                                     touchdown.</td></tr>
-                            <tr><td>A rising and falling siren</td>
-                                <td>An aircraft on the scope declared an emergency - it carries the red EM tag.</td></tr>
                             <tr><td>A falling pair ending low</td>
                                 <td>ATC24 no longer shows you holding your position.</td></tr>
                         </tbody>
@@ -1099,7 +1090,7 @@
                         <p>
                             Browsers start audio suspended until you interact with the page, so the first tone
                             of a session can be silent until you have clicked or pressed a key once. Every tone
-                            is generated in the browser; only the emergency and traffic voice clips come from
+                            is generated in the browser; only the traffic voice clips come from
                             files.
                         </p>
                     </div>
@@ -1182,7 +1173,7 @@
                             </tr>
                             <tr>
                                 <td>Voice Alerts</td>
-                                <td>Spoken clips for emergencies and confirmed traffic conflicts. The generated
+                                <td>Spoken clips for confirmed traffic conflicts. The generated
                                     chimes and the repeated traffic nudge are separate and keep working with this
                                     off (<a href="#alerts">section 12</a>).</td>
                             </tr>
@@ -1352,8 +1343,7 @@
                     nothing, the stack may be behind an open panel or moved to the other corner (the
                     cards avoid the panel), and the <code>SOUNDS</code> panel always says what the last
                     tone was about (<a href="#alerts">section 12</a>). With Alert Scope set to <em>Off</em>
-                    the whole alert list goes quiet, traffic included, but the emergency klaxon for an
-                    aircraft in trouble still sounds; a traffic card you closed with its X also stops that
+                    the whole alert list goes quiet, traffic included; a traffic card you closed with its X also stops that
                     pair's nudge until the two aircraft separate.
                 </p>
 

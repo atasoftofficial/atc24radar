@@ -1,0 +1,4 @@
+2026-12-24T09:08:13Z qa-install start target=C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\i-blocked
+2026-12-24T09:08:13Z install target=C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\i-blocked version=10.0.0
+2026-12-24T09:08:13Z replace failed: C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\i-blocked\ATC24RadarUpdater.exe The file is in use by lock_holder.exe (PID 34788). Close that program, then click TRY AGAIN. If it does not close, restart Windows and run setup again.
+2026-12-24T09:08:13Z qa-install result=error key=files_locked detail=Could not replace ATC24RadarUpdater.exe in C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\i-blocked. The file is in use by lock_holder.exe (PID 34788). Close that program, then click TRY AGAIN. If it does not close, restart Windows and run setup again.

@@ -1,3 +1,4 @@
+import { cppSource } from './cpp-source.mjs';
 // ATASOFT 9.1.0 - A5 seven-item speech queue.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -71,7 +72,7 @@ check('priority mapping is emergency > traffic > ordinary', () => {
 
 check('web voice.js uses the bounded queue and C++ mirrors limit seven', () => {
     const voice = readFileSync(new URL('../src/voice.js', import.meta.url), 'utf8');
-    const app = readFileSync(new URL('../desktop/src/app.cpp', import.meta.url), 'utf8');
+    const app = cppSource('app') + '\n' + readFileSync(new URL('../desktop/src/app_internal.h', import.meta.url), 'utf8');
     assert.match(voice, /enqueueSpeech\(speechQueue/);
     assert.match(voice, /clearSpeech\(speechQueue\)/);
     assert.match(app, /kVoiceQueueLimit = 7/);

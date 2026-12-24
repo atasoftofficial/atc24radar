@@ -41,9 +41,6 @@ if (!defined('ATASOFT_UPDATE_WEBHOOK')) {
 if (!defined('ATASOFT_OPERATOR_WEBHOOK')) {
     define('ATASOFT_OPERATOR_WEBHOOK', (string) getenv('ATASOFT_OPERATOR_WEBHOOK'));
 }
-/** How long the same callsign's emergency is kept out of the critical channel. */
-const ATASOFT_CRITICAL_DEDUPE_SECONDS = 900;
-
 function atasoft_maintenance_state_path(): string
 {
     $override = getenv('ATASOFT_MAINTENANCE_PATH');
@@ -480,70 +477,6 @@ function atasoft_operator_announcement_payload(string $message): array
 }
 
 /**
- * Only events that cannot wait belong here: a declared 7700 is the one
- * critical radar event this server receives directly. Traffic conflicts and
- * runway incursions are computed in the controller's browser and would spam
- * the channel, so they stay on the scope and out of Discord.
- *
- * @param array<string, mixed> $event
- * @return array<string, mixed>
- */
-function atasoft_critical_emergency_payload(array $event): array
-{
-            $version = function_exists('atasoft_version') ? atasoft_version() : '7.0.1';
-    $callsign = trim((string) ($event['callsign'] ?? 'UNKNOWN'));
-    $actor = trim((string) ($event['actor'] ?? 'A controller'));
-    $position = trim((string) ($event['position'] ?? 'ATC position'));
-    $declared = (int) ($event['declared_at'] ?? time());
-    $expires = (int) ($event['expires_at'] ?? ($declared + 900));
-
-    return [
-        'content' => '<@&' . ATASOFT_OPERATOR_ROLE_ID . '>',
-        'username' => 'ATC24 Radar Critical',
-        'allowed_mentions' => ['parse' => ['roles']],
-        'embeds' => [[
-            'title' => '🚨 ATC24 Radar — emergency declared',
-            'description' => 'A controller declared an in-flight emergency on the live radar. This is an operational alert, not a routine traffic update.',
-            'color' => 0xE5484D,
-            'fields' => [
-                [
-                    'name' => 'Callsign',
-                    'value' => atasoft_maintenance_cut($callsign !== '' ? $callsign : 'UNKNOWN', 64),
-                    'inline' => true,
-                ],
-                [
-                    'name' => 'Squawk',
-                    'value' => '7700',
-                    'inline' => true,
-                ],
-                [
-                    'name' => 'Declared by',
-                    'value' => atasoft_maintenance_cut($actor !== '' ? $actor : 'A controller', 128),
-                    'inline' => true,
-                ],
-                [
-                    'name' => 'Position',
-                    'value' => atasoft_maintenance_cut($position !== '' ? $position : 'ATC position', 128),
-                    'inline' => true,
-                ],
-                [
-                    'name' => 'Declared',
-                    'value' => atasoft_time_label($declared),
-                    'inline' => true,
-                ],
-                [
-                    'name' => 'Mark expires',
-                    'value' => atasoft_time_label($expires),
-                    'inline' => true,
-                ],
-            ],
-            'footer' => ['text' => 'ATASOFT ATC24 Radar • v' . $version],
-            'timestamp' => gmdate('c', $declared),
-        ]],
-    ];
-}
-
-/**
  * @return array{ok:bool,status:int,error:string}
  */
 function atasoft_discord_webhook(string $url, array $payload): array
@@ -633,47 +566,6 @@ function atasoft_operator_send_announcement(string $message): array
     return $result + ['payload' => $payload];
 }
 
-/**
- * Post one declared emergency to the operator/critical channel, with a
- * per-callsign cooldown so a controller clicking twice cannot double-post.
- *
- * @param array<string, mixed> $event
- * @return array{ok:bool,status:int,error:string,skipped:bool,payload:array<string,mixed>}
- */
-function atasoft_critical_send_emergency(array $event, bool $force = false): array
-{
-    $callsign = strtoupper(trim((string) ($event['callsign'] ?? 'UNKNOWN')));
-    $eventKey = 'emergency:' . ($callsign !== '' ? $callsign : 'UNKNOWN');
-    $state = atasoft_operator_state_read();
-    $last = (int) ($state['events'][$eventKey] ?? 0);
-    $now = time();
-    if (!$force && $last > 0 && $now - $last < ATASOFT_CRITICAL_DEDUPE_SECONDS) {
-        return [
-            'ok' => true,
-            'status' => 0,
-            'error' => '',
-            'skipped' => true,
-            'payload' => [],
-        ];
-    }
-
-    $payload = atasoft_critical_emergency_payload($event);
-    $result = atasoft_discord_webhook(ATASOFT_OPERATOR_WEBHOOK, $payload);
-    $state['last_critical_at'] = $now;
-    $state['last_critical_status'] = $result['ok'] ? 'sent' : 'failed';
-    $state['last_critical_error'] = $result['error'];
-    if ($result['ok']) {
-        $state['events'][$eventKey] = $now;
-        foreach ($state['events'] as $key => $at) {
-            if ($at < $now - 86400) {
-                unset($state['events'][$key]);
-            }
-        }
-    }
-    atasoft_operator_state_write($state);
-    return $result + ['skipped' => false, 'payload' => $payload];
-}
-
 /** @return array{ok:bool,status:int,error:string,skipped:bool,payload:array<string,mixed>} */
 function atasoft_update_send_announcement(array $release, bool $force = false): array
 {
@@ -732,7 +624,7 @@ function atasoft_maintenance_wants_json(): bool
         return true;
     }
     return in_array($script, [
-        'api-state.php', 'api-session.php', 'api-chat.php', 'api-emergency.php',
+        'api-state.php', 'api-session.php', 'api-chat.php',
         'data.php', 'controllers.php', 'airport-flights.php', 'approaches.php',
         'atis-list.php', 'flightboard.php', 'fpl-feed.php', 'logos.php',
         'aircraft-images.php', 'client-log.php',
@@ -782,112 +674,58 @@ function atasoft_maintenance_render(array $state, bool $json = false, ?int $stat
 
     $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $title = $active ? 'ATC24 Radar — Maintenance' : 'ATC24 Radar — Operational';
+    $cssHref = '/public/style-maintenance.css?v=' . (int) (@filemtime(dirname(__DIR__) . '/public/style-maintenance.css') ?: 1);
     ?>
 <!doctype html>
 <html lang="en">
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
+    <meta name="theme-color" content="#060814">
     <title><?= $e($title) ?></title>
-    <style>
-        :root {
-            color-scheme: dark;
-            --bg: #080d18;
-            --panel: #111a2b;
-            --panel-deep: #0c1423;
-            --border: rgba(146, 171, 204, .18);
-            --text: #eef4ff;
-            --muted: #94a6bf;
-            --accent: #8fb4e8;
-            --amber: #e0a23a;
-            --green: #4fe6b3;
-        }
-        * { box-sizing: border-box; }
-        html, body { min-height: 100%; }
-        body {
-            margin: 0;
-            background:
-                radial-gradient(circle at 18% 8%, rgba(93, 127, 177, .16), transparent 34rem),
-                radial-gradient(circle at 82% 92%, rgba(49, 74, 112, .12), transparent 30rem),
-                var(--bg);
-            color: var(--text);
-            font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-            display: grid;
-            place-items: center;
-            padding: 28px;
-        }
-        .shell { width: min(760px, 100%); }
-        .brand {
-            display: flex; justify-content: space-between; align-items: center; gap: 16px;
-            margin: 0 4px 18px; color: var(--muted); font-size: .78rem;
-            letter-spacing: .08em; text-transform: uppercase;
-        }
-        .brand strong { color: var(--text); font-weight: 650; letter-spacing: .04em; }
-        .badge {
-            border: 1px solid var(--border); border-radius: 999px; padding: 5px 10px;
-            color: var(--accent); font-family: ui-monospace, Consolas, monospace; font-size: .72rem;
-            letter-spacing: .04em; white-space: nowrap;
-        }
-        .card {
-            background: linear-gradient(160deg, rgba(25, 39, 61, .96), rgba(12, 20, 35, .98));
-            border: 1px solid var(--border); border-radius: 18px; padding: clamp(24px, 4vw, 42px);
-            box-shadow: 0 24px 70px rgba(0, 0, 0, .32);
-        }
-        .status {
-            display: inline-flex; align-items: center; gap: 8px; color: var(--amber);
-            font-size: .76rem; font-weight: 700; letter-spacing: .11em; text-transform: uppercase;
-        }
-        .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 5px rgba(224, 162, 58, .1); }
-        h1 { margin: 16px 0 10px; font-size: clamp(1.7rem, 4vw, 2.7rem); line-height: 1.08; letter-spacing: -.035em; }
-        .lead { margin: 0; max-width: 60ch; color: var(--muted); font-size: 1rem; line-height: 1.65; }
-        .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 28px 0 0; }
-        .box { background: rgba(7, 13, 24, .5); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
-        .box span { display: block; color: var(--muted); font-size: .68rem; letter-spacing: .09em; text-transform: uppercase; margin-bottom: 5px; }
-        .box strong { font-size: .94rem; font-weight: 600; line-height: 1.45; }
-        .note { border-left: 2px solid var(--amber); padding: 2px 0 2px 14px; margin-top: 26px; color: var(--muted); font-size: .9rem; line-height: 1.65; }
-        .actions { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-        .button {
-            display: inline-flex; align-items: center; justify-content: center; min-height: 40px;
-            padding: 9px 16px; border-radius: 9px; border: 1px solid rgba(143, 180, 232, .35);
-            background: rgba(143, 180, 232, .10); color: var(--text); text-decoration: none;
-            font-size: .86rem; font-weight: 650;
-        }
-        .button:hover { background: rgba(143, 180, 232, .18); }
-        .hint { color: var(--muted); font-size: .78rem; }
-        .foot { color: var(--muted); font-size: .76rem; margin: 18px 4px 0; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-        @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } .brand { align-items: flex-start; flex-direction: column; } }
-    </style>
+    <link rel="icon" type="image/svg+xml" href="/public/assets/favicon.svg">
+    <link rel="stylesheet" href="<?= $e($cssHref) ?>">
 </head>
-<body>
-<main class="shell">
-    <div class="brand"><strong>ATASOFT ATC24 Radar</strong><span class="badge">v<?= $e($version) ?></span></div>
-    <section class="card" aria-live="polite">
-        <div class="status"><span class="dot"></span><?= $active ? 'Maintenance in progress' : 'All systems operational' ?></div>
-        <h1><?= $active ? 'The radar is taking a short break.' : 'No maintenance is scheduled right now.' ?></h1>
-        <p class="lead"><?= $active
-            ? 'Live aircraft tracking, ATC data and flight planning are temporarily unavailable while we carry out maintenance. Access will return automatically once the work is complete — no action is needed from you.'
-            : 'ATC24 Radar is available. If you were sent here during a maintenance window, the window has now ended.' ?></p>
-        <?php if ($active): ?>
-        <div class="grid">
-            <div class="box"><span>Reason</span><strong><?= $e($reason) ?></strong></div>
-            <div class="box"><span>Estimated completion</span><strong><?= $e($eta) ?></strong></div>
-            <div class="box"><span>Started</span><strong><?= $e($startedLabel) ?></strong></div>
-            <div class="box"><span>Status</span><strong><?= $active ? 'In progress' : 'Operational' ?></strong></div>
+<body class="mt-body">
+<main class="mt-wrap">
+    <header class="mt-head">
+        <a class="mt-brand" href="/" aria-label="ATC24 Radar by ATASOFT">
+            <span class="mt-mark" aria-hidden="true"><i></i></span>
+            <span class="mt-brand-name">ATC24 <b>RADAR</b></span>
+            <span class="mt-brand-by">ATASOFT</span>
+        </a>
+        <span class="mt-version">v<?= $e($version) ?></span>
+    </header>
+    <section class="mt-card" aria-live="polite">
+        <p class="mt-status"><span class="mt-dot" aria-hidden="true"></span><?= $active ? 'Maintenance in progress' : 'All systems operational' ?></p>
+        <h1><?= $active ? 'The radar is taking a short break.' : 'The radar is back online.' ?></h1>
+        <p class="mt-lead"><?= $active
+            ? 'ATC24 Radar is closed for scheduled work. Live traffic, flight plans and the ground view return as soon as this notice clears. Nothing on your account changes.'
+            : 'No maintenance is scheduled right now. The live radar, flight planner and status page are available again.' ?></p>
+<?php if ($active): ?>
+        <div class="mt-grid">
+            <div class="mt-box"><span>Reason</span><strong><?= $e($reason) ?></strong></div>
+            <div class="mt-box"><span>Estimated completion</span><strong><?= $e($eta) ?></strong></div>
+            <div class="mt-box"><span>Started</span><strong><?= $e($startedLabel) ?></strong></div>
+            <div class="mt-box"><span>Status</span><strong>In progress — live service paused</strong></div>
         </div>
-        <p class="note">This notice replaces the page you requested. Your browser keeps that page's address, and it will load normally as soon as maintenance ends.</p>
-        <?php endif; ?>
-        <div class="actions">
-            <a class="button" href="">Try again</a>
-            <!-- ATASOFT v6.1.8: the public status page is never replaced by this
-                 screen, so it is the one useful place to send a visitor during
-                 a window: live state, every open record and the full history. -->
-            <a class="button" href="/status">Open the status page</a>
-            <?php if (!$active): ?><a class="button" href="/">Open the radar</a><?php endif; ?>
-            <span class="hint"><?= $active ? 'This page can be refreshed safely.' : 'Status is checked live.' ?></span>
+        <p class="mt-note">This card replaces the page you requested while the maintenance switch is on. Your browser keeps that page's address; the public status page publishes the same window, including any change to the estimated completion time.</p>
+<?php endif; ?>
+        <div class="mt-actions">
+            <a class="mt-btn mt-btn--primary" href="">Try again</a>
+            <a class="mt-btn" href="/status">Open the status page</a>
+<?php if (!$active): ?>
+            <a class="mt-btn" href="/">Open the radar</a>
+<?php endif; ?>
+            <span class="mt-hint"><?= $active ? 'Safe to refresh at any time.' : 'Service is checked live.' ?></span>
         </div>
     </section>
-    <div class="foot"><span>ATASOFT ATC24 Radar</span><span>Thank you for your patience.</span></div>
+    <footer class="mt-foot">
+        <span>ATASOFT ATC24 Radar · Thank you for your patience.</span>
+        <span><a href="/status">Status</a> · <a href="/guide">Guide</a> · <a href="/docs">Docs</a></span>
+    </footer>
 </main>
 </body>
 </html>

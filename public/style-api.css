@@ -11,51 +11,51 @@
 body.public-body.public-api,
 body.public-api {
     --api-bg: #060814;
-    --api-panel: #11142a;
-    --api-panel-alt: #171b36;
-    --api-deep: #08091a;
-    --api-border: rgba(150, 160, 255, .14);
-    --api-border-strong: rgba(180, 188, 255, .28);
-    --api-text: #f2f2fb;
-    --api-dim: rgba(242, 242, 251, .62);
-    --api-accent: #8b7dff;
-    --api-cyan: #4fd6ff;
-    --api-ok: #4fe6b3;
-    --api-warn: #ffb454;
-    --api-bad: #ff5f6d;
-    --api-radius: 12px;
+    --api-panel: #0a1017;
+    --api-panel-alt: #0e1620;
+    --api-deep: #05080c;
+    --api-border: #1c2733;
+    --api-border-strong: #2b3a4a;
+    --api-text: #e8eef5;
+    --api-dim: #8b9bad;
+    --api-accent: #e5a93c;
+    --api-cyan: #ffd27a;
+    --api-ok: #5fd0a0;
+    --api-warn: #e5a93c;
+    --api-bad: #e0656c;
+    --api-radius: 6px;
     --api-font: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
     --api-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
 
     /* The legacy public variables are mapped too: the shared footer and a few
        dashboard corners still read them. */
     --pub-paper: #060814;
-    --pub-paper-deep: #08091a;
-    --pub-card: #11142a;
-    --pub-ink: #f2f2fb;
-    --pub-body: rgba(242, 242, 251, .78);
-    --pub-muted: rgba(242, 242, 251, .56);
-    --pub-line: rgba(150, 160, 255, .14);
-    --pub-line-strong: rgba(180, 188, 255, .28);
-    --pub-orange: #8b7dff;
-    --pub-orange-deep: #4fd6ff;
-    --pub-green: #4fe6b3;
-    --pub-red: #ff5f6d;
+    --pub-paper-deep: #05080c;
+    --pub-card: #0a1017;
+    --pub-ink: #e8eef5;
+    --pub-body: rgba(232, 238, 245, .78);
+    --pub-muted: rgba(232, 238, 245, .56);
+    --pub-line: rgba(148, 168, 192, .14);
+    --pub-line-strong: rgba(148, 168, 192, .28);
+    --pub-orange: #e5a93c;
+    --pub-orange-deep: #ffd27a;
+    --pub-green: #5fd0a0;
+    --pub-red: #e0656c;
     --pub-shadow: none;
-    --pub-radius: 12px;
+    --pub-radius: 6px;
     --pub-font: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
     --pub-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
     --bg: #060814;
-    --panel: #11142a;
-    --panel-deep: #08091a;
-    --panel-alt: #171b36;
-    --border: rgba(150, 160, 255, .14);
-    --border-strong: rgba(180, 188, 255, .28);
-    --text: #f2f2fb;
-    --text-dim: rgba(242, 242, 251, .6);
-    --accent: #8b7dff;
-    --accent-2: #4fd6ff;
-    --accent-ring: #6f63d8;
+    --panel: #0a1017;
+    --panel-deep: #05080c;
+    --panel-alt: #0e1620;
+    --border: rgba(148, 168, 192, .14);
+    --border-strong: rgba(148, 168, 192, .28);
+    --text: #e8eef5;
+    --text-dim: rgba(232, 238, 245, .6);
+    --accent: #e5a93c;
+    --accent-2: #ffd27a;
+    --accent-ring: #a98622;
     --font-ui: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
     --font-data: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
 
@@ -63,8 +63,10 @@ body.public-api {
     margin: 0;
     background: #060814;
     background-image:
-        radial-gradient(1000px 520px at 18% -12%, rgba(139, 125, 255, .12), transparent 62%),
-        radial-gradient(760px 380px at 96% 0%, rgba(79, 214, 255, .06), transparent 58%);
+        radial-gradient(circle at 50% 0%, rgba(124, 255, 178, 0.055), transparent 58%),
+        linear-gradient(rgba(124, 255, 178, 0.022) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(124, 255, 178, 0.022) 1px, transparent 1px);
+    background-size: 100% 100%, 64px 64px, 64px 64px;
     background-repeat: no-repeat;
     color: var(--api-text);
     font-family: var(--api-font);
@@ -82,7 +84,7 @@ body.public-api img {
 }
 
 body.public-api ::selection {
-    background: rgba(139, 125, 255, .34);
+    background: rgba(229, 169, 60, .34);
     color: #fff;
 }
 
@@ -177,7 +179,7 @@ body.public-api kbd {
 
 .api-shell__tag {
     padding: 3px 8px;
-    border: 1px solid rgba(79, 214, 255, .34);
+    border: 1px solid rgba(255, 210, 122, .34);
     border-radius: 999px;
     color: var(--api-cyan);
     font-family: var(--api-mono);
@@ -214,14 +216,14 @@ body.public-api kbd {
 }
 
 .api-shell__nav a:hover {
-    background: rgba(139, 125, 255, .10);
+    background: rgba(229, 169, 60, .10);
     color: var(--api-text);
 }
 
 .api-shell__nav a.is-active {
-    background: rgba(139, 125, 255, .16);
+    background: rgba(229, 169, 60, .16);
     color: #fff;
-    box-shadow: inset 0 0 0 1px rgba(139, 125, 255, .26);
+    box-shadow: inset 0 0 0 1px rgba(229, 169, 60, .26);
 }
 
 .api-shell__actions {
@@ -277,7 +279,7 @@ body.public-api kbd {
 }
 
 .api-shell__signin:hover {
-    background: rgba(139, 125, 255, .12);
+    background: rgba(229, 169, 60, .12);
     border-color: var(--api-accent);
 }
 
@@ -377,7 +379,7 @@ body.public-api kbd {
 }
 
 .public-api .api-button-quiet:hover {
-    background: rgba(139, 125, 255, .10);
+    background: rgba(229, 169, 60, .10);
     border-color: var(--api-accent);
     color: #fff;
 }
@@ -607,7 +609,7 @@ body.public-api kbd {
     display: inline-flex;
     justify-content: center;
     padding: 3px 6px;
-    border: 1px solid rgba(79, 214, 255, .30);
+    border: 1px solid rgba(255, 210, 122, .30);
     border-radius: 4px;
     color: var(--api-cyan);
     font-family: var(--api-mono);
@@ -677,7 +679,7 @@ body.public-api kbd {
 }
 
 .public-api .docs-nav a:hover {
-    background: rgba(139, 125, 255, .10);
+    background: rgba(229, 169, 60, .10);
     color: var(--api-text);
 }
 
@@ -775,9 +777,9 @@ body.public-api kbd {
     display: inline-block;
     margin-right: 6px;
     padding: 2px 7px;
-    border: 1px solid rgba(79, 214, 255, .28);
+    border: 1px solid rgba(255, 210, 122, .28);
     border-radius: 4px;
-    background: rgba(79, 214, 255, .07);
+    background: rgba(255, 210, 122, .07);
     color: var(--api-cyan);
     font-family: var(--api-mono);
     font-size: .66rem;
@@ -963,7 +965,7 @@ body.public-api kbd {
 .public-api .api-field select:focus {
     border-color: var(--api-accent);
     outline: none;
-    box-shadow: 0 0 0 3px rgba(139, 125, 255, .14);
+    box-shadow: 0 0 0 3px rgba(229, 169, 60, .14);
 }
 
 .public-api .api-field .api-hint {
@@ -983,7 +985,7 @@ body.public-api kbd {
 
 .public-api .api-alert-ok { color: var(--api-ok); background: rgba(79, 230, 179, .08); border-color: rgba(79, 230, 179, .3); }
 .public-api .api-alert-bad { color: #ff9aa2; background: rgba(255, 95, 109, .08); border-color: rgba(255, 95, 109, .3); }
-.public-api .api-alert-info { color: var(--api-cyan); background: rgba(79, 214, 255, .07); border-color: rgba(79, 214, 255, .26); }
+.public-api .api-alert-info { color: var(--api-cyan); background: rgba(255, 210, 122, .07); border-color: rgba(255, 210, 122, .26); }
 
 .public-api .api-table-wrap {
     overflow-x: auto;
@@ -1101,7 +1103,7 @@ body.public-api kbd {
     place-items: center;
     width: 27px;
     height: 27px;
-    border: 1.5px solid rgba(180, 188, 255, .45);
+    border: 1.5px solid rgba(148, 168, 192, .45);
     border-radius: 50%;
 }
 
@@ -1109,7 +1111,7 @@ body.public-api kbd {
 .public-api .public-brand__mark::after {
     content: "";
     position: absolute;
-    background: rgba(180, 188, 255, .55);
+    background: rgba(148, 168, 192, .55);
 }
 
 .public-api .public-brand__mark::before {
@@ -1144,7 +1146,7 @@ body.public-api kbd {
 
 .public-api .public-brand__by {
     padding-left: 9px;
-    border-left: 1px solid rgba(180, 188, 255, .32);
+    border-left: 1px solid rgba(148, 168, 192, .32);
     color: var(--api-cyan);
     font-family: var(--api-mono);
     font-size: .56rem;
@@ -1169,13 +1171,13 @@ body.public-api kbd {
 }
 
 .public-api .public-brand__mark {
-    border-color: rgba(180, 188, 255, .45);
+    border-color: rgba(148, 168, 192, .45);
     box-shadow: none;
 }
 
 .public-api .public-brand__mark::before,
 .public-api .public-brand__mark::after {
-    background: rgba(180, 188, 255, .55);
+    background: rgba(148, 168, 192, .55);
 }
 
 .public-api .public-brand__mark i {

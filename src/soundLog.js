@@ -58,12 +58,6 @@ export const SOUND_LEGEND = [
         meaning: 'An aircraft has crossed OUT of your airspace.',
     },
     {
-        kind: 'emergency',
-        name: 'Emergency entry',
-        sound: 'a fast high/low klaxon',
-        meaning: 'An aircraft ALREADY IN AN EMERGENCY has entered your airspace.',
-    },
-    {
         kind: 'traffic',
         name: 'Traffic alert',
         sound: 'two short identical beeps',
@@ -74,12 +68,6 @@ export const SOUND_LEGEND = [
         name: 'Position set up',
         sound: 'a soft rising three-note chime',
         meaning: 'ATC24 shows you holding a new position, so the radar configured itself for it.',
-    },
-    {
-        kind: 'siren',
-        name: 'Emergency declared',
-        sound: 'a rising and falling siren',
-        meaning: 'An aircraft on the scope has declared an emergency - it carries a red EM tag.',
     },
     {
         kind: 'cone',
@@ -130,10 +118,8 @@ const GENERIC_TEXT = {
     atis: 'ATIS letter changed for the airport you are working.',
     enter: 'Aircraft entered your airspace.',
     exit: 'Aircraft left your airspace.',
-    emergency: 'An aircraft in an emergency entered your airspace.',
     traffic: 'Traffic alert: two aircraft are close together.',
     claim: 'ATC position detected - the radar was set up for it.',
-    siren: 'An aircraft declared an emergency.',
     cone: 'An arrival entered the ILS cone.',
     approach: 'An arrival is established on the approach line.',
     handoff: 'An established arrival is inside 6 NM - hand off to Tower.',

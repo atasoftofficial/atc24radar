@@ -23,7 +23,21 @@
         Allow from all
     </IfModule>
     <IfModule mod_headers.c>
-        Header set Access-Control-Allow-Origin "*"
+        Header set Access-Control-Allow-Origin "https://atc24radar.atasoft.xyz"
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </IfModule>
+</Files>
+
+<Files "airport-layouts.json">
+    <IfModule mod_authz_core.c>
+        Require all granted
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Allow from all
+    </IfModule>
+    <IfModule mod_headers.c>
+        Header set Access-Control-Allow-Origin "https://atc24radar.atasoft.xyz"
         Header set Cache-Control "no-cache, no-store, must-revalidate"
     </IfModule>
 </Files>

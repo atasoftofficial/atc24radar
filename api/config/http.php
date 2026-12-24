@@ -52,6 +52,15 @@ function atasoft_api_normalize_ip(string $value): string
     if (!is_string($packed)) {
         return '';
     }
+    // IPv4-mapped IPv6 in any notation (::ffff:7f00:1 as well as
+    // ::ffff:127.0.0.1) must resolve to the IPv4 address so the public-address
+    // check cannot be bypassed with a mapped loopback/private address.
+    if (strlen($packed) === 16
+        && substr($packed, 0, 10) === str_repeat("\0", 10)
+        && substr($packed, 10, 2) === "\xff\xff") {
+        $mapped = @inet_ntop(substr($packed, 12, 4));
+        return is_string($mapped) ? $mapped : '';
+    }
     $canonical = @inet_ntop($packed);
     return is_string($canonical) ? $canonical : '';
 }
@@ -111,7 +120,7 @@ function atasoft_api_is_public_ip(string $ip): bool
         ? ['0.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '192.0.0.0/24',
            '192.0.2.0/24', '192.88.99.0/24', '198.18.0.0/15', '198.51.100.0/24',
            '203.0.113.0/24', '224.0.0.0/4', '240.0.0.0/4']
-        : ['::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8', '2001:db8::/32'];
+        : ['::/96', '::1/128', '::ffff:0:0/96', 'fc00::/7', 'fe80::/10', 'ff00::/8', '2001:db8::/32'];
     foreach ($blocked as $cidr) {
         if (atasoft_api_ip_in_cidr($ip, $cidr)) {
             return false;
@@ -283,6 +292,49 @@ function atasoft_api_origin_header(): string
     }
     return strtolower((string) $parts['scheme']) . '://' . strtolower((string) $parts['host'])
         . (isset($parts['port']) ? ':' . (int) $parts['port'] : '');
+}
+
+/**
+ * Strict browser-origin match for a permanently approved domain.
+ *
+ * An approved site is reached over HTTPS on the registered host (or its www
+ * twin) on the default port. Different schemes, non-default ports and a
+ * trailing-dot host are different browser origins and must not receive CORS
+ * headers or API access. The loopback temporary-testing path keeps its own
+ * separate rules.
+ */
+function atasoft_api_origin_matches_domain(string $origin, string $domain): bool
+{
+    $origin = trim($origin);
+    $domain = strtolower(rtrim(trim($domain), '.'));
+    if ($origin === '' || $domain === '') {
+        return false;
+    }
+    $parts = parse_url($origin);
+    if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
+        return false;
+    }
+    if (!empty($parts['user']) || !empty($parts['pass'])) {
+        return false;
+    }
+    if (strtolower((string) $parts['scheme']) !== 'https') {
+        return false;
+    }
+    if (isset($parts['port']) && (int) $parts['port'] !== 443) {
+        return false;
+    }
+    $rawHost = strtolower((string) $parts['host']);
+    if ($rawHost === '' || str_ends_with($rawHost, '.')) {
+        return false;
+    }
+    $host = trim($rawHost, '[]');
+    $candidates = [$domain];
+    if (str_starts_with($domain, 'www.')) {
+        $candidates[] = substr($domain, 4);
+    } else {
+        $candidates[] = 'www.' . $domain;
+    }
+    return in_array($host, array_values(array_unique($candidates)), true);
 }
 
 function atasoft_api_cors_headers(string $origin): void

@@ -26,7 +26,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 const chatSrc = read('src/chat.js');
-const apiChatSrc = read('api-chat.php');
+// /api-chat.php delegates to the shared chat endpoint; both files make the contract.
+const apiChatSrc = read('api-chat.php') + '\n' + read('inc/auth/chat-endpoint.php');
 const dbSrc = read('inc/auth/db.php');
 const positionsSrc = read('inc/auth/positions.php');
 

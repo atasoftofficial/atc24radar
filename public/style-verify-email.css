@@ -1,0 +1,25 @@
+        .auth-email-main { max-width: 680px; margin: 0 auto; }
+        .auth-email-card { padding: 28px 28px 24px; }
+        .auth-email-address { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:18px 0 22px; padding:12px 14px; border:1px solid #2b3a4a; border-left:3px solid #e5a93c; border-radius:4px; background:#0a1017; }
+        .auth-email-address strong { color:#e8eef5; font-size:14px; word-break:break-all; }
+        .auth-email-address span { color:#7be3a6; font:700 10px/1 "IBM Plex Mono", ui-monospace, monospace; letter-spacing:.08em; text-transform:uppercase; }
+        .auth-email-form { display:grid; gap:12px; margin-top:12px; }
+        .auth-email-label { display:block; color:#8b9bad; font:600 10px/1.4 "IBM Plex Mono", ui-monospace, monospace; letter-spacing:.12em; text-transform:uppercase; }
+        .auth-email-input { width:100%; box-sizing:border-box; border:1px solid #2b3a4a; border-radius:3px; background:#060814; color:#e8eef5; padding:13px 14px; font:inherit; font-size:14px; outline:none; }
+        .auth-email-input:focus { border-color:#e5a93c; box-shadow:0 0 0 2px rgba(229,169,60,.22); }
+        .auth-email-code { text-align:center; font-family:"IBM Plex Mono",Consolas,monospace; font-size:30px; font-weight:700; letter-spacing:10px; padding:14px 8px 14px 18px; }
+        .auth-email-check { display:flex; gap:10px; align-items:flex-start; color:#a3b2c2; font-size:13px; line-height:1.6; }
+        .auth-email-check input { margin-top:3px; accent-color:#e5a93c; }
+        .auth-email-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:8px; }
+        .auth-email-button { border:1px solid #e5a93c; border-radius:3px; padding:12px 18px; font:inherit; font-family:"IBM Plex Mono",ui-monospace,monospace; font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; cursor:pointer; color:#0a0803; background:#e5a93c; }
+        .auth-email-button:hover { background:#ffd27a; border-color:#ffd27a; }
+        .auth-email-button[disabled] { opacity:.48; cursor:not-allowed; }
+        .auth-email-button-secondary { color:#e8eef5; background:transparent; border:1px solid #2b3a4a; }
+        .auth-email-button-secondary:hover { border-color:#e5a93c; color:#ffd27a; background:#0e1620; }
+        .auth-email-note { color:#8b9bad; font-size:12px; line-height:1.7; margin:14px 0 0; }
+        .auth-email-error { margin:0 0 16px; padding:11px 13px; border:1px solid rgba(255,122,107,.42); border-left:3px solid #ff7a6b; border-radius:3px; background:rgba(255,122,107,.07); color:#ffc4bb; font-size:13px; line-height:1.6; }
+        .auth-email-ok { margin:0 0 16px; padding:11px 13px; border:1px solid rgba(123,227,166,.40); border-left:3px solid #7be3a6; border-radius:3px; background:rgba(123,227,166,.07); color:#b7f0cf; font-size:13px; line-height:1.6; }
+        .auth-email-divider { height:1px; background:#1c2733; margin:24px 0; }
+        .auth-email-small { font-size:12px; color:#8b9bad; line-height:1.7; }
+        .auth-email-small a { color:#ffd27a; }
+        @media (max-width:640px){ .auth-email-card{padding:22px 18px;} .auth-email-code{font-size:26px;letter-spacing:8px;} }

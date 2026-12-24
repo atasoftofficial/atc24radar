@@ -15,6 +15,9 @@ if (!atasoft_auth_same_origin()) {
 }
 $sent = (string) ($_POST['csrf'] ?? ($_SERVER['HTTP_X_ATASOFT_CSRF'] ?? ''));
 if ($sent === '' || !hash_equals(atasoft_auth_csrf($auth), $sent)) {
+    if (function_exists('atasoft_security_log')) {
+        atasoft_security_log('csrf_failed', ['path' => '/logout', 'method' => 'POST'], null, 5);
+    }
     http_response_code(403);
     exit('Your security token expired. Reload the page and try again.');
 }

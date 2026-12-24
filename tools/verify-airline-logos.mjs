@@ -1,3 +1,5 @@
+import { cppSource } from './cpp-source.mjs';
+import { radarSourceText } from './radarSource.mjs';
 // =====================================================================
 // ATASOFT ATC24 Radar - airline logo library check
 // ---------------------------------------------------------------------
@@ -47,7 +49,7 @@ const sourceKeys = [...sourceText.matchAll(/'([A-Z0-9]{3})'\s*=>\s*'https:\/\/i\
 ok(sourceKeys.length === 47, `the Imgur source table has 47 entries (${sourceKeys.length})`);
 ok(sourceKeys.join(',') === webKeys.join(','), 'every local logo has exactly one Imgur source');
 
-const mainText = fs.readFileSync(path.join(root, 'src/main.js'), 'utf8');
+const mainText = radarSourceText();
 for (const icao of webKeys) {
     ok(mainText.includes(`"${icao}": "/public/assets/airline-logos/${icao}.png"`), `main.js bundles ${icao} locally`);
 }
@@ -78,7 +80,7 @@ ok(mediaText.includes('mediaImageBytes(cached)'), 'the C++ logo cache validates 
 ok(mediaText.includes('DeleteFileW(siteFile.c_str())'), 'the C++ logo cache removes a corrupt cached image');
 ok(mediaText.includes('entry.serverStarted ||'), 'the C++ logo cache starts a background server refresh');
 
-const radarText = fs.readFileSync(path.join(root, 'desktop/src/radar.cpp'), 'utf8');
+const radarText = cppSource('radar');
 ok(radarText.includes('logoIcaoFor'), 'the C++ panel maps carriers to ICAO before logo lookup');
 ok(radarText.includes('media->logo(logoCarrier)'), 'the C++ panel requests the logo by ICAO');
 ok(radarText.includes('parseAircraftKey'), 'the C++ panel uses one key parser for carrier and flight number');

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-aircraft-panel.mjs - the aircraft inspection panel's contract.
  *
@@ -32,7 +33,7 @@ import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mainPath = join(here, '..', 'src', 'main.js');
-const mainSrc = readFileSync(mainPath, 'utf8');
+const mainSrc = radarSourceText();
 
 const failures = [];
 const fail = (msg) => failures.push(msg);

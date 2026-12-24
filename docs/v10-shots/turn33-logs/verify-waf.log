@@ -1,0 +1,164 @@
+ATASOFT WAF verifier
+
+  PASS  clean radar page is allowed
+  PASS  clean data endpoint is allowed
+  PASS  clean ATIS query is allowed
+  PASS  privacy page is allowed
+  PASS  status page is allowed
+  PASS  well-known verification file is allowed
+  PASS  well-known traversal is blocked
+  PASS  nested dotfile under well-known is blocked
+  PASS  TRACE on well-known is blocked with 405
+  PASS  flight board remarks are not scanned as prose
+  PASS  admin logo URL is allowed
+  PASS  chat message prose is not blocked
+  PASS  api health from curl is allowed
+  PASS  OPTIONS preflight is allowed
+  PASS  empty user agent on a page is blocked
+  PASS  empty user agent on the API is allowed
+  PASS  empty user agent on an ownership proof is allowed
+  PASS  curl on a page is blocked
+  PASS  the installer download link accepts a machine client
+  PASS  the installer download link accepts an empty user agent
+  PASS  semrush is blocked
+  PASS  wp-login is blocked
+  PASS  phpmyadmin is blocked
+  PASS  dot path is blocked
+  PASS  storage path is blocked
+  PASS  backup SQL file is blocked
+  PASS  environment file is blocked
+  PASS  a temporary config backup is blocked
+  PASS  a direct etc/passwd request is blocked
+  PASS  union select is blocked
+  PASS  a SQL line comment is blocked
+  PASS  boolean SQL injection is blocked
+  PASS  script tag is blocked
+  PASS  javascript URI is blocked
+  PASS  path traversal is blocked
+  PASS  php filter wrapper is blocked
+  PASS  log4j probe is blocked
+  PASS  command injection is blocked
+  PASS  a backtick command is blocked
+  PASS  null byte is blocked
+  PASS  CRLF in the path is blocked
+  PASS  TRACE is blocked with 405
+  PASS  PUT is blocked with 405
+  PASS  OPTIONS outside the API is blocked with 405
+  PASS  GET on a POST-only endpoint is 405
+  PASS  HEAD on a POST-only endpoint is 405
+  PASS  POST on the go-around API endpoint is allowed
+  PASS  OPTIONS preflight on a POST-only API endpoint is allowed
+  PASS  GET on the go-around endpoint is 405
+  PASS  POST on the go-around endpoint is allowed
+  PASS  chat keeps GET for reading messages
+  PASS  scanner user agent is blocked
+  PASS  Googlebot from a published range is allowed
+  PASS  Googlebot-Image from a published range is allowed
+  PASS  Google-InspectionTool from a published range is allowed
+  PASS  Bingbot from a published range is allowed
+  PASS  a non-search Google crawler is blocked
+  PASS  a fake Googlebot User-Agent is blocked
+  PASS  a fake Bingbot User-Agent is blocked
+  PASS  an operator-verified test address passes as YandexBot
+  PASS  a fake YandexBot User-Agent is blocked
+  PASS  GPTBot is blocked as an AI crawler
+  PASS  OAI-SearchBot is blocked as an AI crawler
+  PASS  ChatGPT-User is blocked as an AI crawler
+  PASS  ClaudeBot is blocked as an AI crawler
+  PASS  CCBot is blocked as an AI crawler
+  PASS  PerplexityBot is blocked as an AI crawler
+  PASS  Bytespider is blocked as an AI crawler
+  PASS  Amazonbot is blocked as an AI crawler
+  PASS  meta-externalagent is blocked as an AI crawler
+  PASS  Google-Extended is blocked as an AI crawler
+  PASS  an AI crawler is refused on the JSON API too
+  PASS  the AI rule can be switched off without disabling the gate
+  PASS  extra AI tokens are configurable
+  PASS  Googlebot is recognised as a search crawler
+  PASS  an ordinary browser is not a search crawler
+  PASS  a verified search crawler gets a crawl-sized sign-in budget
+  PASS  a browser keeps the tight sign-in budget
+  PASS  the flood ceiling still applies to a search crawler
+  PASS  a fake crawler UA gets only the human sign-in budget
+  PASS  an HTML navigation has a 120/min page budget
+  PASS  an API request has no page budget
+  PASS  a verified search crawler gets a high page budget
+  PASS  120 HTML navigations fit the page budget
+  PASS  the 121st HTML navigation is refused
+  PASS  log URL redacts the OAuth code
+  PASS  header override is blocked
+  PASS  request smuggling pair is blocked
+  PASS  invalid content length is blocked
+  PASS  oversized page body is rejected with 413
+  PASS  oversized login body is rejected with 413
+  PASS  oversized fpl relay body is rejected with 413
+  PASS  normal flight board body is allowed
+  PASS  long query is rejected with 414
+  PASS  too many parameters is blocked
+  PASS  oversized cookie is blocked
+  PASS  oversized header block is blocked
+  PASS  invalid Host is blocked
+  PASS  data.php is budgeted per session, not per IP
+  PASS  radar budget leaves room for 1 Hz polling
+  PASS  radar budget fits eight tabs plus both auxiliary pages
+  PASS  per-IP ceiling fits several tabs behind one address
+  PASS  the measured eight-tab peak is never refused
+  PASS  the 1 Hz recorder is charged to the radar budget only
+  PASS  form posts use the write budget
+  PASS  write budget fits the busiest form traffic
+  PASS  two minutes of 1 Hz polling fits the radar budget
+  PASS  two minutes of replay recording fits the radar budget
+  PASS  a second session gets its own radar budget
+  PASS  signed-out traffic falls back to the address budget
+  PASS  nineteen refusals do not ban an address
+  PASS  twenty refusals ban an address
+  PASS  IPv6 is grouped by /64
+  PASS  two hosts in one /64 share a bucket
+  PASS  a different /64 is a different bucket
+  PASS  IPv4 stays a single host
+  PASS  IPv4-mapped IPv6 is treated as IPv4
+  PASS  a /64 ban covers every host in it
+  PASS  IPv6 hosts in one /64 share the IP ceiling
+  PASS  signed-out IPv6 hosts in one /64 share the radar budget
+  PASS  plain browser visitors are still allowed
+  PASS  loopback is allowlisted
+  PASS  configured CIDR allowlist works
+  PASS  public IP is not allowlisted
+  PASS  api health is JSON
+  PASS  api docs is HTML
+  PASS  login is an auth path
+  PASS  data is an API path
+  PASS  well-known helper works
+  PASS  limiter allows the first request
+  PASS  limiter allows the second request
+  PASS  limiter refuses the third request
+  PASS  limiter returns a retry window
+  PASS  limiter is per key
+  PASS  temporary ban is stored
+  PASS  expired ban is cleared
+  PASS  Transfer-Encoding without Content-Length is smuggling
+  PASS  Content-Length plus Transfer-Encoding is smuggling
+  PASS  duplicate comma Content-Length is refused
+  PASS  non-canonical leading-zero Content-Length is refused
+  PASS  CRLF in a header value is refused
+  PASS  spoofed Mozilla + curl UA is refused
+  PASS  control character in UA is refused
+  PASS  stacked SQL statement is blocked
+  PASS  extractvalue SQL probe is blocked
+  PASS  img onerror XSS is blocked
+  PASS  srcdoc XSS is blocked
+  PASS  command substitution with whoami is blocked
+  PASS  proc self environ traversal is blocked
+  PASS  the /logs directory is a private path
+  PASS  security log writes a file into /logs
+  PASS  log file name is IP-DATE-TIME-EVENT.log
+  PASS  log line starts with full ISO timestamp with seconds
+  PASS  log line masks password, token, API key and bearer value
+  PASS  log detail JSON is valid and single line
+  PASS  WAF block is mirrored to /logs as waf_block
+  PASS  files group by IP, minute and event
+  PASS  two lines append to the same minute/event file
+  PASS  /logs/.htaccess denies web access
+
+159 checks, 0 failed
+RESULT: PASS

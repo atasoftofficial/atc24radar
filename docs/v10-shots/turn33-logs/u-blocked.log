@@ -1,0 +1,6 @@
+2026-12-24T09:07:59Z uninstall start target=C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\u-blocked
+2026-12-24T09:07:59Z qa build: shortcuts and Windows registration untouched
+2026-12-24T09:08:01Z leftover: C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\u-blocked\data\held.dat  <-  lock_holder.exe (PID 38736)
+2026-12-24T09:08:01Z leftover: C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\u-blocked\data  <-  could not be removed
+2026-12-24T09:08:01Z leftover: C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\u-blocked  <-  could not be removed
+2026-12-24T09:08:01Z result=blocked blocking=3 scheduled=0

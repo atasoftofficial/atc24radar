@@ -1,0 +1,60 @@
+PASS  web FP window never writes user data through an HTML sink
+PASS  web FP window renders text through textContent / input.value only
+PASS  web FP markup caps every editable field length
+PASS  web FP sanitizer strips symbols per field and caps length (one shared allowlist sanitiser)
+PASS  web normalizePlan caps every field (16/64/8/6/4/4/4) and keeps an allowlist charset :: {"cs":"IMG SRCX ONERROR","dep":"ITKO","sq":"1234"}
+PASS  C++ FP typing limits match the web caps (16/64/8/6/4/4/4)
+PASS  C++ FP save normalises and caps values before use
+PASS  flight board key normalisation is shared: "QA 1" -> "QA-1"
+PASS  own squawk never enters the conflict set for a spaced callsign :: 4521
+PASS  unchanged own squawk is accepted for "QA 1" (no auto regeneration) :: {"ok":true,"autoAssigned":false,"value":"1234","rejected":"","note":"SQUAWK SET"}
+PASS  another aircraft's live squawk is refused and auto-replaced :: {"ok":true,"autoAssigned":true,"value":"7524","rejected":"4521","note":"SQUAWK 4521 IN USE - AUTO 7524"}
+PASS  web window works on the real data.php feed shape (map keyed by callsign, ac.flightPlan, no ac.callsign)
+PASS  flightboard.php is behind the session guard
+PASS  flightboard.php rejects non-GET/POST with 405
+PASS  flightboard.php enforces the session CSRF token (hash_equals)
+PASS  flightboard.php rate-limits writes (429)
+PASS  flightboard.php allows known fields only, caps values and keeps the claim gate
+PASS  flightboard.php never trusts a client "by" value
+PASS  admin panel gates: sign-in only when logged out, session CSRF on actions and logout, rate-limited login
+PASS  chat endpoint requires CSRF and rate-limit writes
+PASS  web window force-flag bypass exists only in the window module caller
+PASS  C++ window clamp keeps it between the top bar and the bottom bar through the shared helper (top 54, bottom 36)
+PASS  web clamp uses the same insets (top 54, bottom 36)
+PASS  C++ selftest clicks the SAVE/CLOSE corners at the bottom-right and top-left clamps
+PASS  C++ window controls are inside the window rect above the bottom bar (SAVE/CLOSE at bottom-34) and hits go through fpHit
+PASS  updater verifies the Ed25519 manifest signature before using the feed
+PASS  updater only downloads from a trusted URL and checks SHA-256 before staging
+PASS  updater origin allowlist accepts only the compiled site + loopback
+PASS  HTTP client forces TLS 1.2+ and never follows redirects
+PASS  session token at rest is DPAPI-encrypted
+PASS  WebView2 disables devtools and the bridge accepts only the ground allowlist messages
+PASS  no shell/eval sinks in the desktop client
+PASS  no private key / secret literals in the tracked web or desktop sources
+PASS  isolated PHP server started on 127.0.0.1
+PASS  unauthenticated GET flightboard.php is refused (401/403) :: status=401
+PASS  unauthenticated POST flightboard.php is refused and writes nothing :: status=401 file=false
+PASS  POST flightboard.php with a forged CSRF token is refused :: status=401
+PASS  PUT flightboard.php is refused (401/403/405) :: status=401
+PASS  admin.php unauthenticated shows only the password sign-in (no panel forms) :: status=200
+PASS  admin.php wrong password does not authenticate (still sign-in, no panel forms) :: status=200
+PASS  private path /desktop/src/app.cpp is refused :: status=403
+PASS  private path /desktop/build.ps1 is refused :: status=403
+PASS  private path /.git/config is refused :: status=403
+PASS  private path /.env is refused :: status=403
+PASS  private path /api/config/config.php is refused :: status=403
+PASS  private path /api/config/database.php is refused :: status=403
+PASS  private path /cache/ is refused :: status=403
+PASS  private path /tools/dev-router.php is refused :: status=403
+PASS  private path /storage/atc24radar.sqlite is refused :: status=403
+PASS  private path /.pkg-v14/admin.php is refused :: status=403
+PASS  private path /.pkg-admin-hotfix/admin.php is refused :: status=403
+PASS  private path /.htaccess is refused :: status=403
+PASS  site response carries the security headers :: status=200 csp=true xfo=DENY
+PASS  errors do not leak PHP stack traces or paths :: status=401
+PASS  API does not echo an outside Origin in CORS :: acao=null
+PASS  traversal probe /download.php?file=../../../../Windows/win.ini leaks no file content :: status=200
+PASS  traversal probe /download.php?file=..%2F..%2F..%2FWindows%2Fwin.ini leaks no file content :: status=200
+PASS  traversal probe /api/v24/update.php?file=../../../../Windows/win.ini leaks no file content :: status=200
+
+PASS (58 turn-28 security checks, 0 failed)

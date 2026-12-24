@@ -37,7 +37,11 @@ function atasoft_crypto_profile(): array
 
     $hash = strtolower(trim((string) getenv('ATASOFT_CRYPTO_HASH')));
     $available = array_map('strtolower', hash_algos());
-    if ($hash === '' || !in_array($hash, $available, true)) {
+    // Only modern collision-resistant hashes are accepted. A stale or hostile
+    // environment value such as md5/sha1 must never silently weaken session,
+    // HMAC or IP-pseudonym hashing; the documented default stays SHA-256.
+    $allowedHashes = ['sha256', 'sha384', 'sha512', 'sha3-256', 'sha3-512'];
+    if ($hash === '' || !in_array($hash, $allowedHashes, true) || !in_array($hash, $available, true)) {
         $hash = 'sha256';
     }
 

@@ -45,17 +45,10 @@ import { observeGoAround, resetGoAround } from './goAroundRule.js?v=1';
 import { createTrafficEngine } from './trafficEngine.js?v=4';
 // The no-time-left vertical instruction is read out loud: at that range the
 // instruction only works if both crews hear it.
-import { announceTraffic, setActiveAircraftCount } from './voice.js?v=16';
+import { announceTraffic, setActiveAircraftCount, cancelSpeech } from './voice.js?v=16';
 import { spokenCallsign, isHeavyType } from './callsignSpeech.js?v=1';
 import { createSpeedLimitWatcher } from './speedLimit.js?v=1';
-import { collectEmergencyMode, emergencyFrequencyList, emergencyModeKeys, pruneEmergencyModeDismissedKeys, hasNewEmergencyModeKey } from './emergencyMode.js?v=4';
-import { createDiveWatcher } from './diveAlert.js?v=1';
 let diveWatcher = null;
-let emergencyModeSignature = '';
-let emergencyModeState = null;
-let emergencyModeDismissed = false;
-let emergencyModeDismissedKeys = new Set();
-let emergencyModeElements = null;
 
 // 250 kt below 3000 ft is a condition: it speaks, then repeats at most every
 // 20 s while it lasts. The Windows app carries the same rule in app.cpp.
@@ -64,9 +57,20 @@ let emergencyModeElements = null;
 let speedLimitWatcher = null;
 
 let audioQueue = [];
+let alertScopeEpoch = 0;
 let isAudioPlaying = false;
 let audioCooldownMap = new Map(); // key -> last alert timestamp
 let voiceAlertsEnabled = true;
+let alertCardSink = null;
+
+export function setAlertCardSink(sink) {
+    alertCardSink = typeof sink === 'function' ? sink : null;
+}
+
+function emitAlertCard(kind, title, detail, key) {
+    if (typeof alertCardSink !== 'function') return;
+    try { alertCardSink({ kind, title, detail, key }); } catch (_) {}
+}
 
 // Load voice alerts setting from localStorage
 try {
@@ -94,17 +98,22 @@ function onAudioEnded() {
 
 function processAudioQueue() {
     if (isAudioPlaying || audioQueue.length === 0) return;
+    while (audioQueue.length && audioQueue[0].epoch !== alertScopeEpoch) audioQueue.shift();
+    if (audioQueue.length === 0) return;
     if (!voiceAlertsEnabled) {
         audioQueue = [];
         return;
     }
 
     const nextSound = audioQueue.shift();
-    if (!nextSound) return;
+    if (!nextSound || nextSound.epoch !== alertScopeEpoch) {
+        processAudioQueue();
+        return;
+    }
 
     isAudioPlaying = true;
     const audio = getAudioElement();
-    audio.src = assetUrl(nextSound);
+    audio.src = assetUrl(nextSound.file);
     audio.play().catch(() => {
         // Autoplay policy or missing file - proceed cleanly
         isAudioPlaying = false;
@@ -112,57 +121,16 @@ function processAudioQueue() {
     });
 }
 
-// ---------------------------------------------------------------------------
-// ATASOFT: the short siren that goes with the red EM tag on the scope.
-//
-// Why not an mp3: this is a two-second attention getter, not a recorded call.
-// It is synthesized (two up-down sweeps on one square oscillator), so it starts
-// the instant the alert appears, needs no asset to upload or cache-bust, and
-// sounds the same on every device. It is deliberately SHORT and quiet next to
-// the voice clips, and it respects the same "Voice Alerts" switch - muting the
-// voice must mute the siren too.
-// ---------------------------------------------------------------------------
-let sirenContext = null;
-
-export function playEmergencySiren() {
-    if (!voiceAlertsEnabled) return false;
-    if (typeof window === 'undefined') return false;
-    const Ctor = window.AudioContext || window.webkitAudioContext;
-    if (!Ctor) return false;
-    try {
-        if (!sirenContext) sirenContext = new Ctor();
-        const ctx = sirenContext;
-        // A page that has not been touched yet starts the context suspended;
-        // resume() is harmless (and ignored) when it is already running.
-        if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-            ctx.resume().catch(() => {});
-        }
-        const start = ctx.currentTime + 0.02;
-        const sweep = 0.18;               // 4 sweeps -> 0.72 s in total
-        const oscillator = ctx.createOscillator();
-        const envelope = ctx.createGain();
-        oscillator.type = 'square';
-        // 620 -> 980 -> 620 -> 980 -> 620: a small, unmistakable siren, not a
-        // musical interval (the scope chimes are the musical ones).
-        oscillator.frequency.setValueAtTime(620, start);
-        oscillator.frequency.linearRampToValueAtTime(980, start + sweep);
-        oscillator.frequency.linearRampToValueAtTime(620, start + sweep * 2);
-        oscillator.frequency.linearRampToValueAtTime(980, start + sweep * 3);
-        oscillator.frequency.linearRampToValueAtTime(620, start + sweep * 4);
-        // Ramped in and out: a hard-edged square wave clicks, and a click reads
-        // as a broken audio path rather than an alert.
-        envelope.gain.setValueAtTime(0.0001, start);
-        envelope.gain.exponentialRampToValueAtTime(0.055, start + 0.03);
-        envelope.gain.setValueAtTime(0.055, start + sweep * 4 - 0.05);
-        envelope.gain.exponentialRampToValueAtTime(0.0001, start + sweep * 4);
-        oscillator.connect(envelope);
-        envelope.connect(ctx.destination);
-        oscillator.start(start);
-        oscillator.stop(start + sweep * 4 + 0.02);
-        return true;
-    } catch (_) {
-        return false;
+function resetAlertAudio() {
+    alertScopeEpoch += 1;
+    audioQueue = [];
+    if (alertAudio) {
+        try {
+            alertAudio.pause();
+            alertAudio.currentTime = 0;
+        } catch (_) {}
     }
+    isAudioPlaying = false;
 }
 
 export function playAudioAlertSequence(files, cooldownKey = null, cooldownMs = 30000) {
@@ -174,9 +142,10 @@ export function playAudioAlertSequence(files, cooldownKey = null, cooldownMs = 3
         audioCooldownMap.set(cooldownKey, now);
     }
 
+    const epoch = alertScopeEpoch;
     files.forEach(f => {
-        if (!audioQueue.includes(f)) {
-            audioQueue.push(f);
+        if (!audioQueue.some(item => item.epoch === epoch && item.file === f)) {
+            audioQueue.push({ file: f, epoch });
         }
     });
     processAudioQueue();
@@ -233,19 +202,34 @@ function normaliseStationCode(code) {
     return raw;
 }
 
+function resetScopedState() {
+    resetAlertAudio();
+    if (speedLimitWatcher && typeof speedLimitWatcher.reset === 'function') speedLimitWatcher.reset();
+    if (diveWatcher && typeof diveWatcher.reset === 'function') diveWatcher.reset();
+    trafficEngine.reset();
+    urgentAdviceAt.clear();
+    trafficNudgeAt.clear();
+    lastTrafficNudgeAt = 0;
+    selectedTrafficConflict = null;
+    if (typeof cancelSpeech === 'function') {
+        try { cancelSpeech(); } catch (_) {}
+    }
+}
+
 export function setActiveStation(icao) {
-    activeStationIcao = normaliseStationCode(icao);
+    const next = normaliseStationCode(icao);
+    if (next === activeStationIcao) return false;
+    activeStationIcao = next;
+    resetScopedState();
+    return true;
 }
 
 export function setAlertScope(scope) {
-    alertScope = (scope === 'all' || scope === 'off') ? scope : 'station';
+    const next = (scope === 'all' || scope === 'off') ? scope : 'station';
+    const changed = next !== alertScope;
+    alertScope = next;
     try { localStorage.setItem('atasoft_alert_scope', alertScope); } catch (_) {}
-    if (alertScope === 'off') {
-        audioQueue = [];
-        // Switched off means off: the engine forgets its pairs, so turning the
-        // alerts back on does not resurrect a stale card and a latched advice.
-        trafficEngine.reset();
-    }
+    if (changed) resetScopedState();
     updateEmergencyUI();
     updateIncidentMarkers();
 }
@@ -320,6 +304,24 @@ export function isTrafficPointInMyArea(x, y) {
     return trafficPointInArea(x, y);
 }
 
+/**
+ * Station ownership without the Alert Scope all/off override. Used by the
+ * airspace entry/exit watcher so a neighboring field inside a wide fallback
+ * circle (IBTH/IBCC and IRFD) never triggers this station's airspace alerts.
+ */
+export function isPointInActiveStationArea(x, y) {
+    if (!activeStationIcao || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+    const near = stationForPoint(x, y);
+    if (near) return near === activeStationIcao;
+    if (!trafficArea) return false;
+    if (trafficArea.station && trafficArea.station !== activeStationIcao) return false;
+    try {
+        return trafficArea.contains(x, y) === true;
+    } catch (_) {
+        return false;
+    }
+}
+
 // Approximate airport centers/radii, reused from GroundOffsets so this module
 // doesn't need to import from main.js (would risk a circular ES module
 // dependency, since main.js already imports from this file). Same formula
@@ -369,7 +371,17 @@ function incidentInScope(inc) {
     if (!inc) return false;
     if (alertScope === 'off') return false;
     if (alertScope === 'all') return true;
-    return !!inc.station && !!activeStationIcao && inc.station === activeStationIcao;
+    if (inc.station && activeStationIcao && inc.station === activeStationIcao) return true;
+    if (inc.location) return trafficPointInArea(inc.location.x, inc.location.y);
+    return false;
+}
+
+function aircraftPointInMyArea(ac) {
+    const pos = ac && ac.position;
+    if (!pos) return false;
+    const x = Number(pos.x) / 100;
+    const y = Number(pos.y) / 100;
+    return trafficPointInArea(x, y);
 }
 
 function visibleActiveIncidents() {
@@ -507,40 +519,6 @@ export function getIncidentHistory() {
     return incidentHistory;
 }
 
-// ATASOFT: which individual aircraft is IN an emergency right now, for the map
-// symbol's own flashing state (main.js getPlaneIcon/updateAircraftLayer). The
-// incident list already drives the top-bar badge and the drawer; without this
-// the aircraft at the centre of the alert looked exactly like every other
-// target on the scope. Only single-aircraft emergency types count - a traffic
-// conflict or a runway incursion involves two aircraft and is not, by itself,
-// either one of them declaring an emergency, and flashing both symbols red
-// would make the scope unreadable exactly when the controller needs it most.
-const EMERGENCY_SYMBOL_TYPES = new Set([
-    'API_EMERGENCY',
-    'ATASOFT_RAPID_DESCENT',
-    'ATASOFT_SUDDEN_TURN',
-    'ATASOFT_LOW_ALTITUDE',
-]);
-
-export function isAircraftInEmergency(id) {
-    if (!id) return false;
-    // ATASOFT: a 7700 published by a controller through the signed-in radar is a
-    // server-wide mark, not a local incident. chat.js maintains this map from
-    // /api-state.php; consulting it here makes the red EM tag, the scope split
-    // and the existing siren all follow the published mark without a second
-    // rendering path.
-    if (typeof window !== 'undefined' && window.__atasoftServerEmergencies) {
-        const marks = window.__atasoftServerEmergencies;
-        if (marks[String(id)] || marks[String(id).toUpperCase()]) return true;
-    }
-    for (const inc of activeIncidents.values()) {
-        if (!EMERGENCY_SYMBOL_TYPES.has(inc.type)) continue;
-        if (inc.aircraft1 && inc.aircraft1.id === id) return true;
-        if (inc.aircraft2 && inc.aircraft2.id === id) return true;
-    }
-    return false;
-}
-
 export function dismissIncident(incidentId) {
     activeIncidents.delete(incidentId);
     updateIncidentMarkers();
@@ -560,15 +538,26 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
     }
     if (!speedLimitWatcher && typeof createSpeedLimitWatcher === 'function') speedLimitWatcher = createSpeedLimitWatcher();
     if (speedLimitWatcher) for (const event of speedLimitWatcher.update(aircraftData, now)) {
+        const ac = aircraftData ? aircraftData[event.id] : null;
+        if (!aircraftPointInMyArea(ac)) {
+            if (typeof speedLimitWatcher.reset === 'function') speedLimitWatcher.reset(event.id);
+            continue;
+        }
         const text = event.text.replace(event.callsign, spokenCallsign(event.callsign));
         announceTraffic(text, `speed:${event.id}:${Math.floor(now / 20000)}`);
+        emitAlertCard('traffic', 'SPEED LIMIT', text, `speed:${event.id}`);
     }
     if (!diveWatcher && typeof createDiveWatcher === 'function') diveWatcher = createDiveWatcher();
     if (diveWatcher) for (const event of diveWatcher.update(aircraftData, now)) {
+        const ac = aircraftData ? aircraftData[event.id] : null;
+        if (!aircraftPointInMyArea(ac)) {
+            if (typeof diveWatcher.reset === 'function') diveWatcher.reset(event.id);
+            continue;
+        }
         const text = event.text.replace(event.callsign, spokenCallsign(event.callsign));
         announceTraffic(text, `dive:${event.id}:${Math.floor(now / 20000)}`);
+        emitAlertCard('traffic', 'STEEP DESCENT', text, `dive:${event.id}`);
     }
-    updateEmergencyMode(aircraftData);
     const currentActiveKeys = new Set();
     const groundList = []; // on-ground aircraft, for runway-safety checks (section 3)
 
@@ -599,22 +588,6 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
 
         // Single aircraft checks only if airborne
         if (!isOnGround) {
-            // A) AWDEV / ATC24 API Emergency flag
-            if (ac.isEmergencyOccuring || ac.emergency) {
-                const key = `api-${id}`;
-                currentActiveKeys.add(key);
-                registerIncident({
-                    key,
-                    type: 'API_EMERGENCY',
-                    severity: 'CRITICAL',
-                    title: 'DECLARED EMERGENCY (API / AWDEV)',
-                    description: `Aircraft ${callsignOf(id, ac)} declared emergency via ATC24/AWDEV transponder.`,
-                    aircraft1: formatAcSnapshot(id, ac, posX, posY),
-                    location: { x: posX, y: posY },
-                    soundSeq: ['emergency.mp3']
-                });
-            }
-
             // B) Atasoft-Detected Rapid Altitude Loss / Dive (>1000ft drop in <8s or >3200ft/min dive)
             if (hist.length >= 2) {
                 const oldest = hist[0];
@@ -753,9 +726,6 @@ export function evaluateEmergenciesAndTraffic(aircraftData, currentSelectedId, m
             spd: ac.speed ?? 0,
             hdg: ac.heading ?? 0,
             ground: ac.isOnGround === true || ac.isTaxiing === true,
-            // A crew already dealing with an emergency is never told to turn.
-            emergency: ac.isEmergencyOccuring === true || ac.emergency === true
-                || isAircraftInEmergency(id),
         })),
         { now, inArea: trafficPointInArea, nearAirport: isNearAnyAirport },
     );
@@ -1181,6 +1151,9 @@ function registerIncident(data) {
         // must not play a sound in this controller's headset.
         if (data.soundSeq && data.soundSeq.length > 0 && incidentInScope(inc)) {
             playAudioAlertSequence(data.soundSeq, data.key, 40000);
+            if (!String(data.type || '').includes('TRAFFIC')) {
+                emitAlertCard('emergency', data.title || 'Emergency', inc.description || '', data.key);
+            }
         }
     } else {
         // Update live stats
@@ -1437,166 +1410,10 @@ export function updateIncidentMarkers(mapSvg, zoom = 1) {
     }
 }
 
-// ATASOFT v6.1.6: a 7700 published by ANOTHER controller now reaches this
-// station's alert centre, not only the red tag and the chat toast. These cards
-// are read straight from the shared state poll; they cannot be dismissed here
-// because the publishing controller owns the mark.
-function networkEmergencyCards() {
-    if (typeof window === 'undefined') return [];
-    const list = Array.isArray(window.__atasoftServerEmergencyList)
-        ? window.__atasoftServerEmergencyList : [];
-    return list.filter(mark => mark && mark.callsign).map(mark => ({
-        id: `network-7700-${String(mark.callsign).toUpperCase()}`,
-        title: 'SQUAWK 7700',
-        description: `${String(mark.callsign)} declared an emergency (7700). Published by ${mark.by || 'another controller'}.`,
-        detectedTimeStr: mark.created_at ? new Date(mark.created_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
-        severity: 'CRITICAL',
-        network: true,
-        callsign: String(mark.callsign),
-        by: mark.by || 'Controller',
-    }));
-}
-
 function escapeEmergencyHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, ch => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
     }[ch]));
-}
-
-// B6: squawk 7700/7600/7500 turns the whole scope red and puts the checklist
-// and the station frequencies in front of the controller. The red overlay can
-// be dismissed with ESC or the CLOSE (×) button; the emergency stays visible as
-// a small top banner and the radar is usable again. It clears only when the
-// squawk clears. A new emergency reopens the overlay.
-function emergencyModeOverlayVisible() {
-    return !!(emergencyModeState && emergencyModeState.active && emergencyModeElements && !emergencyModeDismissed);
-}
-
-function applyEmergencyModeVisibility() {
-    if (!emergencyModeElements) return;
-    const { overlay, banner } = emergencyModeElements;
-    overlay.hidden = emergencyModeDismissed;
-    overlay.classList.toggle('is-dismissed', emergencyModeDismissed);
-    overlay.setAttribute('aria-hidden', emergencyModeDismissed ? 'true' : 'false');
-    banner.hidden = !emergencyModeDismissed;
-    document.body.classList.toggle('emergency-mode-active', !emergencyModeDismissed);
-}
-
-function dismissEmergencyMode() {
-    if (!emergencyModeState || !emergencyModeState.active || !emergencyModeElements) return;
-    emergencyModeDismissed = true;
-    emergencyModeDismissedKeys = new Set(emergencyModeKeys(emergencyModeState));
-    applyEmergencyModeVisibility();
-}
-
-function showEmergencyMode() {
-    if (!emergencyModeState || !emergencyModeState.active || !emergencyModeElements) return;
-    emergencyModeDismissed = false;
-    emergencyModeDismissedKeys.clear();
-    applyEmergencyModeVisibility();
-}
-
-function handleEmergencyModeClick(event) {
-    const target = event && event.target && event.target.closest
-        ? event.target.closest('[data-emergency-action]') : null;
-    if (!target) return;
-    const action = target.getAttribute('data-emergency-action');
-    if (action !== 'close' && action !== 'show') return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (action === 'close') dismissEmergencyMode();
-    else showEmergencyMode();
-}
-
-function handleEmergencyModeKeydown(event) {
-    if (!event || event.key !== 'Escape') return;
-    if (!emergencyModeOverlayVisible()) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.stopImmediatePropagation();
-    dismissEmergencyMode();
-}
-
-if (typeof document !== 'undefined' && document.addEventListener) {
-    document.addEventListener('keydown', handleEmergencyModeKeydown, true);
-}
-
-export function updateEmergencyMode(aircraftData) {
-    if (typeof collectEmergencyMode !== 'function' || typeof emergencyFrequencyList !== 'function') return;
-    if (typeof document === 'undefined' || !document.body) return;
-    const state = collectEmergencyMode(aircraftData);
-    const signature = JSON.stringify(state) + '|' + String(activeStationIcao || '');
-    if (signature === emergencyModeSignature) return;
-    emergencyModeSignature = signature;
-    emergencyModeState = state;
-    const existingOverlay = document.getElementById('emergency-mode-overlay');
-    const existingBanner = document.getElementById('emergency-mode-banner');
-    if (!state.active) {
-        if (existingOverlay) existingOverlay.remove();
-        if (existingBanner) existingBanner.remove();
-        document.body.classList.remove('emergency-mode-active');
-        emergencyModeDismissed = false;
-        emergencyModeDismissedKeys.clear();
-        emergencyModeElements = null;
-        return;
-    }
-    emergencyModeDismissedKeys = pruneEmergencyModeDismissedKeys(emergencyModeDismissedKeys, state);
-    if (emergencyModeDismissed && hasNewEmergencyModeKey(state, emergencyModeDismissedKeys)) {
-        emergencyModeDismissed = false;
-        emergencyModeDismissedKeys.clear();
-    }
-    let overlay = existingOverlay;
-    if (!overlay) {
-        overlay = document.createElement('div');
-        overlay.id = 'emergency-mode-overlay';
-        overlay.className = 'emergency-mode-overlay';
-        overlay.setAttribute('role', 'alert');
-        overlay.addEventListener('click', handleEmergencyModeClick);
-        document.body.appendChild(overlay);
-    }
-    let banner = existingBanner;
-    if (!banner) {
-        banner = document.createElement('div');
-        banner.id = 'emergency-mode-banner';
-        banner.className = 'emergency-mode-banner';
-        banner.setAttribute('role', 'status');
-        banner.addEventListener('click', handleEmergencyModeClick);
-        document.body.appendChild(banner);
-    }
-    emergencyModeElements = { overlay, banner };
-    const stationInfo = activeStationIcao ? airportInfoData[activeStationIcao] : null;
-    const frequencies = activeStationIcao ? emergencyFrequencyList(stationInfo) : [];
-    const freqHtml = frequencies.length
-        ? frequencies.map(row => `<span class="emergency-mode-freq"><b>${escapeEmergencyHtml(row.role)}</b> ${escapeEmergencyHtml(row.mhz)}${row.via ? ` <em>via ${escapeEmergencyHtml(row.via)}</em>` : ''}</span>`).join('')
-        : '<span class="emergency-mode-freq">No station selected</span>';
-    const targetHtml = state.aircraft.map(item => `
-        <div class="emergency-mode-target">
-            <div class="emergency-mode-target-head">
-                <span class="emergency-mode-callsign">${escapeEmergencyHtml(item.callsign)}</span>
-                <span class="emergency-mode-code">SQUAWK ${escapeEmergencyHtml(item.code)}</span>
-                <span class="emergency-mode-label">${escapeEmergencyHtml(item.label)}</span>
-            </div>
-            <ol class="emergency-mode-steps">${item.steps.map(step => `<li>${escapeEmergencyHtml(step)}</li>`).join('')}</ol>
-        </div>`).join('');
-    overlay.innerHTML = `
-        <div class="emergency-mode-panel">
-            <div class="emergency-mode-head">
-                <div class="emergency-mode-kicker">EMERGENCY MODE</div>
-                <div class="emergency-mode-actions">
-                    <button type="button" class="emergency-mode-esc" data-emergency-action="close" title="Close the red screen (Esc)">ESC</button>
-                    <button type="button" class="emergency-mode-close" data-emergency-action="close" title="Close the red screen">CLOSE ×</button>
-                </div>
-            </div>
-            <div class="emergency-mode-frequencies"><span class="emergency-mode-freq-title">${escapeEmergencyHtml(activeStationIcao || 'STATION')} FREQUENCIES</span>${freqHtml}</div>
-            ${targetHtml}
-            <div class="emergency-mode-hint">ESC or CLOSE (×) closes the red screen; the radar stays usable. The emergency information stays in the top banner.</div>
-        </div>`;
-    const bannerItems = state.aircraft.map(item => `${item.callsign} SQUAWK ${item.code}`).join(' · ');
-    banner.innerHTML = `
-        <span class="emergency-mode-banner-kicker">EMERGENCY MODE</span>
-        <span class="emergency-mode-banner-text">${escapeEmergencyHtml(bannerItems)}</span>
-        <button type="button" class="emergency-mode-reopen" data-emergency-action="show" title="Open the emergency panel">DETAILS</button>`;
-    applyEmergencyModeVisibility();
 }
 
 /**
@@ -1607,14 +1424,10 @@ function updateEmergencyUI() {
     const badgeText = document.getElementById('emergency-badge-text');
     if (!btn || !badgeText) return;
 
-    // ATASOFT: the badge counts what this station can see, not every incident
-    // in the network. A network 7700 is different: it is always shown, even
-    // with alert scope off, because every controller has to know about it.
     const actives = visibleActiveIncidents();
-    const network = networkEmergencyCards();
-    const count = actives.length + network.length;
+    const count = actives.length;
     const hasVisibleHistory = incidentHistory.some(incidentInScope);
-    if (alertScope === 'off' && network.length === 0) {
+    if (alertScope === 'off') {
         btn.style.display = 'none';
     } else if (count > 0) {
         btn.style.display = 'inline-flex';
@@ -1637,48 +1450,34 @@ function renderEmergencyCenterList() {
     if (!listEl) return;
 
     const actives = visibleActiveIncidents();
-    const network = networkEmergencyCards();
     const visibleHistory = incidentHistory.filter(incidentInScope);
-    if (actives.length === 0 && network.length === 0 && visibleHistory.length === 0) {
+    if (actives.length === 0 && visibleHistory.length === 0) {
         const scopeNote = alertScope === 'off'
             ? 'Alerts are switched off in Settings.'
             : (alertScope === 'station'
                 ? 'No active alerts at the selected station. Change Alert Scope in Settings to watch all stations.'
-                : 'No active emergencies or traffic conflicts detected.');
+                : 'No active alerts or traffic conflicts detected.');
         listEl.innerHTML = `<div style="padding: 20px; text-align: center; color: var(--text-dim); font-size: 0.9em;">
-            ✅ ${scopeNote}
+            ✅ ${escapeEmergencyHtml(scopeNote)}
         </div>`;
         return;
     }
 
     let html = '';
 
-    if (actives.length > 0 || network.length > 0) {
-        html += `<div style="font-size:0.8em; font-weight:700; color:var(--danger); margin-bottom:8px; text-transform:uppercase; letter-spacing:0.5px;">Active Alerts (${actives.length + network.length})</div>`;
-        network.forEach(mark => {
-            html += `
-            <div class="incident-card active">
-                <div class="incident-card-top">
-                    <span class="incident-type-tag critical">NETWORK ${escapeEmergencyHtml(mark.title)}</span>
-                    <span class="incident-time">${escapeEmergencyHtml(mark.detectedTimeStr)}</span>
-                </div>
-                <div class="incident-desc">${escapeEmergencyHtml(mark.description)}</div>
-                <div class="incident-actions">
-                    <span class="incident-btn" style="cursor:default;">Published by ${escapeEmergencyHtml(mark.by)}</span>
-                </div>
-            </div>`;
-        });
+    if (actives.length > 0) {
+        html += `<div style="font-size:0.8em; font-weight:700; color:var(--danger); margin-bottom:8px; text-transform:uppercase; letter-spacing:0.5px;">Active Alerts (${actives.length})</div>`;
         actives.forEach(inc => {
             html += `
             <div class="incident-card active">
                 <div class="incident-card-top">
-                    <span class="incident-type-tag ${inc.severity.toLowerCase()}">${inc.title}</span>
-                    <span class="incident-time">${inc.detectedTimeStr}</span>
+                    <span class="incident-type-tag ${escapeEmergencyHtml(inc.severity).toLowerCase()}">${escapeEmergencyHtml(inc.title)}</span>
+                    <span class="incident-time">${escapeEmergencyHtml(inc.detectedTimeStr)}</span>
                 </div>
-                <div class="incident-desc">${inc.description}</div>
+                <div class="incident-desc">${escapeEmergencyHtml(inc.description)}</div>
                 <div class="incident-actions">
-                    <button class="incident-btn view-snap" data-inc-id="${inc.id}">Review Snapshot</button>
-                    <button class="incident-btn dismiss-inc" data-inc-id="${inc.id}">Dismiss</button>
+                    <button class="incident-btn view-snap" data-inc-id="${escapeEmergencyHtml(inc.id)}">Review Snapshot</button>
+                    <button class="incident-btn dismiss-inc" data-inc-id="${escapeEmergencyHtml(inc.id)}">Dismiss</button>
                 </div>
             </div>`;
         });
@@ -1691,12 +1490,12 @@ function renderEmergencyCenterList() {
             html += `
             <div class="incident-card past">
                 <div class="incident-card-top">
-                    <span class="incident-type-tag resolved">${inc.title} (Resolved)</span>
-                    <span class="incident-time">${inc.detectedTimeStr}</span>
+                    <span class="incident-type-tag resolved">${escapeEmergencyHtml(inc.title)} (Resolved)</span>
+                    <span class="incident-time">${escapeEmergencyHtml(inc.detectedTimeStr)}</span>
                 </div>
-                <div class="incident-desc">${inc.description}</div>
+                <div class="incident-desc">${escapeEmergencyHtml(inc.description)}</div>
                 <div class="incident-actions">
-                    <button class="incident-btn view-snap" data-inc-id="${inc.id}">Review History Snapshot</button>
+                    <button class="incident-btn view-snap" data-inc-id="${escapeEmergencyHtml(inc.id)}">Review History Snapshot</button>
                 </div>
             </div>`;
         });
@@ -1742,15 +1541,15 @@ export function openIncidentSnapshotModal(inc) {
 
     let acComparisonHtml = `
         <div class="snap-ac-box">
-            <div class="snap-ac-title">${ac1.callsign || ac1.id}</div>
-            <div class="snap-ac-pilot">Pilot: ${ac1.playerName || 'Unknown'}</div>
+            <div class="snap-ac-title">${escapeEmergencyHtml(ac1.callsign || ac1.id)}</div>
+            <div class="snap-ac-pilot">Pilot: ${escapeEmergencyHtml(ac1.playerName || 'Unknown')}</div>
             <div class="snap-data-grid">
-                <div>Altitude: <strong>${ac1.altitude} ft</strong></div>
-                <div>Speed: <strong>${ac1.speed} kt</strong></div>
-                <div>Heading: <strong>${ac1.heading}°</strong></div>
-                <div>Type: <strong>${ac1.aircraftType || 'N/A'}</strong></div>
+                <div>Altitude: <strong>${escapeEmergencyHtml(ac1.altitude)} ft</strong></div>
+                <div>Speed: <strong>${escapeEmergencyHtml(ac1.speed)} kt</strong></div>
+                <div>Heading: <strong>${escapeEmergencyHtml(ac1.heading)}°</strong></div>
+                <div>Type: <strong>${escapeEmergencyHtml(ac1.aircraftType || 'N/A')}</strong></div>
             </div>
-            ${ac1.fpl ? `<div class="snap-fpl-route">Route: ${ac1.fpl.departing} → ${ac1.fpl.arriving} (${ac1.fpl.route || 'DIRECT'})</div>` : ''}
+            ${ac1.fpl ? `<div class="snap-fpl-route">Route: ${escapeEmergencyHtml(ac1.fpl.departing)} → ${escapeEmergencyHtml(ac1.fpl.arriving)} (${escapeEmergencyHtml(ac1.fpl.route || 'DIRECT')})</div>` : ''}
         </div>
     `;
 
@@ -1758,15 +1557,15 @@ export function openIncidentSnapshotModal(inc) {
         acComparisonHtml += `
         <div class="snap-ac-vs">VS</div>
         <div class="snap-ac-box">
-            <div class="snap-ac-title">${ac2.callsign || ac2.id}</div>
-            <div class="snap-ac-pilot">Pilot: ${ac2.playerName || 'Unknown'}</div>
+            <div class="snap-ac-title">${escapeEmergencyHtml(ac2.callsign || ac2.id)}</div>
+            <div class="snap-ac-pilot">Pilot: ${escapeEmergencyHtml(ac2.playerName || 'Unknown')}</div>
             <div class="snap-data-grid">
-                <div>Altitude: <strong>${ac2.altitude} ft</strong></div>
-                <div>Speed: <strong>${ac2.speed} kt</strong></div>
-                <div>Heading: <strong>${ac2.heading}°</strong></div>
-                <div>Type: <strong>${ac2.aircraftType || 'N/A'}</strong></div>
+                <div>Altitude: <strong>${escapeEmergencyHtml(ac2.altitude)} ft</strong></div>
+                <div>Speed: <strong>${escapeEmergencyHtml(ac2.speed)} kt</strong></div>
+                <div>Heading: <strong>${escapeEmergencyHtml(ac2.heading)}°</strong></div>
+                <div>Type: <strong>${escapeEmergencyHtml(ac2.aircraftType || 'N/A')}</strong></div>
             </div>
-            ${ac2.fpl ? `<div class="snap-fpl-route">Route: ${ac2.fpl.departing} → ${ac2.fpl.arriving} (${ac2.fpl.route || 'DIRECT'})</div>` : ''}
+            ${ac2.fpl ? `<div class="snap-fpl-route">Route: ${escapeEmergencyHtml(ac2.fpl.departing)} → ${escapeEmergencyHtml(ac2.fpl.arriving)} (${escapeEmergencyHtml(ac2.fpl.route || 'DIRECT')})</div>` : ''}
         </div>`;
     }
 
@@ -1778,11 +1577,11 @@ export function openIncidentSnapshotModal(inc) {
         </svg>
         <div class="snapshot-header">
             <div class="snap-headline">📸 INCIDENT FDR SNAPSHOT</div>
-            <div class="snap-sub">${inc.title} · ${dateStr} ${timeStr}</div>
+            <div class="snap-sub">${escapeEmergencyHtml(inc.title)} · ${escapeEmergencyHtml(dateStr)} ${escapeEmergencyHtml(timeStr)}</div>
         </div>
         <div class="snapshot-details-strip">
-            ${s.separationNM ? `<span>Separation: <strong>${s.separationNM} NM</strong></span>` : ''}
-            ${s.separationAlt !== null && s.separationAlt !== undefined ? `<span>Altitude Delta: <strong>${s.separationAlt} ft</strong></span>` : ''}
+            ${s.separationNM ? `<span>Separation: <strong>${escapeEmergencyHtml(s.separationNM)} NM</strong></span>` : ''}
+            ${s.separationAlt !== null && s.separationAlt !== undefined ? `<span>Altitude Delta: <strong>${escapeEmergencyHtml(s.separationAlt)} ft</strong></span>` : ''}
             <span>Status: <strong>${activeIncidents.has(inc.id) ? 'ACTIVE' : 'RESOLVED / PAST'}</strong></span>
         </div>
         <div class="snapshot-comparison-container">
@@ -1819,7 +1618,7 @@ function renderSelectedTrafficBanner() {
             }
         }
         const clockText = selectedTrafficConflict.clock ? `${selectedTrafficConflict.clock} o'clock · ` : '';
-        banner.innerHTML = `⚠️ TRAFFIC! TRAFFIC!<br><span style="font-size:0.8em; font-weight:500;">${clockText}${selectedTrafficConflict.targetCallsign} ${selectedTrafficConflict.separationNM} NM · ${selectedTrafficConflict.separationAlt}ft</span>`;
+        banner.innerHTML = `⚠️ TRAFFIC! TRAFFIC!<br><span style="font-size:0.8em; font-weight:500;">${escapeEmergencyHtml(clockText)}${escapeEmergencyHtml(selectedTrafficConflict.targetCallsign)} ${escapeEmergencyHtml(selectedTrafficConflict.separationNM)} NM · ${escapeEmergencyHtml(selectedTrafficConflict.separationAlt)}ft</span>`;
         banner.style.display = 'block';
     } else {
         if (banner) banner.style.display = 'none';

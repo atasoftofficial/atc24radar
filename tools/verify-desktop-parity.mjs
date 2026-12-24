@@ -1,3 +1,4 @@
+import { cppSource } from './cpp-source.mjs';
 // ATASOFT 9.1.0 - C++ desktop parity for C11/C12/D16/D17/D18/E21/E22.
 //
 // The browser modules are the source of truth. This test checks their public
@@ -26,7 +27,7 @@ function check(name, fn) {
 
 const cpp = readFileSync(new URL('../desktop/src/parity_features.cpp', import.meta.url), 'utf8');
 const header = readFileSync(new URL('../desktop/src/parity_features.h', import.meta.url), 'utf8');
-const app = readFileSync(new URL('../desktop/src/app.cpp', import.meta.url), 'utf8');
+const app = cppSource('app');
 const shell = readFileSync(new URL('../desktop/src/shell.cpp', import.meta.url), 'utf8');
 const build = readFileSync(new URL('../desktop/build.ps1', import.meta.url), 'utf8');
 const main = readFileSync(new URL('../desktop/src/main.cpp', import.meta.url), 'utf8');

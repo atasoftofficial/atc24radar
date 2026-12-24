@@ -1,0 +1,15 @@
+  ok  installer no longer refuses on a window class and handles target processes
+  ok  uninstaller closes every copy, retries, renames aside and names blockers
+  ok  shared lock helper uses Toolhelp, window enumeration and Restart Manager
+  ok  new C++ files carry no comment lines
+  ok  build links Restart Manager and QA builds use the asInvoker manifests
+  ok  uninstaller: hidden app and updater windows close gracefully, folder is removed
+  ok  uninstaller: stuck copies are terminated and the folder is removed
+  ok  uninstaller: externally held file is named with its program and stays blocked
+        (elevated=false, exit=1)
+  ok  uninstaller: loaded module is renamed aside and reported for later removal
+  ok  installer: running app and updater windows close gracefully, v10.0.0 files land
+  ok  installer: stuck copies are force-closed after the grace timeout and v10.0.0 files land
+  ok  installer: externally locked target file fails with the file and program named
+
+12 checks passed, exit=0

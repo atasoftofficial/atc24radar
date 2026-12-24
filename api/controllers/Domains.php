@@ -45,7 +45,10 @@ function atasoft_api_normalize_domain(string $input): array
     if (filter_var($value, FILTER_VALIDATE_IP) !== false) {
         return ['ok' => false, 'domain' => '', 'error' => 'Enter a domain name, not an IP address.'];
     }
-    if (atasoft_api_is_loopback_host($value) || str_ends_with($value, '.local') || str_ends_with($value, '.localhost')) {
+    if (atasoft_api_is_loopback_host($value) || str_ends_with($value, '.local')
+        || str_ends_with($value, '.localhost') || str_ends_with($value, '.internal')
+        || str_ends_with($value, '.localdomain') || str_ends_with($value, '.home.arpa')
+        || $value === 'metadata.google.internal') {
         return ['ok' => false, 'domain' => '', 'error' => 'That host cannot be registered.'];
     }
     if (strlen($value) < 4 || strlen($value) > 253
@@ -84,11 +87,13 @@ function atasoft_api_domain_ips(string $domain): array
     }
     $public = [];
     foreach (array_unique($ips) as $ip) {
-        if (filter_var(
-            $ip,
-            FILTER_VALIDATE_IP,
-            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-        ) !== false) {
+        // Use the one canonical public-address test (it also blocks CGNAT,
+        // documentation and IPv4-mapped IPv6). PHP's raw priv/res flags alone
+        // accept 100.64.0.0/10 and ::ffff:<private>.
+        $isPublic = function_exists('atasoft_api_is_public_ip')
+            ? atasoft_api_is_public_ip($ip)
+            : filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+        if ($isPublic) {
             $public[] = $ip;
         }
     }

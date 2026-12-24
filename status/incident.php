@@ -56,6 +56,7 @@ if ($event !== null) {
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title><?= $e($metaTitle) ?></title>
@@ -70,6 +71,7 @@ if ($event !== null) {
     <link rel="apple-touch-icon" href="../public/assets/apple-touch-icon.png?v=8.1.0" />
     <?php require __DIR__ . '/../inc/fonts.php'; ?>
     <link rel="stylesheet" href="../public/style-status.css?v=<?= @filemtime(__DIR__ . '/../public/style-status.css') ?: time() ?>" />
+    <link rel="stylesheet" href="../public/style-v10-pages.css?v=<?= @filemtime(__DIR__ . '/../public/style-v10-pages.css') ?: time() ?>" />
 </head>
 
 <body class="status-body">

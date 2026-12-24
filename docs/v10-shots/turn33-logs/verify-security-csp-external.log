@@ -1,0 +1,63 @@
+PASS  admin.php has no inline <style> block that a nonce-less CSP would block
+PASS  inc/maintenance.php has no inline <style> block that a nonce-less CSP would block
+PASS  desktop-auth.php has no inline <style> block that a nonce-less CSP would block
+PASS  verify-email.php has no inline <style> block that a nonce-less CSP would block
+PASS  account.php has no inline <style> block that a nonce-less CSP would block
+PASS  status/index.php has no inline <style> block that a nonce-less CSP would block
+PASS  download.php has no inline <style> block that a nonce-less CSP would block
+PASS  oauth-diagnose.php has no inline <style> block that a nonce-less CSP would block
+PASS  api/docs/index.php has no inline <style> block that a nonce-less CSP would block
+PASS  admin.php has no executable inline <script> :: inline=0
+PASS  inc/maintenance.php has no executable inline <script> :: inline=0
+PASS  desktop-auth.php has no executable inline <script> :: inline=0
+PASS  verify-email.php has no executable inline <script> :: inline=0
+PASS  account.php has no executable inline <script> :: inline=0
+PASS  status/index.php has no executable inline <script> :: inline=0
+PASS  download.php has no executable inline <script> :: inline=0
+PASS  oauth-diagnose.php has no executable inline <script> :: inline=0
+PASS  api/docs/index.php has no executable inline <script> :: inline=0
+PASS  index.php has no executable inline <script> :: inline=0
+PASS  atis.php has no executable inline <script> :: inline=0
+PASS  flight-planner.php has no executable inline <script> :: inline=0
+PASS  follow-flight.php has no executable inline <script> :: inline=0
+PASS  sky-art-maker.php has no executable inline <script> :: inline=0
+PASS  verify.php has no executable inline <script> :: inline=0
+PASS  api/playground.php has no executable inline <script> :: inline=0
+PASS  admin.php links style-admin.css and the file exists
+PASS  admin.php links admin.js and the file exists
+PASS  inc/maintenance.php links style-maintenance.css and the file exists
+PASS  desktop-auth.php links style-desktop-auth.css and the file exists
+PASS  verify-email.php links style-verify-email.css and the file exists
+PASS  account.php links style-account.css and the file exists
+PASS  api/docs/index.php links style-api-docs.css and the file exists
+PASS  download.php links style-download.css and the file exists
+PASS  oauth-diagnose.php links style-oauth-diagnose.css and the file exists
+PASS  status/index.php links status-refresh.js and the file exists
+PASS  verify.php links verify-countdown.js and the file exists
+PASS  api/playground.php links api-playground.js and the file exists
+PASS  atis.php links radar-config.js and the file exists
+PASS  flight-planner.php links radar-config.js and the file exists
+PASS  follow-flight.php links radar-config.js and the file exists
+PASS  sky-art-maker.php links radar-config.js and the file exists
+PASS  index.php links radar-bootstrap.js and the file exists
+PASS  index.php links intro-gate.js and the file exists
+PASS  index.php ships a JSON bootstrap data block for the signed-in session
+PASS  radar-bootstrap.js reads the data block and restores all globals
+PASS  maintenance stylesheet is dark-only ATIS styling
+PASS  maintenance markup carries no inline style attribute or style tag
+PASS  isolated server started for CSP checks
+PASS  active maintenance response is 503 at the requested URL :: status=503
+PASS  maintenance response is styled by the external dark stylesheet
+PASS  maintenance response keeps the reason, ETA and both action links
+PASS  admin login page needs no inline style or script under a nonce-less CSP
+PASS  admin login page leaks no credential path or hash
+PASS  external asset /public/style-maintenance.css is served (200) :: status=200
+PASS  external asset /public/style-admin.css is served (200) :: status=200
+PASS  external asset /public/admin.js is served (200) :: status=200
+PASS  external asset /public/radar-bootstrap.js is served (200) :: status=200
+PASS  external asset /public/intro-gate.js is served (200) :: status=200
+PASS  external asset /public/verify-countdown.js is served (200) :: status=200
+PASS  external asset /public/api-playground.js is served (200) :: status=200
+PASS  external asset /public/radar-config.js is served (200) :: status=200
+PASS  external asset /public/status-refresh.js is served (200) :: status=200
+=== SUMMARY: PASS=62 FAIL=0 ===

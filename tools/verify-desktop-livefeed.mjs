@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { cppSource } from './cpp-source.mjs';
 /*
  * verify-desktop-livefeed.mjs - the 1 Hz Windows live feed contract.
  *
@@ -25,12 +26,12 @@ const read = (relative) => readFileSync(join(root, relative), 'utf8').replace(/\
 
 const client = read('desktop/src/client.cpp');
 const clientHeader = read('desktop/src/client.h');
-const app = read('desktop/src/app.cpp');
+const app = cppSource('app');
 const appHeader = read('desktop/src/app.h');
 const common = read('desktop/src/common.cpp');
 const commonHeader = read('desktop/src/common.h');
 const shell = read('desktop/src/shell.cpp');
-const pages = read('desktop/src/pages.cpp');
+const pages = cppSource('pages');
 const guard = read('api/controllers/Guard.php');
 const http = read('api/config/http.php');
 const bootstrap = read('api/config/bootstrap.php');
@@ -118,8 +119,10 @@ ok(/client\.fetchControllers\(\)/.test(app) === false,
 // 4. SSE listens, reconnects, and never clears the scope on an upstream blip.
 ok(/origin \+ L"\/api\/sse\/acft-data"/.test(app),
     'the app does not open /api/sse/acft-data');
-ok(/SseStream stream;[\s\S]{0,500}?stream\.open/.test(app) &&
-   /stream\.read\(eventName, data, error\)/.test(app),
+// v10.0.0: the stream is owned by a shared_ptr so stopLiveFeed() can cancel()
+// a blocked read; it is still read incrementally with the same parser.
+ok(/auto stream = std::make_shared<SseStream>\(\);[\s\S]{0,600}?stream->open/.test(app) &&
+   /stream->read\(eventName, data, error\)/.test(app),
     'the SSE stream is not read incrementally');
 ok(/backoff = std::min\(8000, backoff \* 2\)/.test(app),
     'the stream has no bounded reconnect backoff');
@@ -140,9 +143,12 @@ ok(/\*renderSnapshot = \*raw;[\s\S]{0,900}?renderSnapshot->aircraft = liveFeed\.
     'the live aircraft merge is not applied to the rendered snapshot');
 ok(/renderSnapshot->dataAt = liveFeed\.dataAt/.test(shell),
     'the live feed does not update dataAt');
-ok(/snap->feedStream \? L" · SSE"|snap->feedStream \? " · SSE"/.test(shell),
-    'the top bar does not show the stream state');
-ok(/now - snap->dataAt > 8/.test(shell),
+// Turn 25: the single bar shows the stream state as the LIVE pill (web
+// #atasoft-status): LIVE / STALE / CONNECTING / MAINT / OVERLOAD.
+ok(/const bool live = snap->dataAt > 0 && ageSeconds\(now, snap->dataAt\) <= 15;/.test(shell) &&
+    shell.includes('live ? L"LIVE"') && shell.includes('L"STALE"') && shell.includes('L"CONNECTING"'),
+    'the top bar LIVE pill does not show the stream state');
+ok(/(now - snap->dataAt > 8|ageSeconds\(now, snap->dataAt\) > 8)/.test(shell),
     'the bottom bar still uses the 4 s window that flickered between polls');
 
 // 6. Replay: auto-retry, visible error, mini-map, own clock, open the web page.

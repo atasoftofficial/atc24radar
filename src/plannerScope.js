@@ -36,6 +36,7 @@ import AircraftIconMapJson from './data/AircraftIconMap.js';
 import RunwayThresholds from './data/RunwayThresholds.js?v=5';
 import ChartOffsets from './data/ChartOffsets.js?v=1';
 import ChartPlacement from './data/ChartPlacement.js?v=1';
+import { RadarChartPlacements } from './data/RadarChartPlacements.js?v=1';
 import airportInfo from './data/AirportInfo.js';
 import CallsignMapJson from './data/CallsignMap.js';
 import AirlineMapJson from './data/AirlineMap.js';
@@ -234,6 +235,7 @@ export function createPlannerScope(opts) {
     let world = null;
     const layers = {};
     const fixElements = new Map();
+    const fixWorldPos = new Map();   // identifier -> world x/y, for screen-space declutter
     const planeElements = new Map();
     const chartElements = new Map();  // ICAO -> nested <svg>
     const chartRequests = new Set();
@@ -481,6 +483,89 @@ export function createPlannerScope(opts) {
             const targetPx = Math.min(14, Math.max(7, naturalPx * 3.2));
             node.setAttribute('font-size', targetPx / pxPerUnit);
         });
+        declutterLabels(rect, pxPerUnit);
+    }
+
+    /** Item 9: screen-space declutter. 143 fixes cannot all print a name at
+     *  world zoom - they used to pile up into one gold blob over the chart.
+     *  Route fixes are placed first (in route order), then the fixes nearest
+     *  the view centre; a fix whose glyph+name box overlaps an already placed
+     *  label is hidden until zooming in frees space. Aircraft data blocks get
+     *  the same treatment: the followed and selected aircraft keep theirs, and
+     *  a block that would sit on a visible fix label or another block is
+     *  hidden while its symbol stays on the map. */
+    function declutterLabels(rect, pxPerUnit) {
+        const vb = svg.viewBox.baseVal;
+        const toX = (wx) => (Number(wx) - vb.x) * pxPerUnit;
+        const toY = (wy) => (Number(wy) - vb.y) * pxPerUnit;
+        const overlaps = (list, box) => {
+            for (const other of list) {
+                if (box.x0 < other.x1 && box.x1 > other.x0 && box.y0 < other.y1 && box.y1 > other.y0) return true;
+            }
+            return false;
+        };
+        const labelPx = clampPx(FIX_FONT_UNITS * currentZoom * pxPerUnit, FIX_LABEL_MIN_PX, FIX_LABEL_MAX_PX);
+        const entries = [];
+        for (const [identifier, group] of fixElements) {
+            const pos = fixWorldPos.get(identifier);
+            if (!pos) continue;
+            const selected = group.classList.contains('planner-fix-selected');
+            const orderNode = selected ? group.querySelector('.planner-fix-order') : null;
+            const order = orderNode ? Number(orderNode.textContent) || 999 : 999;
+            entries.push({ identifier, group, pos, selected, order });
+        }
+        const cx = rect.width / 2;
+        const cy = rect.height / 2;
+        entries.sort((a, b) => {
+            if (a.selected !== b.selected) return a.selected ? -1 : 1;
+            if (a.selected && b.selected && a.order !== b.order) return a.order - b.order;
+            const da = (toX(a.pos.x) - cx) ** 2 + (toY(a.pos.y) - cy) ** 2;
+            const db = (toX(b.pos.x) - cx) ** 2 + (toY(b.pos.y) - cy) ** 2;
+            return da - db;
+        });
+        // Aircraft data blocks first: symbols always stay; a block that would
+        // sit on another block is hidden (followed / selected aircraft keep
+        // theirs first). Fix names then avoid both the other fix names and the
+        // visible aircraft blocks, so the map stays readable at every zoom.
+        const planeEntries = [];
+        for (const [id, group] of planeElements) {
+            const pos = planeWorld.get(id);
+            if (!pos) continue;
+            const priority = group.classList.contains('planner-plane-followed') ? 0
+                : (group.classList.contains('planner-plane-selected') ? 1 : 2);
+            planeEntries.push({ id, group, pos, priority });
+        }
+        planeEntries.sort((a, b) => a.priority - b.priority);
+        const blockBoxes = [];
+        for (const entry of planeEntries) {
+            const block = entry.group.querySelector('.planner-plane-block');
+            if (!block) continue;
+            const connector = entry.group.querySelector('.planner-plane-connector');
+            const sx = toX(entry.pos.x);
+            const sy = toY(entry.pos.y);
+            const labels = Array.from(block.querySelectorAll('.planner-label'));
+            const longest = Math.max(8, ...labels.map(node => String(node.textContent || '').length));
+            const width = 24 + longest * LABEL_PX * 0.62;
+            const box = { x0: sx + 10, y0: sy - 30, x1: sx + 10 + width, y1: sy + 22 };
+            const offscreen = sx < -40 || sy < -40 || sx > rect.width + 40 || sy > rect.height + 40;
+            let hide = offscreen;
+            if (!hide && entry.priority > 1 && overlaps(blockBoxes, box)) hide = true;
+            block.classList.toggle('planner-block-decluttered', hide);
+            if (connector) connector.classList.toggle('planner-block-decluttered', hide);
+            if (!hide) blockBoxes.push(box);
+        }
+        const fixBoxes = [];
+        for (const entry of entries) {
+            const sx = toX(entry.pos.x);
+            const sy = toY(entry.pos.y);
+            const offscreen = sx < -30 || sy < -30 || sx > rect.width + 30 || sy > rect.height + 30;
+            const width = Math.max(18, entry.identifier.length * labelPx * 0.64 + 8);
+            const box = { x0: sx - 10, y0: sy - 11, x1: sx + width + 8, y1: sy + 11 };
+            let hide = offscreen;
+            if (!hide && !entry.selected && (overlaps(fixBoxes, box) || overlaps(blockBoxes, box))) hide = true;
+            entry.group.classList.toggle('planner-fix-decluttered', hide && !entry.selected);
+            if (!hide && !offscreen) fixBoxes.push(box);
+        }
     }
 
     // -----------------------------------------------------------------
@@ -657,9 +742,12 @@ export function createPlannerScope(opts) {
     // -----------------------------------------------------------------
     function ensureCharts(depIcao, arrIcao) {
         if (!showCharts || !ready) return;
-        // Only the plan's OWN two airports are kept on the map. A pilot working
-        // through the airport list would otherwise pile up every chart they
-        // looked at, which is exactly the clutter this scope is meant to end.
+        // Only the plan's OWN two airports are kept on the map, exactly as
+        // before. What changed (item 9): the planner now mounts the SAME clean
+        // radar chart the scope draws - the original GitHub chart derivative in
+        // public/assets/radar-charts/<ICAO>.svg with its gold #FFD400 taxiways,
+        // placed through RadarChartPlacements. It no longer fetches every
+        // approach plate from approaches.php and stacks them all at one point.
         const keep = new Set([String(depIcao || '').toUpperCase(), String(arrIcao || '').toUpperCase()].filter(Boolean));
         for (const group of Array.from(layers.charts.children)) {
             const code = String(group.dataset.airport || '').toUpperCase();
@@ -672,76 +760,36 @@ export function createPlannerScope(opts) {
             const code = String(icao || '').toUpperCase();
             if (!code || !airportInfo[code]) continue;
             if (chartElements.has(code) || chartRequests.has(code)) continue;
+            const placement = RadarChartPlacements[code];
+            if (!placement) continue;
             chartRequests.add(code);
-            fetch(`${options.apiBase}/approaches.php?icao=${code}`)
-                .then(r => (r.ok ? r.json() : []))
-                .then(async list => {
-                    if (!Array.isArray(list) || !list.length) return;
-                    const group = el('g', { class: 'planner-chart-group', 'data-airport': code });
-                    layers.charts.appendChild(group);
-                    for (const file of list) {
-                        try {
-                            const res = await fetch(assetUrl(`public/assets/maps/${code}/${file}`));
-                            if (!res.ok) continue;
-                            const art = await res.text();
-                            const box = document.createElement('div');
-                            box.innerHTML = art.trim();
-                            const inner = box.querySelector('svg');
-                            if (!inner) continue;
-                            inner.classList.add('planner-chart');
-                            inner.setAttribute('data-file', file);
-                            const holder = el('g', { transform: chartTransform(code, 'approach') || '' });
-                            holder.appendChild(inner);
-                            group.appendChild(holder);
-                            styleChart(inner);
-                        } catch (err) {
-                            console.warn(`[planner] chart ${code}/${file} failed:`, err);
-                        }
-                    }
-                    relayout();
-                })
-                .catch(err => console.warn('[planner] approach list failed:', err));
+            const group = el('g', { class: 'planner-chart-group', 'data-airport': code });
+            const shift = chartTransform(code, 'ground') || '';
+            const holder = shift ? el('g', { class: 'chart-offset', transform: shift }) : el('g', { class: 'chart-offset' });
+            const worldPlacement = placement.world || {};
+            const placed = el('g', {
+                class: 'radar-chart-placement',
+                transform: 'matrix(' + [worldPlacement.a, worldPlacement.b, worldPlacement.c, worldPlacement.d, worldPlacement.e, worldPlacement.f].join(' ') + ')',
+            });
+            const view = placement.viewBox || {};
+            const href = assetUrl(placement.file);
+            const image = el('image', {
+                class: 'radar-chart-image planner-chart',
+                href,
+                x: String(view.x), y: String(view.y),
+                width: String(view.width), height: String(view.height),
+                preserveAspectRatio: 'none',
+                'pointer-events': 'none',
+                'data-file': placement.file,
+            });
+            image.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', href);
+            placed.appendChild(image);
+            holder.appendChild(placed);
+            group.appendChild(holder);
+            layers.charts.appendChild(group);
+            chartElements.set(code, group);
+            relayout();
         }
-    }
-
-    /** The charts are drawn for a white page: their black linework is invisible
-     *  on this map, so the same treatment the radar gives them is applied here
-     *  (muted slate linework, faint pavement, no neon purple/pink). */
-    function styleChart(root) {
-        root.querySelectorAll('path, rect, circle, polygon, polyline, ellipse').forEach(node => {
-            node.removeAttribute('fill');
-            node.removeAttribute('style');
-            node.setAttribute('fill', 'none');
-            node.setAttribute('stroke', '#8496ad');
-            node.setAttribute('stroke-width', 1);
-            node.setAttribute('vector-effect', 'non-scaling-stroke');
-        });
-        for (const group of root.querySelectorAll('g')) {
-            const label = String(group.getAttribute('inkscape:label') || '').trim().toLowerCase();
-            if (label === 'runways / buildings' || label === 'runways/buildings' || label === 'buildings') {
-                group.querySelectorAll('path, rect, polygon, polyline, ellipse').forEach(node => {
-                    node.setAttribute('stroke', '#93a8c4');
-                    node.setAttribute('fill', '#1b2330');
-                });
-            } else if (label === 'taxiway lines' || label === 'taxiways / ramps' || label === 'taxiways/ramps') {
-                group.querySelectorAll('path, rect, polygon, polyline, ellipse').forEach(node => {
-                    node.setAttribute('stroke', '#8ea4bf');
-                    node.setAttribute('fill', '#202b38');
-                });
-            } else if (label === 'labels' || label === 'label' || label === 'text') {
-                group.querySelectorAll('text, tspan').forEach(node => {
-                    node.setAttribute('fill', '#93a8c4');
-                    node.classList.add('chart-label');
-                    node.dataset.baseFont = node.getAttribute('font-size') || '10';
-                });
-            }
-        }
-        root.querySelectorAll('text, tspan').forEach(node => {
-            if (node.classList.contains('chart-label')) return;
-            node.setAttribute('fill', '#8496ad');
-            node.classList.add('chart-label');
-            node.dataset.baseFont = node.getAttribute('font-size') || '10';
-        });
     }
 
     // -----------------------------------------------------------------
@@ -815,6 +863,7 @@ export function createPlannerScope(opts) {
             const identifier = String(fix.identifier || '').trim().toUpperCase();
             if (!identifier) continue;
             const world = fixWorld(fix);
+            fixWorldPos.set(identifier, world);
             const type = FIX_GLYPHS[fix.type] ? fix.type : 'waypoint';
             const colour = FIX_TYPE_COLOR[type] || FIX_DEFAULT_COLOR;
             const group = el('g', {

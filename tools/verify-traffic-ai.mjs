@@ -213,7 +213,7 @@ check('notification kinds map to their own voice rows', () => {
     assert.equal(notificationKindFor('out'), 'airspace');
     assert.equal(notificationKindFor('fpl'), 'fpl');
     assert.equal(notificationKindFor('handoff'), 'surface');
-    assert.equal(notificationKindFor('emergency'), 'emergency');
+    assert.notEqual(notificationKindFor('emergency'), 'emergency');
 });
 
 check('notification voice can be disabled and levelled per event', () => {

@@ -14,13 +14,6 @@ $queue = atasoft_auth_queue_sync($user, $claims);
 // held-seat compared with the previous poll) into deferred email; the SMTP work
 // runs after this JSON response so the 3-second radar poll never waits on it.
 atasoft_radar_notify_state($user, $claims, $queue['events']);
-$emergencies = atasoft_auth_emergency_marks();
-foreach ($emergencies as &$mark) {
-    $mark['mine'] = isset($mark['user_id']) && (int) $mark['user_id'] === (int) $user['id'];
-    unset($mark['user_id']);
-}
-unset($mark);
-
 atasoft_auth_json([
     'ok' => true,
     'user' => atasoft_auth_public_user($user),
@@ -28,6 +21,5 @@ atasoft_auth_json([
     'primary_position' => atasoft_auth_primary_claim($user),
     'queue' => $queue['waiting'],
     'queue_events' => $queue['events'],
-    'emergencies' => $emergencies,
     'server_time' => time(),
 ]);

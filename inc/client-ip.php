@@ -104,6 +104,14 @@ function atasoft_client_ip_normalize(string $value): string
     if (!is_string($packed)) {
         return '';
     }
+    // IPv4-mapped IPv6 in any notation must resolve to the IPv4 address so the
+    // public-address check cannot be bypassed with a mapped private address.
+    if (strlen($packed) === 16
+        && substr($packed, 0, 10) === str_repeat("\0", 10)
+        && substr($packed, 10, 2) === "\xff\xff") {
+        $mapped = @inet_ntop(substr($packed, 12, 4));
+        return is_string($mapped) ? $mapped : '';
+    }
     $canonical = @inet_ntop($packed);
     return is_string($canonical) ? $canonical : '';
 }
@@ -163,7 +171,7 @@ function atasoft_client_ip_is_public(string $ip): bool
         ? ['0.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '192.0.0.0/24',
            '192.0.2.0/24', '192.88.99.0/24', '198.18.0.0/15', '198.51.100.0/24',
            '203.0.113.0/24', '224.0.0.0/4', '240.0.0.0/4']
-        : ['::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8', '2001:db8::/32'];
+        : ['::/96', '::1/128', '::ffff:0:0/96', 'fc00::/7', 'fe80::/10', 'ff00::/8', '2001:db8::/32'];
     foreach ($blocked as $cidr) {
         if (atasoft_client_ip_in_cidr($ip, $cidr)) {
             return false;

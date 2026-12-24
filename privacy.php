@@ -18,6 +18,7 @@ function atasoft_privacy_e(string $value): string
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="How ATC24 Radar collects, uses, shares and retains Discord account data, Roblox links, session records, chat, replay samples and API usage data." />
@@ -26,8 +27,8 @@ function atasoft_privacy_e(string $value): string
     <meta name="theme-color" content="#0a0803" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.2.0.1" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style-status.css?v=<?= @filemtime(__DIR__ . '/public/style-status.css') ?: time() ?>" />
-    <link rel="stylesheet" href="public/style-legal-notice.css?v=<?= @filemtime(__DIR__ . '/public/style-legal-notice.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-status.css?v=<?= @filemtime(__DIR__ . '/public/style-status.css') ?: time() ?>" <?= atasoft_sri('public/style-status.css') ?>>
+    <link rel="stylesheet" href="public/style-legal-notice.css?v=<?= @filemtime(__DIR__ . '/public/style-legal-notice.css') ?: time() ?>" <?= atasoft_sri('public/style-legal-notice.css') ?>>
 </head>
 
 <body class="doc-body">
@@ -192,7 +193,7 @@ function atasoft_privacy_e(string $value): string
                         </tr>
                         <tr>
                             <td><strong>Community features</strong></td>
-                            <td>Chat messages, queue observations, flight-board annotations, emergency (7700) marks, Most Tracked heartbeats, release-note read receipts, consent receipt.</td>
+                            <td>Chat messages, queue observations, flight-board annotations, Most Tracked heartbeats, release-note read receipts, consent receipt.</td>
                             <td>90 seconds to 12 hours, except queues, consent and read receipts.</td>
                         </tr>
                         <tr>
@@ -266,12 +267,11 @@ function atasoft_privacy_e(string $value): string
                 we do not use those logs to build profiles of individual users.
             </p>
 
-            <h3>2.4 Chat, queues, flight board and emergency marks</h3>
+            <h3>2.4 Chat, queues and flight board</h3>
             <ul>
                 <li><strong>Chat:</strong> the message body (up to 280 characters), the channel scope (global or a local airport/position group), the airport and position labels that apply, your Discord display name, your account id and the time. Chat is visible to signed-in members in the channel where you post it and is deleted after 24 hours.</li>
                 <li><strong>Queues:</strong> the airport, position, field, your place ahead in the queue, join and notification times and a status. Queue observations are tied to your account and are replaced as the public roster changes. We do not store a separate "claim" on an ATC position: your held position is read from the public ATC24 controller roster by matching your linked Roblox name.</li>
                 <li><strong>Flight board annotations:</strong> the cleared level, squawk, runway, SID, stand, remarks, cleared tick, departure, arrival, type and the controller name saved with a callsign. These are controller-entered ops notes, shared with signed-in members, bounded to known fields of 40 characters and pruned after 12 hours (at most 800 records).</li>
-                <li><strong>Emergency marks:</strong> a callsign, the squawk (only 7700 is accepted), the declaring account and the creation and expiry times. A mark is visible to signed-in members, expires after 15 minutes and is purged within an hour. Declaring one also posts a notice to the operator's Discord channel containing the callsign, your Discord display name, your held position and the times.</li>
                 <li><strong>Most Tracked:</strong> one row per account and callsign with the last heartbeat time. It answers "how many signed-in accounts are watching this callsign in the last 90 seconds". There is no viewing history; a closed tab stops counting, and stale rows are cleaned within an hour.</li>
                 <li><strong>Consent receipt:</strong> the revision string you accepted and the time you accepted it, stored on your account so the consent gate knows not to ask again.</li>
                 <li><strong>Release-note read receipts:</strong> which release notes your account has already opened, so the same update page is not shown twice. Removed when the account is deleted.</li>
@@ -335,7 +335,7 @@ function atasoft_privacy_e(string $value): string
         <section class="doc-section">
             <h2 id="how">3. How we collect it</h2>
             <ul>
-                <li><strong>Directly from you:</strong> when you sign in, accept the Terms and this policy, send a chat message, join a queue, annotate the flight board, declare an emergency mark, apply for API access or contact us.</li>
+                <li><strong>Directly from you:</strong> when you sign in, accept the Terms and this policy, send a chat message, join a queue, annotate the flight board, apply for API access or contact us.</li>
                 <li><strong>Automatically:</strong> session creation, CSRF checks, rate limiting, health checks, error diagnostics, replay sampling and API request accounting.</li>
                 <li><strong>From third parties:</strong> Discord (profile, email, guild membership), Bloxlink (the Roblox link in the ATASOFT guild) and Roblox's public profile endpoint. We do not buy data from brokers or receive data from data brokers.</li>
                 <li><strong>From public simulator data:</strong> the ATC24 live feed and the public controller roster provide callsigns, positions, aircraft types and controller names. We match your linked Roblox name to that roster; we do not receive private game data.</li>
@@ -363,7 +363,7 @@ function atasoft_privacy_e(string $value): string
                             <td>Performance of a contract (Art. 6(1)(b) GDPR).</td>
                         </tr>
                         <tr>
-                            <td>Provide chat, queues, emergency marks, replay, Most Tracked and the public API.</td>
+                            <td>Provide chat, queues, replay, Most Tracked and the public API.</td>
                             <td>Community records, replay samples, API application and usage data.</td>
                             <td>Performance of a contract; legitimate interests in operating the community features.</td>
                         </tr>
@@ -374,11 +374,11 @@ function atasoft_privacy_e(string $value): string
                         </tr>
                         <tr>
                             <td>Moderate chat and seats, handle reports and enforce the Terms.</td>
-                            <td>Chat, account identifiers, emergency and queue records.</td>
+                            <td>Chat, account identifiers and queue records.</td>
                             <td>Legitimate interests; performance of a contract.</td>
                         </tr>
                         <tr>
-                            <td>Send the operator's Discord channel a 7700 notice, status notice or critical alert.</td>
+                            <td>Send the operator's Discord channel a status notice or critical alert.</td>
                             <td>Callsign, display name, position and times.</td>
                             <td>Legitimate interests in safety and coordination; contract.</td>
                         </tr>
@@ -473,7 +473,7 @@ function atasoft_privacy_e(string $value): string
                         <tr>
                             <td><strong>Discord</strong></td>
                             <td>OAuth sign-in, guild membership, operator and critical webhooks.</td>
-                            <td>Discord id, profile, email, guild membership check; callsign, display name and position in a 7700 or status notice.</td>
+                            <td>Discord id, profile, email, guild membership check; callsign, display name and position in a status notice.</td>
                         </tr>
                         <tr>
                             <td><strong>Bloxlink</strong></td>
@@ -516,15 +516,14 @@ function atasoft_privacy_e(string $value): string
 
             <p>
                 <strong>Shared with other members:</strong> chat messages, queue positions, flight-board annotations,
-                emergency marks, replay samples and Most Tracked counts are visible to signed-in members as part
+                replay samples and Most Tracked counts are visible to signed-in members as part
                 of those features. Your
                 Discord email, session data and audit records are not shown to other members. The public status
                 register describes the Service and contains no account data.
             </p>
             <p>
-                <strong>Operator notices:</strong> a declared 7700, a status incident or a critical alert is posted
-                to a private operator channel in Discord with the callsign, the declaring member's display name,
-                their held position and the times. Discord then stores that message under its own policy, and we
+                <strong>Operator notices:</strong> a status incident or a critical alert is posted
+                to a private operator channel in Discord with the status details and the times. Discord then stores that message under its own policy, and we
                 cannot guarantee that server staff will delete it on request.
             </p>
             <p>
@@ -584,10 +583,9 @@ function atasoft_privacy_e(string $value): string
                         <tr><td><strong>Queue observations</strong></td><td>Until replaced, left, or account deletion</td><td>No standalone claim record is kept.</td></tr>
                         <tr><td><strong>Flight board annotations</strong></td><td>12 hours</td><td>Controller-entered fields and controller name; at most 800 records.</td></tr>
                         <tr><td><strong>Release-note read receipt</strong></td><td>Until account deletion</td><td>Which release your account has opened.</td></tr>
-                        <tr><td><strong>Emergency marks</strong></td><td>15 minutes active</td><td>Purged within an hour after expiry.</td></tr>
                         <tr><td><strong>Most Tracked heartbeat</strong></td><td>90 seconds</td><td>Stale rows are cleaned within an hour.</td></tr>
                         <tr><td><strong>Replay samples</strong></td><td>Permanent archive</td><td>Not linked to your Discord account. Removed on a granted deletion request.</td></tr>
-                        <tr><td><strong>Radar audit log</strong></td><td>30 days</td><td>Sign-in, verification, consent, chat and emergency events.</td></tr>
+                        <tr><td><strong>Radar audit log</strong></td><td>30 days</td><td>Sign-in, verification, consent and chat events.</td></tr>
                         <tr><td><strong>Radar rate-limit counters</strong></td><td>24 hours</td><td>One row per bucket.</td></tr>
                         <tr><td><strong>API request log</strong></td><td>7 days</td><td>At most 500 rows per application.</td></tr>
                         <tr><td><strong>API per-minute usage</strong></td><td>40 days</td><td>Counts and durations, no message content.</td></tr>
@@ -610,7 +608,7 @@ function atasoft_privacy_e(string $value): string
                 <li>Session tokens are stored only as SHA-256 hashes; CSRF tokens are compared in constant time.</li>
                 <li>IP addresses used for sessions, audit and API logs are keyed hashes, not plain addresses. Temporary API testing is the one exception, explained above.</li>
                 <li>State-changing requests require a same-origin check and a per-session CSRF token; the API uses method and origin checks plus domain allow-listing.</li>
-                <li>Rate limits cover sign-in, chat, emergencies, API requests and admin login. The limiter fails closed if its store is unavailable.</li>
+                <li>Rate limits cover sign-in, chat, API requests and admin login. The limiter fails closed if its store is unavailable.</li>
                 <li>Database queries are parameterised; the database, secrets and logs sit outside the public web root and are denied over HTTP.</li>
                 <li>Admin access uses a separate session cookie, a strict same-site policy, login rate limiting and session-id rotation.</li>
                 <li>Diagnostic logs redact tokens, codes and secrets, and carry no cookies or request headers.</li>
@@ -671,7 +669,7 @@ function atasoft_privacy_e(string $value): string
                 <strong>You can erase your account immediately from the <a href="/account">Account</a> page</strong>
                 (type DELETE to confirm). Automatic erasure does the same thing 15 days after your last sign-in
                 once the session has expired. Deletion removes the Discord profile, email, Roblox link, session,
-                consent, chat, queue, emergency, presence, update receipt, desktop pairing and API application rows
+                consent, chat, queue, presence, update receipt, desktop pairing and API application rows
                 through database cascades, and removes replay samples that carry your linked Roblox pilot name.
                 Some records are not linked to your account or must be kept for a limited time: audit entries are
                 unlinked and their detail erased but the security event remains for up to 30 days, API audit rows

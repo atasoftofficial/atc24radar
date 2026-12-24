@@ -103,11 +103,12 @@ if ($wantsJson) {
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <title>Live ATIS Board for Roblox PTFS and ATC24 | ATC Radar</title>
     <meta name="description" content="Every published ATC24 ATIS report on one free board. Search by four-letter airport code and see updates every second without reloading the page." />
     <?php atasoft_public_meta('/atis', 'Live ATIS Board for Roblox PTFS and ATC24 | ATC Radar', 'Every published ATC24 ATIS report on one free board. Search by four-letter airport code and see updates every second without reloading the page.'); ?>
-    <meta name="theme-color" content="#0a0803" />
+    <meta name="theme-color" content="#060814" />
 
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
     <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.1.0" />
@@ -115,20 +116,16 @@ if ($wantsJson) {
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>">
-    <link rel="stylesheet" href="public/style-planner.css?v=<?= @filemtime(__DIR__ . '/public/style-planner.css') ?: time() ?>">
-    <link rel="stylesheet" href="public/style-atis.css?v=<?= @filemtime(__DIR__ . '/public/style-atis.css') ?: time() ?>">
+    <?php /* Radar theme stack: style.css carries the :root palette, style-v10-redesign.css the v10 radar surface tokens. style-public.css (the light paper public shell) is deliberately NOT loaded here. */ ?>
+    <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>" <?= atasoft_sri('public/style.css') ?>>
+    <link rel="stylesheet" href="public/style-v10-redesign.css?v=<?= @filemtime(__DIR__ . '/public/style-v10-redesign.css') ?: time() ?>" <?= atasoft_sri('public/style-v10-redesign.css') ?>>
+    <link rel="stylesheet" href="public/style-atis.css?v=<?= @filemtime(__DIR__ . '/public/style-atis.css') ?: time() ?>" <?= atasoft_sri('public/style-atis.css') ?>>
 
-    <script>
-        // Same-origin backend, exactly like index.php and flight-planner.php.
-        window.ATASOFT_API_HOST = null;
-    </script>
-    <script type="module" src="src/atisBoard.js?v=<?= @filemtime(__DIR__ . '/src/atisBoard.js') ?: time() ?>"></script>
-    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
-    <link rel="stylesheet" href="public/style-public.css?v=<?= @filemtime(__DIR__ . '/public/style-public.css') ?: time() ?>">
+<script src="/public/radar-config.js?v=<?= @filemtime(__DIR__ . '/public/radar-config.js') ?: time() ?>"></script>
+    <script type="module" src="src/atisBoard.js?v=<?= @filemtime(__DIR__ . '/src/atisBoard.js') ?: time() ?>" <?= atasoft_sri('src/atisBoard.js') ?>></script>
 </head>
 
-<body class="fp-body at-body public-body">
+<body class="at-body" data-radar-mode="transparent" data-surface-map="transparent">
     <?php require_once __DIR__ . '/inc/public-shell.php'; atasoft_public_header('atis'); ?>
 
     <main class="at-main" id="public-content">

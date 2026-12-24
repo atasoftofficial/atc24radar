@@ -1,3 +1,5 @@
+import { cppSource } from './cpp-source.mjs';
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.2 clean radar chart check.
 //
 // Verifies the clean derivatives, the untouched originals, the placement and
@@ -13,16 +15,18 @@ const exists = (file) => fs.existsSync(path.join(root, file));
 const manifest = JSON.parse(read('public/assets/maps/ptfs-charts-manifest.json'));
 const layout = JSON.parse(read('public/assets/maps/airport-layouts.json'));
 const placementsSource = read('src/data/RadarChartPlacements.js');
-const main = read('src/main.js');
+const main = radarSourceText();
 const split = read('src/groundView.js');
-const html = read('public/ground-view.html');
+// Turn 27: ground-view.html keeps its CSS/JS in public/assets/ (CSP-safe); the
+// checks below inspect the combined page source.
+const html = [read('public/ground-view.html'), read('public/assets/ground-view-page.js'), read('public/assets/ground-view-page.css')].join('\n');
 const css = read('public/style.css');
-const radar = read('desktop/src/radar.cpp');
+const radar = cppSource('radar') + '\n' + read('desktop/src/radar_internal.h');
 const appH = read('desktop/src/app.h');
-const pages = read('desktop/src/pages.cpp');
+const pages = cppSource('pages');
 const browser = read('desktop/src/browser.cpp');
 const browserH = read('desktop/src/browser.h');
-const app = read('desktop/src/app.cpp');
+const app = cppSource('app');
 const labels = read('desktop/src/ground_chart_labels.h');
 const common = read('desktop/src/common.h');
 const rc = read('desktop/src/app.rc');
@@ -35,13 +39,14 @@ function ok(condition, message) {
 }
 
 // 1. Release version and explicit layout file allowance.
-ok(read('inc/version.php').includes("'9.1.5'"), 'inc/version.php is not 9.1.5');
-ok(JSON.parse(read('package.json')).version === '9.1.5', 'package.json is not 9.1.5');
-ok(common.includes('APP_VERSION = L"9.1.5"') && common.includes('APP_VERSION_A = "9.1.5"') &&
-    common.includes('SUGGESTED_AUTO_VERSION = L"9.1.2.1"'), 'desktop common.h versions are not 9.1.5 with Suggested 9.1.2.1');
-ok(rc.includes('"FileVersion", "9.1.5"') && rc.includes('"ProductVersion", "9.1.5"'),
-    'desktop app.rc versions are not 9.1.5');
+ok(read('inc/version.php').includes("'10.0.0'"), 'inc/version.php is not 10.0.0');
+ok(JSON.parse(read('package.json')).version === '10.0.0', 'package.json is not 10.0.0');
+ok(common.includes('APP_VERSION = L"10.0.0"') && common.includes('APP_VERSION_A = "10.0.0"') &&
+    common.includes('SUGGESTED_AUTO_VERSION = L"9.1.2.1"'), 'desktop common.h versions are not 10.0.0 with Suggested 9.1.2.1');
+ok(rc.includes('"FileVersion", "10.0.0"') && rc.includes('"ProductVersion", "10.0.0"'),
+    'desktop app.rc versions are not 10.0.0');
 ok(manifest.version === '9.1.5' && layout.version === '9.1.5', 'manifest/layout version is not 9.1.5');
+ok(read('inc/updates.php').includes("'version' => '10.0.0'"), 'release notes lack the 10.0.0 entry');
 ok(read('inc/updates.php').includes("'version' => '9.1.5'") && read('inc/updates.php').includes("'version' => '9.1.2.1'") &&
     read('inc/updates.php').includes("'version' => '9.1.2'") && read('inc/updates.php').includes("'version' => '9.1.1'"),
     'release notes lack a 9.1.3 entry or lost 9.1.2.1/9.1.2/9.1.1 history');
@@ -51,6 +56,9 @@ ok(!/9\.1\.2\.1/.test(read('404.html')) && /9\.1\.5/.test(read('404.html')), '40
 const htaccess = read('.htaccess');
 ok(/airport-layouts\.json/.test(htaccess) && /Allow from all|Require all granted/.test(htaccess),
     '.htaccess does not explicitly allow airport-layouts.json');
+const assetsHtaccess = read('public/assets/.htaccess');
+ok(/<Files "airport-layouts\.json">[\s\S]*?(Require all granted|Allow from all)[\s\S]*?<\/Files>/.test(assetsHtaccess),
+    'public/assets/.htaccess blocks airport-layouts.json (live ground view gets a 403)');
 
 // 2. The 63 originals are unchanged and the 31 clean charts are derived.
 const maps = path.join(root, 'public', 'assets', 'maps');
@@ -233,9 +241,10 @@ ok(split.includes('ground-split') && split.includes("document.createElement('ifr
 ok(split.includes('toggleGroundView') && split.includes('closeGroundView') &&
     split.includes('updateGroundViewTraffic') && split.includes('postMessage'),
     'web ground split lacks toggle/close/live-traffic wiring');
-ok(!/text\.textContent = label\.text/.test(html) &&
-    /var priorities = \{ fuel: 5, hangar: 5, stand: 4 \}/.test(html),
-    'shared ground page overlay still duplicates chart labels');
+ok(/var priorities = \{ runway: 7, taxiway: 6, apron: 5, building: 5, fuel: 4, hangar: 4, stand: 3 \}/.test(html) &&
+    /var fontSizes = \{ runway: 11\.5, taxiway: 10\.5, apron: 9, building: 9, fuel: 8, hangar: 8, stand: 9 \}/.test(html) &&
+    /ground-gate-ring/.test(html),
+    'shared ground page overlay does not draw the layout runway/taxiway/gate labels');
 ok(!/ground-pavement|ground-apron/.test(html),
     'ground view overlay still repaints pavement/apron fills over the clean chart');
 
@@ -251,11 +260,13 @@ ok(html.includes("postMessage('ground:close')") && /event\.key !== 'Escape'/.tes
     /window\.location\.href = '\.\.\/index\.php'/.test(html) &&
     /closingTimer = window\.setTimeout\(clearClosing, 650\)/.test(html) &&
     /closingTimer = window\.setTimeout\(clearClosing, 650\)/.test(html), 'standalone ground view lacks complete Esc/CLOSE or close reset');
-ok(!/text\.textContent = label\.text/.test(html) &&
-    /var priorities = \{ fuel: 5, hangar: 5, stand: 4 \}/.test(html),
-    'standalone ground view overlay still duplicates chart labels');
-ok(!/ground-pavement|ground-apron/.test(html) && /fill: 'none', stroke: '#ffd45e'/.test(html),
-    'standalone overlay must draw only taxiway lines and markers');
+ok(/var priorities = \{ runway: 7, taxiway: 6, apron: 5, building: 5, fuel: 4, hangar: 4, stand: 3 \}/.test(html) &&
+    /ground-gate-ring/.test(html) && /ground-label-taxiway/.test(html),
+    'standalone ground view overlay does not draw the layout runway/taxiway/gate labels');
+ok(!/ground-pavement|ground-apron/.test(html) && /fill: 'none', stroke: '#140f05'/.test(html) &&
+    /fill: 'none', stroke: '#ffe066'/.test(html) && /'stroke-width': '5px'/.test(html) &&
+    /'stroke-width': '2.3px'/.test(html),
+    'standalone overlay must draw taxiway casing/lines and markers without repainting surfaces');
 
 // 7. Desktop radar clean chart.
 ok(radar.includes('#include "ground_chart_data.h"') && radar.includes('#include "ground_chart_labels.h"') &&

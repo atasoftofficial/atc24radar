@@ -5,6 +5,7 @@
 // archive browsing and the rest of the account APIs keep their own guards.
 $atasoftReplayPage = defined('ATASOFT_REPLAY_PAGE') && ATASOFT_REPLAY_PAGE;
 require_once __DIR__ . '/inc/auth/bootstrap.php';
+require_once __DIR__ . '/inc/icons.php';
 $atasoftAuth = atasoft_auth_current();
 if ($atasoftReplayPage) {
     $atasoftUser = $atasoftAuth['user'] ?? [];
@@ -95,6 +96,7 @@ $seoSchema = [
 <html lang="en"<?= ($atasoftReplayPage || $atasoftGuest) ? ' class="intro-skip"' : '' ?>>
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- This is the signed-in radar. It carries account state, so keep it out of search results. -->
@@ -122,7 +124,7 @@ $seoSchema = [
     <meta name="twitter:description" content="<?= htmlspecialchars($seoDescription, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <meta name="twitter:image" content="<?= htmlspecialchars($seoImage, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <meta name="twitter:image:alt" content="ATASOFT ATC24 Radar icon" />
-    <script type="application/ld+json"><?= json_encode($seoSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+    <script type="application/ld+json" nonce="<?= htmlspecialchars(atasoft_csp_nonce(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"><?= json_encode($seoSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.2.0.1" />
     <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.2.0.1" />
@@ -134,15 +136,7 @@ $seoSchema = [
          the overlay is display:none from the very first frame, with no flash of
          the intro and no layout shift. If storage is unavailable (private mode,
          blocked cookies) the intro simply shows again - see src/introSequence.js. -->
-    <script>
-        (function () {
-            try {
-                var seen = window.localStorage.getItem('atasoft_intro_seen') === '1';
-                var replay = /(?:^|[?&])intro=1(?:&|$)/.test(window.location.search);
-                if (seen && !replay) document.documentElement.classList.add('intro-skip');
-            } catch (err) { /* storage unavailable: show the intro */ }
-        })();
-    </script>
+    <script src="public/intro-gate.js?v=<?= @filemtime(__DIR__ . '/public/intro-gate.js') ?: time() ?>"></script>
     <?php require_once __DIR__ . '/inc/asset-version.php'; ?>
     <!-- ATASOFT: one build id for every runtime asset fetch (charts, coast,
          boundaries, rings, logos). src/assetUrl.js appends it as ?v=... so a
@@ -150,28 +144,22 @@ $seoSchema = [
          immediately instead of being served from a week-long cache. -->
     <meta name="atasoft-asset-version" content="<?= htmlspecialchars(atasoft_asset_version()) ?>">
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>">
+    <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>" <?= atasoft_sri('public/style.css') ?>>
     <!-- ATASOFT: additive sheet for the ATC Sentence Helper (and the Flight
          Planner page). Every rule in it is new or scoped, so nothing the radar
          already draws is affected by loading it. -->
-    <link rel="stylesheet" href="public/style-planner.css?v=<?= @filemtime(__DIR__ . '/public/style-planner.css') ?: time() ?>">
-    <!-- ATASOFT: the signed-in layer - chat panel and the 7700 confirmation. -->
-    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>">
+    <link rel="stylesheet" href="public/style-planner.css?v=<?= @filemtime(__DIR__ . '/public/style-planner.css') ?: time() ?>" <?= atasoft_sri('public/style-planner.css') ?>>
+    <!-- ATASOFT: the signed-in layer - chat panel. -->
+    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" <?= atasoft_sri('public/style-auth.css') ?>>
     <!-- ATASOFT v6.1.8: live tiles, Most Tracked, replay player. Kept in their
          own sheet so the console's main theme stays untouched. -->
-    <link rel="stylesheet" href="public/style-status.css?v=<?= @filemtime(__DIR__ . '/public/style-status.css') ?: time() ?>">
+    <link rel="stylesheet" href="public/style-status.css?v=<?= @filemtime(__DIR__ . '/public/style-status.css') ?: time() ?>" <?= atasoft_sri('public/style-status.css') ?>>
     <!-- ATASOFT v8.1: gold / gold-transparent surfaces and the single-colour
          brand mark. Additive only; the three base sheets keep every default. -->
-    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>">
+    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" <?= atasoft_sri('public/style-gold.css') ?>>
+    <!-- ATASOFT v10.0.0: command bar, posture chips and airport overview. Additive only. -->
+    <link rel="stylesheet" href="public/style-v10.css?v=<?= @filemtime(__DIR__ . '/public/style-v10.css') ?: time() ?>" <?= atasoft_sri('public/style-v10.css') ?>>
 
-    <script>
-        // Backend API/WebSocket host for the ATC24 Radar data server.
-        // Leave as null to use the same host/origin that served this page
-        // (recommended: run the Node backend behind the same domain via a
-        // reverse proxy). Override only for a split-domain deployment, e.g.:
-        //   window.ATASOFT_API_HOST = "api.atc24radar.atasoft.xyz";
-        window.ATASOFT_API_HOST = null;
-    </script>
     <!-- ATASOFT: the account this page is rendered for. The Discord/Bloxlink/
          Roblox link is resolved on the server before any HTML is sent; the page
          receives only the public profile and the session's CSRF token. -->
@@ -196,29 +184,35 @@ $seoSchema = [
         'session_expires_at' => (int) ($atasoftAuth['session']['expires_at'] ?? 0),
         'discord_invite' => (string) atasoft_auth_config()['discord_invite'],
     ];
+    $atasoftBootstrap = [
+        'session' => $atasoftSessionPayload,
+        'csrf' => $atasoftCsrf,
+        'api_base' => '',
+        'api_host' => null,
+        'replay_page' => $atasoftReplayPage,
+    ];
     ?>
-    <script>
-        window.ATASOFT_SESSION = <?= json_encode($atasoftSessionPayload, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-        // ATASOFT v6.1.8: the per-session CSRF token for the presence/replay POSTs
-        // (radarExtras.js), and the base the radar's own JSON endpoints live on.
-        window.ATASOFT_CSRF = <?= json_encode($atasoftCsrf, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-        window.ATASOFT_API_BASE = '';
-    </script>
-    <script type="module" src="src/main.js?v=<?= @filemtime(__DIR__ . '/src/main.js') ?: time() ?>"></script>
+    <script type="application/json" id="atasoft-bootstrap"><?= json_encode($atasoftBootstrap, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+    <script src="public/radar-bootstrap.js?v=<?= @filemtime(__DIR__ . '/public/radar-bootstrap.js') ?: time() ?>"></script>
+    <script type="module" src="src/main.js?v=<?= @filemtime(__DIR__ . '/src/main.js') ?: time() ?>" <?= atasoft_sri('src/main.js') ?>></script>
     <!-- ATASOFT v6.1.8: Most Tracked, live status tiles and the replay panel.
          A separate module that reads the scope through window.ATC24RadarBridge
          (see main.js), so it cannot hold up or break the radar's bootstrap. -->
-    <script>window.ATASOFT_REPLAY_PAGE = <?= defined('ATASOFT_REPLAY_PAGE') ? 'true' : 'false' ?>;</script>
-    <script type="module" src="src/radarExtras.js?v=<?= @filemtime(__DIR__ . '/src/radarExtras.js') ?: time() ?>"></script>
-    <script type="module" src="src/opsPanel.js?v=<?= @filemtime(__DIR__ . '/src/opsPanel.js') ?: time() ?>"></script>
+    <script type="module" src="src/radarExtras.js?v=<?= @filemtime(__DIR__ . '/src/radarExtras.js') ?: time() ?>" <?= atasoft_sri('src/radarExtras.js') ?>></script>
+    <script type="module" src="src/opsPanel.js?v=<?= @filemtime(__DIR__ . '/src/opsPanel.js') ?: time() ?>" <?= atasoft_sri('src/opsPanel.js') ?>></script>
     <!-- ATASOFT v8.8.0: Radar Tools. Same bridge and API as the Windows app;
          loaded as its own module so a tools failure cannot stop the radar. -->
-    <script type="module" src="src/toolsPanel.js?v=<?= @filemtime(__DIR__ . '/src/toolsPanel.js') ?: time() ?>"></script>
+    <script type="module" src="src/toolsPanel.js?v=<?= @filemtime(__DIR__ . '/src/toolsPanel.js') ?: time() ?>" <?= atasoft_sri('src/toolsPanel.js') ?>></script>
     <!-- Separate module on purpose: the intro owns its own state and must not
          be able to hold up (or be held up by) the radar's bootstrap. -->
-    <script type="module" src="src/introSequence.js?v=<?= @filemtime(__DIR__ . '/src/introSequence.js') ?: time() ?>"></script>
-    <script src="src/changelog.js?v=<?= htmlspecialchars(atasoft_asset_version()) ?>" defer></script>
-    <link rel="stylesheet" href="public/style-ops.css?v=<?= @filemtime(__DIR__ . '/public/style-ops.css') ?: time() ?>" />
+    <script type="module" src="src/introSequence.js?v=<?= @filemtime(__DIR__ . '/src/introSequence.js') ?: time() ?>" <?= atasoft_sri('src/introSequence.js') ?>></script>
+    <script src="src/changelog.js?v=<?= htmlspecialchars(atasoft_asset_version()) ?>" defer <?= atasoft_sri('src/changelog.js') ?>></script>
+    <link rel="stylesheet" href="public/style-ops.css?v=<?= @filemtime(__DIR__ . '/public/style-ops.css') ?: time() ?>" <?= atasoft_sri('public/style-ops.css') ?>>
+    <link rel="stylesheet" href="public/style-v10-redesign.css?v=<?= @filemtime(__DIR__ . '/public/style-v10-redesign.css') ?: time() ?>" <?= atasoft_sri('public/style-v10-redesign.css') ?>>
+    <link rel="stylesheet" href="public/notepad-v10.css?v=<?= @filemtime(__DIR__ . '/public/notepad-v10.css') ?: time() ?>" <?= atasoft_sri('public/notepad-v10.css') ?>>
+    <script type="module" src="src/notepad.js?v=<?= @filemtime(__DIR__ . '/src/notepad.js') ?: time() ?>" <?= atasoft_sri('src/notepad.js') ?>></script>
+    <?php require_once __DIR__ . '/inc/seasonal.php'; echo atasoft_seasonal_head(); ?>
+    <link rel="stylesheet" href="public/style-v10-pages.css">
 </head>
 
 <body<?= $atasoftGuest ? ' class="atasoft-guest"' : '' ?>>
@@ -328,26 +322,45 @@ $seoSchema = [
     <!-- ATASOFT v6.1.8: the brand mark, centred just above the top bar (the bar
          itself is fixed-height and full of controller buttons, so the logo gets
          its own strip rather than stealing a breakpoint from them). -->
-    <a id="top-logo" href="/" aria-label="ATC24 Radar by ATASOFT">
-        <!-- ATASOFT: the original radar + ATC24 | Radar wordmark, not an
-             emoji or a recoloured glyph. The asset is transparent and keeps
-             its own navy badge so it reads on both gold and dark surfaces. -->
-        <img src="/logo.png?v=8.2.0.1" alt="ATC24 Radar by ATASOFT" width="2172" height="724" />
-    </a>
-    <div id="top-bar">
+    <!-- ATASOFT v10.0.0: one shell owns the centred brand, the live counters
+         under it and the fold-out command bar. The toggle folds the bar away
+         (state kept in localStorage) so the scope gets the whole window. -->
+    <div id="top-shell">
+        <button id="top-menu-toggle" type="button" aria-controls="top-bar" aria-expanded="true"
+            aria-label="Hide the command bar">▾</button>
+        <!-- Turn 25: ONE command bar. The brand and the live counters live inside
+             #top-bar as its first item; there is no separate brand strip and no
+             second toolbar row. The fold toggle stays outside the bar so it can
+             reopen a folded bar. -->
+        <div id="top-bar">
+        <div id="top-brand">
+            <a id="top-logo" href="/" aria-label="ATC24 Radar by ATASOFT">
+                <!-- ATASOFT: the original radar + ATC24 | Radar wordmark, not an
+                     emoji or a recoloured glyph. The asset is transparent and keeps
+                     its own navy badge so it reads on both gold and dark surfaces. -->
+                <img src="/logo.png?v=8.2.0.1" alt="ATC24 Radar by ATASOFT" width="2172" height="724" />
+            </a>
+            <div id="top-counters" role="status" aria-label="Live network counters">
+                <span class="top-counter" id="counter-aircraft-chip" tabindex="0">
+                    <span class="top-counter-glyph" aria-hidden="true"><?= atasoft_icon('plane', 16) ?></span><strong id="counter-aircraft">0</strong>
+                </span>
+                <span class="top-counter" id="counter-controllers-chip" tabindex="0"
+                    data-tip="Online controllers from the live ATC24 roster">
+                    <span class="top-counter-glyph" aria-hidden="true"><?= atasoft_icon('radio', 16) ?></span><strong id="counter-controllers">0</strong>
+                </span>
+                <span class="top-counter" id="counter-maintenance-chip" tabindex="0"
+                    data-tip="Open maintenance and incident records on the status page">
+                    <span class="top-counter-glyph" aria-hidden="true"><?= atasoft_icon('alert', 16) ?></span><strong id="counter-maintenance">0</strong>
+                </span>
+            </div>
+        </div>
         <div class="time-display">
             <button id="time-button" class="menu-button">LOCAL</button>
             <span id="time">Loading ...</span>
         </div>
         <button id="ground-aircraft" class="menu-button">GROUND AIRCRAFT</button>
         <label for="airport-dropdown" class="dropdown-label">STATION SELECT</label>
-        <div id="station-icon" class="menu-button tool-icon">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-sliders2"
-                viewBox="0 0 16 16">
-                <path fill-rule="evenodd"
-                    d="M10.5 1a.5.5 0 0 1 .5.5v4a.5.5 0 0 1-1 0V4H1.5a.5.5 0 0 1 0-1H10V1.5a.5.5 0 0 1 .5-.5M12 3.5a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 0 1h-2a.5.5 0 0 1-.5-.5m-6.5 2A.5.5 0 0 1 6 6v1.5h8.5a.5.5 0 0 1 0 1H6V10a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5M1 8a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 0 1h-2A.5.5 0 0 1 1 8m9.5 2a.5.5 0 0 1 .5.5v4a.5.5 0 0 1-1 0V13H1.5a.5.5 0 0 1 0-1H10v-1.5a.5.5 0 0 1 .5-.5m1.5 2.5a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 0 1h-2a.5.5 0 0 1-.5-.5" />
-            </svg>
-        </div>
+        <div id="station-icon" class="menu-button tool-icon"><?= atasoft_icon('sliders', 16) ?></div>
         <select id="airport-dropdown" name="airport">
             <option value="IBLT">IBLT</option>
             <option value="IBTH">★IBTH</option>
@@ -370,6 +383,13 @@ $seoSchema = [
             <option value="ITRC">ITRC</option>
             <option value="IZOL">★IZOL</option>
         </select>
+        <div id="top-posture" title="Staffed positions at the selected station and the current ATIS letter">
+            <span id="top-station"><span id="top-station-name">----</span>
+                <button id="top-airport-open" type="button" title="Open the airport overview">Airport</button></span>
+            <!-- One posture surface: the C/T/G + ATIS badge over the field on the map.
+                 This live region keeps the same state readable for screen readers. -->
+            <span id="top-posture-summary" class="sr-only" role="status" aria-live="polite"></span>
+        </div>
         <button id="ground-button" class="menu-button" title="Open or close the ground split view" aria-pressed="false">GROUND</button>
         <button id="approach-button" class="menu-button">APP Sel</button>
         <button id="all-airports-button" class="menu-button" title="View ground/approach charts for all airports">ALL APT</button>
@@ -401,35 +421,11 @@ $seoSchema = [
         </div>
         <div style="font-size: 2em; font-weight: 100;">|</div>
         <div id="tools">
-            <div id="notepad-icon" class="menu-button tool-icon">
-                <svg id="" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor"
-                    class="bi bi-journal" viewBox="0 0 16 16">
-                    <path
-                        d="M3 0h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2v-1h1v1a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v1H1V2a2 2 0 0 1 2-2" />
-                    <path
-                        d="M1 5v-.5a.5.5 0 0 1 1 0V5h.5a.5.5 0 0 1 0 1h-2a.5.5 0 0 1 0-1zm0 3v-.5a.5.5 0 0 1 1 0V8h.5a.5.5 0 0 1 0 1h-2a.5.5 0 0 1 0-1zm0 3v-.5a.5.5 0 0 1 1 0v.5h.5a.5.5 0 0 1 0 1h-2a.5.5 0 0 1 0-1z" />
-                </svg>
-            </div>
-            <div id="departures-icon" class="menu-button tool-icon">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 640 512">
-                    <path fill="currentColor"
-                        d="M624 448H16c-8.84 0-16 7.16-16 16v32c0 8.84 7.16 16 16 16h608c8.84 0 16-7.16 16-16v-32c0-8.84-7.16-16-16-16M80.55 341.27c6.28 6.84 15.1 10.72 24.33 10.71l130.54-.18a65.62 65.62 0 0 0 29.64-7.12l290.96-147.65c26.74-13.57 50.71-32.94 67.02-58.31c18.31-28.48 20.3-49.09 13.07-63.65c-7.21-14.57-24.74-25.27-58.25-27.45c-29.85-1.94-59.54 5.92-86.28 19.48l-98.51 49.99l-218.7-82.06a17.799 17.799 0 0 0-18-1.11L90.62 67.29c-10.67 5.41-13.25 19.65-5.17 28.53l156.22 98.1l-103.21 52.38l-72.35-36.47a17.804 17.804 0 0 0-16.07.02L9.91 230.22c-10.44 5.3-13.19 19.12-5.57 28.08z" />
-                </svg>
-            </div>
-            <div id="arrivals-icon" class="menu-button tool-icon">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 640 512">
-                    <path fill="currentColor"
-                        d="M624 448H16c-8.84 0-16 7.16-16 16v32c0 8.84 7.16 16 16 16h608c8.84 0 16-7.16 16-16v-32c0-8.84-7.16-16-16-16M44.81 205.66l88.74 80a62.607 62.607 0 0 0 25.47 13.93l287.6 78.35c26.48 7.21 54.56 8.72 81 1.36c29.67-8.27 43.44-21.21 47.25-35.71c3.83-14.5-1.73-32.71-23.37-54.96c-19.28-19.82-44.35-32.79-70.83-40l-97.51-26.56L282.8 30.22c-1.51-5.81-5.95-10.35-11.66-11.91L206.05.58c-10.56-2.88-20.9 5.32-20.71 16.44l47.92 164.21l-102.2-27.84l-27.59-67.88c-1.93-4.89-6.01-8.57-11.02-9.93L52.72 64.75c-10.34-2.82-20.53 5-20.72 15.88l.23 101.78c.19 8.91 6.03 17.34 12.58 23.25" />
-                </svg>
-            </div>
-            <div id="atis-icon" class="menu-button tool-icon">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor"
-                    class="bi bi-body-text" viewBox="0 0 16 16">
-                    <path fill-rule="evenodd"
-                        d="M0 .5A.5.5 0 0 1 .5 0h4a.5.5 0 0 1 0 1h-4A.5.5 0 0 1 0 .5m0 2A.5.5 0 0 1 .5 2h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5m9 0a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5m-9 2A.5.5 0 0 1 .5 4h3a.5.5 0 0 1 0 1h-3a.5.5 0 0 1-.5-.5m5 0a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5m7 0a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 0 1h-3a.5.5 0 0 1-.5-.5m-12 2A.5.5 0 0 1 .5 6h6a.5.5 0 0 1 0 1h-6a.5.5 0 0 1-.5-.5m8 0a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5m-8 2A.5.5 0 0 1 .5 8h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5m7 0a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5m-7 2a.5.5 0 0 1 .5-.5h8a.5.5 0 0 1 0 1h-8a.5.5 0 0 1-.5-.5m0 2a.5.5 0 0 1 .5-.5h4a.5.5 0 0 1 0 1h-4a.5.5 0 0 1-.5-.5m0 2a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 0 1h-2a.5.5 0 0 1-.5-.5" />
-                </svg>
-            </div>
-            <div id="vector-icon" class="menu-button tool-icon">
+            <div id="notepad-icon" class="menu-button tool-icon"><?= atasoft_icon('notepad', 16) ?></div>
+            <div id="departures-icon" class="menu-button tool-icon"><?= atasoft_icon('depart', 16) ?></div>
+            <div id="arrivals-icon" class="menu-button tool-icon"><?= atasoft_icon('arrive', 16) ?></div>
+            <div id="atis-icon" class="menu-button tool-icon"><?= atasoft_icon('atis', 16) ?></div>
+            <div id="vector-icon" class="menu-button tool-icon"><?= atasoft_icon('route', 16) ?><span hidden>
                 <svg width="16" height="16" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"
                     xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true" role="img"
                     class="iconify iconify--gis" preserveAspectRatio="xMidYMid meet" fill="#000000">
@@ -454,7 +450,7 @@ $seoSchema = [
         <div style="font-size: 2em; font-weight: 100;">|</div>
         <a id="name" href="/about">ATC24 Radar <span style="opacity:.55; font-weight:500;">by ATASOFT</span></a>
         <div class="top-auth">
-            <a class="menu-button" href="/download" title="Download the native Windows app">DOWNLOAD APP</a>
+            <a id="download-button" class="menu-button" href="/download" title="Download the native Windows app">DOWNLOAD APP</a>
             <button id="settings-top-button" class="menu-button" type="button"
                 title="Open radar settings" aria-controls="settings-overlay" aria-expanded="false">SETTINGS</button>
             <?php if ($atasoftAuth): ?>
@@ -471,6 +467,7 @@ $seoSchema = [
             ?>
             <a class="menu-button top-login-button" href="/login?next=<?= htmlspecialchars(rawurlencode($atasoftLoginNext), ENT_QUOTES, 'UTF-8') ?>">SIGN IN</a>
             <?php endif; ?>
+        </div>
         </div>
     </div>
     <div id="side-display" style="width: 0vw;">
@@ -520,6 +517,8 @@ $seoSchema = [
              see loadAircraftReferencePhoto() in main.js. Empty/hidden
              whenever the type has no Wikipedia mapping or the fetch fails. -->
         <div id="aircraft-photo-container"></div>
+        <!-- Frequency + trail summary for the selected aircraft (renderAircraftTelemetry). -->
+        <div id="aircraft-telemetry"></div>
         <div id="route-container"></div>
         <!-- ATASOFT: straight-line route-completion bar - see
              buildRouteProgressHTML() in main.js. Hidden whenever either
@@ -808,7 +807,7 @@ $seoSchema = [
             </div>
             <div class="settings-row">
                 <label for="trail-selected-only">Only Selected Trail</label>
-                <input id="trail-selected-only" type="checkbox" checked>
+                <input id="trail-selected-only" type="checkbox">
             </div>
             <div class="settings-row">
                 <label for="approach-lines-toggle">Approach Centerlines</label>
@@ -845,7 +844,7 @@ $seoSchema = [
                 This station, the whole network, or no alerts at all.
             </p>
             <div class="settings-row">
-                <label for="voice-alerts-toggle">Voice Alerts (Emergency &amp; Traffic)</label>
+                <label for="voice-alerts-toggle">Voice Alerts (Traffic)</label>
                 <input id="voice-alerts-toggle" type="checkbox" checked>
             </div>
             <div class="settings-row">
@@ -936,9 +935,7 @@ $seoSchema = [
                 <strong>TWR</strong>, <strong>APP</strong> or <strong>CTR</strong> position - centre codes
                 included - and that aircraft is also ringed for five seconds (green = in, amber = out).
                 A card stays while the mouse is over it; it disappears ten seconds after the pointer leaves.
-                An aircraft that is already in an <strong>emergency</strong> and enters the airspace is not an
-                ordinary arrival: it gets a red flashing EM card, a heavy red ring and an urgent klaxon instead of
-                the green entry card and chime - and that happens whatever these switches say. Traffic conflicts
+                Traffic conflicts
                 also name the clock position and distance ("2 o'clock, 1.2 NM") and give the resolution -
                 a turn away from the other aircraft, or a climb/descend split when they are inside 1 NM -
                 and keep their card for as long as the pair is still converging, with a short synthesized
@@ -1043,16 +1040,6 @@ $seoSchema = [
                         <output for="notify-surface-volume" data-notify-output>90%</output>
                     </div>
                 </div>
-                <div class="notification-item" data-notification="emergency">
-                    <div class="notification-item-head">
-                        <label for="notify-emergency">Emergency</label>
-                        <input id="notify-emergency" type="checkbox" data-notify-toggle>
-                    </div>
-                    <div class="notification-volume">
-                        <input id="notify-emergency-volume" type="range" min="0" max="100" step="5" value="100" data-notify-volume aria-label="Emergency voice volume">
-                        <output for="notify-emergency-volume" data-notify-output>100%</output>
-                    </div>
-                </div>
             </div>
             <p class="settings-note">
                 The voice master switch is in Alerts &amp; Audio. Even with it off, TEST VOICE on
@@ -1089,10 +1076,18 @@ $seoSchema = [
             <line x1="13" y1="13" x2="27" y2="27" stroke="#80060d" stroke-width="3" stroke-linecap="round" />
             <line x1="27" y1="13" x2="13" y2="27" stroke="#80060d" stroke-width="3" stroke-linecap="round" />
         </svg>
-        Notepad
-        <hr>
-        </hr>
-        <textarea type="text" id="notepad-input" placeholder="Type here..."></textarea>
+        <div class="notepad-head">
+            <span class="notepad-title">Notepad · local draft</span>
+            <span id="notepad-count" class="notepad-count">0 chars · 0 lines</span>
+        </div>
+        <hr />
+        <textarea id="notepad-input" spellcheck="false" placeholder="Type here... Draft saves on this device."></textarea>
+        <div class="notepad-actions">
+            <button type="button" id="notepad-copy" class="notepad-btn">COPY</button>
+            <button type="button" id="notepad-download" class="notepad-btn">DOWNLOAD .TXT</button>
+            <button type="button" id="notepad-clear" class="notepad-btn notepad-btn--danger">CLEAR</button>
+            <span id="notepad-status" class="notepad-status" aria-live="polite"></span>
+        </div>
     </div>
     <div id="departures-overlay" class="overlay">
         <svg class="close-svg" viewBox="0 0 40 40">
@@ -1195,11 +1190,7 @@ $seoSchema = [
         </div>
     </div>
     <div id="settings-button" class="settings-icon" role="button" tabindex="0" aria-label="Open radar settings" title="Open radar settings">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="white" class="bi bi-gear-fill"
-            viewBox="0 0 16 16">
-            <path
-                d="M9.405 1.05c-.413-1.4-2.397-1.4-2.81 0l-.1.34a1.464 1.464 0 0 1-2.105.872l-.31-.17c-1.283-.698-2.686.705-1.987 1.987l.169.311c.446.82.023 1.841-.872 2.105l-.34.1c-1.4.413-1.4 2.397 0 2.81l.34.1a1.464 1.464 0 0 1 .872 2.105l-.17.31c-.698 1.283.705 2.686 1.987 1.987l.311-.169a1.464 1.464 0 0 1 2.105.872l.1.34c.413 1.4 2.397 1.4 2.81 0l.1-.34a1.464 1.464 0 0 1 2.105-.872l.31.17c1.283.698 2.686-.705 1.987-1.987l-.169-.311a1.464 1.464 0 0 1 .872-2.105l.34-.1c1.4-.413 1.4-2.397 0-2.81l-.34-.1a1.464 1.464 0 0 1-.872-2.105l.17-.31c.698-1.283-.705-2.686-1.987-1.987l-.311.169a1.464 1.464 0 0 1-2.105-.872zM8 10.93a2.929 2.929 0 1 1 0-5.86 2.929 2.929 0 0 1 0 5.858z" />
-        </svg>
+        <?= atasoft_icon('gear', 18) ?>
     </div>
     <div id="atis-overlay" class="overlay">
         <svg class="close-svg" viewBox="0 0 40 40">
@@ -1405,12 +1396,12 @@ $seoSchema = [
         <hr>
         </hr>
         <div style="font-size: .7em;">
-            <h3>✨ What's new</h3>
-            <p>• Brand new ATASOFT dark UI (purple / light-blue theme)</p>
-            <p>• Redesigned top bar, panels and connection indicator</p>
-            <p>• Live data connection status (top bar, right side)</p>
-            <p>• Deployment made configurable — no more hardcoded server address</p>
-            <h3>ℹ️ About this build</h3>
+            <h3>What's new in v10</h3>
+            <p>• One type scale, one spacing rhythm and one line-icon set across the radar and public pages.</p>
+            <p>• The top command bar and live traffic list are easier to read; numbers align in columns.</p>
+            <p>• C / T / G and ATIS remain one block under the tower pin on the scope.</p>
+            <p>• The desktop download page and 403 / 404 / 429 pages use the same navy v10 design.</p>
+            <h3>About this build</h3>
             <p>• This is a community client, not affiliated with Roblox, PTFS or ATC24.</p>
             <p>• Free and open source: the complete code, with its GPL-3.0 license and every credit, is
                 published on GitHub.</p>
@@ -1474,9 +1465,48 @@ $seoSchema = [
     <aside id="tracked-panel" class="tracked-panel" aria-label="Most Tracked Aircraft"></aside>
     <div id="replay-overlay" class="overlay replay-overlay" aria-hidden="true"></div>
 
-    <!-- ATASOFT: chat, queue notices and the server-wide 7700 marks. It is inert
+    <!-- Turn 27: per-aircraft Flight Plan window (web + C++ parity). -->
+    <section id="fp-window" class="fp-window" aria-hidden="true" data-open="false" role="dialog" aria-label="Flight plan">
+        <header class="fp-head" id="fp-drag">
+            <span class="fp-title">FLIGHT PLAN</span>
+            <span class="fp-id" id="fp-key"></span>
+            <span class="fp-pub" id="fp-published" hidden>PUBLISHED</span>
+            <button type="button" class="fp-x" id="fp-close" aria-label="Close flight plan">×</button>
+        </header>
+        <span class="fp-label fp-l-type">TYPE</span>
+        <div class="fp-seg" role="group" aria-label="Flight rules">
+            <button type="button" class="fp-seg-btn" id="fp-type-ifr" data-type="IFR" aria-pressed="true">IFR</button>
+            <button type="button" class="fp-seg-btn" id="fp-type-vfr" data-type="VFR" aria-pressed="false">VFR</button>
+        </div>
+        <span class="fp-label fp-l-cs">CALLSIGN</span>
+        <input class="fp-input fp-i-cs" id="fp-callsign" data-fp-field="callsign" maxlength="16" autocomplete="off" spellcheck="false">
+        <span class="fp-label fp-l-route">ROUTE</span>
+        <input class="fp-input fp-i-route" id="fp-route" data-fp-field="route" maxlength="64" autocomplete="off" spellcheck="false">
+        <span class="fp-label fp-l-climb">CLIMB</span>
+        <input class="fp-input fp-i-climb" id="fp-climb" data-fp-field="climb" maxlength="8" autocomplete="off" spellcheck="false">
+        <span class="fp-label fp-l-level">LEVEL</span>
+        <input class="fp-input fp-i-level" id="fp-level" data-fp-field="level" maxlength="6" autocomplete="off" spellcheck="false">
+        <span class="fp-label fp-l-dep">DEP</span>
+        <span class="fp-pick fp-pick-dep" id="fp-dep-pick">
+            <input class="fp-input" id="fp-dep" data-fp-field="dep" maxlength="4" autocomplete="off" spellcheck="false">
+            <button type="button" class="fp-list-btn" id="fp-dep-list" aria-label="Departure airport list" aria-expanded="false">▾</button>
+        </span>
+        <span class="fp-label fp-l-arr">ARR</span>
+        <span class="fp-pick fp-pick-arr" id="fp-arr-pick">
+            <input class="fp-input" id="fp-arr" data-fp-field="arr" maxlength="4" autocomplete="off" spellcheck="false">
+            <button type="button" class="fp-list-btn" id="fp-arr-list" aria-label="Arrival airport list" aria-expanded="false">▾</button>
+        </span>
+        <span class="fp-label fp-l-squawk">SQUAWK</span>
+        <input class="fp-input fp-squawk" id="fp-squawk" data-fp-field="squawk" maxlength="4" autocomplete="off" spellcheck="false">
+        <span class="fp-auto" id="fp-auto" hidden>AUTO</span>
+        <div class="fp-note" id="fp-note" role="status"></div>
+        <button type="button" class="fp-btn fp-save" id="fp-save">SAVE</button>
+        <button type="button" class="fp-btn fp-close-btn" id="fp-close-bottom">CLOSE</button>
+    </section>
+    <script type="module" src="src/flightPlanWindow.js?v=<?= @filemtime(__DIR__ . '/src/flightPlanWindow.js') ?: time() ?>"></script>
+    <!-- ATASOFT: chat and queue notices. It is inert
          unless window.ATASOFT_SESSION is present, which the page guard guarantees. -->
-    <script type="module" src="src/chat.js?v=<?= @filemtime(__DIR__ . '/src/chat.js') ?: time() ?>"></script>
+    <script type="module" src="src/chat.js?v=<?= @filemtime(__DIR__ . '/src/chat.js') ?: time() ?>" <?= atasoft_sri('src/chat.js') ?>></script>
 </body>
 
 </html>

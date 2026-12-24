@@ -1,3 +1,5 @@
+import { cppSource } from './cpp-source.mjs';
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.3 ground split line-weight, live-traffic and input check.
 //
 // The old regression: chart lines were weighted in map units, so a zoomed view
@@ -18,19 +20,19 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
-const ground = read('public/ground-view.html');
+const ground = read('public/ground-view.html') + '\n' + read('public/assets/ground-view-page.js') + '\n' + read('public/assets/ground-view-page.css');
 const split = read('src/groundView.js');
-const main = read('src/main.js');
+const main = radarSourceText();
 const css = read('public/style.css');
-const pages = read('desktop/src/pages.cpp');
-const radar = read('desktop/src/radar.cpp');
+const pages = cppSource('pages');
+const radar = cppSource('radar');
 const extras = read('desktop/src/extras.cpp');
 const build = read('desktop/build.ps1');
 const layoutData = read('desktop/src/layout_data.cpp');
 const layoutHeader = read('desktop/src/layout_data.h');
 const browser = read('desktop/src/browser.cpp');
 const browserHeader = read('desktop/src/browser.h');
-const app = read('desktop/src/app.cpp');
+const app = cppSource('app');
 const appHeader = read('desktop/src/app.h');
 const shell = read('desktop/src/shell.cpp');
 
@@ -70,10 +72,12 @@ function functionBody(source, name) {
         'the Windows loader does not read the JSON [x, y] point pairs');
     ok(/'vector-effect': 'non-scaling-stroke'|vector-effect: non-scaling-stroke/.test(ground),
         'chart paths are missing non-scaling-stroke (their weight would follow the zoom)');
-    ok(/ground-label-inner/.test(ground) && /r: '2\.6'/.test(ground),
+    ok(/ground-label-inner/.test(ground) && /ground-gate-ring', r: '8\.5'/.test(ground) &&
+        /ground-fuel-diamond/.test(ground) && /ground-hangar-box/.test(ground),
         'gate/fuel/hangar markers are not drawn at a fixed screen size');
-    ok(ground.includes("'stroke-width': '1.35px'") && !ground.includes("'stroke-width': '0.8'") &&
-        /ground-taxiway/.test(ground),
+    ok(ground.includes("'stroke-width': '2.3px'") && ground.includes("'stroke-width': '5px'") &&
+        !ground.includes("'stroke-width': '0.8'") && /ground-taxiway/.test(ground) &&
+        /'vector-effect': 'non-scaling-stroke'/.test(ground),
         'the taxiway-line stroke is not a fixed device-pixel width (or the overlay still repaints surfaces)');
     ok(!/getWorldUnitsPerPixel|groundCurrentZoom/.test(ground),
         'the ground page still weights a stroke from the map or panel zoom');
@@ -89,8 +93,10 @@ function functionBody(source, name) {
     ok(!!labels, 'sizeLabels() is gone');
     ok(/entry\.inner\.setAttribute\('transform', 'scale\(' \+ \(1 \/ pxPerUnit\)\.toFixed\(5\) \+ '\)'\)/.test(labels),
         'labels are not inverse-scaled to a fixed screen-pixel size');
-    ok(/priorities/.test(ground) && !/text\.textContent = label\.text/.test(ground),
-        'layout overlay still duplicates chart label text instead of drawing markers only');
+    ok(/priorities = \{ runway: 7, taxiway: 6, apron: 5, building: 5, fuel: 4, hangar: 4, stand: 3 \}/.test(ground) &&
+        /ground-label-taxiway/.test(ground) &&
+        /#ground-layout-layer \.ground-label-taxiway text \{[^}]*font-weight: 500/.test(ground),
+        'layout overlay does not draw the published runway/taxiway/gate labels with non-bold taxiway text');
     ok(/getBoundingClientRect/.test(labels), 'labels are not measured on screen');
     ok(/is-hidden/.test(labels), 'overlapping labels are not hidden');
     ok(/'wheel'/.test(ground) && /zoomBy|zoomAt/.test(ground),
@@ -118,7 +124,7 @@ function functionBody(source, name) {
         'the GROUND button does not toggle the split');
     ok(/id == 'groundview-button'[\s\S]{0,120}?openGroundView/.test(main),
         'the sidebar ground button does not open the split');
-    ok(/import \{ openGroundView, refreshGroundView, toggleGroundView, updateGroundViewTraffic, closeGroundView, isGroundViewOpen \}/.test(main),
+    ok(/import \{ openGroundView, refreshGroundView, toggleGroundView, updateGroundViewTraffic, closeGroundView, isGroundViewOpen, restoreGroundView \}/.test(main),
         'main.js does not import the split controller');
     ok(/updateGroundViewTraffic\(enrichedAircraftMap\);/.test(main),
         'the live snapshot is not pushed to the ground pane');
@@ -138,7 +144,8 @@ function functionBody(source, name) {
         split.includes('toggleGroundView') && split.includes('closeGroundView') &&
         split.includes('isGroundViewOpen'),
         'the split controller is missing the traffic/toggle/close contract');
-    ok(split.includes("radar.style.width = '50vw'") && split.includes("radar.style.width = '100vw'"),
+    ok(split.includes('function applySplitWidths') && /radar\.style\.width = open \? radarVw : '100vw'/.test(split) &&
+        split.includes('applySplitWidths();'),
         'closing the split does not restore the full-screen radar');
     ok(!/inert|aria-modal|role="dialog"|previousFocus|event\.key === 'Tab'/.test(split),
         'the split still locks the radar like a modal');
@@ -182,7 +189,7 @@ function functionBody(source, name) {
         pages.includes('browserViewRect = body.inset'),
         'the Direct2D fallback is not used when the ground page is not active');
     ok(pages.includes('snapshot()') && pages.includes('layout->hasWorld') &&
-        pages.includes('groundShapeForType') && pages.includes('ui.glyph') &&
+        pages.includes('shapeForType') && pages.includes('ui.glyph') &&
         pages.includes('LIVE TRAFFIC') && pages.includes('&v='),
         'the Windows fallback does not draw live traffic or version the page URL');
     ok(layoutHeader.includes('hasWorld') && layoutHeader.includes('worldA') &&

@@ -20,6 +20,7 @@ $displayName = trim((string) ($atasoftUser['global_name'] ?? '')) ?: (string) ($
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
@@ -27,9 +28,9 @@ $displayName = trim((string) ($atasoftUser['global_name'] ?? '')) ?: (string) ($
     <meta name="theme-color" content="#0a0803" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" />
-    <link rel="stylesheet" href="public/style-update.css?v=<?= @filemtime(__DIR__ . '/public/style-update.css') ?: time() ?>" />
-    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" <?= atasoft_sri('public/style-auth.css') ?>>
+    <link rel="stylesheet" href="public/style-update.css?v=<?= @filemtime(__DIR__ . '/public/style-update.css') ?: time() ?>" <?= atasoft_sri('public/style-update.css') ?>>
+    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" <?= atasoft_sri('public/style-gold.css') ?>>
 </head>
 
 <body class="auth-body auth-body-update" data-radar-mode="gold-transparent">

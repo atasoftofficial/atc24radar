@@ -27,7 +27,6 @@ export function createShiftTracker(options = {}) {
     const departures = [];
     const events = [];
     const prevGround = new Map();
-    const loggedEmergency = new Set();
     const loggedEventKeys = new Set();
 
     return {
@@ -57,18 +56,6 @@ export function createShiftTracker(options = {}) {
                     else if (wasGround && !ground) departure(callsign, now);
                 }
                 prevGround.set(callsign, ground);
-                const emergencyCode = String(ac.squawk || '').trim();
-                const emergency = ac.emergency === true || ac.isEmergencyOccuring === true
-                    || emergencyCode === '7700' || emergencyCode === '7600' || emergencyCode === '7500';
-                if (emergency && !loggedEmergency.has(callsign)) {
-                    loggedEmergency.add(callsign);
-                    events.push({
-                        time: now,
-                        type: 'EMERGENCY',
-                        title: `${callsign} emergency${emergencyCode ? ` (squawk ${emergencyCode})` : ''}`,
-                        detail: 'Emergency or special squawk observed on the scope.',
-                    });
-                }
             }
         },
         snapshot(now = Date.now()) {

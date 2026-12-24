@@ -37,6 +37,7 @@ function atasoft_status_number(?int $value): string
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ATC24 Radar Status | Live Service &amp; Incident History</title>
@@ -47,6 +48,7 @@ function atasoft_status_number(?int $value): string
     <link rel="apple-touch-icon" href="../public/assets/apple-touch-icon.png?v=8.1.0" />
     <?php require __DIR__ . '/../inc/fonts.php'; ?>
     <link rel="stylesheet" href="../public/style-status.css?v=<?= @filemtime(__DIR__ . '/../public/style-status.css') ?: time() ?>" />
+    <link rel="stylesheet" href="../public/style-v10-pages.css?v=<?= @filemtime(__DIR__ . '/../public/style-v10-pages.css') ?: time() ?>" />
 </head>
 
 <body class="status-body" data-status-key="<?= $e($summary['key']) ?>">
@@ -213,32 +215,7 @@ function atasoft_status_number(?int $value): string
         </span>
     </footer>
 
-    <script>
-        // Refresh the three live figures without reloading the page, so a
-        // controller watching /status during an incident sees the radar come
-        // back. The status records themselves are server-rendered.
-        (function () {
-            var nodes = document.querySelectorAll('[data-status-live]');
-            if (!nodes.length) return;
-            function paint(data) {
-                if (!data || !data.ok) return;
-                nodes.forEach(function (node) {
-                    var key = node.getAttribute('data-status-live');
-                    if (key === 'open') { node.textContent = String(data.open_count || 0); return; }
-                    var value = data.live && data.live[key];
-                    node.textContent = (value === null || value === undefined) ? '—' : String(value);
-                });
-            }
-            function tick() {
-                fetch('/api-status', { credentials: 'same-origin', cache: 'no-store' })
-                    .then(function (response) { return response.ok ? response.json() : null; })
-                    .then(paint)
-                    .catch(function () { /* the server-rendered values stay in place */ });
-            }
-            window.setInterval(tick, 30000);
-            tick();
-        })();
-    </script>
+<script src="/public/status-refresh.js?v=<?= @filemtime(__DIR__ . '/../public/status-refresh.js') ?: time() ?>" defer></script>
 </body>
 
 </html>

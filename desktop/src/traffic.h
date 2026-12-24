@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include <cctype>
 #include <deque>
 #include <string>
 #include <unordered_map>
@@ -19,6 +20,44 @@ struct TrafficField {
     double x = 0;
     double y = 0;
 };
+
+// The same nearest-field-then-sector rule the traffic engine uses, exposed for
+// every other traffic alert (speed, dive, emergency, flight plan) so sound and
+// the notification box always share one airspace scope.
+bool trafficPointInScope(double x, double y, const std::vector<TrafficField>& fields,
+                         const std::string& station,
+                         const std::vector<std::pair<float, float>>* sector,
+                         int alertScope);
+
+// Airspace entry/exit membership for the selected field. The chart-drawn
+// polygon is authoritative even when another field's centre is closer (Tokyo
+// ITKO and Saba IDCS overlap); only the circle fallback applies the nearest-
+// field ownership rule used by traffic alerts.
+bool airspacePointInScope(double x, double y,
+                          const std::vector<std::pair<float, float>>& outline,
+                          bool chartDerived,
+                          const std::vector<TrafficField>& fields,
+                          const std::string& station);
+
+// ATASOFT v10.0.0: unique automatic squawk assignment for every aircraft on
+// the scope (the same rule as src/squawkAssign.js): four octal digits, first
+// digit never 7 or 1, never a reserved emergency code, never duplicated. An
+// existing feed or board squawk is always kept.
+std::string nextAutoSquawk(const std::unordered_set<std::string>& used);
+// Deterministic per-aircraft code (FNV-1a + LCG) mirroring src/squawkAssign.js.
+std::string autoSquawkForKey(const std::string& key, const std::unordered_set<std::string>& used);
+void assignAutoSquawks(std::vector<Aircraft>& aircraft,
+                       std::unordered_map<std::string, std::string>& assigned);
+
+// The filed-plan alert positions: CTR, TWR and GND only. APP never gets a
+// filed-plan card or voice (the same rule as src/fplAlerts.js).
+inline bool isFplAlertPosition(const std::string& position)
+{
+    std::string code;
+    code.reserve(position.size());
+    for (unsigned char ch : position) code.push_back((char)std::toupper(ch));
+    return code == "CTR" || code == "TWR" || code == "GND";
+}
 
 // A live pair warning, reconciled on every poll. The title and detail use the
 // website's own wording (src/trafficEngine.js), so the native card says the

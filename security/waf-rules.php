@@ -72,7 +72,6 @@ return [
     // Endpoints that change state and must not be reached with GET. The
     // endpoints still enforce this themselves; the WAF returns 405 earlier.
     'post_only' => [
-        '/api/emergency', '/api/emergency.php',
         '/api/goarounds',
         '/fpl-feed.php', '/client-log.php',
         '/logout', '/logout.php',

@@ -1,0 +1,84 @@
+/* ATASOFT ATC24 Radar 10.0.0 - seasonal layer (Christmas / New Year).
+   Calm, few-colour overlay that never blocks the scope. Loaded by pages that
+   opt in with <link rel="stylesheet" href="public/assets/seasonal/seasonal.css">
+   plus the deferred script (or inc/seasonal.php from PHP shells). */
+.seasonal-badge {
+    position: fixed;
+    left: 14px;
+    bottom: 58px;
+    z-index: 60;
+    font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+}
+.seasonal-badge__button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px 6px 6px;
+    border: 1px solid rgba(140, 168, 226, 0.28);
+    border-radius: 999px;
+    background: rgba(9, 15, 28, 0.88);
+    color: #edf3ff;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    backdrop-filter: blur(6px);
+}
+.seasonal-badge__button:hover { border-color: #f0c56a; }
+.seasonal-badge__button:focus-visible { outline: 2px solid #f0c56a; outline-offset: 2px; }
+.seasonal-badge__thumb {
+    width: 34px;
+    height: 22px;
+    border-radius: 999px;
+    object-fit: cover;
+    display: block;
+}
+.seasonal-badge__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #f0c56a;
+    box-shadow: 0 0 0 3px rgba(240, 197, 106, 0.18);
+}
+.seasonal-card {
+    position: absolute;
+    left: 0;
+    bottom: 44px;
+    width: 268px;
+    padding: 10px;
+    border: 1px solid rgba(140, 168, 226, 0.26);
+    border-radius: 12px;
+    background: #0b1220;
+    color: #edf3ff;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+}
+.seasonal-card[hidden] { display: none; }
+.seasonal-card__art {
+    width: 100%;
+    height: auto;
+    display: block;
+    border-radius: 8px;
+    border: 1px solid rgba(140, 168, 226, 0.18);
+}
+.seasonal-card__title { margin: 9px 2px 2px; font-size: 13px; font-weight: 700; letter-spacing: 0.02em; }
+.seasonal-card__text { margin: 0 2px; font-size: 11px; line-height: 1.45; color: #9fb0cc; }
+.seasonal-card__close {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 24px;
+    height: 24px;
+    border: 1px solid rgba(237, 243, 255, 0.25);
+    border-radius: 6px;
+    background: rgba(9, 15, 28, 0.72);
+    color: #edf3ff;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+}
+.seasonal-card__close:hover { border-color: #f0c56a; }
+body.embed .seasonal-badge, body.ground-split-open .seasonal-badge { display: none; }
+@media (prefers-reduced-motion: reduce) {
+    .seasonal-card__art { image-rendering: auto; }
+}

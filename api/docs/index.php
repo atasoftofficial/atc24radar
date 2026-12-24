@@ -17,42 +17,18 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
 <!doctype html>
 <html lang="en">
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#060814">
 <title>ATC24 Radar API Docs | Endpoints, Auth and Rate Limits</title>
 <meta name="description" content="Integrate the ATC24 Radar API: registration, domain approval, authentication, aircraft, controllers, ATIS, flight plans, health, SSE and rate limits.">
 <?php atasoft_public_meta('/api/docs', 'ATC24 Radar API Docs | Endpoints, Auth and Rate Limits', 'Integrate the ATC24 Radar API: registration, domain approval, authentication, aircraft, controllers, ATIS, flight plans, health, SSE and rate limits.', 'article'); ?>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="/api/assets/dashboard.css">
-<style>
-    .docs-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 34px; max-width: 1180px; margin: 0 auto; padding: 30px 24px 70px; }
-    .docs-nav { position: sticky; top: 78px; align-self: start; font-size: .85rem; }
-    .docs-nav h2, .docs-nav .docs-nav-title { font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; color: var(--api-dim); margin: 0 0 10px; }
-    .docs-nav a { display: block; color: var(--api-dim); padding: 5px 0; }
-    .docs-nav a:hover { color: var(--api-text); text-decoration: none; }
-    .docs-body { min-width: 0; }
-    .docs-body section { padding: 8px 0 26px; border-bottom: 1px solid var(--api-border); margin-bottom: 26px; }
-    .docs-body section:last-child { border-bottom: 0; }
-    .docs-body h1 { font-size: clamp(1.8rem, 3.6vw, 2.6rem); margin: 0 0 8px; letter-spacing: -.02em; }
-    .docs-body h2 { font-size: 1.35rem; margin: 0 0 8px; scroll-margin-top: 84px; }
-    .docs-body h3 { font-size: 1rem; margin: 22px 0 6px; }
-    .docs-body p, .docs-body li { color: rgba(242,242,251,.74); }
-    .docs-body ul, .docs-body ol { padding-left: 22px; }
-    .docs-body li { margin: 4px 0; }
-    .docs-table { width: 100%; border-collapse: collapse; font-size: .84rem; margin-top: 10px; }
-    .docs-table th { text-align: left; color: var(--api-dim); font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; padding: 7px 9px; border-bottom: 1px solid var(--api-border); }
-    .docs-table td { padding: 8px 9px; border-bottom: 1px solid var(--api-border); vertical-align: top; }
-    .docs-table code { color: var(--api-cyan); }
-    .docs-param { display: inline-block; font-family: var(--api-mono); font-size: .76rem; padding: 2px 7px; border-radius: 5px; background: rgba(139,125,255,.14); color: #cfc9ff; margin-right: 6px; }
-    .api-code { margin: 10px 0; }
-    .docs-note { border-left: 3px solid var(--api-accent); padding: 8px 0 8px 14px; margin: 14px 0; color: var(--api-dim); font-size: .88rem; }
-    @media (max-width: 900px) { .docs-layout { grid-template-columns: 1fr; } .docs-nav { position: static; border-bottom: 1px solid var(--api-border); padding-bottom: 14px; } .docs-nav a { display: inline-block; margin-right: 14px; } }
-</style>
-<link rel="stylesheet" href="/public/style-api.css?v=<?= rawurlencode(ATASOFT_VERSION) ?>"></head>
+<?php require dirname(__DIR__, 2) . '/inc/fonts.php'; ?>
+<link rel="stylesheet" href="/api/assets/dashboard.css" <?= atasoft_sri('api/assets/dashboard.css') ?>>
+<link rel="stylesheet" href="/public/style-api-docs.css?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/style-api-docs.css') ?: time() ?>">
+<link rel="stylesheet" href="/public/style-api.css?v=<?= rawurlencode(ATASOFT_VERSION) ?>" <?= atasoft_sri('public/style-api.css') ?>>
+<link rel="stylesheet" href="/public/style-v10-pages.css?v=<?= rawurlencode(ATASOFT_VERSION) ?>"></head>
 <body class="api-body public-body public-api">
 <?php atasoft_api_header('docs'); ?>
 
@@ -222,14 +198,12 @@ $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | 
                     <tr><td><code>wind</code></td><td>number | object</td><td>Wind value exactly as the feed sends it.</td></tr>
                     <tr><td><code>isOnGround</code></td><td>bool</td><td>True while the aircraft is on the ground.</td></tr>
                     <tr><td><code>groundSpeed</code></td><td>number</td><td>Ground speed as published by the feed.</td></tr>
-                    <tr><td><code>isEmergencyOccuring</code></td><td>bool</td><td>Emergency flag from the feed (upstream spelling).</td></tr>
                     <tr><td><code>flightPlan</code></td><td>object | null</td><td>The plan whose <code>robloxName</code> equals this row's <code>playerName</code>; <code>null</code> when none is filed.</td></tr>
                     <tr><td><code>trail</code></td><td>array</td><td>The same server-side trail points the website draws, oldest first. Empty when no trail exists yet.</td></tr>
                 </tbody>
             </table>
             <pre class="api-code">{
   "Belta-3605": {
-    "isEmergencyOccuring": false,
     "heading": 205,
     "playerName": "Xfriex1",
     "altitude": 5193,

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { cppSource } from './cpp-source.mjs';
+import { radarSourceText } from './radarSource.mjs';
 // 9.1.3: the shared go-around rule.
 // A go-around needs BOTH a steep descent (VS <= -1200 ft/min) and then a climb
 // of at least +500 ft above the lowest altitude after that descent.
@@ -76,11 +78,11 @@ const noSteepRise = noSteep.update({ B: { ...at(9.9, 0.1), ...base, altitude: 38
 ok(noSteepRise.goAround.length === 0, '+800 ft without a steep descent fired a go-around');
 
 const cppRule = read('desktop/src/goaround_rule.h');
-const appCpp = read('desktop/src/app.cpp');
+const appCpp = cppSource('app') + '\n' + read('desktop/src/app_internal.h');
 const appHeader = read('desktop/src/app.h');
 const emergencySource = read('src/emergency.js');
 const radarTools = read('src/radarTools.js');
-const mainSource = read('src/main.js');
+const mainSource = radarSourceText();
 
 ok(/kMinDescentFpm = 1200\.0/.test(cppRule) && /kMinRiseFt = 500\.0/.test(cppRule) &&
    /fpm <= -kMinDescentFpm/.test(cppRule) && /isReversal/.test(cppRule) &&

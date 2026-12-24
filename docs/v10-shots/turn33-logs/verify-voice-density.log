@@ -1,0 +1,6 @@
+  ok  defaults are 10 aircraft, 1.5x ordinary and 1.7x traffic
+  ok  below threshold stays normal, at threshold speeds up
+  ok  threshold and multipliers are adjustable at runtime
+  ok  invalid settings are clamped, not accepted as NaN
+
+4 checks passed, exit=0

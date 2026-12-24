@@ -206,7 +206,7 @@ check('the radar top bar has Most Tracked and Replay', indexPhp.includes('id="tr
 check('the radar carries the live tiles host', indexPhp.includes('id="scope-stats"'));
 check('the radar carries the tracked panel and replay overlay',
     indexPhp.includes('id="tracked-panel"') && indexPhp.includes('id="replay-overlay"'));
-check('the radar exposes the CSRF token to the extras module', indexPhp.includes('window.ATASOFT_CSRF'));
+check('the radar exposes the CSRF token to the extras module', indexPhp.includes("'csrf' => $atasoftCsrf") && indexPhp.includes('id="atasoft-bootstrap"') && read('public/radar-bootstrap.js').includes('window.ATASOFT_CSRF'));
 check('the logo file exists at the site root', fs.existsSync(path.join(root, 'logo.png')));
 check('the logo is used on the radar, the shared shell and the status page',
     indexPhp.includes('logo.png') && read('inc/public-shell.php').includes('logo.png') &&

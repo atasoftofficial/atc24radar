@@ -34,12 +34,13 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/client-ip.php';
+require_once __DIR__ . '/security-log.php';
 
 // ATASOFT v7.0.2.2: the limiter budgets are part of the engine's behaviour, so
 // the version is also the key for ban state. A deploy that changes the engine
 // starts with clean counters and cannot inherit a stale ban written by an
 // older engine - which is what kept a rate-limited radar showing STALE.
-const ATASOFT_WAF_VERSION = '1.0.8';
+const ATASOFT_WAF_VERSION = '1.1.0';
 
 function atasoft_waf_env(string $name, ?string $default = null): ?string
 {
@@ -674,6 +675,97 @@ function atasoft_waf_safe_url(array $r): string
     return substr($path . '?' . $query, 0, 300);
 }
 
+/**
+ * Per-request CSP nonce. Every inline <script> and <style> carries this value,
+ * so script-src and style-src no longer need 'unsafe-inline'.
+ */
+if (!function_exists('atasoft_csp_nonce')) {
+    function atasoft_csp_nonce(): string
+    {
+        static $nonce = null;
+        if ($nonce === null) {
+            $nonce = base64_encode(random_bytes(18));
+        }
+        return $nonce;
+    }
+}
+
+/**
+ * The one Content Security Policy shared by the HTTP header and the meta tag.
+ *
+ * script-src has only 'self' plus the per-request nonce: no external script
+ * host, no 'unsafe-inline', no 'unsafe-eval', no data:. Styles come from this
+ * origin (fonts are self-hosted); inline <style> blocks use the same nonce.
+ * style-src-attr keeps the existing style="..." attributes on the radar
+ * markup and in the runtime-inserted panels working without loosening
+ * style-src itself. frame-ancestors is header-only (browsers ignore it in a
+ * meta tag), so the meta form leaves it out.
+ */
+if (!function_exists('atasoft_csp_policy')) {
+    function atasoft_csp_policy(?string $nonce = null, bool $forMeta = false): string
+    {
+        $nonce = $nonce ?? atasoft_csp_nonce();
+        $parts = [
+            "default-src 'self'",
+            "script-src 'self' 'nonce-" . $nonce . "'",
+            "style-src 'self' 'nonce-" . $nonce . "'",
+            "style-src-attr 'unsafe-inline'",
+            "font-src 'self'",
+            // Images: local assets, runtime data/blob previews, and public https
+            // image URLs (Discord avatars, Wikipedia aircraft photos, airline
+            // logos and the admin-managed aircraft image library).
+            "img-src 'self' data: blob: https:",
+            "connect-src 'self' https://en.wikipedia.org https://ws.awdevsoftware.org wss://ws.awdevsoftware.org",
+            "media-src 'self' blob:",
+            "frame-src 'self'",
+            "worker-src 'self' blob:",
+            "manifest-src 'self'",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+        ];
+        if (!$forMeta) {
+            $parts[] = "frame-ancestors 'none'";
+        }
+        return implode('; ', $parts);
+    }
+}
+
+/** Meta copy of the CSP so every HTML page carries the same policy twice. */
+if (!function_exists('atasoft_csp_meta')) {
+    function atasoft_csp_meta(): void
+    {
+        echo '<meta http-equiv="Content-Security-Policy" content="'
+            . htmlspecialchars(atasoft_csp_policy(null, true), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+            . '">';
+    }
+}
+
+/**
+ * Subresource Integrity attribute for a local asset. Returns '' when the file
+ * is missing so a stale reference never emits a broken hash.
+ */
+if (!function_exists('atasoft_sri')) {
+    function atasoft_sri(string $relativePath): string
+    {
+        static $cache = [];
+        $relativePath = ltrim(str_replace('\\', '/', $relativePath), '/');
+        if (array_key_exists($relativePath, $cache)) {
+            return $cache[$relativePath];
+        }
+        $file = dirname(__DIR__) . '/' . $relativePath;
+        if (!is_file($file)) {
+            $cache[$relativePath] = '';
+            return '';
+        }
+        $hash = hash_file('sha384', $file);
+        $cache[$relativePath] = $hash === false
+            ? ''
+            : ' integrity="sha384-' . base64_encode(hex2bin($hash)) . '" crossorigin="anonymous"';
+        return $cache[$relativePath];
+    }
+}
+
 /** Headers a host might omit when it ignores .htaccess. Never sends duplicate CSP. */
 function atasoft_waf_security_headers(): void
 {
@@ -700,7 +792,7 @@ function atasoft_waf_security_headers(): void
         }
     }
     if (!$already) {
-        header("Content-Security-Policy: script-src 'self' https://cdn.tailwindcss.com https://static.cloudflareinsights.com 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https://cloudflareinsights.com https://en.wikipedia.org https://ws.awdevsoftware.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'", true);
+        header('Content-Security-Policy: ' . atasoft_csp_policy(), true);
     }
 }
 
@@ -723,7 +815,10 @@ function atasoft_waf_scan_value(string $value): ?string
     if (preg_match('/(?:\r|\n|%0d|%0a)/i', $value) === 1) {
         return 'crlf_injection';
     }
-    if (preg_match('/\bunion\b[\s+]+select\b|\binformation_schema\b|\b(?:sleep|benchmark|pg_sleep)\s*\(|\bload_file\s*\(|\binto\s+(?:out|dump)file\b|\bxp_cmdshell\b/i', $twice) === 1) {
+    if (preg_match('/\bunion\b[\s+]+(?:all[\s+]+)?select\b|\binformation_schema\b|\b(?:sleep|benchmark|pg_sleep|extractvalue|updatexml)\s*\(|\bload_file\s*\(|\binto\s+(?:out|dump)file\b|\bxp_cmdshell\b|\bwaitfor\s+delay\b/i', $twice) === 1) {
+        return 'sql_injection';
+    }
+    if (preg_match('/\b(?:select\s+.{1,120}\s+from|insert\s+into|update\s+[a-z0-9_`]+\s+set|delete\s+from|drop\s+(?:table|database)|alter\s+table|create\s+table|truncate\s+table)\b/i', $twice) === 1) {
         return 'sql_injection';
     }
     if (preg_match('/[\'"]\s*(?:or|and)\s+[\'"]?\d+[\'"]?\s*=\s*[\'"]?\d+/i', $twice) === 1) {
@@ -734,10 +829,10 @@ function atasoft_waf_scan_value(string $value): ?string
     if (preg_match('/(?:^|[\s\'";()]|\d)--(?:\s|$)/', $twice) === 1) {
         return 'sql_comment';
     }
-    if (preg_match('/<script\b|<\/script\b|javascript\s*:|\bon(?:error|load|click|mouseover|focus|submit|input)\s*=|<iframe\b|<svg[^>]*\bonload\s*=|document\.cookie/i', $twice) === 1) {
+    if (preg_match('/<script\b|<\/script\b|javascript\s*:|\bon(?:error|load|click|mouseover|focus|submit|input|toggle|change)\s*=|<iframe\b|<svg[^>]*\bonload\s*=|document\.(?:cookie|domain|write|location)|window\.location\s*=|srcdoc\s*=|data:text\/html|expression\s*\(/i', $twice) === 1) {
         return 'cross_site_scripting';
     }
-    if (preg_match('/(?:\.\.[\/\\\\]){1,}|etc\/(?:passwd|shadow)|win\.ini|boot\.ini/i', $twice) === 1) {
+    if (preg_match('/(?:\.\.[\/\\\\]){1,}|etc\/(?:passwd|shadow|hosts)|proc\/self\/(?:environ|cmdline)|win\.ini|boot\.ini/i', $twice) === 1) {
         return 'path_traversal';
     }
     if (preg_match('/(?:php|data|expect|zip|phar):\/\/|\b(?:base64_decode|shell_exec|passthru|proc_open|popen|pcntl_exec)\s*\(/i', $twice) === 1) {
@@ -749,7 +844,7 @@ function atasoft_waf_scan_value(string $value): ?string
     if (preg_match('/\$\{jndi:/i', $twice) === 1) {
         return 'log4j_probe';
     }
-    if (preg_match('/[;|`]\s*(?:wget|curl|nc|netcat|bash|sh|python|perl|ruby)\b|\$\([^)]{1,80}\)/i', $twice) === 1) {
+    if (preg_match('/[;|`&]\s*(?:wget|curl|nc|netcat|bash|sh|python|perl|ruby|id|whoami|uname|cat|ls|powershell|cmd)\b|\$\([^)]{1,80}\)|\$\{ifs\}|\bcmd(?:\.exe)?\s*\/c\b|\bpowershell(?:\.exe)?\s+-(?:enc|encodedcommand|command)\b/i', $twice) === 1) {
         return 'command_injection';
     }
     return null;
@@ -861,7 +956,7 @@ function atasoft_waf_inspect(array $r): array
         if (preg_match('#(^|/)(wp-admin|wp-login\.php|xmlrpc\.php|phpmyadmin|pma|adminer(?:\.php)?|vendor|composer\.(?:json|lock)|backups?|server-status|server-info|cgi-bin|\.aws|\.ssh|\.svn|\.hg)(/|$)#i', $twice) === 1) {
             return $block('sensitive_path');
         }
-        if (preg_match('#(^|/)(inc|storage|tools|legacy-node-backend|security)(/|$)#i', $twice) === 1) {
+        if (preg_match('#(^|/)(inc|storage|tools|legacy-node-backend|security|logs)(/|$)#i', $twice) === 1) {
             return $block('private_path');
         }
         if (preg_match('#(?:^|/)(?:etc/(?:passwd|shadow|hosts)|proc/self/(?:environ|cmdline)|win\.ini|boot\.ini)(?:/|$)#i', $twice) === 1) {
@@ -902,15 +997,35 @@ function atasoft_waf_inspect(array $r): array
     }
     $headerBytes = 0;
     foreach ($headers as $name => $value) {
-        $headerBytes += strlen((string) $name) + strlen((string) $value);
+        $nameText = (string) $name;
+        $valueText = (string) $value;
+        $headerBytes += strlen($nameText) + strlen($valueText);
+        if (preg_match('/[\x00\r\n]/', $nameText . $valueText) === 1) {
+            return $block('crlf_injection');
+        }
     }
     if ($headerBytes > 16384) {
         return $block('headers_too_large');
     }
 
+    // Request smuggling: Transfer-Encoding is never valid on a request handled
+    // by this app (there are no chunked uploads). Presence alone is refused,
+    // with or without a Content-Length header, so TE-only and CL+TE requests
+    // are both stopped. A Content-Length carrying a duplicate/comma list,
+    // sign, whitespace or non-canonical leading zero is also refused.
+    if (isset($headers['transfer-encoding'])) {
+        return $block('request_smuggling');
+    }
+    if (isset($headers['content-length']) || isset($headers['transfer-encoding'])) {
+        $headerLength = (string) ($headers['content-length'] ?? '');
+        if ($headerLength !== '' && preg_match('/^(?:0|[1-9]\d*)$/', $headerLength) !== 1) {
+            return $block('invalid_content_length');
+        }
+    }
+
     $contentLength = $r['content_length'] ?? null;
     if ($contentLength !== null && $contentLength !== '') {
-        if (!is_string($contentLength) || preg_match('/^\d+$/', $contentLength) !== 1) {
+        if (!is_string($contentLength) || preg_match('/^(?:0|[1-9]\d*)$/', $contentLength) !== 1) {
             return $block('invalid_content_length');
         }
         if (isset($headers['transfer-encoding'])) {
@@ -928,6 +1043,16 @@ function atasoft_waf_inspect(array $r): array
         if ($length > $max) {
             return $block('payload_too_large', 413);
         }
+    }
+
+    if ($ua !== '' && preg_match('/[\x00-\x1f\x7f]/', $ua) === 1) {
+        return $block('malformed_user_agent');
+    }
+    // Identity spoofing: a real browser never mixes its Mozilla/ token with a
+    // scripted HTTP library. Legitimate API clients do not claim to be Mozilla.
+    if (stripos($ua, 'mozilla/') !== false
+        && preg_match('/\b(?:curl|wget|python-requests|python-urllib|go-http-client|java\/|okhttp|libwww-perl|httpclient|scrapy|axios|node-fetch|powershell|winhttp|headlesschrome|phantomjs|puppeteer|playwright|selenium)\b/i', $ua) === 1) {
+        return $block('user_agent_spoof');
     }
 
     $attackPattern = atasoft_waf_rule_pattern('attack_tool_ua');
@@ -1203,7 +1328,15 @@ function atasoft_waf_note_violation(string $ip): void
 {
     $violations = atasoft_waf_counter('violations|v' . ATASOFT_WAF_VERSION . '|' . atasoft_waf_ip_bucket($ip), 20, 900);
     if ($violations['count'] >= 20) {
+        $already = atasoft_waf_ban_remaining($ip) > 0;
         atasoft_waf_ban_add($ip, 300);
+        if (!$already) {
+            atasoft_security_log('waf_ban', [
+                'reason' => 'too_many_violations',
+                'violations' => (int) $violations['count'],
+                'seconds' => 300,
+            ], $ip, 30);
+        }
     }
 }
 
@@ -1219,8 +1352,10 @@ function atasoft_waf_log(array $entry): void
     }
     $entry['ts'] = gmdate('c');
     $entry['version'] = ATASOFT_WAF_VERSION;
-    $key = hash('sha256', (string) ($entry['action'] ?? '') . '|' . (string) ($entry['reason'] ?? '')
-        . '|' . (string) ($entry['ip'] ?? '') . '|' . (string) ($entry['path'] ?? ''));
+    // Bounded marker bucket (max 1024 files): unique blocked paths cannot
+    // turn the WAF storage directory into an unbounded file pile.
+    $key = hexdec(substr(hash('sha256', (string) ($entry['action'] ?? '') . '|' . (string) ($entry['reason'] ?? '')
+        . '|' . (string) ($entry['ip'] ?? '') . '|' . (string) ($entry['path'] ?? '')), 0, 8)) % 1024;
     $marker = $dir . '/log-' . $key;
     if (is_file($marker) && (time() - (int) @filemtime($marker)) < 30) {
         return;
@@ -1242,6 +1377,17 @@ function atasoft_waf_log(array $entry): void
         (string) json_encode($entry, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n",
         FILE_APPEND | LOCK_EX
     );
+    $action = (string) ($entry['action'] ?? '');
+    $eventMap = [
+        'block' => 'waf_block',
+        'ban' => 'waf_ban',
+        'rate_limit' => 'waf_rate_limit',
+    ];
+    if (isset($eventMap[$action])) {
+        $details = $entry;
+        unset($details['ts'], $details['version'], $details['action']);
+        atasoft_security_log($eventMap[$action], $details, (string) ($entry['ip'] ?? ''), 0);
+    }
 }
 
 function atasoft_waf_wants_json(array $r): bool
@@ -1305,11 +1451,15 @@ function atasoft_waf_respond(int $status, string $reason, array $r, array $extra
     header('Content-Type: text/html; charset=utf-8');
     $safeMessage = htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $safeReference = htmlspecialchars($reference, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $nonceAttr = ' nonce="' . htmlspecialchars(atasoft_csp_nonce(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"';
+    $metaCsp = '<meta http-equiv="Content-Security-Policy" content="'
+        . htmlspecialchars(atasoft_csp_policy(null, true), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">';
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<meta name="robots" content="noindex">'
+        . $metaCsp
         . '<title>Request blocked · ATC24 Radar</title>'
-        . '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#060814;'
+        . '<style' . $nonceAttr . '>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#060814;'
         . 'color:#f2f2fb;font:15px/1.6 "IBM Plex Sans",system-ui,sans-serif}'
         . 'main{max-width:31rem;padding:2.5rem;border:1px solid rgba(148,163,184,.22);'
         . 'border-radius:14px;background:rgba(15,18,32,.92);box-shadow:0 24px 80px rgba(0,0,0,.45)}'
@@ -1367,6 +1517,7 @@ function atasoft_waf_boot(): void
 
     $r = atasoft_waf_request();
     if (atasoft_waf_is_allowlisted((string) $r['ip'])) {
+        atasoft_security_log_access($r);
         return;
     }
 
@@ -1404,6 +1555,8 @@ function atasoft_waf_boot(): void
             'score' => $inspection['score'],
         ]);
         if ($enforce) {
+            // Repeated hostile requests escalate to an automatic ban.
+            atasoft_waf_note_violation((string) $r['ip']);
             atasoft_waf_respond($inspection['status'], $inspection['reason'], $r);
         }
     }
@@ -1441,5 +1594,6 @@ function atasoft_waf_boot(): void
         }
     }
 
+    atasoft_security_log_access($r);
     atasoft_waf_cleanup();
 }

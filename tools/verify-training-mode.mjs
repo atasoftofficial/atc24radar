@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.0 - E22 training mode.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -90,7 +91,7 @@ check('restarting a scenario clears the score and results', () => {
 
 check('training panel has scenario/action buttons, score and mistake list; main starts it', () => {
     const mod = src('../src/trainingMode.js');
-    const main = src('../src/main.js');
+    const main = radarSourceText();
     const css = src('../public/style.css');
     assert.match(mod, /button\.textContent = 'TRAINING MODE'/);
     assert.match(mod, /TRAINING MODE - ARTIFICIAL TRAFFIC/);

@@ -1,0 +1,5 @@
+2026-12-24T09:08:01Z uninstall start target=C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\u-module
+2026-12-24T09:08:01Z qa build: shortcuts and Windows registration untouched
+2026-12-24T09:08:02Z leftover: C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\u-module\holdmod.dll.old  <-  could not be deleted
+2026-12-24T09:08:02Z leftover: C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\u-module  <-  could not be removed
+2026-12-24T09:08:02Z result=blocked blocking=2 scheduled=0

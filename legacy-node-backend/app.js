@@ -10,6 +10,7 @@ const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
 const fs = require('fs');
+const { createSessionGuard } = require('./session-guard');
 
 // ATASOFT: PORT is now configurable via env (most hosts assign this),
 // defaulting to 4000 for local/dev use - matches DEPLOYMENT.md.
@@ -155,7 +156,9 @@ async function updateAtisData() {
 }
 setInterval(updateAtisData, 6000);
 
-app.get('/atis/:icao', (req, res) => {
+const requireSession = createSessionGuard();
+
+app.get('/atis/:icao', requireSession, (req, res) => {
     const icao = req.params.icao.toUpperCase();
     const atis = atisCache[icao];
 

@@ -1,3 +1,4 @@
+import { cppSource } from './cpp-source.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -41,7 +42,7 @@ function skip(name, detail = '') {
     console.log(`  skip ${name}${detail ? ` :: ${detail}` : ''}`);
 }
 
-const app = read('desktop/src/app.cpp');
+const app = cppSource('app');
 const versionMatch = read('desktop/src/common.h').match(/APP_VERSION_A = "([^"]+)"/);
 const releaseVersion = versionMatch ? versionMatch[1] : '';
 const releaseManifestPath = releaseVersion
@@ -115,7 +116,7 @@ check('the installer verifies the bundled manifest signature',
     && installer.includes('if (!fileExists(manifestPath))'));
 check('the installer verifies every bundled file before staging',
     installer.includes('Local SHA-256 verification failed for')
-    && installer.includes('copyReplace(source, destination)'));
+    && installer.includes('copyReplace(source, destination,'));
 check('the installer exposes a local payload verifier', installer.includes('--verify-local'));
 if (releaseManifestPath && fs.existsSync(releaseManifestPath)) {
     check(`the packaged release carries the ${releaseVersion} manifest`, true);

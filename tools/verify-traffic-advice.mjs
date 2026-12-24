@@ -1,3 +1,4 @@
+import { cppSource } from './cpp-source.mjs';
 // The pair-resolution rule and the traffic engine behind every traffic card.
 // Both modules are loaded from the very files the browser imports, so this
 // check tests the shipped maths rather than a copy of it. The Windows engine
@@ -349,7 +350,7 @@ ok(/ADVICE_URGENT_SECONDS/.test(native) || /URGENT_SECONDS/.test(native),
     'the Windows engine has no no-time-left rule');
 ok(/CLIMB 1000 FT|CLIMB '"'"'|"CLIMB /.test(native) || /upper|upperCase|toUpper/.test(native),
     'the Windows engine never gives both aircraft the urgent vertical instruction');
-const appSource = read('desktop/src/app.cpp');
+const appSource = cppSource('app');
 ok(/conflict\.urgent/.test(appSource), 'the Windows scope never speaks the urgent advice');
 ok(/trafficAdvice|pairPlan/.test(native) || /resolutionAdvice/.test(native),
     'the Windows engine does not carry the shared advice rule');

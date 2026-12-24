@@ -1,0 +1,35 @@
+  ok   the app accepts the version for the updater
+  ok   the app opens the updater with --show
+  ok   the app appends --install <version>
+  ok   the app validates the version before the handoff
+  ok   the INSTALL action passes the offered version
+  ok   the INSTALL action no longer calls the empty overload
+  ok   the updater handles WM_COPYDATA
+  ok   the updater validates the copied version
+  ok   the updater queues the copied version
+  ok   the queue keeps a busy check
+  ok   a completed check releases a pending install
+  ok   a failed check still releases a pending install
+  ok   a second instance forwards the version to the live window
+  ok   the install thread copies the version, not the mutable member
+  ok   the updater rejects the same or an older build
+  ok   the helper compares dotted versions numerically
+  ok   a running image is renamed instead of being left for a reboot
+  ok   a scheduled replacement is not recorded as installed
+  ok   the staged ready file is the full signed manifest
+  ok   a delta may leave unchanged files in the installation
+  ok   the packaging tool stages and swaps atomically
+  ok   the installer can use a bundled signed payload
+  ok   the installer verifies the bundled manifest signature
+  ok   the installer verifies every bundled file before staging
+  ok   the installer exposes a local payload verifier
+  ok   the packaged release carries the 10.0.0 manifest
+  ok   the updater EXE exists
+  ok   the updater EXE carries the install switch
+  ok   the 10.0.0 release manifest names this exact updater
+  ok   the real updater accepts the full signed response
+  ok   the subset has fewer files than the manifest
+  ok   the real updater rejects a changed-files subset
+
+  32 checks, 0 failed, 0 skipped
+PASS

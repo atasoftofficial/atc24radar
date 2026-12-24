@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-sentence-helper.mjs - the ATC Sentence Helper contract.
  *
@@ -41,7 +42,7 @@ return {
     firstKnownFix, flightLevelFromAltitude, buildPhraseVars, phraseContextNotice,
 };`)();
 
-const mainSrc = fs.readFileSync('src/main.js', 'utf8');
+const mainSrc = radarSourceText();
 const helperSrc = fs.readFileSync('src/sentenceHelper.js', 'utf8');
 const indexSrc = fs.readFileSync('index.php', 'utf8');
 const airportInfo = new Function(`${fs.readFileSync('src/data/AirportInfo.js', 'utf8').replace(/^export default.*$/m, '').replace(/^export /gm, '')}\nreturn airports;`)();

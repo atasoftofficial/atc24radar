@@ -54,10 +54,11 @@ import {
     waitingFor,
     sessionState,
     sanitizeDraft,
+    setPlanField,
     SESSION_STATES,
     AIRPORT_NAME_MODES,
     WAYPOINT_RADIUS_NM,
-} from './flightPlanCore.js?v=13';
+} from './flightPlanCore.js?v=14';
 
 // ---------------------------------------------------------------------
 // Backend (same rule as index.php / main.js)
@@ -1203,13 +1204,13 @@ function bindEvents() {
         const el = $(id);
         if (!el) return;
         el.addEventListener('input', () => {
-            plan[field] = el.value;
+            setPlanField(plan, field, el.value);
             persistDraft();
             renderCommand();
             if (after) after();
         });
         el.addEventListener('change', () => {
-            plan[field] = el.value;
+            setPlanField(plan, field, el.value);
             planChanged();
         });
     };
@@ -1229,10 +1230,10 @@ function bindEvents() {
         const el = $(id);
         if (!el) continue;
         el.addEventListener('change', () => {
-            plan[field] = el.value;
+            setPlanField(plan, field, el.value);
             // The old runway belonged to the old airport: it is cleared here,
             // explicitly, rather than left selected and quietly unusable.
-            plan[other] = '';
+            setPlanField(plan, other, '');
             syncRunwaySelects();
             renderAtis();
             planChanged();
@@ -1242,7 +1243,7 @@ function bindEvents() {
     for (const [id, field] of [['fp-dep-runway', 'depRunway'], ['fp-arr-runway', 'arrRunway']]) {
         const el = $(id);
         if (!el) continue;
-        el.addEventListener('change', () => { plan[field] = el.value; planChanged(); });
+        el.addEventListener('change', () => { setPlanField(plan, field, el.value); planChanged(); });
     }
 
     const search = $('fp-fix-search');

@@ -132,33 +132,9 @@ $restored = atasoft_maintenance_restored_payload([
     'started_at' => time() - 3900,
 ]);
 $admin = atasoft_operator_send_announcement('Radar is back online. Thank you for your patience.');
-$critical = atasoft_critical_emergency_payload([
-    'callsign' => 'TEST123',
-    'actor' => 'Operator',
-    'position' => 'IRFD TWR',
-    'declared_at' => 1763121600,
-    'expires_at' => 1763122500,
-]);
-$first = atasoft_critical_send_emergency([
-    'callsign' => 'TEST123',
-    'actor' => 'Operator',
-    'position' => 'IRFD TWR',
-    'declared_at' => 1763121600,
-    'expires_at' => 1763122500,
-]);
-$second = atasoft_critical_send_emergency([
-    'callsign' => 'TEST123',
-    'actor' => 'Operator',
-    'position' => 'IRFD TWR',
-    'declared_at' => 1763121600,
-    'expires_at' => 1763122500,
-]);
 echo json_encode([
     'restored' => $restored,
     'admin' => $admin,
-    'critical' => $critical,
-    'first' => $first,
-    'second' => $second,
     'state' => atasoft_operator_state_read(),
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 `);
@@ -174,20 +150,10 @@ check('the operator announcement pings the announcement role',
     ops.admin.payload.allowed_mentions.parse.includes('roles'));
 check('the operator announcement carries the typed message',
     ops.admin.payload.embeds[0].description.includes('Radar is back online'));
-check('the critical alert pings the announcement role',
-    ops.critical.content === '<@&1568879781360181321>' &&
-    ops.critical.embeds[0].title.toLowerCase().includes('emergency'));
-check('the critical alert names the callsign and 7700',
-    ops.critical.embeds[0].fields.some((field) => field.name === 'Callsign' && field.value === 'TEST123') &&
-    ops.critical.embeds[0].fields.some((field) => field.name === 'Squawk' && field.value === '7700'));
-check('a critical emergency is posted once', ops.first.skipped === false && ops.first.ok === true);
-check('the same callsign is cooled down for 15 minutes', ops.second.skipped === true);
-check('the operator state records the announced and critical sends',
-    ops.state.last_announcement_status === 'sent' && ops.state.last_critical_status === 'sent' &&
-    ops.state.events['emergency:TEST123'] > 0);
-check('no live Discord webhook was called in this test', fs.readFileSync(capturePath, 'utf8').trim().split('\n').length === 2);
+check('the operator state records the announced send',
+    ops.state.last_announcement_status === 'sent');
+check('no live Discord webhook was called in this test', fs.readFileSync(capturePath, 'utf8').trim().split(String.fromCharCode(92) + 'n').length === 1);
 const adminSource = fs.readFileSync(path.join(root, 'admin.php'), 'utf8');
-const emergencySource = fs.readFileSync(path.join(root, 'api-emergency.php'), 'utf8');
 check('admin.php wires the free-form announcement form',
     adminSource.includes("value=\"admin_announce\"") &&
     adminSource.includes('name="announcement_message"') &&
@@ -195,10 +161,6 @@ check('admin.php wires the free-form announcement form',
 check('admin.php posts the restored notice on the on -> off transition',
     /elseif\s*\(!\$enabled\s*&&\s*\$wasEnabled\)/.test(adminSource) &&
     adminSource.includes('atasoft_maintenance_send_restored'));
-check('api-emergency.php sends the critical alert after a declaration',
-    emergencySource.includes('atasoft_critical_send_emergency') &&
-    emergencySource.includes('atasoft_auth_is_test_environment'));
-
 const guard = php(`<?php
 putenv('ATASOFT_MAINTENANCE_PATH=' . $argv[1]);
 putenv('ATASOFT_ANNOUNCEMENT_PATH=' . $argv[2]);

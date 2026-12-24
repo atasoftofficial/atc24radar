@@ -1,6 +1,7 @@
 #include "browser.h"
 
 #include "browser_url.h"
+#include "common.h"
 
 #include "WebView2.h"
 
@@ -16,6 +17,13 @@ std::wstring lowerW(std::wstring value) {
         if (character >= L'A' && character <= L'Z') character = (wchar_t)(character + 32);
     }
     return value;
+}
+
+// 10.0.0: NavigateToString (the home page and the blocked-address card) is
+// delivered by current WebView2 runtimes as a data:text/html navigation.
+// It is the app's own in-memory document, not a user address.
+bool isInternalDocumentUri(const std::wstring& uri) {
+    return lowerW(uri).rfind(L"data:text/html", 0) == 0;
 }
 
 std::wstring hresultText(HRESULT result) {
@@ -92,6 +100,11 @@ struct AtcBrowser::Impl {
     bool navigationDoneAdded = false;
     bool webMessageAdded = false;
     bool acceleratorAdded = false;
+    bool processFailedAdded = false;
+    EventRegistrationToken processFailedToken{};
+    // 10.0.0 crash recovery throttle: at most 3 environment rebuilds a minute.
+    int processRecoveries = 0;
+    DWORD processRecoveryWindowAt = 0;
 
     RECT bounds{};
     bool hasBounds = false;
@@ -109,6 +122,11 @@ struct AtcBrowser::Impl {
     // True while the native split is loading/owning the shared ground page.
     // Kept across restartTo() so a failed ground load can be retried.
     bool groundNavigation = false;
+    // The next navigation is a NavigateToString document (home / blocked).
+    bool internalDocument = false;
+    // The navigation in flight is a NavigateToString document; completion
+    // must not be logged as a failure or trigger a browser restart.
+    bool navigationIsInternal = false;
     int generation = 0;
     std::wstring url;
     std::wstring error;
@@ -149,9 +167,11 @@ struct AtcBrowser::Impl {
     void onFocus();
     void onWebMessage(ICoreWebView2WebMessageReceivedEventArgs* args);
     void onAcceleratorKey(ICoreWebView2AcceleratorKeyPressedEventArgs* args);
+    void onProcessFailed(ICoreWebView2ProcessFailedEventArgs* args);
     std::wstring currentAddress() const;
     bool isGroundPage() const;
     void postClose();
+    bool capturePreview(const std::wstring& file);
     void postReady();
     void postTraffic(const std::string& json);
     void resetGroundClose();
@@ -159,6 +179,7 @@ struct AtcBrowser::Impl {
     void postInvalid(const std::wstring& address);
     void postRestart(const std::wstring& address);
     void logNavigationFailure(const std::wstring& address, int status);
+    void logNote(const std::wstring& text);
     void setError(const std::wstring& text);
     void applyRasterization();
 };
@@ -268,6 +289,19 @@ protected:
     const IID& interfaceIid() const override { return IID_ICoreWebView2WebMessageReceivedEventHandler; }
 };
 
+class ProcessFailedHandler final
+    : public ComBase<ICoreWebView2ProcessFailedEventHandler> {
+public:
+    explicit ProcessFailedHandler(AtcBrowser* browser) : ComBase(browser) {}
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,
+                                     ICoreWebView2ProcessFailedEventArgs* args) override {
+        if (owner) owner->m_impl->onProcessFailed(args);
+        return S_OK;
+    }
+protected:
+    const IID& interfaceIid() const override { return IID_ICoreWebView2ProcessFailedEventHandler; }
+};
+
 class AcceleratorKeyPressedHandler final
     : public ComBase<ICoreWebView2AcceleratorKeyPressedEventHandler> {
 public:
@@ -279,6 +313,22 @@ public:
     }
 protected:
     const IID& interfaceIid() const override { return IID_ICoreWebView2AcceleratorKeyPressedEventHandler; }
+};
+
+class CapturePreviewHandler final
+    : public ComBase<ICoreWebView2CapturePreviewCompletedHandler> {
+public:
+    CapturePreviewHandler(AtcBrowser* browser, HANDLE event) : ComBase(browser), done(event) {}
+    HRESULT STDMETHODCALLTYPE Invoke(HRESULT hr) override {
+        result = hr;
+        if (done) SetEvent(done);
+        return S_OK;
+    }
+    HRESULT result = E_FAIL;
+protected:
+    const IID& interfaceIid() const override { return IID_ICoreWebView2CapturePreviewCompletedHandler; }
+private:
+    HANDLE done = nullptr;
 };
 
 bool AtcBrowser::Impl::init(HWND window, const std::wstring& directory) {
@@ -298,12 +348,34 @@ bool AtcBrowser::Impl::init(HWND window, const std::wstring& directory) {
         return false;
     }
     if (!userDataDir.empty()) CreateDirectoryW(userDataDir.c_str(), nullptr);
+    // A long-lived install can accumulate a very large browser.log (blocked
+    // data: URLs used to be logged at full length). Keep the newest entries by
+    // starting fresh once the file passes 4 MB.
+    {
+        const std::wstring logPath = joinPath(dataDir(), L"browser.log");
+        WIN32_FILE_ATTRIBUTE_DATA info{};
+        if (GetFileAttributesExW(logPath.c_str(), GetFileExInfoStandard, &info) && info.nFileSizeHigh == 0 &&
+            info.nFileSizeLow > 4u * 1024u * 1024u) {
+            DeleteFileW(logPath.c_str());
+        }
+    }
 
-    const std::wstring loaderPath = joinPath(appDir(), L"WebView2Loader.dll");
+    const std::wstring programDir = appDir();
+    // Never resolve the loader from a UNC/network or device path: a crafted
+    // executable location must not turn WebView2Loader.dll into a remote load.
+    if (isNetworkPath(programDir)) {
+        setError(L"ATC24 Radar cannot load WebView2Loader.dll from a network location. Install it on a local drive.");
+        return false;
+    }
+    const std::wstring loaderPath = joinPath(programDir, L"WebView2Loader.dll");
     // Keep the loader resident across RETRY: a pending WebView2 callback may
     // still return after the old controller was closed. The module is small
-    // and the process owns it until exit.
-    if (!loader) loader = LoadLibraryW(loaderPath.c_str());
+    // and the process owns it until exit. Load only from the DLL's own folder
+    // and System32 (no current directory or PATH search for its dependencies).
+    if (!loader) {
+        loader = LoadLibraryExW(loaderPath.c_str(), nullptr,
+                                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
     if (!loader) {
         setError(L"WebView2Loader.dll is missing next to ATC24Radar.exe. Reinstall ATC24 Radar, then press RETRY.");
         return false;
@@ -342,6 +414,7 @@ void AtcBrowser::Impl::shutdown() {
     if (webview) {
         if (navigationAdded) webview->remove_NavigationStarting(navigationToken);
         if (navigationDoneAdded) webview->remove_NavigationCompleted(navigationDoneToken);
+        if (processFailedAdded) webview->remove_ProcessFailed(processFailedToken);
         if (newWindowAdded) webview->remove_NewWindowRequested(newWindowToken);
         if (sourceAdded) webview->remove_SourceChanged(sourceToken);
         if (webMessageAdded) webview->remove_WebMessageReceived(webMessageToken);
@@ -349,7 +422,7 @@ void AtcBrowser::Impl::shutdown() {
     if (controller && focusAdded) controller->remove_GotFocus(focusToken);
     if (controller && acceleratorAdded) controller->remove_AcceleratorKeyPressed(acceleratorToken);
     navigationAdded = newWindowAdded = sourceAdded = focusAdded = navigationDoneAdded = false;
-    webMessageAdded = acceleratorAdded = false;
+    webMessageAdded = acceleratorAdded = processFailedAdded = false;
     if (controller) {
         controller->Close();
         controller->Release();
@@ -368,6 +441,8 @@ void AtcBrowser::Impl::shutdown() {
     lastRequestedUrl.clear();
     groundPage = false;
     closePosted = false;
+    internalDocument = false;
+    navigationIsInternal = false;
     error.clear();
 }
 
@@ -471,7 +546,13 @@ void AtcBrowser::Impl::navigateUrlInternal(const std::wstring& address, bool all
         return;
     }
     navigationFailed = false;
+    // 10.0.0: a new navigation supersedes the previous failure. Keeping the old
+    // lastFailedUrl made failedUrl()==chartUrl suppress every later ground
+    // retry and made the browser page treat a fresh load as a failure.
+    lastFailedUrl.clear();
     lastRequestedUrl = address;
+    internalDocument = false;
+    navigationIsInternal = false;
     webview->Navigate(address.c_str());
 }
 
@@ -482,6 +563,8 @@ void AtcBrowser::Impl::home() {
     groundNavigation = false;
     groundPage = false;
     pendingUrl.clear();
+    internalDocument = true;
+    navigationIsInternal = false;
     webview->NavigateToString(browserHomeHtml().c_str());
     url.clear();
     InvalidateRect(parent, nullptr, FALSE);
@@ -513,6 +596,8 @@ void AtcBrowser::Impl::showBlocked(const std::wstring& address, const std::wstri
     if (!webview) return;
     groundNavigation = false;
     groundPage = false;
+    internalDocument = true;
+    navigationIsInternal = false;
     webview->NavigateToString(browserBlockedHtml(address, reason).c_str());
     url.clear();
     InvalidateRect(parent, nullptr, FALSE);
@@ -607,6 +692,14 @@ void AtcBrowser::Impl::onController(HRESULT result, ICoreWebView2Controller* cre
     }
     accelerator->Release();
 
+    // 10.0.0: recover from a crashed renderer / GPU / utility process instead
+    // of leaving a permanently blank pane.
+    auto* processFailed = new ProcessFailedHandler(owner);
+    if (SUCCEEDED(webview->add_ProcessFailed(processFailed, &processFailedToken))) {
+        processFailedAdded = true;
+    }
+    processFailed->Release();
+
     error.clear();
     ready = true;
     navigationFailed = false;
@@ -627,6 +720,20 @@ void AtcBrowser::Impl::onNavigationStarting(ICoreWebView2NavigationStartingEvent
     if (FAILED(args->get_Uri(&raw)) || !raw) return;
     const std::wstring uri(raw);
     CoTaskMemFree(raw);
+    if (isInternalDocumentUri(uri)) {
+        // Our own NavigateToString page (home / blocked card). Recent WebView2
+        // runtimes deliver it as data:text/html; treating it as an invalid
+        // address cancelled it, posted WM_APP_BROWSER_INVALID, which called
+        // showBlocked() -> NavigateToString again: an endless loop that never
+        // displayed home or the blocked card, kept the WebView2 busy and
+        // wrote hundreds of MB of "status=14 data:..." lines to browser.log.
+        internalDocument = false;
+        navigationIsInternal = true;
+        closePosted = false;
+        return;
+    }
+    internalDocument = false;
+    navigationIsInternal = false;
     // Remember the address that is actually being loaded: on a network error
     // webview->get_Source can still hold the previous page. Recording it before
     // the block checks also keeps a cancelled radar navigation from looking
@@ -657,6 +764,16 @@ void AtcBrowser::Impl::onNavigationCompleted(ICoreWebView2NavigationCompletedEve
     COREWEBVIEW2_WEB_ERROR_STATUS status = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
     args->get_IsSuccess(&success);
     args->get_WebErrorStatus(&status);
+    if (navigationIsInternal) {
+        // Completion of a NavigateToString document: never a navigation
+        // failure of the pane (success just clears the recovery latch).
+        navigationIsInternal = false;
+        if (success) {
+            restartScheduled = false;
+            lastFailedUrl.clear();
+        }
+        return;
+    }
     navigationFailed = success == FALSE;
     if (!success) groundPage = false;
     if (success) {
@@ -728,6 +845,13 @@ void AtcBrowser::Impl::onSourceChanged() {
     if (FAILED(webview->get_Source(&raw)) || !raw) return;
     const std::wstring source(raw);
     CoTaskMemFree(raw);
+    if (isInternalDocumentUri(source)) {
+        // NavigateToString document: no real address to show or compare.
+        url.clear();
+        groundPage = false;
+        InvalidateRect(parent, nullptr, FALSE);
+        return;
+    }
     const bool groundDocument = groundNavigation && browserGroundDocumentUrl(source);
     if (browserUrlBlocked(source) && !groundDocument) {
         postBlocked(source);
@@ -750,7 +874,7 @@ std::wstring AtcBrowser::Impl::currentAddress() const {
         if (SUCCEEDED(webview->get_Source(&raw)) && raw) {
             std::wstring source(raw);
             CoTaskMemFree(raw);
-            if (!source.empty() && lowerW(source) != L"about:blank") return source;
+            if (!source.empty() && lowerW(source) != L"about:blank" && !isInternalDocumentUri(source)) return source;
         }
     }
     if (!lastRequestedUrl.empty()) return lastRequestedUrl;
@@ -787,6 +911,7 @@ void AtcBrowser::Impl::onWebMessage(ICoreWebView2WebMessageReceivedEventArgs* ar
     }
     if (message == L"ground:close") postClose();
     else if (message == L"ground:ready") postReady();
+    else if (message.rfind(L"ground:diag:", 0) == 0) logNote(message);
 }
 
 void AtcBrowser::Impl::onAcceleratorKey(ICoreWebView2AcceleratorKeyPressedEventArgs* args) {
@@ -804,6 +929,32 @@ void AtcBrowser::Impl::onAcceleratorKey(ICoreWebView2AcceleratorKeyPressedEventA
     if (!isGroundPage() && !groundNavigation) return;
     args->put_Handled(TRUE);
     postClose();
+}
+
+void AtcBrowser::Impl::onProcessFailed(ICoreWebView2ProcessFailedEventArgs* args) {
+    if (shuttingDown) return;
+    COREWEBVIEW2_PROCESS_FAILED_KIND kind = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+    if (args) args->get_ProcessFailedKind(&kind);
+    // 10.0.0 root fix: no ProcessFailed handler existed, so a crashed WebView2
+    // process left the right pane blank until the app restarted. Log the event
+    // with its URL, then rebuild the environment through the existing
+    // navigation-recovery path (WM_APP_BROWSER_RESTART), throttled to three
+    // recoveries a minute so a crashing page cannot loop forever.
+    const std::wstring target = !currentAddress().empty() ? currentAddress()
+        : (!pendingUrl.empty() ? pendingUrl : lastRequestedUrl);
+    logNavigationFailure(target.empty() ? L"(process-failed)" : target, 9000 + (int)kind);
+    if (target.empty() || shuttingDown) return;
+    const DWORD now = GetTickCount();
+    if (processRecoveryWindowAt == 0 || (DWORD)(now - processRecoveryWindowAt) > 60000) {
+        processRecoveryWindowAt = now;
+        processRecoveries = 0;
+    }
+    if (restartScheduled || processRecoveries >= 3) return;
+    ++processRecoveries;
+    restartScheduled = true;
+    navigationFailed = true;
+    lastFailedUrl = target;
+    postRestart(target);
 }
 
 void AtcBrowser::Impl::postClose() {
@@ -852,12 +1003,15 @@ void AtcBrowser::Impl::logNavigationFailure(const std::wstring& address, int sta
     if (file == INVALID_HANDLE_VALUE) return;
     SYSTEMTIME now{};
     GetLocalTime(&now);
-    const std::string narrow = wideToUtf8(address);
-    char line[1024];
+    const std::string narrow = maskDesktopSecrets(wideToUtf8(address));
+    // 10.0.0: cap the logged address. Blocked data: URLs are tens of MB of
+
+    // base64 HTML; logging them whole grew browser.log to hundreds of MB.
+    char line[420];
     const int length = std::snprintf(
-        line, sizeof line, "%04d-%02d-%02d %02d:%02d:%02d webview2 status=%d %s\r\n",
+        line, sizeof line, "%04d-%02d-%02d %02d:%02d:%02d webview2 status=%d %.240s%s\r\n",
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
-        status, narrow.c_str());
+        status, narrow.c_str(), narrow.size() > 240 ? "..." : "");
     if (length > 0) {
         DWORD written = 0;
         const DWORD count = (DWORD)(length < (int)sizeof line ? length : (int)sizeof line - 1);
@@ -866,10 +1020,71 @@ void AtcBrowser::Impl::logNavigationFailure(const std::wstring& address, int sta
     CloseHandle(file);
 }
 
+void AtcBrowser::Impl::logNote(const std::wstring& text) {
+    // Short, bounded diagnostic line (ground view chart/load notes) appended to
+    // the same browser.log the navigation failures use.
+    const std::wstring path = joinPath(dataDir(), L"browser.log");
+    HANDLE file = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                              OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    const std::string narrow = maskDesktopSecrets(wideToUtf8(text));
+    char line[320];
+    const int length = std::snprintf(line, sizeof line, "%04d-%02d-%02d %02d:%02d:%02d webview2 %.240s\r\n",
+                                     now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+                                     narrow.c_str());
+    if (length > 0) {
+        DWORD written = 0;
+        WriteFile(file, line, (DWORD)(length < (int)sizeof line ? length : (int)sizeof line - 1), &written, nullptr);
+    }
+    CloseHandle(file);
+}
+
 void AtcBrowser::Impl::setError(const std::wstring& text) {
     error = text;
     ready = false;
     if (parent) InvalidateRect(parent, nullptr, FALSE);
+}
+
+bool AtcBrowser::Impl::capturePreview(const std::wstring& file) {
+    if (!ready || !webview) return false;
+    IStream* stream = nullptr;
+    if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) || !stream) return false;
+    HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    auto* handler = new CapturePreviewHandler(owner, done);
+    const HRESULT started = webview->CapturePreview(
+        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, stream, handler);
+    bool ok = false;
+    if (SUCCEEDED(started) && done) {
+        const DWORD begin = GetTickCount();
+        while (WaitForSingleObject(done, 10) == WAIT_TIMEOUT && GetTickCount() - begin < 6000) {
+            MSG msg;
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        if (WaitForSingleObject(done, 0) == WAIT_OBJECT_0 && SUCCEEDED(handler->result)) {
+            HGLOBAL memory = nullptr;
+            if (SUCCEEDED(GetHGlobalFromStream(stream, &memory)) && memory) {
+                const SIZE_T size = GlobalSize(memory);
+                const void* bytes = GlobalLock(memory);
+                if (bytes && size > 0) {
+                    ok = writeFileAtomic(file, std::string(static_cast<const char*>(bytes), size));
+                }
+                if (bytes) GlobalUnlock(memory);
+            }
+        }
+    }
+    if (done) CloseHandle(done);
+    handler->Release();
+    stream->Release();
+    return ok;
+}
+
+bool AtcBrowser::capturePreview(const std::wstring& file) {
+    return m_impl->capturePreview(file);
 }
 
 AtcBrowser::AtcBrowser() : m_impl(std::make_unique<Impl>()) {
@@ -953,6 +1168,14 @@ void AtcBrowser::navigateUrl(const std::wstring& url) {
 void AtcBrowser::navigateGroundUrl(const std::wstring& url) {
     m_impl->navigateGroundUrl(url);
 }
+
+#ifdef ATC24_QA_BUILD
+void AtcBrowser::qaLogProbe(const std::wstring& address, const std::wstring& note) {
+    if (!m_impl) return;
+    m_impl->logNavigationFailure(address, 9042);
+    m_impl->logNote(note);
+}
+#endif
 
 void AtcBrowser::home() {
     m_impl->home();

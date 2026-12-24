@@ -1,0 +1,12 @@
+# ATASOFT: the Windows desktop source tree, its build output and the WebView2
+# SDK are not site content. The root .htaccess also refuses this directory;
+# this file covers a host that ignores the root rules or serves the folder
+# directly (turn 21 security round: /desktop/src/app.cpp and the built EXE
+# were reachable before).
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>

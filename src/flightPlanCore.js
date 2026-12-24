@@ -1237,6 +1237,18 @@ const PLAN_FIELDS = [
     'airportNameMode', 'fixes',
 ];
 
+const UNSAFE_PLAN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isPlanField(field) {
+    return typeof field === 'string' && PLAN_FIELDS.includes(field) && !UNSAFE_PLAN_KEYS.has(field);
+}
+
+function setPlanField(plan, field, value) {
+    if (!plan || typeof plan !== 'object' || !isPlanField(field)) return false;
+    Object.defineProperty(plan, field, { value, writable: true, enumerable: true, configurable: true });
+    return true;
+}
+
 /** A draft as a plain object, so nothing from the DOM leaks into storage and
  *  an unknown/absent field can never come back as `undefined`. */
 function sanitizeDraft(raw, airportInfo) {
@@ -1323,4 +1335,6 @@ export {
     waitingFor,
     sessionState,
     sanitizeDraft,
+    isPlanField,
+    setPlanField,
 };

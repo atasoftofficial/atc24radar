@@ -50,7 +50,19 @@ if (isset($_GET['sent'])) {
 // The login and Bloxlink callbacks land here with ?send=1 once. The guard is a
 // POST elsewhere, but this first GET is the one place an automatic send is
 // wanted; the one-minute cooldown prevents a refresh from mailing repeatedly.
-if (!$confirmed && isset($_GET['send']) && $email !== '') {
+// Auto-send only for our own redirect (login/OAuth callback) or a direct
+// browser navigation. A cross-site <img src="?send=1"> (which carries a
+// foreign Referer/Origin or Sec-Fetch-Site: cross-site) gets no mail and
+// consumes no cooldown.
+$emailSendAllowed = true;
+$emailSendFetchSite = strtolower(trim((string) ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '')));
+if (trim((string) ($_SERVER['HTTP_ORIGIN'] ?? '')) !== ''
+    || trim((string) ($_SERVER['HTTP_REFERER'] ?? '')) !== '') {
+    $emailSendAllowed = atasoft_auth_same_origin();
+} elseif ($emailSendFetchSite !== '' && $emailSendFetchSite !== 'same-origin' && $emailSendFetchSite !== 'none' && $emailSendFetchSite !== 'same-site') {
+    $emailSendAllowed = false;
+}
+if (!$confirmed && isset($_GET['send']) && $email !== '' && $emailSendAllowed) {
     $result = atasoft_auth_email_issue_otp($user);
     if (!empty($result['ok'])) {
         atasoft_auth_redirect('/verify-email?sent=1&next=' . rawurlencode($next));
@@ -156,6 +168,7 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
@@ -163,36 +176,11 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
     <meta name="theme-color" content="#0a0803" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" />
-    <style>
-        .auth-email-main { max-width: 680px; margin: 0 auto; }
-        .auth-email-card { padding: 30px 30px 26px; }
-        .auth-email-address { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:18px 0 22px; padding:14px 16px; border:1px solid rgba(148,163,184,.22); border-radius:12px; background:rgba(15,23,42,.45); }
-        .auth-email-address strong { color:#e2e8f0; font-size:14px; word-break:break-all; }
-        .auth-email-address span { color:#5be2a1; font-size:11px; font-weight:700; letter-spacing:.8px; text-transform:uppercase; }
-        .auth-email-form { display:grid; gap:12px; margin-top:12px; }
-        .auth-email-label { display:block; color:#94a3b8; font-size:11px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; }
-        .auth-email-input { width:100%; box-sizing:border-box; border:1px solid rgba(148,163,184,.3); border-radius:11px; background:rgba(2,6,23,.65); color:#f8fafc; padding:14px 15px; font:inherit; font-size:14px; outline:none; }
-        .auth-email-input:focus { border-color:#2dd4bf; box-shadow:0 0 0 3px rgba(45,212,191,.14); }
-        .auth-email-code { text-align:center; font-family:"IBM Plex Mono",Consolas,monospace; font-size:30px; font-weight:600; letter-spacing:10px; padding:15px 8px 15px 18px; }
-        .auth-email-check { display:flex; gap:10px; align-items:flex-start; color:#cbd5e1; font-size:13px; line-height:1.6; }
-        .auth-email-check input { margin-top:3px; accent-color:#2dd4bf; }
-        .auth-email-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:8px; }
-        .auth-email-button { border:0; border-radius:11px; padding:13px 20px; font:inherit; font-size:13px; font-weight:800; letter-spacing:.3px; cursor:pointer; color:#03121b; background:linear-gradient(135deg,#5eead4,#38bdf8); }
-        .auth-email-button[disabled] { opacity:.48; cursor:not-allowed; }
-        .auth-email-button-secondary { color:#e2e8f0; background:rgba(148,163,184,.12); border:1px solid rgba(148,163,184,.25); }
-        .auth-email-note { color:#94a3b8; font-size:12px; line-height:1.7; margin:14px 0 0; }
-        .auth-email-error { margin:0 0 16px; padding:12px 14px; border:1px solid rgba(248,113,113,.35); border-radius:11px; background:rgba(127,29,29,.28); color:#fecaca; font-size:13px; line-height:1.6; }
-        .auth-email-ok { margin:0 0 16px; padding:12px 14px; border:1px solid rgba(45,212,191,.3); border-radius:11px; background:rgba(13,148,136,.16); color:#99f6e4; font-size:13px; line-height:1.6; }
-        .auth-email-divider { height:1px; background:rgba(148,163,184,.16); margin:24px 0; }
-        .auth-email-small { font-size:12px; color:#94a3b8; line-height:1.7; }
-        .auth-email-small a { color:#7dd3fc; }
-        @media (max-width:640px){ .auth-email-card{padding:22px 18px;} .auth-email-code{font-size:26px;letter-spacing:8px;} }
-    </style>
-    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" <?= atasoft_sri('public/style-auth.css') ?>>
+    <link rel="stylesheet" href="public/style-verify-email.css?v=<?= @filemtime(__DIR__ . '/public/style-verify-email.css') ?: time() ?>">
 </head>
 
-<body class="auth-body auth-body-verification" data-radar-mode="gold-transparent">
+<body class="auth-body auth-body-verification">
     <div class="auth-verify-shell">
         <header class="auth-nav auth-nav-verify auth-nav-center">
             <a class="auth-brand auth-brand-link" href="/" aria-label="ATASOFT ATC24 Radar">

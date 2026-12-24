@@ -176,8 +176,11 @@ bool isChartAssetUrl(const std::wstring& lowerUrl) {
     if (slash == std::wstring::npos) return false;
     size_t end = lowerUrl.find_first_of(L"?#", slash);
     const std::wstring path = lowerUrl.substr(slash, end == std::wstring::npos ? std::wstring::npos : end - slash);
-    return startsWith(path, L"/public/assets/maps/") && path.size() > 4 &&
-           path.compare(path.size() - 4, 4, L".svg") == 0;
+    // 10.0.0: the ground view reads the clean radar chart from
+    // /public/assets/radar-charts/ (the same published airport plate family),
+    // so the chart allow-list covers both directories.
+    return (startsWith(path, L"/public/assets/maps/") || startsWith(path, L"/public/assets/radar-charts/")) &&
+           path.size() > 4 && path.compare(path.size() - 4, 4, L".svg") == 0;
 }
 
 } // namespace

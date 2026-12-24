@@ -1,0 +1,15 @@
+  ok  v10.0.0 signed manifest exists and is signed
+  ok  manifest lists app, updater, installer, uninstaller, loader and ground layout
+  ok  every manifest file exists with exact size and SHA-256
+  ok  manifest signature verifies with the pinned release key
+  ok  release notes exist and never mention emergency mode
+  ok  installer theme strings exist for running app and locked files
+  ok  GET /download shows v10.0.0 with downloads, notes and previous versions
+  ok  previous versions lists every older release with its links
+  ok  bootstrap advertises v10.0.0 with matching files and the new strings
+  ok  installer download serves the v10.0.0 package with the manifest hash
+  ok  uninstaller and manifest downloads match the signed manifest
+  ok  previous version downloads keep serving their own files
+  ok  file endpoint still refuses names outside the manifest
+
+13 checks passed, exit=0

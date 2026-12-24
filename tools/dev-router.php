@@ -12,14 +12,66 @@ declare(strict_types=1);
 
 $root = dirname(__DIR__);
 $path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
-$clean = trim((string) $path, '/');
+$rawPath = (string) ($path ?? '/');
+$decodedPath = str_replace('\\', '/', rawurldecode(rawurldecode($rawPath)));
+$clean = trim($decodedPath, '/');
 
-$private = ['inc', 'storage', 'tools', 'legacy-node-backend'];
-$first = explode('/', $clean)[0] ?? '';
-if (in_array($first, $private, true)) {
+$deny = static function (): bool {
     http_response_code(403);
     header('Content-Type: text/plain; charset=utf-8');
     echo "Forbidden\n";
+    return true;
+};
+
+// Match the production .htaccess security rules on the built-in server: no
+// null bytes, dot segments, dotfiles (.git, .pkg-*, .env, .htaccess), private
+// directories, repository docs, Markdown/text dumps, archives, logs, database
+// files or arbitrary JSON. /docs (the public docs.php page), /robots.txt and
+// /.well-known/ stay reachable.
+if (str_contains($rawPath, "\0") || str_contains($decodedPath, "\0")
+    || preg_match('#(^|/)\.\.?(/|$)#', $decodedPath) === 1) {
+    return $deny();
+}
+
+$private = ['inc', 'storage', 'tools', 'legacy-node-backend', 'security', 'logs', 'desktop', 'screenshots', 'cache'];
+$first = explode('/', $clean)[0] ?? '';
+if (in_array($first, $private, true)) {
+    return $deny();
+}
+if ($first !== '.well-known') {
+    foreach (explode('/', $clean) as $segment) {
+        if ($segment !== '' && str_starts_with($segment, '.')) {
+            return $deny();
+        }
+    }
+    if (preg_match('#\.(?:md|markdown|txt|zip|sha256|7z|rar|tar|tgz|gz|sql|sqlite|db|dump|bak|old|orig|rej|swp|swo|env|log|lock|php~)$#i', $clean) === 1) {
+        if ($clean !== 'robots.txt') {
+            return $deny();
+        }
+    }
+    if (preg_match('#\.json$#i', $clean) === 1
+        && !in_array(basename($clean), ['airline-logos.json', 'airport-layouts.json'], true)) {
+        return $deny();
+    }
+    if (preg_match('#^docs/.+#', $clean) === 1
+        || preg_match('#^(backups?|vendor|composer\.(?:json|lock)|server-status|server-info|cgi-bin)(/|$)#i', $clean) === 1) {
+        return $deny();
+    }
+}
+
+if ($clean === 'dev-login') {
+    $devLoginFile = $root . '/.local/dev-login.php';
+    $devLoginLocal = PHP_SAPI === 'cli-server'
+        && getenv('ATASOFT_DEV_LOGIN') === '1'
+        && trim((string) ($_SERVER['REMOTE_ADDR'] ?? '')) === '127.0.0.1'
+        && preg_replace('/:\d+$/', '', strtolower(trim((string) ($_SERVER['HTTP_HOST'] ?? '')))) === '127.0.0.1';
+    if (!$devLoginLocal || !is_file($devLoginFile)) {
+        http_response_code(404);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo "Not Found\n";
+        return true;
+    }
+    require $devLoginFile;
     return true;
 }
 
@@ -80,9 +132,12 @@ $map = [
     'api/session' => 'api-session.php',
     'api/state' => 'api-state.php',
     'api/chat' => 'api-chat.php',
-    'api/emergency' => 'api-emergency.php',
+    'api/tunnel' => 'api-tunnel.php',
+    'api-tunnel.php' => 'api-tunnel.php',
+    'api-status' => 'api-status.php',
     'about' => 'about.php',
     'about.html' => 'about.php',
+    'robots.txt' => 'robots.php',
     // ATASOFT v8.7.7: the public ATIS board is served by its real file and
     // keeps its clean URL, matching the root .htaccess. It must never fall
     // through to index.php.

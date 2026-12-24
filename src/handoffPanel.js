@@ -24,6 +24,7 @@ const SURFACE_TARGETS = {
  */
 export function buildHandoffRows(kind, items, station, duty, stationInfo, now = Date.now()) {
     const target = SURFACE_TARGETS[kind] || SURFACE_TARGETS.centre;
+    const stationCode = String(station || '').toUpperCase();
     const acting = Array.isArray(duty && duty.acting) ? duty.acting : [];
     const positions = Array.isArray(duty && duty.positions) ? duty.positions : [];
     const from = target.from;
@@ -47,6 +48,8 @@ export function buildHandoffRows(kind, items, station, duty, stationInfo, now = 
     return (Array.isArray(items) ? items : []).map((item, index) => ({
         id: `${kind}-${item.id || item.callsign || index}-${now}`,
         callsign: String(item.callsign || item.id || '----'),
+        aircraftId: item.id ? String(item.id) : '',
+        station: stationCode,
         kind,
         sector,
         from: `${from}${positions.includes(from) ? '' : ' (not on duty)'}`,
@@ -57,4 +60,48 @@ export function buildHandoffRows(kind, items, station, duty, stationInfo, now = 
                 : kind === 'approach' ? 'Established on final' : 'Airborne 1500 ft',
         at: now,
     }));
+}
+
+/** Stable identity of a handoff row: one row per field, kind and aircraft. */
+export function handoffRowKey(row) {
+    return `${String(row && row.station || '').toUpperCase()}|${String(row && row.kind || '')}|${String(row && row.callsign || '')}`;
+}
+
+/**
+ * Is the aircraft behind a handoff row still in the state that row describes?
+ *  - gone from the feed -> no;
+ *  - flight ended and parked on the ground -> no (the aircraft leaves the panel);
+ *  - holding point / runway vacated -> only while still on the ground;
+ *  - airborne handoffs -> only while still airborne.
+ */
+export function isHandoffRowActive(row, data) {
+    if (!row || !data || typeof data !== 'object') return true;
+    let ac = null;
+    if (row.aircraftId && data[row.aircraftId]) ac = data[row.aircraftId];
+    if (!ac) {
+        for (const [id, value] of Object.entries(data)) {
+            if (!value || typeof value !== 'object') continue;
+            if (id === row.callsign || value.callsign === row.callsign
+                || (value.flightPlan && value.flightPlan.callsign === row.callsign)) {
+                ac = value;
+                break;
+            }
+        }
+    }
+    if (!ac) return false;
+    const status = String(ac.flightStatus || '').trim().toLowerCase();
+    if (/(parked|ended|arrived|completed|at gate|on stand|disconnected)/.test(status)) return false;
+    const explicitGround = ac.isOnGround === true || ac.isTaxiing === true || ac.onGround === true;
+    const explicitAir = ac.isOnGround === false && ac.isTaxiing !== true && ac.onGround !== true;
+    const gs = Number(ac.speed ?? ac.groundSpeed ?? ac.gs);
+    if (explicitGround && ac.isTaxiing === false && Number.isFinite(gs) && gs <= 1
+        && row.kind !== 'tower' && (!status || status.includes('landed') || status.includes('ground'))) {
+        return false; // parked at the stand after the flight ended
+    }
+    if (row.kind === 'tower' || row.kind === 'ground') {
+        if (explicitAir) return false; // airborne: no longer at a holding point / on the taxiway
+        return true;
+    }
+    if (explicitGround) return false; // approach / centre handoffs are airborne
+    return true;
 }

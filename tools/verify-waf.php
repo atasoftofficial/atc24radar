@@ -16,6 +16,7 @@ if (!is_dir($tmp) && !mkdir($tmp, 0700, true)) {
     exit(1);
 }
 putenv('ATASOFT_WAF_STORAGE=' . $tmp);
+putenv('ATASOFT_LOG_DIR=' . $tmp . '/logs');
 putenv('ATASOFT_WAF_MODE=enforce');
 putenv('ATASOFT_WAF_ALLOWLIST=');
 
@@ -181,10 +182,10 @@ $put = waf_inspect(['method' => 'PUT', 'path' => '/data']);
 waf_check('PUT is blocked with 405', $put['action'] === 'block' && $put['status'] === 405);
 $optionsPage = waf_inspect(['method' => 'OPTIONS', 'path' => '/login']);
 waf_check('OPTIONS outside the API is blocked with 405', $optionsPage['action'] === 'block' && $optionsPage['status'] === 405);
-waf_check('GET on a POST-only endpoint is 405', waf_inspect(['path' => '/api/emergency'])['status'] === 405);
+waf_check('GET on a POST-only endpoint is 405', waf_inspect(['path' => '/client-log.php'])['status'] === 405);
 waf_check('HEAD on a POST-only endpoint is 405', waf_inspect(['method' => 'HEAD', 'path' => '/fpl-feed.php'])['status'] === 405);
-waf_check('POST on the emergency endpoint is allowed', waf_inspect(['method' => 'POST', 'path' => '/api/emergency'])['action'] === 'allow');
-waf_check('OPTIONS preflight on a POST-only API endpoint is allowed', waf_inspect(['method' => 'OPTIONS', 'path' => '/api/emergency'])['action'] === 'allow');
+waf_check('POST on the go-around API endpoint is allowed', waf_inspect(['method' => 'POST', 'path' => '/api/goarounds'])['action'] === 'allow');
+waf_check('OPTIONS preflight on a POST-only API endpoint is allowed', waf_inspect(['method' => 'OPTIONS', 'path' => '/api/goarounds'])['action'] === 'allow');
 waf_check('GET on the go-around endpoint is 405', waf_inspect(['path' => '/api/goarounds'])['status'] === 405);
 waf_check('POST on the go-around endpoint is allowed', waf_inspect(['method' => 'POST', 'path' => '/api/goarounds'])['action'] === 'allow');
 waf_check('chat keeps GET for reading messages', waf_inspect(['path' => '/api/chat'])['action'] === 'allow');
@@ -468,11 +469,88 @@ waf_check('temporary ban is stored', atasoft_waf_ban_remaining('198.51.100.9') >
 @unlink(atasoft_waf_ban_file('198.51.100.9'));
 waf_check('expired ban is cleared', atasoft_waf_ban_remaining('198.51.100.9') === 0);
 
+// --- hardened WAF rules ---------------------------------------------------
+waf_check('Transfer-Encoding without Content-Length is smuggling',
+    waf_blocked(['method' => 'POST', 'path' => '/api-chat.php', 'headers' => ['transfer-encoding' => 'chunked']], 'request_smuggling'));
+waf_check('Content-Length plus Transfer-Encoding is smuggling',
+    waf_blocked(['method' => 'POST', 'path' => '/api-chat.php', 'content_length' => '12', 'headers' => ['transfer-encoding' => 'chunked']], 'request_smuggling'));
+waf_check('duplicate comma Content-Length is refused',
+    waf_blocked(['method' => 'POST', 'path' => '/api-chat.php', 'content_length' => '12, 12', 'headers' => ['content-length' => '12, 12']], 'invalid_content_length'));
+waf_check('non-canonical leading-zero Content-Length is refused',
+    waf_blocked(['method' => 'POST', 'path' => '/api-chat.php', 'content_length' => '012', 'headers' => ['content-length' => '012']], 'invalid_content_length'));
+waf_check('CRLF in a header value is refused',
+    waf_blocked(['headers' => ['x-test' => "a\r\nInjected: 1"]], 'crlf_injection'));
+waf_check('spoofed Mozilla + curl UA is refused',
+    waf_blocked(['path' => '/api/health', 'headers' => ['user-agent' => 'Mozilla/5.0 curl/8.7.1']], 'user_agent_spoof'));
+waf_check('control character in UA is refused',
+    waf_blocked(['headers' => ['user-agent' => "Mozilla/5.0\x01bad"]], 'malformed_user_agent'));
+waf_check('stacked SQL statement is blocked',
+    waf_blocked(['path' => '/data.php', 'query' => 'x=;drop table users'], 'sql_injection'));
+waf_check('extractvalue SQL probe is blocked',
+    waf_blocked(['path' => '/data.php', 'query' => 'x=extractvalue(1,concat(1,version()))'], 'sql_injection'));
+waf_check('img onerror XSS is blocked',
+    waf_blocked(['path' => '/data.php', 'query' => 'x=<img src=x onerror=alert(1)>'], 'cross_site_scripting'));
+waf_check('srcdoc XSS is blocked',
+    waf_blocked(['path' => '/data.php', 'query' => 'x=<iframe srcdoc=alert(1)>'], 'cross_site_scripting'));
+waf_check('command substitution with whoami is blocked',
+    waf_blocked(['path' => '/data.php', 'query' => 'x=;whoami'], 'command_injection'));
+waf_check('proc self environ traversal is blocked',
+    waf_blocked(['path' => '/data.php', 'query' => 'x=/proc/self/environ'], 'path_traversal'));
+waf_check('the /logs directory is a private path',
+    waf_blocked(['path' => '/logs/76.32.6.167-2026-12-17-17-40-api_auth_failed.log'], 'private_path'));
+
+// --- /logs event files ----------------------------------------------------
+$logsDir = $tmp . '/logs';
+atasoft_security_log('api_auth_failed', [
+    'reason' => 'login_required',
+    'password' => 'hunter2',
+    'token' => 'super-secret-token',
+    'api_key' => 'k-123',
+    'note' => 'Bearer abc.def.ghi password=hunter2',
+], '76.32.6.167');
+$files = glob($logsDir . '/76.32.6.167-*-api_auth_failed.log') ?: [];
+waf_check('security log writes a file into /logs', count($files) === 1);
+$logFile = $files[0] ?? '';
+waf_check('log file name is IP-DATE-TIME-EVENT.log',
+    $logFile !== '' && preg_match('#/76\.32\.6\.167-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-api_auth_failed\.log$#', $logFile) === 1, $logFile);
+$line = $logFile !== '' ? trim((string) @file_get_contents($logFile)) : '';
+waf_check('log line starts with full ISO timestamp with seconds',
+    preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} ip=76\.32\.6\.167 event=api_auth_failed details=\{/', $line) === 1, $line);
+waf_check('log line masks password, token, API key and bearer value',
+    $line !== '' && !str_contains($line, 'hunter2') && !str_contains($line, 'super-secret-token') && !str_contains($line, 'k-123') && !str_contains($line, 'abc.def.ghi')
+    && str_contains($line, '[redacted]'));
+waf_check('log detail JSON is valid and single line',
+    $line !== '' && substr_count($line, "\n") === 0 && is_array(json_decode(substr($line, (int) strpos($line, 'details=') + 8), true)));
+
+atasoft_waf_log(['action' => 'block', 'reason' => 'sql_injection', 'status' => 403, 'score' => 0,
+    'ip' => '76.32.6.167', 'ip_hash' => atasoft_waf_ip_hash('76.32.6.167'), 'method' => 'GET',
+    'path' => '/data.php', 'url' => '/data.php?x=union+select']);
+$wafLogs = glob($logsDir . '/76.32.6.167-*-waf_block.log') ?: [];
+waf_check('WAF block is mirrored to /logs as waf_block', count($wafLogs) === 1);
+
+atasoft_security_log('rate_limit', ['password' => 'p'], '76.32.6.167');
+atasoft_security_log('rate_limit', ['scope' => 'auth_store'], '76.32.6.167');
+$rateLogs = glob($logsDir . '/76.32.6.167-*-rate_limit.log') ?: [];
+waf_check('files group by IP, minute and event', count($rateLogs) === 1);
+waf_check('two lines append to the same minute/event file',
+    count($rateLogs) === 1 && substr_count((string) @file_get_contents($rateLogs[0]), "\n") === 2);
+waf_check('/logs/.htaccess denies web access',
+    str_contains((string) @file_get_contents($root . '/logs/.htaccess'), 'Require all denied')
+    && str_contains((string) @file_get_contents($root . '/logs/.htaccess'), 'Deny from all'));
+
 // --- cleanup -------------------------------------------------------------
 foreach (glob($tmp . '/*') ?: [] as $file) {
     if (is_file($file)) {
         @unlink($file);
     }
+}
+if (is_dir($logsDir)) {
+    foreach (glob($logsDir . '/{,.}*', GLOB_BRACE) ?: [] as $file) {
+        if (is_file($file)) {
+            @unlink($file);
+        }
+    }
+    @rmdir($logsDir);
 }
 @rmdir($tmp);
 

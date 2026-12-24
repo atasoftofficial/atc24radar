@@ -36,21 +36,23 @@ function atasoft_admin_time_controls(string $prefix, string $date = '', int $hou
     ?>
     <div class="maintenance-time">
         <input type="date" id="<?= htmlspecialchars($prefix) ?>-date" name="<?= htmlspecialchars($prefix) ?>_date" value="<?= htmlspecialchars($date) ?>">
-        <select name="<?= htmlspecialchars($prefix) ?>_hour" aria-label="Hour">
-            <?php for ($h = 1; $h <= 12; $h++): ?>
-                <option value="<?= $h ?>"<?= $h === $hour ? ' selected' : '' ?>><?= $h ?></option>
-            <?php endfor; ?>
-        </select>
-        <span aria-hidden="true">:</span>
-        <select name="<?= htmlspecialchars($prefix) ?>_minute" aria-label="Minute">
-            <?php for ($m = 0; $m < 60; $m++): ?>
-                <option value="<?= sprintf('%02d', $m) ?>"<?= $m === $minute ? ' selected' : '' ?>><?= sprintf('%02d', $m) ?></option>
-            <?php endfor; ?>
-        </select>
-        <select name="<?= htmlspecialchars($prefix) ?>_ampm" aria-label="AM or PM">
-            <option value="AM"<?= $meridiem === 'AM' ? ' selected' : '' ?>>AM</option>
-            <option value="PM"<?= $meridiem === 'PM' ? ' selected' : '' ?>>PM</option>
-        </select>
+        <span class="mtime-clock">
+            <select name="<?= htmlspecialchars($prefix) ?>_hour" aria-label="Hour">
+                <?php for ($h = 1; $h <= 12; $h++): ?>
+                    <option value="<?= $h ?>"<?= $h === $hour ? ' selected' : '' ?>><?= $h ?></option>
+                <?php endfor; ?>
+            </select>
+            <span aria-hidden="true">:</span>
+            <select name="<?= htmlspecialchars($prefix) ?>_minute" aria-label="Minute">
+                <?php for ($m = 0; $m < 60; $m++): ?>
+                    <option value="<?= sprintf('%02d', $m) ?>"<?= $m === $minute ? ' selected' : '' ?>><?= sprintf('%02d', $m) ?></option>
+                <?php endfor; ?>
+            </select>
+            <select name="<?= htmlspecialchars($prefix) ?>_ampm" aria-label="AM or PM">
+                <option value="AM"<?= $meridiem === 'AM' ? ' selected' : '' ?>>AM</option>
+                <option value="PM"<?= $meridiem === 'PM' ? ' selected' : '' ?>>PM</option>
+            </select>
+        </span>
     </div>
     <?php
 }
@@ -234,12 +236,15 @@ $latestReleaseVersion = (string) ($latestRelease['version'] ?? '');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['password']) && !isset($_POST['action'])) {
     if (!atasoft_admin_configured((string) $ADMIN_PASSWORD_HASH)) {
-        $error = 'This server has no admin password configured yet - see inc/admin-credentials.php.';
+        $error = 'This server has no admin password configured yet. Ask the operator to set one.';
+        atasoft_security_log('admin_login_failed', ['reason' => 'not_configured']);
     } elseif (!atasoft_auth_rate_limit('admin_login:' . atasoft_auth_ip_hash(), 8, 300)) {
         // ATASOFT security: eight password attempts per address in five
         // minutes. The store is the site's own SQLite limiter.
         usleep(350000);
         $error = 'Too many sign-in attempts. Wait five minutes and try again.';
+        atasoft_security_log('rate_limit', ['scope' => 'admin_login', 'limit' => 8, 'window' => 300]);
+        atasoft_security_log('admin_login_failed', ['reason' => 'rate_limited']);
     } else {
         $check = atasoft_admin_verify((string) ($_POST['password'] ?? ''), (string) $ADMIN_PASSWORD_HASH);
         if ($check['ok']) {
@@ -248,6 +253,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['password']) && !isset
             session_regenerate_id(true);
             $_SESSION['atasoft_admin'] = true;
             $_SESSION['atasoft_csrf'] = bin2hex(random_bytes(16));
+            atasoft_security_log('admin_login_success', ['legacy_hash' => (bool) $check['legacy']]);
             if ($check['legacy']) {
                 $adminMessage = 'This password still uses the retired unsalted SHA-256 digest. '
                     . 'Run "php tools/hash-admin-password.php --write" on the server to store an Argon2id digest.';
@@ -260,6 +266,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['password']) && !isset
             // slow even before the counter above is exhausted.
             usleep(350000);
             $error = 'Wrong password.';
+            atasoft_security_log('admin_login_failed', ['reason' => 'wrong_password']);
         }
     }
 }
@@ -273,6 +280,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'logou
     if (atasoft_is_logged_in() && ($adminCsrf === '' || !hash_equals($adminCsrf, $sentCsrf))) {
         $error = 'Your session expired - sign out was refused. Reload the panel and try again.';
     } else {
+        atasoft_security_log('admin_logout', []);
         $_SESSION = [];
         session_destroy();
         header('Location: /admin');
@@ -285,7 +293,12 @@ if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST'
         'status_delete', 'status_delete_all', 'status_dedupe',
         'api_approve', 'api_reject', 'api_revoke', 'api_ban', 'api_unban', 'api_rate', 'api_rate_reset'], true)) {
     $adminAction = (string) ($_POST['action'] ?? '');
-    if (!hash_equals((string) ($_SESSION['atasoft_csrf'] ?? ''), (string) ($_POST['csrf'] ?? ''))) {
+    $adminCsrfOk = hash_equals((string) ($_SESSION['atasoft_csrf'] ?? ''), (string) ($_POST['csrf'] ?? ''));
+    atasoft_security_log($adminCsrfOk ? 'admin_action' : 'admin_action_denied', [
+        'action' => preg_replace('/[^a-z0-9_]/', '_', strtolower($adminAction)),
+        'csrf_ok' => $adminCsrfOk,
+    ]);
+    if (!$adminCsrfOk) {
         $error = 'Your session expired - please try again.';
     } elseif ($adminAction === 'maintenance_save') {
         $wasEnabled = !empty($maintenance['enabled']);
@@ -515,7 +528,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === null && $adminMessage !=
 if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save') {
     if (!hash_equals($_SESSION['atasoft_csrf'] ?? '', $_POST['csrf'] ?? '')) {
         $error = 'Your session expired - please try again.';
+        atasoft_security_log('admin_action_denied', ['action' => 'save', 'csrf_ok' => false]);
     } else {
+        atasoft_security_log('admin_action', ['action' => 'save', 'csrf_ok' => true]);
         $logos = [];
         foreach ((array) ($_POST['logo'] ?? []) as $icao => $url) {
             $icao = strtoupper(trim((string) $icao));
@@ -555,7 +570,9 @@ if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['
 if (atasoft_is_logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_aircraft_images') {
     if (!hash_equals($_SESSION['atasoft_csrf'] ?? '', $_POST['csrf'] ?? '')) {
         $error = 'Your session expired - please try again.';
+        atasoft_security_log('admin_action_denied', ['action' => 'save_aircraft_images', 'csrf_ok' => false]);
     } else {
+        atasoft_security_log('admin_action', ['action' => 'save_aircraft_images', 'csrf_ok' => true]);
         $images = atasoft_load_aircraft_images();
         $delete = array_map('intval', (array) ($_POST['delete_image'] ?? []));
         if ($delete) {
@@ -652,6 +669,7 @@ $sessionOverview = atasoft_is_logged_in()
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -659,99 +677,25 @@ $sessionOverview = atasoft_is_logged_in()
 <?php require_once __DIR__ . '/inc/asset-version.php'; ?>
 <meta name="atasoft-asset-version" content="<?= htmlspecialchars(atasoft_asset_version()) ?>">
 <?php require __DIR__ . '/inc/fonts.php'; ?>
-<link rel="stylesheet" href="<?= htmlspecialchars(atasoft_asset_url('public/style.css')) ?>">
-<style>
-    html, body { overflow: auto; display: block; height: auto; }
-    body { padding: 24px; font-family: var(--font-ui); color: var(--text); }
-    .admin-wrap { max-width: 980px; margin: 0 auto; }
-    .admin-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 20px 24px; margin-bottom: 16px; }
-    .admin-card h1 { font-size: 1.1em; margin: 0 0 4px; }
-    .admin-card p.sub { color: var(--text-dim); font-size: 0.85em; margin: 0 0 16px; }
-    .admin-sessions-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-    .admin-sessions-head p.sub { margin-bottom: 0; }
-    .admin-build { display: inline-flex; align-items: center; white-space: nowrap; color: var(--accent-2);
-        border: 1px solid var(--border); border-radius: var(--radius-pill); padding: 3px 9px;
-        font-family: var(--font-data); font-size: 0.68em; letter-spacing: 0.04em; }
-    .admin-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
-    .admin-stat { background: var(--panel-deep); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
-    .admin-stat span { display: block; color: var(--text-dim); font-size: 0.72em; margin-bottom: 3px; }
-    .admin-stat b { font-family: var(--font-data); font-size: 1.35em; }
-    .admin-table-wrap { overflow-x: auto; margin-top: 12px; }
-    .admin-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 0.84em; }
-    .admin-table th { text-align: left; color: var(--text-dim); font-size: 0.72em; font-weight: 600;
-        text-transform: uppercase; letter-spacing: 0.05em; padding: 0 10px 8px; border-bottom: 1px solid var(--border); }
-    .admin-table td { padding: 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-    .admin-table tr:last-child td { border-bottom: none; }
-    .admin-pilot { display: flex; align-items: center; gap: 9px; min-width: 170px; }
-    .admin-pilot img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; background: var(--panel-hover); flex-shrink: 0; }
-    .admin-pilot b { display: block; font-size: 0.95em; }
-    .admin-pilot span, .admin-cell-sub { display: block; color: var(--text-dim); font-size: 0.78em; margin-top: 2px; }
-    .admin-cell-sub { margin-top: 3px; }
-    .session-live { display: inline-block; border-radius: var(--radius-pill); padding: 2px 8px;
-        font-size: 0.68em; font-weight: 700; letter-spacing: 0.06em; }
-    .session-live.is-live { color: #071b12; background: var(--success); }
-    .session-live.is-idle { color: var(--text-dim); background: var(--panel-hover); }
-    .session-seen { display: block; color: var(--text-dim); font-size: 0.76em; margin-top: 4px; white-space: nowrap; }
-    .admin-refresh { color: var(--accent-2); font-size: 0.8em; text-decoration: none; }
-    .admin-refresh:hover { text-decoration: underline; }
-    .api-admin-pill { display:inline-block; border-radius:var(--radius-pill); padding:2px 8px; font-size:.68em; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }
-    .api-admin-approved { color:#071b12; background:var(--success); }
-    .api-admin-pending { color:#1b1204; background:var(--warning, #e0a23a); }
-    .api-admin-rejected, .api-admin-revoked { color:#fff; background:var(--danger); }
-    .api-admin-banned { color:#1b1204; background:#f08a3c; }
-    .api-admin-domain { font-family:var(--font-data); color:var(--accent-2); font-size:.86em; }
-    .api-admin-actions { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
-    .api-admin-actions form { display:flex; gap:4px; align-items:center; }
-    .api-admin-actions input[type=number] { width:64px; padding:5px 6px; font-size:.84em; }
-    .api-admin-actions input[type=text] { width:118px; padding:5px 6px; font-size:.84em; }
-    .api-admin-actions button { padding:5px 9px; font-size:.76em; }
-    @media (max-width: 720px) { .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    label { display: block; font-size: 0.85em; color: var(--text-dim); margin-bottom: 4px; }
-    input[type=password], input[type=text], input[type=url], input[type=date], textarea {
-        width: 100%; box-sizing: border-box; background: var(--panel-deep); border: 1px solid var(--border);
-        border-radius: var(--radius-sm); color: var(--text); padding: 8px 10px; font-family: var(--font-data); font-size: 0.9em;
-    }
-    textarea { min-height: 82px; resize: vertical; line-height: 1.5; }
-    input:focus, textarea:focus { outline: none; border-color: var(--accent); }
-    .maintenance-toggle { display: flex; align-items: center; gap: 9px; color: var(--text);
-        font-size: 0.9em; font-weight: 600; margin: 4px 0 16px; }
-    .maintenance-toggle input { width: 17px; height: 17px; accent-color: var(--accent); }
-    .maintenance-state { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px;
-        border-radius: var(--radius-pill); font-size: 0.7em; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-    .maintenance-state.on { color: #1b1204; background: var(--warning, #e0a23a); }
-    .maintenance-state.off { color: var(--text-dim); background: var(--panel-hover); }
-    .maintenance-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(160px, .7fr); gap: 12px; margin-bottom: 12px; }
-    .maintenance-grid .field { min-width: 0; }
-    .maintenance-time { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-    .maintenance-time input[type="date"] { flex: 1 1 150px; min-width: 0; }
-    .maintenance-time select { width: auto; min-width: 62px; }
-    .maintenance-note { color: var(--text-dim); font-size: 0.8em; line-height: 1.55; margin: 8px 0 0; }
-    .announcement-version { font-family: var(--font-data); color: var(--accent-2); }
-    .button-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
-    @media (max-width: 620px) { .maintenance-grid { grid-template-columns: 1fr; } }
-    button { background: var(--accent); color: #0b0e1e; border: none; border-radius: var(--radius-sm);
-        padding: 9px 18px; font-family: var(--font-ui); font-weight: 600; cursor: pointer; font-size: 0.9em; }
-    button.secondary { background: var(--panel-hover); color: var(--text); }
-    .row { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
-    .row:last-of-type { border-bottom: none; }
-    .row .name { flex: 1; min-width: 0; }
-    .row .name b { display: block; font-size: 0.92em; }
-    .row .name span { color: var(--text-dim); font-size: 0.78em; }
-    .row .field { flex: 1.3; }
-    .row img.preview { width: 26px; height: 26px; object-fit: contain; border-radius: 4px; background: var(--panel-hover); flex-shrink: 0; }
-    .msg { padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: 16px; font-size: 0.88em; }
-    .msg.ok { background: rgba(79,230,179,0.12); color: var(--success); border: 1px solid rgba(79,230,179,0.3); }
-    .msg.err { background: rgba(255,95,109,0.12); color: var(--danger); border: 1px solid rgba(255,95,109,0.3); }
-    .top-actions { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-    .logo-hdr { font-size: 0.7em; color: var(--text-dim); text-transform: uppercase; letter-spacing: .05em; }
-</style>
+<link rel="stylesheet" href="<?= htmlspecialchars(atasoft_asset_url('public/style.css')) ?>" <?= atasoft_sri('public/style.css') ?>>
+    <link rel="stylesheet" href="public/style-v10-pages.css?v=<?= @filemtime(__DIR__ . '/public/style-v10-pages.css') ?: time() ?>" <?= atasoft_sri('public/style-v10-pages.css') ?>>
+<link rel="stylesheet" href="public/style-admin.css?v=<?= @filemtime(__DIR__ . '/public/style-admin.css') ?: time() ?>">
 </head>
-<body>
+<body class="admin-body">
+<header class="admin-head">
+    <a class="admin-brand" href="/" title="ATC24 Radar by ATASOFT" aria-label="ATC24 Radar by ATASOFT">
+        <span class="admin-brand-mark" aria-hidden="true"><i></i></span>
+        <span class="admin-brand-name">ATC24 <b>RADAR</b></span>
+        <span class="admin-brand-by">Admin console</span>
+    </a>
+    <nav class="admin-head-links" aria-label="Admin links">
+        <a href="/">Open radar</a>
+        <a href="/status">Status</a>
+        <a href="/docs">Docs</a>
+    </nav>
+    <span class="admin-head-build">v<?= htmlspecialchars($appVersion) ?></span>
+</header>
 <div class="admin-wrap">
-
-<a class="admin-brand" href="/" title="ATC24 Radar by ATASOFT" style="display:block;text-align:center;">
-    <img class="atasoft-logo" src="/logo.png?v=8.2.0.1" alt="ATC24 Radar by ATASOFT" width="2172" height="724" style="display:block;height:64px;width:auto;margin:0 auto 14px;" />
-</a>
 
 <?php if (!atasoft_is_logged_in()): ?>
 
@@ -760,11 +704,9 @@ $sessionOverview = atasoft_is_logged_in()
         <p class="sub">This panel manages the airline logo links and shows the active Discord session overview. It does not change the live feed, ATIS or rate limits.</p>
         <?php if (!atasoft_admin_configured((string) $ADMIN_PASSWORD_HASH)): ?>
             <div class="msg err">
-                No admin password is configured on this server. Create
-                <code>inc/admin-credentials.php</code> with
-                <code>php -r "echo hash('sha256', 'your-password'), PHP_EOL;"</code>
-                and reload this page. Until then the panel refuses every sign-in by design
-                (it never falls back to a default password).
+                No admin password is configured on this server. Ask the operator to set one
+                with the admin password tool and reload this page. Until then the panel refuses
+                every sign-in by design (it never falls back to a default password).
             </div>
         <?php endif; ?>
         <?php if ($error): ?><div class="msg err"><?= htmlspecialchars($error) ?></div><?php endif; ?>
@@ -857,7 +799,7 @@ $sessionOverview = atasoft_is_logged_in()
                 <input type="hidden" name="action" value="maintenance_announce">
                 <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
                 <button class="secondary" type="submit">Send / resend maintenance Discord notice</button>
-                <span class="maintenance-note">Pings the Emergency / ATC24 Down role once. The notice includes the reason and estimated completion.</span>
+                <span class="maintenance-note">Pings the ATC24 Down role once. The notice includes the reason and estimated completion.</span>
             </form>
         <?php endif; ?>
         <p class="maintenance-note">Turning maintenance off restores every page immediately. Turning it on sends one Discord notice automatically; use the button above for a deliberate repeat.</p>
@@ -881,28 +823,28 @@ $sessionOverview = atasoft_is_logged_in()
         </div>
 
         <?php if ($statusEvents): ?>
-            <div style="overflow-x:auto;">
-                <table style="width:100%; border-collapse:collapse; font-size:.84em;">
+            <div class="admin-table-wrap">
+                <table class="admin-table status-table">
                     <thead>
-                        <tr style="color:var(--text-dim); text-align:left;">
-                            <th style="padding:6px 8px;">Reference</th>
-                            <th style="padding:6px 8px;">Record</th>
-                            <th style="padding:6px 8px;">State</th>
-                            <th style="padding:6px 8px;">Started</th>
-                            <th style="padding:6px 8px;">Action</th>
+                        <tr>
+                            <th scope="col">Reference</th>
+                            <th scope="col">Record</th>
+                            <th scope="col">State</th>
+                            <th scope="col">Started</th>
+                            <th scope="col">Action</th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php foreach (array_slice($statusEvents, 0, 25) as $statusEvent): ?>
-                            <tr style="border-top:1px solid var(--border);">
-                                <td style="padding:8px;"><a href="/status/<?= htmlspecialchars((string) $statusEvent['id']) ?>" target="_blank" rel="noopener" style="font-family:ui-monospace,Consolas,monospace; font-size:.86em;"><?= htmlspecialchars((string) $statusEvent['id']) ?></a></td>
-                                <td style="padding:8px;">
+                            <tr>
+                                <td><a class="admin-ref" href="/status/<?= htmlspecialchars((string) $statusEvent['id']) ?>" target="_blank" rel="noopener"><?= htmlspecialchars((string) $statusEvent['id']) ?></a></td>
+                                <td>
                                     <strong><?= htmlspecialchars((string) $statusEvent['title']) ?></strong><br>
-                                    <span style="color:var(--text-dim); font-size:.9em;"><?= htmlspecialchars(atasoft_status_type_label((string) $statusEvent['type'])) ?> · <?= htmlspecialchars(atasoft_status_severity_label((string) $statusEvent['severity'])) ?><?= ($statusEvent['source'] ?? '') === 'maintenance' ? ' · from maintenance switch' : '' ?></span>
+                                    <span class="cell-muted"><?= htmlspecialchars(atasoft_status_type_label((string) $statusEvent['type'])) ?> · <?= htmlspecialchars(atasoft_status_severity_label((string) $statusEvent['severity'])) ?><?= ($statusEvent['source'] ?? '') === 'maintenance' ? ' · from maintenance switch' : '' ?></span>
                                 </td>
-                                <td style="padding:8px; color:<?= ($statusEvent['state'] ?? '') === 'resolved' ? '#4fe6b3' : '#e0a23a' ?>;"><?= htmlspecialchars(atasoft_status_state_label((string) $statusEvent['state'])) ?></td>
-                                <td style="padding:8px; color:var(--text-dim);"><?= atasoft_status_hides_timing($statusEvent) ? 'Not published' : htmlspecialchars(atasoft_time_label((int) $statusEvent['started_at'])) ?></td>
-                                <td style="padding:8px;">
+                                <td class="<?= ($statusEvent['state'] ?? '') === 'resolved' ? 'state-ok' : 'state-warn' ?>"><?= htmlspecialchars(atasoft_status_state_label((string) $statusEvent['state'])) ?></td>
+                                <td class="cell-muted"><?= atasoft_status_hides_timing($statusEvent) ? 'Not published' : htmlspecialchars(atasoft_time_label((int) $statusEvent['started_at'])) ?></td>
+                                <td>
                                     <?php if (($statusEvent['state'] ?? '') !== 'resolved'): ?>
                                         <?php $statusManaged = ($statusEvent['source'] ?? '') === 'maintenance' && !empty($maintenance['enabled']); ?>
                                         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
@@ -914,7 +856,7 @@ $sessionOverview = atasoft_is_logged_in()
                                                 <button type="submit" class="secondary">Mark monitoring</button>
                                             </form>
                                             <?php if ($statusManaged): ?>
-                                                <span style="color:var(--text-dim); font-size:.86em;">Closes with the maintenance switch</span>
+                                                <span class="cell-muted">Closes with the maintenance switch</span>
                                             <?php else: ?>
                                                 <form method="post" style="display:flex; gap:6px; align-items:center;">
                                                     <input type="hidden" name="action" value="status_resolve">
@@ -926,7 +868,7 @@ $sessionOverview = atasoft_is_logged_in()
                                             <?php endif; ?>
                                         </div>
                                     <?php else: ?>
-                                        <span style="color:var(--text-dim);">Closed <?= htmlspecialchars(atasoft_time_label((int) $statusEvent['resolved_at'])) ?></span>
+                                        <span class="cell-muted">Closed <?= htmlspecialchars(atasoft_time_label((int) $statusEvent['resolved_at'])) ?></span>
                                     <?php endif; ?>
                                     <?php if (($statusEvent['source'] ?? '') !== 'maintenance' || empty($maintenance['enabled'])): ?>
                                         <form method="post" style="margin-top:6px;">
@@ -947,7 +889,7 @@ $sessionOverview = atasoft_is_logged_in()
         <?php endif; ?>
 
         <?php if ($statusOpen): ?>
-            <h2 style="font-size:1em; margin:22px 0 4px;">Update an open record</h2>
+            <h2>Update an open record</h2>
             <p class="sub">Changing the state (for example to Monitoring) or adding a note writes a new line to that record's timeline. Nothing is overwritten.</p>
             <form method="post">
                 <input type="hidden" name="action" value="status_update">
@@ -977,43 +919,21 @@ $sessionOverview = atasoft_is_logged_in()
                 <span id="status-update-hint" class="maintenance-note" style="display:none;"></span>
                 <div style="margin-top:12px;"><button type="submit" class="secondary">Add timeline update</button></div>
             </form>
-            <script>
-                (function () {
-                    const ref = document.getElementById('status-update-id');
-                    const state = document.getElementById('status-update-state');
-                    const hint = document.getElementById('status-update-hint');
-                    if (!ref || !state || !hint) return;
-                    const sync = function () {
-                        const option = ref.options[ref.selectedIndex];
-                        const managed = option && option.dataset.managed === '1';
-                        Array.prototype.forEach.call(state.options, function (item) {
-                            if (item.value === 'resolved') item.disabled = managed;
-                        });
-                        if (managed && state.value === 'resolved') state.value = 'monitoring';
-                        hint.textContent = managed
-                            ? 'This record belongs to the maintenance switch. Use Mark monitoring here; turn maintenance off to resolve it.'
-                            : '';
-                        hint.style.display = managed ? 'block' : 'none';
-                    };
-                    ref.addEventListener('change', sync);
-                    sync();
-                })();
-            </script>
         <?php endif; ?>
 
-        <h2 style="font-size:1em; margin:22px 0 4px;">Clean up</h2>
+        <h2>Clean up</h2>
         <p class="sub">
             The register now refuses copies: a record with the same title, type and source as a live record started within
             ten minutes is treated as the same event, so the newer submission is dropped and the original stays. A copy is
             also removed automatically when this panel loads.
         </p>
-        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+        <div class="admin-cleanup-row">
             <form method="post">
                 <input type="hidden" name="action" value="status_dedupe">
                 <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
                 <button type="submit" class="secondary">Remove duplicate copies</button>
             </form>
-            <form method="post" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <form method="post" class="admin-cleanup-row">
                 <input type="hidden" name="action" value="status_delete_all">
                 <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
                 <label style="display:inline-flex; gap:6px; align-items:center; margin:0; font-size:.82em;">
@@ -1024,7 +944,7 @@ $sessionOverview = atasoft_is_logged_in()
             </form>
         </div>
 
-        <h2 style="font-size:1em; margin:22px 0 4px;">Publish a new record</h2>
+        <h2>Publish a new record</h2>
         <p class="sub">A reference is generated automatically. The start defaults to now; the expected end is optional and can be changed by updating the record later.</p>
         <form method="post">
             <input type="hidden" name="action" value="status_create">
@@ -1175,7 +1095,7 @@ $sessionOverview = atasoft_is_logged_in()
                                             </form>
                                         <?php endif; ?>
                                         <?php if ($apiRowStatus === 'approved'): ?>
-                                            <form method="post" onsubmit="return confirm('Revoke API access for this domain?');">
+                                            <form method="post" data-confirm="Revoke API access for this domain?">
                                                 <input type="hidden" name="action" value="api_revoke">
                                                 <input type="hidden" name="app_id" value="<?= $apiRowId ?>">
                                                 <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
@@ -1183,7 +1103,7 @@ $sessionOverview = atasoft_is_logged_in()
                                             </form>
                                         <?php endif; ?>
                                         <?php if ($apiRowStatus !== 'rejected'): ?>
-                                            <form method="post" onsubmit="return confirm('Reject this application?');">
+                                            <form method="post" data-confirm="Reject this application?">
                                                 <input type="hidden" name="action" value="api_reject">
                                                 <input type="hidden" name="app_id" value="<?= $apiRowId ?>">
                                                 <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
@@ -1258,7 +1178,7 @@ $sessionOverview = atasoft_is_logged_in()
     <div class="admin-card">
         <h1>Operator announcement</h1>
         <p class="sub">Write a free-form announcement. It is posted to the announcements Discord channel and pings the announcement role. Nothing is sent until you submit the form.</p>
-        <form method="post" onsubmit="return confirm('Post this announcement to Discord now?');">
+        <form method="post" data-confirm="Post this announcement to Discord now?">
             <input type="hidden" name="action" value="admin_announce">
             <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
             <div class="field">
@@ -1286,7 +1206,7 @@ $sessionOverview = atasoft_is_logged_in()
             <?php if ($announcement['last_version'] === $latestReleaseVersion): ?>
                 <p class="maintenance-note">This version was announced <?= htmlspecialchars(atasoft_time_label((int) $announcement['last_at'])) ?>. A second send will ping the role again.</p>
             <?php endif; ?>
-            <form method="post" onsubmit="return confirm('Post the v<?= htmlspecialchars($latestReleaseVersion) ?> announcement to Discord now?');">
+            <form method="post" data-confirm="Post the v<?= htmlspecialchars($latestReleaseVersion) ?> announcement to Discord now?">
                 <input type="hidden" name="action" value="announce_update">
                 <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
                 <?php if ($announcement['last_version'] === $latestReleaseVersion): ?>
@@ -1357,7 +1277,7 @@ $sessionOverview = atasoft_is_logged_in()
                                         <div class="admin-pilot">
                                             <img src="<?= htmlspecialchars($sessionAvatar, ENT_QUOTES) ?>"
                                                 alt="" loading="lazy"
-                                                onerror="this.onerror=null;this.src='https://cdn.discordapp.com/embed/avatars/0.png';">
+                                                data-fallback-src="https://cdn.discordapp.com/embed/avatars/0.png">
                                             <div>
                                                 <b><?= htmlspecialchars((string) ($sessionUser['display_name'] ?? 'Discord user')) ?></b>
                                                 <span><?= $sessionLive ? 'Using the radar now' : 'Signed in' ?></span>
@@ -1412,7 +1332,7 @@ $sessionOverview = atasoft_is_logged_in()
             <?php foreach ($AIRLINES as $carrier => [$name, $icao]): ?>
                 <?php $val = $currentLogos[$icao] ?? ''; ?>
                 <div class="row">
-                    <img class="preview" src="<?= htmlspecialchars($val ?: 'public/assets/icons/placeholder.svg') ?>" onerror="this.style.visibility='hidden'">
+                    <img class="preview" src="<?= htmlspecialchars($val ?: 'public/assets/icons/placeholder.svg') ?>" data-hide-on-error>
                     <div class="name"><b><?= htmlspecialchars($name) ?></b><span><?= htmlspecialchars($carrier) ?> · <?= htmlspecialchars($icao) ?></span></div>
                     <div class="field"><input type="url" name="logo[<?= htmlspecialchars($icao) ?>]" value="<?= htmlspecialchars($val) ?>" placeholder="https://..."></div>
                 </div>
@@ -1451,7 +1371,7 @@ $sessionOverview = atasoft_is_logged_in()
                 </div>
                 <?php foreach ($currentAircraftImages as $index => $image): ?>
                     <div class="row">
-                        <div style="width:74px;"><img class="preview" src="<?= htmlspecialchars((string) ($image['url'] ?? '')) ?>" alt="" onerror="this.style.visibility='hidden'"></div>
+                        <div style="width:74px;"><img class="preview" src="<?= htmlspecialchars((string) ($image['url'] ?? '')) ?>" alt="" data-hide-on-error></div>
                         <div class="name">
                             <b><?= htmlspecialchars((string) ($image['airline'] ?? '')) ?><?= !empty($image['model']) ? ' · ' . htmlspecialchars((string) $image['model']) : ' · all models' ?></b>
                             <span><?= htmlspecialchars((string) ($image['credit'] ?? 'No credit line')) ?></span>
@@ -1488,5 +1408,7 @@ $sessionOverview = atasoft_is_logged_in()
 <?php endif; ?>
 
 </div>
+<script src="public/admin.js?v=<?= @filemtime(__DIR__ . '/public/admin.js') ?: time() ?>" defer></script>
+<script src="/public/ui-guard.js" defer<?= atasoft_sri('public/ui-guard.js') ?>></script>
 </body>
 </html>

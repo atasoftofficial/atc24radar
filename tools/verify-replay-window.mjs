@@ -1,3 +1,4 @@
+import { cppSource } from './cpp-source.mjs';
 // ATASOFT 9.1.0 - D14 replay last 2 minutes.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -47,9 +48,9 @@ check('web player has 2 MIN/FULL window buttons, slider and the four speeds', ()
 check('C++ desktop uses the same 2-minute window, speeds and controls', () => {
     const header = src('../desktop/src/extras.h');
     const extras = src('../desktop/src/extras.cpp');
-    const radar = src('../desktop/src/radar.cpp');
-    const app = src('../desktop/src/app.cpp');
-    const pages = src('../desktop/src/pages.cpp');
+    const radar = cppSource('radar');
+    const app = cppSource('app');
+    const pages = cppSource('pages');
     assert.match(header, /int replayMinutes = 2;/);
     assert.match(extras, /std::vector<ReplayPoint> replayWindow\(const ReplayTrack& track, int minutes\)/);
     assert.match(extras, /point\.ts >= cutoff/);

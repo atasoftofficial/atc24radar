@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-aircraft-motion.mjs - the aircraft symbol's motion contract.
  *
@@ -46,7 +47,7 @@ const {
     AIRCRAFT_BACKWARD_HOLD_UNITS,
     AIRCRAFT_BACKWARD_HOLD_MAX_POLLS,
 } = await import('data:text/javascript;base64,' + Buffer.from(motionSource, 'utf8').toString('base64'));
-const mainSrc = readFileSync(join(root, 'src', 'main.js'), 'utf8').replace(/\r/g, '');
+const mainSrc = radarSourceText().replace(/\r/g, '');
 const cssSrc = readFileSync(join(root, 'public', 'style.css'), 'utf8').replace(/\r/g, '');
 
 const failures = [];
@@ -355,24 +356,6 @@ if (/seg\.setAttribute\('stroke', altitudeToColor\(b\.alt\)\)/.test(mainSrc)) {
 }
 
 // ---------------------------------------------------------------------------
-// 9. Emergency symbols
-// ---------------------------------------------------------------------------
-ok(/export function isAircraftInEmergency\(/.test(readFileSync(join(root, 'src', 'emergency.js'), 'utf8')),
-    'src/emergency.js does not export isAircraftInEmergency()');
-ok(/isAircraftInEmergency\(id\)/.test(mainSrc), 'updateAircraftLayer does not ask whether the aircraft is in an emergency');
-ok(/classList\.toggle\('is-emergency', emergency\)/.test(mainSrc),
-    'the emergency class is never toggled on the aircraft symbol');
-ok(/\.aircraft-plane-shape\.is-emergency/.test(cssSrc),
-    'public/style.css has no .aircraft-plane-shape.is-emergency rule - the class would do nothing');
-ok(/@keyframes aircraft-emergency-flash/.test(cssSrc),
-    'public/style.css has no aircraft-emergency-flash keyframes');
-ok(/animation: aircraft-emergency-flash/.test(cssSrc),
-    'the emergency rule does not run the flash animation');
-if (/is-emergency[\s\S]{0,200}!important/.test(cssSrc)) {
-    warn('an .is-emergency rule uses !important - it would beat the selected state instead of coexisting');
-}
-
-// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 for (const w of warnings) console.warn(`  ! ${w}`);
@@ -381,4 +364,4 @@ if (failures.length) {
     for (const f of failures) console.error(`  x ${f}`);
     process.exit(1);
 }
-console.log('aircraft motion: glide interpolation, heading ease, trail geometry and emergency wiring OK');
+console.log('aircraft motion: glide interpolation, heading ease and trail geometry OK');

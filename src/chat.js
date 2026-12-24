@@ -1,12 +1,10 @@
 // =============================================================================
-// ATASOFT ATC24 Radar - community radio chat, queue notices and 7700 marks
+// ATASOFT ATC24 Radar - community radio chat, queue notices and state polling
 // -----------------------------------------------------------------------------
 // This module is the browser half of the signed-in layer. It owns:
 //   * the small chat panel (bottom right) with GLOBAL and LOCAL channels;
 //   * the two-bell "new message" sound and its right-side card;
 //   * the "you are queued / it is your turn" notices;
-//   * the server-wide 7700 emergency marks (red EM tag + urgent tone);
-//   * the "Are you sure?" gate in front of a 7700 squawk.
 //
 // Security rules it follows:
 //   * every message is written with textContent, never innerHTML;
@@ -24,7 +22,10 @@ import { spokenIcao } from './arrivalBriefing.js?v=8';
 const session = (typeof window !== 'undefined' && window.ATASOFT_SESSION) ? window.ATASOFT_SESSION : null;
 const CHAT_RETENTION_SECONDS = 24 * 60 * 60;
 
-if (session && session.id) {
+if (session && !session.guest && typeof document !== 'undefined') {
+    if (document.getElementById('atasoft-chat')) {
+        document.getElementById('atasoft-chat').remove();
+    }
     initChat();
 }
 
@@ -50,11 +51,8 @@ function initChat() {
         queues: new Map(),
         queueInitialised: false,
         queueNotified: new Set(),
-        seenEmergencies: new Set(),
-        emergenciesReady: false,
         chatTimer: 0,
         stateTimer: 0,
-        confirmResolver: null,
     };
 
     const root = document.createElement('aside');
@@ -187,8 +185,6 @@ function initChat() {
             pollState();
         }
     });
-
-    installSquawkGuard();
 
     // main.js uses this bridge for the "your own flight is on the scope"
     // auto-follow card. Keeping the card renderer here means every notice uses
@@ -438,7 +434,6 @@ function initChat() {
                 notifyQueue(event);
             }
             updateQueue(waiting);
-            updateEmergencies(Array.isArray(data.emergencies) ? data.emergencies : []);
         } catch (error) {
             // Ignore; the next poll retries.
         }
@@ -647,46 +642,6 @@ function initChat() {
         logSound('queue', `${isTurn ? 'Your turn' : isNext ? 'Next in line' : isMoved ? `Queue moved #${hasPreviousRank ? previousRank : '?'} -> #${rank}` : isLeft ? 'Left queue' : `Queued #${rank}`}: ${positionLabel}`);
     }
 
-    function updateEmergencies(list) {
-        const map = {};
-        const stated = new Set();
-        for (const mark of list) {
-            if (!mark || !mark.callsign) continue;
-            const id = String(mark.callsign).toUpperCase();
-            map[id] = mark;
-            map[String(mark.callsign)] = mark;
-            stated.add(id);
-            if (!state.emergenciesReady) continue;
-            if (mark.mine) continue;
-            if (state.seenEmergencies.has(id)) continue;
-            state.seenEmergencies.add(id);
-            showToast({
-                eyebrow: 'EMERGENCY',
-                icon: '7700',
-                title: `Emergency · ${mark.callsign}`,
-                detail: `${mark.by || 'A controller'} published squawk 7700. Red EM tag on the scope.`,
-                meta: [
-                    { label: 'SQUAWK', value: '7700', tone: 'danger' },
-                    { label: 'BY', value: mark.by || 'Controller' },
-                ],
-                kind: 'emergency',
-                onClick: () => setOpen(true, true),
-            });
-            bell([1046.5, 880, 1046.5], 0.085);
-            logSound('emergency', `${mark.callsign} squawking 7700 (${mark.by || 'controller'})`);
-        }
-        window.__atasoftServerEmergencies = map;
-        window.__atasoftServerEmergencyList = list;
-        if (!state.emergenciesReady) {
-            state.emergenciesReady = true;
-            for (const id of stated) state.seenEmergencies.add(id);
-        }
-        // A mark that expired must be forgotten so a later 7700 re-announces.
-        for (const id of [...state.seenEmergencies]) {
-            if (!stated.has(id)) state.seenEmergencies.delete(id);
-        }
-    }
-
     function showToast({ title, detail, kind, onClick, eyebrow, icon, meta, ttlMs }) {
         while (toasts.children.length >= 4) {
             toasts.removeChild(toasts.firstElementChild);
@@ -843,192 +798,6 @@ function initChat() {
             inputEl.disabled = false;
             sendEl.disabled = false;
             inputEl.focus({ preventScroll: true });
-        }
-    }
-
-    // --- 7700 ----------------------------------------------------------
-    function installSquawkGuard() {
-        document.addEventListener('focusin', (event) => {
-            const input = event.target;
-            if (!(input instanceof HTMLInputElement) || input.name !== 'squawk') return;
-            input.dataset.atasoftPrev = input.value;
-        }, true);
-
-        document.addEventListener('change', (event) => {
-            const input = event.target;
-            if (!(input instanceof HTMLInputElement) || input.name !== 'squawk') return;
-            const value = input.value.trim();
-            const callsign = callsignForSquawk(input);
-
-            if (value !== '7700') {
-                if (input.dataset.atasoftWasEmergency === '1') {
-                    input.dataset.atasoftWasEmergency = '0';
-                    if (callsign) clearEmergency(callsign);
-                }
-                return;
-            }
-            if (input.dataset.atasoftConfirmed === '1') {
-                delete input.dataset.atasoftConfirmed;
-                return;
-            }
-
-            // Stop the board's own change handler before it saves the value.
-            event.preventDefault();
-            event.stopImmediatePropagation();
-
-            if (!callsign) {
-                input.value = input.dataset.atasoftPrev || '';
-                showToast({
-                    title: '7700 not published',
-                    detail: 'The radar could not tell which flight this squawk belongs to.',
-                    kind: 'error',
-                });
-                return;
-            }
-
-            confirmEmergency(callsign).then((accepted) => {
-                if (!accepted) {
-                    input.value = input.dataset.atasoftPrev || '';
-                    return;
-                }
-                input.dataset.atasoftConfirmed = '1';
-                input.dataset.atasoftWasEmergency = '1';
-                input.dispatchEvent(new Event('change', { bubbles: true }));
-                publishEmergency(callsign, input);
-            });
-        }, true);
-    }
-
-    function callsignForSquawk(input) {
-        const panel = input.closest('#flight-ops-container');
-        if (panel && panel.dataset && panel.dataset.forKey) return String(panel.dataset.forKey).trim();
-        const row = input.closest('tr');
-        if (row && row.dataset && row.dataset.flightKey) return String(row.dataset.flightKey).trim();
-        const cell = input.closest('[data-flight-key]');
-        if (cell && cell.dataset) return String(cell.dataset.flightKey).trim();
-        return '';
-    }
-
-    function confirmEmergency(callsign) {
-        return new Promise((resolve) => {
-            state.confirmResolver = resolve;
-            let overlay = document.getElementById('atasoft-confirm');
-            if (!overlay) {
-                overlay = document.createElement('div');
-                overlay.id = 'atasoft-confirm';
-                overlay.className = 'atasoft-confirm';
-                overlay.hidden = true;
-                overlay.innerHTML = `
-                    <div class="atasoft-confirm-card" role="dialog" aria-modal="true" aria-labelledby="atasoft-confirm-title">
-                        <h2 id="atasoft-confirm-title">Are you sure?</h2>
-                        <p>
-                            This will be announced on ATC24 Radar for every user. The flight will carry a red
-                            EM tag and an audible emergency warning on every signed-in radar.
-                        </p>
-                        <p data-el="confirm-callsign"></p>
-                        <div class="atasoft-confirm-actions">
-                            <button type="button" data-act="cancel">Cancel</button>
-                            <button type="button" class="primary" data-act="accept">Publish 7700</button>
-                        </div>
-                    </div>
-                `;
-                document.body.appendChild(overlay);
-            }
-            overlay.querySelector('[data-el="confirm-callsign"]').textContent = `Flight: ${callsign}`;
-            overlay.hidden = false;
-            const finish = (accepted) => {
-                overlay.hidden = true;
-                const resolver = state.confirmResolver;
-                state.confirmResolver = null;
-                if (resolver) resolver(accepted);
-            };
-            const accept = overlay.querySelector('[data-act="accept"]');
-            const cancel = overlay.querySelector('[data-act="cancel"]');
-            accept.onclick = () => finish(true);
-            cancel.onclick = () => finish(false);
-            overlay.onclick = (event) => { if (event.target === overlay) finish(false); };
-            document.addEventListener('keydown', function escape(event) {
-                if (event.key !== 'Escape') return;
-                document.removeEventListener('keydown', escape, true);
-                finish(false);
-            }, true);
-            accept.focus();
-        });
-    }
-
-    async function publishEmergency(callsign, input) {
-        try {
-            const response = await fetch('/api-emergency.php', {
-                method: 'POST',
-                credentials: 'same-origin',
-                cache: 'no-store',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    'X-ATASOFT-CSRF': session.csrf || '',
-                },
-                body: JSON.stringify({ callsign, squawk: '7700', active: true }),
-            });
-            const data = await response.json().catch(() => null);
-            if (!response.ok || !data || !data.ok) {
-                input.dataset.atasoftWasEmergency = '0';
-                input.value = input.dataset.atasoftPrev || '';
-                showToast({
-                    title: '7700 not published',
-                    detail: (data && data.message) || 'Claim an ATC24 position before declaring an emergency.',
-                    kind: 'error',
-                });
-                return;
-            }
-            const mark = {
-                callsign,
-                squawk: '7700',
-                created_at: data.created_at,
-                expires_at: data.expires_at,
-                by: session.roblox_name || session.username || '',
-                mine: true,
-            };
-            const map = window.__atasoftServerEmergencies || {};
-            map[String(callsign).toUpperCase()] = mark;
-            map[callsign] = mark;
-            window.__atasoftServerEmergencies = map;
-            state.seenEmergencies.add(String(callsign).toUpperCase());
-            showToast({
-                eyebrow: 'EMERGENCY',
-                icon: '7700',
-                title: `7700 published · ${callsign}`,
-                detail: 'Every signed-in radar now sees the red EM tag and hears the emergency warning.',
-                meta: [{ label: 'SQUAWK', value: '7700', tone: 'danger' }],
-                kind: 'emergency',
-            });
-            logSound('emergency', `You published 7700 for ${callsign}`);
-        } catch (error) {
-            input.dataset.atasoftWasEmergency = '0';
-            input.value = input.dataset.atasoftPrev || '';
-            showToast({ title: '7700 not published', detail: 'The connection dropped. Try again.', kind: 'error' });
-        }
-    }
-
-    async function clearEmergency(callsign) {
-        try {
-            await fetch('/api-emergency.php', {
-                method: 'POST',
-                credentials: 'same-origin',
-                cache: 'no-store',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    'X-ATASOFT-CSRF': session.csrf || '',
-                },
-                body: JSON.stringify({ callsign, squawk: '7700', active: false }),
-            });
-            const map = window.__atasoftServerEmergencies || {};
-            delete map[String(callsign).toUpperCase()];
-            delete map[callsign];
-            window.__atasoftServerEmergencies = map;
-            state.seenEmergencies.delete(String(callsign).toUpperCase());
-        } catch (error) {
-            // The mark expires on its own after 15 minutes.
         }
     }
 

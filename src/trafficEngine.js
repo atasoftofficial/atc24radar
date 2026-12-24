@@ -193,6 +193,10 @@ export class TrafficEngine {
                 const midX = (a.x + b.x) / 2;
                 const midY = (a.y + b.y) / 2;
                 if (!inArea(midX, midY)) continue;
+                // Both aircraft must belong to the selected airspace, not just
+                // their midpoint: one aircraft outside cannot borrow a
+                // neighbour's scope for its alert.
+                if (!inArea(a.x, a.y) || !inArea(b.x, b.y)) continue;
 
                 const bearingAB = bearingTo(a.x, a.y, b.x, b.y);
                 const measure = pairMeasure({

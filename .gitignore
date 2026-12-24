@@ -55,6 +55,11 @@ cache/*.lock
 cache/*.txt
 cache/asset-version.txt
 cache/*.log
+# Turn 21: runtime scratch markers the cache layer writes next to its JSON
+# (refresh attempts, family/checked stamps). They are not source.
+cache/*.attempt
+cache/*.family
+cache/*.checked
 # Keep the folder itself (and its deny-all rule) in the repository.
 !cache/.gitkeep
 !cache/.htaccess
@@ -68,6 +73,9 @@ api/storage/*.jsonl.lock
 api/storage/*.stamp
 
 # --- local development scratch ------------------------------------------
+# Local-only developer helpers (for example the opt-in offsite-free dev-login
+# handler) never ship and are refused by the dot-path rule in .htaccess.
+.local/
 # Chart fitting downloads the published sheet (12 MB), keeps its own backups and
 # writes megabytes of intermediates. None of it is served by the app.
 .chart-src/
@@ -166,3 +174,23 @@ storage/status-events.json.lock
 # The WebView2 SDK is placed locally for the Windows build, never redistributed.
 desktop/vendor/webview2/
 storage/*.session-clamp
+
+# QA/release build folders are local build output, never committed.
+desktop/build-qa/
+desktop/build-release/
+
+# Local storage runtime files written by tests and live requests.
+storage/api-http-tmp/
+storage/*.sqlite.retention
+storage/*.sqlite.schema
+storage/*.sqlite.rollback-journal
+storage/api-discord-capture.jsonl
+storage/api-verify-status.json
+storage/api-verify-status.json.lock
+storage/replay-fpm.json
+storage/replay-prune.stamp
+storage/replay-prune.stamp.lock
+storage/replay-record.stamp
+storage/replay-record.stamp.lock
+storage/replay-runway-pending.json
+storage/status-events.json

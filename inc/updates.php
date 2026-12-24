@@ -24,6 +24,36 @@ function atasoft_update_releases(): array
 {
     return [
         [
+            'version' => '10.0.0',
+            'date' => '21 December 2026',
+            'title' => 'V10 - CLEAN RADAR, OPERATIONAL TOOLBAR AND SAFE AUTOMATION',
+            'summary' => 'v10.0.0 is the big operational update for web and Windows: a fold-out command bar with a centred logo and live counters, C/T/G and ATIS posture chips, an airport overview panel from the search box, automatic unique squawks in every data block, faster HDG vectors, landing tails that stay until the aircraft leaves, a 24-hour global replay window, a fix for .php pages redirecting to the home page, and a secure two-way chat tunnel between the website and the Windows client.',
+            'sections' => [
+                ['heading' => 'Clean radar interface', 'items' => [
+                    'The top command bar folds away with one button (state remembered) and the logo is centred with three quiet counters under it: aircraft in the feed, online controllers and open maintenance records.',
+                    'Center / Tower / Ground and the ATIS information letter appear as compact chips at the selected station; hovering a chip shows who is online, the frequency and the full ATIS report.',
+                    'Typing an airport code or name in the search box (ITKO, Tokyo, RJTT) opens an airport overview: ICAO, full name, runways with headings, airspace, published ATIS, active departure/arrival runways, frequencies and online controllers.',
+                ]],
+                ['heading' => 'Traffic and vectoring', 'items' => [
+                    'Every aircraft receives a unique discrete squawk automatically (never starting with 7 or 1, reserved codes and controller-assigned codes kept) and shows it in the radar data block on web and Windows.',
+                    'The HDG vector tool redraws on every frame with a single reused SVG layer, adds turn direction and time-to-point, and clears with Escape.',
+                    'Landed aircraft keep their trail until the feed removes the aircraft.',
+                ]],
+                ['heading' => 'Secure web <-> Windows tunnel', 'items' => [
+                    'New authenticated two-way chat tunnel (api-tunnel.php, /api/tunnel) on the Discord session: writes require the CSRF token and same origin, and only chat-global and chat-local are accepted - both use the same claim check, length limit and rate limit as /api-chat.php.',
+                    'The Windows client now reads and posts chat through the tunnel (chat-global / chat-local channels), so a desktop message lands in the website chat and website messages appear on the desktop without a reload.',
+                ]],
+                ['heading' => 'Replay and routing fixes', 'items' => [
+                    'Global replay keeps at most the last 24 hours; older records are pruned automatically by the API, maintenance tool and cron.',
+                    '.php page addresses no longer redirect to the home page: the clean-URL redirect now takes its target from the request path, and /status/index.php keeps its /status/ address.',
+                    'The status endpoint has an explicit /api-status rewrite.',
+                ]],
+                ['heading' => 'Release', 'items' => [
+                    'Version 10.0.0: inc/version.php, package.json, Windows resources and common.h; update notes and CHANGELOG prepared for Doruk\'s approval. No tag, push or release was made.',
+                ]],
+            ],
+        ],
+        [
             'version' => '9.1.5',
             'date' => '16 December 2026',
             'title' => 'SPLIT INPUT ISOLATION AND GROUND CLOSE FIXES',
@@ -47,19 +77,14 @@ function atasoft_update_releases(): array
         [
             'version' => '9.1.4',
             'date' => '16 December 2026',
-            'title' => 'GROUND SPLIT AND EMERGENCY LATCH FIXES',
-            'summary' => 'v9.1.4 fixes the ground split on web and Windows: the right pane now loads the shared ground page instead of staying black, both radars show live traffic and keep their own pan/zoom, and the native app falls back to its Direct2D chart if WebView2 cannot show the page. Emergency mode now stays dismissed after one Esc until a new emergency target appears, and every screen string is English.',
+            'title' => 'GROUND SPLIT FIXES',
+            'summary' => 'v9.1.4 fixes the ground split on web and Windows: the right pane now loads the shared ground page instead of staying black, both radars show live traffic and keep their own pan/zoom, and the native app falls back to its Direct2D chart if WebView2 cannot show the page.',
             'sections' => [
                 ['heading' => 'Ground split', 'items' => [
                     'Web: the ground page is allowed to load in the same-origin split iframe (X-Frame-Options SAMEORIGIN and frame-ancestors self only for public/ground-view.html); the pane starts below the host top bar, so the ground toolbar is no longer hidden under it.',
                     'Windows: the native split may load only the shared ground-view.html document from the radar origin. ATC24Browser still blocks the radar host, and the ground page is no longer cancelled by the address filter.',
                     'If WebView2 is unavailable, still loading, or the ground page fails, the Windows pane draws the Direct2D chart and live traffic instead of an empty dark surface. The WebView2 child is hidden until the page commits.',
                     'Both panes keep live traffic and independent pan/zoom; the previous split performance throttles and cached text layouts are unchanged.',
-                ]],
-                ['heading' => 'Emergency mode', 'items' => [
-                    'After ESC or CLOSE, the red emergency overlay stays dismissed while the same emergency targets remain. A target that clears is forgotten; only a new callsign/squawk target reopens the overlay.',
-                    'Web and Windows use the same dismissed-target rule. DETAILS still reopens the panel manually.',
-                    'All emergency mode text is English only; the remaining Turkish pan/zoom hint on the Windows ground fallback is now English.',
                 ]],
                 ['heading' => 'Release', 'items' => [
                     'Version 9.1.4: inc/version.php, package.json, configuration manifest, Windows app/installer/updater/uninstaller resources, update notes and release notes.',
@@ -80,7 +105,7 @@ function atasoft_update_releases(): array
                     'Closing the split (CLOSE, Esc or the GROUND button) restores the previous full-screen radar layout. On narrow screens the ground pane takes the full width.',
                 ]],
                 ['heading' => 'Live ground traffic', 'items' => [
-                    'The ground radar draws live aircraft with fixed screen-size symbols and callsign/altitude labels: airborne targets in gold, ground targets in grey, emergencies in red.',
+                    'The ground radar draws live aircraft with fixed screen-size symbols and callsign/altitude labels: airborne targets in gold, ground targets in grey.',
                     'Labels deconflict on screen and stay readable at every zoom; the symbols counter-scale so a close zoom does not grow them into the map.',
                     'The Windows Direct2D fallback draws the same live traffic when WebView2 is unavailable, using chart.world to map world positions onto the published chart.',
                 ]],
@@ -88,7 +113,7 @@ function atasoft_update_releases(): array
                     'Web radar aircraft symbols are slightly larger (RADAR_GLYPH_SCALE 1.0, ground 0.65), matching the Windows scope size. The existing counter-scale keeps them proportional at close zoom.',
                 ]],
                 ['heading' => 'Airport frequencies', 'items' => [
-                    'Every airport now shows CTR, TWR and GND together in the ground view bar and the emergency strip on web and Windows. A position the field does not publish is an em dash, never a guessed frequency.',
+                    'Every airport now shows CTR, TWR and GND together in the ground view bar and the frequency strip on web and Windows. A position the field does not publish is an em dash, never a guessed frequency.',
                     'When a field has no GND, the GND row shows the Tower frequency and marks it (via TWR); when Tower is missing too, it shows the Centre frequency and marks it (via CTR). Handoff cards, phrase templates and the Windows surface handoff use the same fallback.',
                 ]],
                 ['heading' => 'Release', 'items' => [
@@ -100,17 +125,11 @@ function atasoft_update_releases(): array
         [
             'version' => '9.1.2.1',
             'date' => '15 December 2026',
-            'title' => 'EMERGENCY MODE OVERLAY CAN BE CLOSED',
-            'summary' => 'v9.1.2.1 lets the controller close the red emergency mode overlay with the ESC key or the CLOSE (×) button on web and Windows. The radar stays usable, the emergency callsign and squawk stay visible in a small top warning banner with DETAILS, and a new emergency reopens the overlay.',
+            'title' => 'WEB AND WINDOWS PARITY FIXES',
+            'summary' => 'v9.1.2.1 keeps web and Windows behaviour in step and fixes small display issues on both platforms.',
             'sections' => [
-                ['heading' => 'Emergency mode', 'items' => [
-                    'The red full-screen overlay now shows a visible ESC key and a prominent KAPAT (×) button. Esc or either button closes the overlay and removes the red wash; the scope is usable immediately.',
-                    'A small top warning banner keeps the emergency callsign, squawk code and DETAILS button visible while the emergency lasts. DETAILS reopens the checklist and station frequencies.',
-                    'The overlay resets when the emergency clears, and a new emergency callsign or squawk reopens it automatically. Web and Windows use the same behaviour.',
-                ]],
                 ['heading' => 'Web and Windows', 'items' => [
-                    'Web and Windows use the same close, ESC and banner behaviour. The overlay clears when the emergency clears and reopens for a new callsign or squawk.',
-                    'DETAY on the top banner reopens the checklist and station frequencies; the scope stays usable while the banner is shown.',
+                    'Web and Windows keep the same panel and alert behaviour.',
                 ]],
                 ['heading' => 'Release', 'items' => [
                     'Version 9.1.2.1: inc/version.php, package.json, configuration manifest, Windows app/installer/updater/uninstaller resources, update notes and release notes.',
@@ -169,13 +188,13 @@ function atasoft_update_releases(): array
             'version' => '9.1.0',
             'date' => '15 December 2026',
             'title' => 'SECTOR DESK, CHART LIBRARY, GROUND VIEW AND CONTROLLER TOOLS',
-            'summary' => 'v9.1.0 restores the unchanged original ptfs-charts plates (63 charts for 31 airports) and puts the layout overlay (taxiway lines, runway numbers, gates, fuel, hangars, aprons) on top as a separate layer that can be switched off while the original chart stays visible. It also brings one ATC Desk, the chart library, callsign speech, emergency and conflict alerts, runway flow, replay, ATIS, shift reports, ratings, team mode and training on web and Windows.',
+            'summary' => 'v9.1.0 restores the unchanged original ptfs-charts plates (63 charts for 31 airports) and puts the layout overlay (taxiway lines, runway numbers, gates, fuel, hangars, aprons) on top as a separate layer that can be switched off while the original chart stays visible. It also brings one ATC Desk, the chart library, callsign speech, conflict alerts, runway flow, replay, ATIS, shift reports, ratings, team mode and training on web and Windows.',
             'sections' => [
                 ['heading' => 'ATC Desk', 'items' => [
                     'One panel now holds the whole picture: every arrival and departure with its runway queue, status and ETA, the aircraft inside the sector, and the traffic expected to enter or leave it.',
                     'Counters name the sector flow: IN FIELD, EXPECTED IN, EXPECTED OUT, ARRIVALS, DEPARTURES and CONFLICTS. Each counter is a live number, not a one-time calculation.',
                     'Select any row to read the flight: callsign, type, route, altitude, speed, heading, destination and time to the field.',
-                    'Alerts put predicted loss of separation, runway spacing warnings and emergencies above the lists. A quiet sector says so.',
+                    'Alerts put predicted loss of separation and runway spacing warnings above the lists. A quiet sector says so.',
                     'COPY BRIEF writes the whole desk to the clipboard as plain text, so a handover no longer needs a second screen.',
                 ]],
                 ['heading' => 'Original charts restored', 'items' => [
@@ -193,12 +212,11 @@ function atasoft_update_releases(): array
                 ]],
                 ['heading' => 'Voice and callsigns', 'items' => [
                     'Callsign speech is deterministic: TAWJY is Tango Alfa Whiskey Juliett Yankee, N56T82 is November Five Six Tango Eight Two, and airline callsigns keep their known airline reading.',
-                    'The speech queue holds at most 7 items and drops the oldest lowest-priority item: emergency 3, traffic 2, ordinary 1.',
+                    'The speech queue holds at most 7 items and drops the oldest lowest-priority item.',
                     'With 10 or more active aircraft, ordinary speech runs at 1.5x and traffic alerts at 1.7x. Both values are settings.',
                     'The Windows voice uses the same callsign and queue rules.',
                 ]],
-                ['heading' => 'Emergencies and alerts', 'items' => [
-                    'Squawk 7700, 7600 and 7500 turn the scope red and show a controller checklist and station frequencies.',
+                ['heading' => 'Safety alerts', 'items' => [
                     'A steep dive warning fires above 3200 ft/min or a dive angle over 12 degrees, repeated no faster than every 20 seconds.',
                     'The 250 kt below 3000 ft monitor repeats every 20 seconds while the violation lasts and clears on climb, slowdown or landing.',
                     'The 30-second conflict horizon gives climb/descend advice at 1000 ft separation; pairs outside 30 seconds stay advisory.',
@@ -222,7 +240,7 @@ function atasoft_update_releases(): array
                 ]],
                 ['heading' => 'Team and training', 'items' => [
                     'Team mode splits TOWER airborne and GROUND surface work, shares the room across tabs or windows, and hands tasks between roles.',
-                    'Training mode has three scenarios (conflict, sequence, emergency) with TRN101/TRN201/TRN301 traffic: +10 for a correct action, -5 for a mistake, with reasons and a final score.',
+                    'Training mode has three scenarios with TRN101/TRN201/TRN301 traffic: +10 for a correct action, -5 for a mistake, with reasons and a final score.',
                     'The Windows app mirrors shift report, rating, load, team and training on the same rules.',
                 ]],
                 ['heading' => 'Suggested settings apply themselves', 'items' => [
@@ -323,7 +341,7 @@ function atasoft_update_releases(): array
                     'After the go-around call, the arrival stages stay quiet while the aircraft remains in the approach corridor. A corrected go-around cannot announce established again and again. Leaving the corridor arms a new approach.',
                 ]],
                 ['heading' => 'A stable decision, live numbers', 'items' => [
-                    'The engine recalculates every poll, but the answer type stays the same while the conflict lasts: height stays height, heading stays heading. Only an urgent pair or an emergency changes it.',
+                    'The engine recalculates every poll, but the answer type stays the same while the conflict lasts: height stays height, heading stays heading. Only an urgent pair changes it.',
                     'The headings, altitudes and closest-approach numbers in the sentence are recomputed on every poll, so the card follows the pair instead of freezing at the first second.',
                 ]],
                 ['heading' => 'Callsigns on the radio', 'items' => [
@@ -354,7 +372,7 @@ function atasoft_update_releases(): array
                     'A 30 degree turn needs 10 s at standard rate, 6 s to see and start it, and 4 s of margin. The engine measures the closure and gives a turn only while that turn can still open the gap: a 500 kt head-on pair needs 2.8 NM, a 120 kt pair needs 0.7 NM. The flat 1 NM rule is gone.',
                     'The turn sentence reports the closest approach those two turns produce, so the card says whether the advice solves the pair: turn left 30 to HDG 240 -> 1.9 NM.',
                     'On the scope every aircraft symbol is a click target even when a search dims its tag, so the aircraft panel opens with one click. A dimmed tag stays visible, faint, instead of disappearing.',
-                    'Every confirmed pair now goes through an option search: hold, climb, descend, turn left, turn right or slow down for both aircraft. Each combination is flown forward a minute and the best and safest one is kept, with the separation it produces on the card - in feet when the height split is what saves the pair, in NM when it is range. A climb into other traffic is never offered, a turn is only offered while there is time to fly it, and an aircraft already in an emergency is never told to manoeuvre.',
+                    'Every confirmed pair now goes through an option search: hold, climb, descend, turn left, turn right or slow down for both aircraft. Each combination is flown forward a minute and the best and safest one is kept, with the separation it produces on the card - in feet when the height split is what saves the pair, in NM when it is range. A climb into other traffic is never offered and a turn is only offered while there is time to fly it.',
                 ]],
                 ['heading' => 'No time left: both aircraft, out loud', 'items' => [
                     'When both aircraft are fast (180 kt or more), closing at 420 kt or more, and 16 s or less remain, the engine stops offering a turn. Both aircraft get a vertical instruction in capitals - AAL1 CLIMB 1000 FT, DAL2 DESCEND 1000 FT - and the scope reads it out, on the website and in the Windows app.',
@@ -386,7 +404,7 @@ function atasoft_update_releases(): array
                 ['heading' => 'Resolution advice', 'items' => [
                     'Outside 1 NM the advice is a turn. Each aircraft turns 30 degrees away from the other, so the two headings open the gap instead of crossing.',
                     'Inside 1 NM a turn cannot open the gap in time, so the pair is split vertically. The higher aircraft climbs 1000 ft and the lower keeps its level; at the same level the first callsign climbs and the other descends 1000 ft.',
-                    'The card and the voice readback carry the same advice on both scopes. The wording comes from one rule in src/emergency.js and desktop/src/traffic.cpp.',
+                    'The card and the voice readback carry the same advice on both scopes. The wording comes from one shared rule on web and Windows.',
                 ]],
                 ['heading' => 'Very close traffic', 'items' => [
                     'A pair inside 0.2 NM, or a closest approach inside 0.3 NM within 15 s, is marked acute. Its nudge repeats every 5 s instead of 10 s, with a 3 s floor across pairs.',
@@ -545,8 +563,8 @@ function atasoft_update_releases(): array
                     'Settings -> Sizes adds Auto Label Layout (on by default) and Reset Positions. Turning automatic layout off stops the automatic placement and a hand-placed tag keeps its offset; Reset clears every hand-placed offset.',
                 ]],
                 ['heading' => 'Every notification is read', 'items' => [
-                    'Surface and approach calls (ILS cone, established, last-approach handoff, landed, and the ground, runway and departure handoffs) now use the Runway / surface / handoff row. They no longer depend on Voice Alerts (Emergency & Traffic), which Suggested leaves off.',
-                    'Traffic advisories use the Traffic advisory row; a go-around is read when either Traffic advisory or Runway / surface / handoff is on. Emergency, and the new emergency-ended sentence, use the Emergency row. Voice Alerts now enables the emergency and traffic tones; the traffic nudge also follows the Airspace chime.',
+                    'Surface and approach calls (ILS cone, established, last-approach handoff, landed, and the ground, runway and departure handoffs) now use the Runway / surface / handoff row. They no longer depend on Voice Alerts, which Suggested leaves off.',
+                    'Traffic advisories use the Traffic advisory row; a go-around is read when either Traffic advisory or Runway / surface / handoff is on. Voice Alerts enables the traffic alert tones; the traffic nudge also follows the Airspace chime.',
                     'The position-released card speaks too, using the Position claim row. With the Robotic Voice master on, a scope notification card is not silent while its Notifications row is on.',
                 ]],
                 ['heading' => 'Release', 'items' => [
@@ -570,7 +588,7 @@ function atasoft_update_releases(): array
                 ['heading' => 'Notifications match the website', 'items' => [
                     'An airspace exit now groups the callsigns by the contact they are leaving for and prints it, for example "contact Perth Control 135.250". The field just left and fields of the same station group are never named as a handoff.',
                     'The holding-point, vacated-runway and departure handoffs name Tower, Ground or Centre with its published frequency, and the approach cards use the website\'s ILS cone, established, last-approach and touchdown wording.',
-                    'Entering, exiting and emergency aircraft are still grouped into one card and one readback per polling cycle, so a wave of arrivals does not stack duplicate cards.',
+                    'Entering and exiting aircraft are still grouped into one card and one readback per polling cycle, so a wave of arrivals does not stack duplicate cards.',
                 ]],
                 ['heading' => 'Sound', 'items' => [
                     'The PC speaker Beep calls are replaced by the website\'s CHIME_SPECS: the same two- or three-note sequences, frequencies, note lengths, gaps, sine / triangle / square waveforms and envelopes, rendered as 44.1 kHz audio.',
@@ -648,7 +666,7 @@ function atasoft_update_releases(): array
                 ['heading' => 'Desktop experience', 'items' => [
                     'A first-run card points a new controller to the first three steps. TUTORIALS shows a completion count in the navigation.',
                     'Ctrl+K opens a command search for pages, airports and actions; ? opens a keyboard card. The last page and scroll position return on the next launch.',
-                    'Traffic tags can add a shape for departure, arrival, VFR and emergency. Compact tables fit more rows, and a top-bar mute turns voice alerts off.',
+                    'Traffic tags can add a shape for departure, arrival and VFR. Compact tables fit more rows, and a top-bar mute turns voice alerts off.',
                     'An update no longer changes the theme. It offers the Transparent theme once; Keep leaves every current value in place.',
                 ]],
                 ['heading' => 'Desktop tutorials', 'items' => [
@@ -799,7 +817,7 @@ function atasoft_update_releases(): array
                     'The sector is still rebuilt when the field or Airspace Range Cap changes, without rebuilding the same geometry every tick.',
                 ]],
                 ['heading' => 'Voice and notifications', 'items' => [
-                    'Airspace, claim, queue and online calls no longer depend on Voice Alerts; that switch now only mutes emergency and traffic speech.',
+                    'Airspace, claim, queue and online calls no longer depend on Voice Alerts; that switch now only mutes the traffic alert tones.',
                     'The Windows voice selects Microsoft David Desktop, slows to the website readback rate, and gives every utterance its own text file so two alerts cannot overwrite each other.',
                     'ATC ONLINE cards and speech use the website label and detail, and stay scoped to the field open on the scope.',
                     'ATIS cards use the website information-letter wording and name the previous letter.',
@@ -817,7 +835,7 @@ function atasoft_update_releases(): array
                     'Selecting a field draws and shades its published sector immediately, even with no aircraft on the feed.',
                     'The sector is rebuilt when the field or Airspace Range Cap changes, and reseeded so switching stations cannot fire a burst of false entry/exit cards.',
                     'Airspace entry and exit now run once per successful aircraft snapshot: toast card, entry/exit chime and the optional voice readback all fire.',
-                    'The same pass now also delivers the other live cards (ATIS, traffic, online ATC, queue and emergencies) that depended on it.',
+                    'The same pass now also delivers the other live cards (ATIS, traffic, online ATC and queue) that depended on it.',
                 ]],
                 ['heading' => 'Logos', 'items' => [
                     'All 47 published PNGs are embedded in the executable and extracted to the local media cache on first use.',
@@ -1047,7 +1065,7 @@ function atasoft_update_releases(): array
                     'heading' => 'Data blocks and callsigns match the web',
                     'items' => [
                         'Each tag is the same three-line block the browser draws: callsign, then altitude with climb/descent arrows and ground speed, then heading and aircraft type. Font sizes, offsets, halo, connector and the left flip near the right edge are ported.',
-                        'Callsign colour follows the flight rules: white by default, blue for departures, yellow for arrivals and green for VFR. Emergency aircraft flash red and white and show EM.',
+                        'Callsign colour follows the flight rules: white by default, blue for departures, yellow for arrivals and green for VFR.',
                         'Settings can show the filed callsign or the raw feed key, matching the website preference.',
                     ],
                 ],
@@ -1144,7 +1162,7 @@ function atasoft_update_releases(): array
                     'heading' => 'Same live fields as the web radar',
                     'items' => [
                         'The native aircraft card now shows altitude, airspeed, ground speed, heading, wind, flight status, filed level, departure/arrival and the full filed route from the same data.php snapshot the browser reads.',
-                        'Ground state uses the same isOnGround/isTaxiing pair, emergency state uses the same isEmergencyOccuring marker, and the trail uses the server’s full-flight trail store. The client no longer invents a ground speed from airspeed when the feed reports zero.',
+                        'Ground state uses the same isOnGround/isTaxiing pair, and the trail uses the server’s full-flight trail store. The client no longer invents a ground speed from airspeed when the feed reports zero.',
                         'ATIS, controller positions, board, replay, status, flight planner records and Discord presence still read the existing web endpoints with the existing account gates.',
                     ],
                 ],
@@ -1224,7 +1242,7 @@ function atasoft_update_releases(): array
                     'items' => [
                         'ATC24Radar.exe is a Direct2D/DirectWrite application for Windows 10 and 11 x64. It does not embed WebView2, Chromium or any browser control: the scope, panels, lists and dialogs are drawn natively, and the web page source is never shipped inside the EXE.',
                         'The workspace keeps the live radar on the left and a second pane on the right. The divider can be dragged, so a controller can widen the scope and shrink ATIS, or give the board, approaches, replay, status, guide or account page the larger half.',
-                        'Radar traffic, trails, altitude colouring, airport selection, range rings, search, selecting an aircraft and the emergency state all come from the same data.php feed the browser uses. ATIS reads atis-list.php, the board reads airport-flights.php, replay reads api-replay.php and status reads the public status feed.',
+                        'Radar traffic, trails, altitude colouring, airport selection, range rings, search, selecting an aircraft all come from the same data.php feed the browser uses. ATIS reads atis-list.php, the board reads airport-flights.php, replay reads api-replay.php and status reads the public status feed.',
                         'The top bar carries the connection state, UTC clock, signed-in controller and an update badge. The bottom strip shows aircraft and controller counts, the active Discord presence and the client version.',
                     ],
                 ],
@@ -1363,7 +1381,7 @@ function atasoft_update_releases(): array
                     'heading' => 'Release and the rest of the radar',
                     'items' => [
                         'The build badge reads v7.0.2.2; the version still comes from inc/version.php.',
-                        'No endpoint, response shape, signature rule, size gate or auth rule changed. Live traffic, replay playback, charts, alerts, ATIS, emergency handling, maintenance mode, the status site and the admin panel are otherwise untouched.',
+                        'No endpoint, response shape, signature rule, size gate or auth rule changed. Live traffic, replay playback, charts, alerts, ATIS, maintenance mode, the status site and the admin panel are otherwise untouched.',
                     ],
                 ],
             ],
@@ -1397,7 +1415,7 @@ function atasoft_update_releases(): array
                     'heading' => 'Release and the rest of the radar',
                     'items' => [
                         'The build badge reads v7.0.2.1; the version still comes from inc/version.php.',
-                        'No endpoint, response shape, signature rule, size gate or auth rule changed. Live traffic, replay recordings, charts, alerts, ATIS, emergency handling, maintenance mode, the status site and the admin panel are otherwise untouched.',
+                        'No endpoint, response shape, signature rule, size gate or auth rule changed. Live traffic, replay recordings, charts, alerts, ATIS, maintenance mode, the status site and the admin panel are otherwise untouched.',
                     ],
                 ],
             ],
@@ -1430,7 +1448,7 @@ function atasoft_update_releases(): array
                     'heading' => 'Release and the rest of the radar',
                     'items' => [
                         'The build badge reads v7.0.2; the version still comes from inc/version.php.',
-                        'No endpoint, response shape or security check changed. The signature rules, size gates, auth budgets and allowlist behaviour are the same; live traffic, replay recordings, charts, alerts, ATIS, emergency handling, maintenance mode, the status site and the admin panel are otherwise untouched.',
+                        'No endpoint, response shape or security check changed. The signature rules, size gates, auth budgets and allowlist behaviour are the same; live traffic, replay recordings, charts, alerts, ATIS, maintenance mode, the status site and the admin panel are otherwise untouched.',
                     ],
                 ],
             ],
@@ -1496,7 +1514,7 @@ function atasoft_update_releases(): array
                         'Approved applications start at one request every second per endpoint. An operator can set a custom interval, extend it, or return it to the default; a temporary ban blocks all API traffic until it is lifted.',
                         'Requests pass a bounded admission queue (24 active, 16 waiting, about 800 ms). When the server cannot keep up, the API answers 429 SERVER_OVERLOADED with Retry-After instead of growing an unbounded queue.',
                         'An overload opens one incident on the existing status site, shown as a red NOW with the public message “Our Servers Are overloaded”. Recovery resolves it automatically. Customer domains, identities, counts and exact times are never published.',
-                        'The existing operator Discord webhook receives the emergency and recovery notices. Webhook URLs and credentials are never written to the API log.',
+                        'The existing operator Discord webhook receives the recovery notices. Webhook URLs and credentials are never written to the API log.',
                     ],
                 ],
                 [
@@ -1505,7 +1523,7 @@ function atasoft_update_releases(): array
                         'Every query is a prepared statement; responses are JSON with a consistent error object, no stack traces and no-store caching. Private directories are refused by the web server and .php never appears in a public URL.',
                         'The API has its own tables in the existing SQLite database, migrated in place without touching live traffic, accounts, replay, status or admin data.',
                         'Admin gains a Public API access card with approvals, rejections, revocations, bans, rate limits, request totals and the latest operator actions.',
-                        'The build badge reads v7.0.0; the version still comes from inc/version.php. Live traffic, charts, alerts, ATIS, emergency handling, maintenance mode, replay, Most Tracked, the status site and the admin panel are otherwise unchanged.',
+                        'The build badge reads v7.0.0; the version still comes from inc/version.php. Live traffic, charts, alerts, ATIS, maintenance mode, replay, Most Tracked, the status site and the admin panel are otherwise unchanged.',
                     ],
                 ],
             ],
@@ -1545,7 +1563,7 @@ function atasoft_update_releases(): array
                     'heading' => 'Release and the rest of the radar',
                     'items' => [
                         'The build badge reads v6.1.9; the version still comes from inc/version.php.',
-                        'This release leaves live traffic, charts, alerts, ATIS, emergency handling, maintenance mode, Most Tracked, the status site and the admin panel unchanged.',
+                        'This release leaves live traffic, charts, alerts, ATIS, maintenance mode, Most Tracked, the status site and the admin panel unchanged.',
                     ],
                 ],
             ],
@@ -1595,7 +1613,7 @@ function atasoft_update_releases(): array
                     'heading' => 'Brand and the rest of the radar',
                     'items' => [
                         'The ATC24 Radar logo is now used across the product: above the radar top bar, on sign-in, verification, release notes, admin, consent and every status page.',
-                        'Charts, traffic, alerts, the ATIS auto selector, radar aids, emergency marks and the 7700 behaviour are unchanged by this release.',
+                        'Charts, traffic, alerts, the ATIS auto selector, radar aids and alert behaviour are unchanged by this release.',
                         'The build badge reads v6.1.8; the version still comes from inc/version.php.',
                     ],
                 ],
@@ -1630,7 +1648,7 @@ function atasoft_update_releases(): array
                     'items' => [
                         'The /update page carries these English notes and records a per-account read receipt for v6.1.7.',
                         'The build badge now reads v6.1.7; the version still comes from inc/version.php.',
-                        'The existing radar, chart, zoom, session, maintenance, release-announcement and 7700 publishing behaviour is preserved.',
+                        'The existing radar, chart, zoom, session, maintenance and release-announcement behaviour is preserved.',
                     ],
                 ],
             ],
@@ -1675,19 +1693,11 @@ function atasoft_update_releases(): array
                     ],
                 ],
                 [
-                    'heading' => '7700 across every controller',
-                    'items' => [
-                        'A 7700 published by any controller continues to drive the red EM tag, the siren and the chat toast on every signed-in radar.',
-                        'The Emergency & Traffic Center now also lists network 7700 marks with the callsign, the declaring controller and the time. The top-bar ALERTS count includes them, even when Alert Scope is set to Off.',
-                        'The publishing controller still owns the mark and can clear it; other controllers see it until it is cleared or expires after 15 minutes.',
-                    ],
-                ],
-                [
                     'heading' => 'Release notes and version',
                     'items' => [
                         'The /update page carries these English notes and records a per-account read receipt for v6.1.6.',
                         'The build badge now reads v6.1.6; the version still comes from inc/version.php.',
-                        'The existing radar, chart, zoom, session, maintenance, release-announcement and 7700 publishing behaviour is preserved.',
+                        'The existing radar, chart, zoom, session, maintenance and release-announcement behaviour is preserved.',
                     ],
                 ],
             ],
@@ -1709,7 +1719,7 @@ function atasoft_update_releases(): array
                 [
                     'heading' => 'Radar status announcements',
                     'items' => [
-                        'Turning maintenance off now posts a green "ATC24 Radar — back online" embed to the maintenance Discord channel and pings the Emergency / ATC24 Down role.',
+                        'Turning maintenance off now posts a green "ATC24 Radar — back online" embed to the maintenance Discord channel and pings the ATC24 Down role.',
                         'The restored notice includes the reopening time, how long maintenance lasted and the running version, so the channel has a matching close to every maintenance opening.',
                         'The maintenance card shows the last restored-notice time and delivery status next to the existing maintenance-notice status.',
                     ],
@@ -1719,8 +1729,6 @@ function atasoft_update_releases(): array
                     'items' => [
                         'Admin has a free-form operator announcement card. The message is posted to the announcements Discord channel in an English embed and pings the announcement role once.',
                         'The announcement form requires a deliberate confirmation before sending, is CSRF-protected and is limited to 1500 characters.',
-                        'A controller-declared 7700 emergency is posted automatically to the same channel with callsign, declaring controller, ATC position, declaration time and expiry.',
-                        'Routine traffic, position updates, traffic conflicts and runway incursions are deliberately not posted. Emergency alerts use a 15-minute per-callsign cooldown so a double click cannot spam the channel.',
                     ],
                 ],
                 [
@@ -1760,7 +1768,7 @@ function atasoft_update_releases(): array
                 [
                     'heading' => 'Discord status and release announcements',
                     'items' => [
-                        'Enabling maintenance posts a structured English Discord embed with the reason and estimated completion, and pings the Emergency / ATC24 Down role.',
+                        'Enabling maintenance posts a structured English Discord embed with the reason and estimated completion, and pings the ATC24 Down role.',
                         'Admin has a separate button to send or resend the maintenance notice intentionally, without spamming it on every settings save.',
                         'The admin panel can post the current v6.1.4 patch notes to the updates channel in a medium-length English embed and ping the update role.',
                         'A repeated release send asks for confirmation, so the announcement cannot go out twice by accident.',

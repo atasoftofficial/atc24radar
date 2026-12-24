@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { cppSource } from './cpp-source.mjs';
+import { radarSourceText } from './radarSource.mjs';
 // Web traffic TA/RA rings + station traffic filter regression.
 //
 // The rings match the native scope (desktop/src/radar.cpp): hollow 18 px ring
@@ -432,14 +434,14 @@ console.log('\n2) traffic markers: C++ TA/RA ring appearance');
 console.log('\n3) C++ and web filter/visual parity');
 // ---------------------------------------------------------------------------
 {
-    const radar = read('desktop/src/radar.cpp');
+    const radar = cppSource('radar');
     const trafficCpp = read('desktop/src/traffic.cpp');
     const engineSrc = read('src/trafficEngine.js');
-    const mainSrc = read('src/main.js');
+    const mainSrc = radarSourceText();
 
     check('C++ draws the traffic markers from the conflict engine',
         /for \(const auto& marker : trafficMarkers\)/.test(radar)
-        && /trafficMarkers\.push_back\(\{conflict\.key/.test(read('desktop/src/app.cpp')));
+        && /trafficMarkers\.push_back\(\{conflict\.key/.test(cppSource('app')));
     check('C++ marker geometry is 18/24 px with 2.6/2.0/1.3/1.2 strokes',
         /18\.0f/.test(radar) && /24\.0f/.test(radar)
         && /marker\.acute \? 2\.6f : \(marker\.critical \? 2\.0f : 1\.3f\)/.test(radar)

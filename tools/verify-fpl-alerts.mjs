@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-fpl-alerts.mjs - the filed-arrival alert contract.
  *
@@ -43,7 +44,7 @@ const {
 
 const soundLog = await importSource('src/soundLog.js');
 
-const mainSrc = read('src/main.js');
+const mainSrc = radarSourceText();
 const airportFlightsSrc = read('src/airportFlights.js');
 const scopeSrc = read('src/scopeAlerts.js');
 const cssSrc = read('public/style.css');

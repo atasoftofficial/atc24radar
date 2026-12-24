@@ -1,3 +1,4 @@
+import { cppSource } from './cpp-source.mjs';
 // ATASOFT 9.1.2 original chart integrity, clean radar chart and layout-layer check.
 //
 // The emergency fix: the original ptfs-charts plates must be back, unchanged,
@@ -24,9 +25,9 @@ const manifest = JSON.parse(read('public/assets/maps/ptfs-charts-manifest.json')
 const layout = JSON.parse(read('public/assets/maps/airport-layouts.json'));
 const chartsPhp = read('api/controllers/Charts.php');
 const approaches = read('approaches.php');
-const groundPage = read('public/ground-view.html');
+const groundPage = read('public/ground-view.html') + '\n' + read('public/assets/ground-view-page.js') + '\n' + read('public/assets/ground-view-page.css');
 const split = read('src/groundView.js');
-const pages = read('desktop/src/pages.cpp');
+const pages = cppSource('pages');
 const extras = read('desktop/src/extras.cpp');
 
 let checks = 0;
@@ -77,6 +78,8 @@ for (const icao of fs.readdirSync(maps)) {
         const upper = file.toUpperCase();
         if (!upper.endsWith('.SVG')) continue;
         if (upper === 'GROUND.SVG' || upper === 'TAXIWAYS.SVG' || upper.startsWith('RWY_')) continue;
+        // 10.0.0: GitHub approach charts (24Charts) are listed in their own manifest.
+        if (upper.includes(' GHA ')) continue;
         allNonLegacySvg.push(`${icao}/${file}`);
     }
 }

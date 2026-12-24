@@ -69,12 +69,10 @@ export function planDensityFlow(input = {}) {
     }
 
     const arrivals = pending.filter(ac => normalPhase(ac) === 'arrival')
-        .sort((a, b) => (Number(!!b.emergency) - Number(!!a.emergency))
-            || finite(a.etaMin) - finite(b.etaMin)
+        .sort((a, b) => finite(a.etaMin) - finite(b.etaMin)
             || String(a.callsign || a.id).localeCompare(String(b.callsign || b.id)));
     const departures = pending.filter(ac => normalPhase(ac) === 'departure')
-        .sort((a, b) => (Number(!!b.emergency) - Number(!!a.emergency))
-            || finite(a.readyAt, 0) - finite(b.readyAt, 0)
+        .sort((a, b) => finite(a.readyAt, 0) - finite(b.readyAt, 0)
             || String(a.callsign || a.id).localeCompare(String(b.callsign || b.id)));
     const others = pending.filter(ac => normalPhase(ac) === 'other')
         .sort((a, b) => finite(a.etaMin) - finite(b.etaMin)

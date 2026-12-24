@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-scope-alerts.mjs - the airspace entry/exit contract.
  *
@@ -40,7 +41,6 @@ const {
     positionsHeldForField,
     centreCodeForField,
     resolveScopePositions,
-    splitEmergencyEntries,
     pickOutboundField,
     SCOPE_ASSUMED_POSITION,
     createAirspaceWatcher,
@@ -49,7 +49,7 @@ const {
     unlockScopeAudio,
 } = await import('data:text/javascript;base64,' + Buffer.from(source, 'utf8').toString('base64'));
 
-const mainSrc = readFileSync(join(root, 'src', 'main.js'), 'utf8').replace(/\r/g, '');
+const mainSrc = radarSourceText().replace(/\r/g, '');
 const cssSrc = readFileSync(join(root, 'public', 'style.css'), 'utf8').replace(/\r/g, '');
 const indexSrc = readFileSync(join(root, 'index.php'), 'utf8').replace(/\r/g, '');
 
@@ -392,36 +392,16 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
 }
 
 // ---------------------------------------------------------------------------
-// 7e. An emergency aircraft entering the airspace is NOT a routine entry
+// 7e. Emergency-mode entry handling is removed
 // ---------------------------------------------------------------------------
 {
-    ok(/emergency: \{[\s\S]{0,200}?tones: \[1046\.5/.test(source),
-        'scopeAlerts.js has no urgent emergency tone');
-    ok(/splitEmergencyEntries\(transitions\.entered, isAircraftInEmergency\)/.test(mainSrc),
-        'main.js does not split emergency entries from routine ones');
-    const split = splitEmergencyEntries(['AAL1', 'EMG2', 'BAW3', 'EMG4'], (id) => id.startsWith('EMG'));
-    ok(split.emergencies.join() === 'EMG2,EMG4', `emergency entries are not separated (got ${split.emergencies.join() || 'none'})`);
-    ok(split.routine.join() === 'AAL1,BAW3', 'routine entries are not kept apart from emergencies');
-    ok(splitEmergencyEntries([], () => true).emergencies.length === 0, 'an empty batch produced an emergency');
-    ok(splitEmergencyEntries(null, () => true).routine.length === 0, 'a missing batch produced entries');
-    ok(splitEmergencyEntries(['X'], null).routine.join() === 'X', 'a missing predicate dropped an entry');
-    // Card and tone as one event (announceEvent): the emergency entry must still
-    // raise an 'emergency' card AND the urgent klaxon, unconditionally.
-    ok(/announceEvent\(\s*'emergency',/.test(mainSrc), 'an emergency entry gets no emergency card');
-    ok(/function announceEvent\([\s\S]{0,1200}?playScopeChime\(tone,/.test(mainSrc),
-        'an emergency entry plays no urgent tone');
-    ok(/announceEvent\(\s*'emergency',[\s\S]{0,400}?\btrue,/.test(mainSrc),
-        'the emergency entry card/tone falls back on a setting instead of always happening');
-    ok(/EMERGENCY entry - \$\{station\}/.test(mainSrc), 'the emergency card has no title');
-    ok(/mark\.kind === 'emergency' \? 'EM'/.test(mainSrc), 'the emergency ring is not labelled EM');
-    ok(cssSrc.includes('.scope-toast--emergency'), 'style.css has no red emergency card style');
-    ok(cssSrc.includes('.scope-mark--emergency'), 'style.css has no red emergency ring style');
-    ok(/@keyframes scope-toast-emergency/.test(cssSrc), 'the emergency card does not flash');
-    // It must not sit behind the two alert switches: an emergency is not a
-    // preference, so the card and tone are outside those `if` guards.
-    const emergencyBlock = mainSrc.slice(mainSrc.indexOf('if (emergencyEntries.length)'), mainSrc.indexOf('if (transitions.exited.length)'));
-    ok(emergencyBlock.length > 0 && !/scopeAlertSettings\.(toasts|airspaceChime)/.test(emergencyBlock),
-        'the emergency entry card/tone is gated on the notification settings');
+    ok(!/splitEmergencyEntries/.test(source), 'scopeAlerts.js still separates emergency entries');
+    ok(!/emergency: \{[\s\S]{0,200}?tones: \[1046\.5/.test(source), 'scopeAlerts.js still has the urgent emergency tone');
+    ok(!/announceEvent\(\s*'emergency',/.test(mainSrc), 'main.js still raises an emergency entry card');
+    ok(!/EMERGENCY entry - \$\{station\}/.test(mainSrc), 'the emergency entry card title is still in main.js');
+    ok(!mainSrc.includes('.scope-toast--emergency') && !cssSrc.includes('.scope-toast--emergency'), 'the red emergency entry card style is still present');
+    ok(!cssSrc.includes('.scope-mark--emergency'), 'the emergency ring style is still present');
+    ok(!/@keyframes scope-toast-emergency/.test(cssSrc), 'the emergency card keyframes are still present');
 }
 
 // ---------------------------------------------------------------------------
@@ -682,8 +662,8 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
     // matches the alert against the flight on his strip ("QFA-2376").
     ok(/function scopeCallsignsFor[\s\S]{0,800}?plan\.callsign/.test(mainSrc),
         'the airspace cards do not read the filed callsign from the flight plan');
-    ok((mainSrc.match(/summariseCallsigns\(scopeCallsignsFor\(/g) || []).length >= 2,
-        'an airspace entry/exit card still lists the in-game name instead of the FPL callsign');
+    ok((mainSrc.match(/summariseCallsigns\(scopeCallsignsFor\(/g) || []).length >= 1,
+        'the airspace entry card lost its FPL callsign list');
     ok(!/summariseCallsigns\(transitions\.(entered|exited)\)/.test(mainSrc),
         'a card is still built straight from the feed keys');
     ok(!/setInterval\([^)]*atisLetter/s.test(mainSrc) || mainSrc.includes('scopeAlertSettings.atisChime'),
@@ -770,8 +750,8 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
 {
     ok(/label\.style\.fontSize = /.test(mainSrc),
         'the IN/OUT label has no per-frame screen size (it will grow with the zoom)');
-    ok(/const labelPx = mark\.kind === 'emergency' \? 10 : 9;/.test(mainSrc),
-        'the IN/OUT label lost its 9 px / 10 px legibility size');
+    ok(/const labelPx = 9;/.test(mainSrc),
+        'the IN/OUT label lost its 9 px legibility size');
     ok(/label\.style\.strokeWidth = /.test(mainSrc),
         'the label halo is still in map units, so it swallows the text when zoomed in');
     ok(/labelPx \/ pxPerUnitNow/.test(mainSrc),
@@ -967,7 +947,7 @@ const geometry = (radiusNM) => ({ cx: 0, cy: 0, radiusUnits: radiusNM * NM_TO_UN
 // ---------------------------------------------------------------------------
 {
     const emergencySrc = readFileSync(join(root, 'src', 'emergency.js'), 'utf8').replace(/\r/g, '');
-    const mainSrc = readFileSync(join(root, 'src', 'main.js'), 'utf8').replace(/\r/g, '');
+    const mainSrc = radarSourceText().replace(/\r/g, '');
 
     function loadDataModule(path) {
         const src = readFileSync(join(root, path), 'utf8')

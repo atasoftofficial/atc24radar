@@ -1,3 +1,4 @@
+import { cppSource } from './cpp-source.mjs';
 // 9.1.3: split ground view input routing and repaint performance guards.
 // The native scope sits beside the WebView2 ground page. Wheel and zoom keys
 // must reach the scope even while the child owns focus, and the split paint
@@ -8,14 +9,14 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
-const app = read('desktop/src/app.cpp');
+const app = cppSource('app');
 const appHeader = read('desktop/src/app.h');
 const shell = read('desktop/src/shell.cpp');
 const ui = read('desktop/src/ui.cpp');
 const uiHeader = read('desktop/src/ui.h');
 const browser = read('desktop/src/browser.cpp');
-const ground = read('public/ground-view.html');
-const pages = read('desktop/src/pages.cpp');
+const ground = read('public/ground-view.html') + '\n' + read('public/assets/ground-view-page.js');
+const pages = cppSource('pages');
 
 let checks = 0;
 const failures = [];
@@ -60,9 +61,10 @@ ok(app.includes('if (key == VK_OEM_PLUS || key == VK_ADD) { zoomTo(steppedScopeR
 // Performance: one evaluated snapshot per tick, throttled split paint loop,
 // cached DirectWrite layouts, cached ground-page address and reused SVG nodes.
 ok(appHeader.includes('const Snapshot* snapshotRaw = nullptr;') && appHeader.includes('DWORD snapshotTick = 0;') &&
-   shell.includes('if (renderSnapshot && snapshotRaw == raw.get() && snapshotTick == now) return renderSnapshot;'),
+   shell.includes('snapshotRaw == raw.get() && snapshotTick == now') &&
+   shell.includes('return renderSnapshot;') && shell.includes('snapshotQa == qaPreview'),
     'snapshot() is not cached per tick/raw snapshot');
-ok(/if \(renderSnapshot && snapshotRaw == raw\.get\(\) && snapshotTick == now\) return renderSnapshot;[\s\S]{0,260}\*renderSnapshot = \*raw;/.test(shell),
+ok(/if \(!noSnapshotCache && renderSnapshot && snapshotRaw == raw\.get\(\) && snapshotTick == now[\s\S]{0,200}snapshotOverlayRev == boardOverlayRev\) \{[\s\S]{0,80}?return renderSnapshot;[\s\S]{0,520}\*renderSnapshot = \*raw;/.test(shell),
     'snapshot cache is not invalidated for new raw data/ticks');
 ok(appHeader.includes('DWORD splitFrameAt = 0;') && appHeader.includes('DWORD splitIdlePaintAt = 0;'),
     'split repaint budget fields are missing');
@@ -98,16 +100,23 @@ ok(browser.includes('bool groundPage = false;') &&
    !isGround.includes('currentAddress()') && !isGround.includes('->get_Source'),
     'isGroundPage() does not use the committed-source ground flag');
 ok(pages.includes('browser.groundPageActive() && !browserOverlayOpen()') &&
-   pages.includes('layoutRect = Rect(body.x + 14.0f, body.y + 106.0f, body.w - 28.0f,') &&
+   pages.includes('layoutRect = Rect(body.x + 14.0f, body.y + 54.0f, body.w - 28.0f,') &&
+   pages.includes('Rect canvas(body.x + 14, y, body.w - 28.0f, std::max(60.0f, body.bottom() - y - 40.0f));') &&
+   pages.includes('layoutRect = canvas;') &&
    shell.includes('bool App::browserOverlayOpen() const') &&
    !pages.includes('if (!browser.ready())'),
     'split frame does not skip Direct2D only while the ground page is active');
 const frameScaleCheck = frame.includes('const float frameScale = splitGround && previousFrameAt != 0') &&
     frame.includes('std::pow(0.90f, frameScale)') && frame.includes('std::pow(0.70f, frameScale)');
 ok(frameScaleCheck, '30 Hz split cap does not keep pan/scroll easing time-based');
-ok(ui.includes('auto layout = layoutFor(value, size, bold, mono, align, Align::Leading, false, nullptr, rect.w, rect.h);') &&
-   ui.includes('Look the layout up once for all nine draws.'),
-    'textOutlined still resolves its layout nine times per label');
+// Turn 24: textOutlined now rasterises the 8 halo offsets + ink once into a
+// cached ID2D1Bitmap and blits it with one DrawBitmap; the old 9-pass path is
+// only the fallback when the bitmap render target fails.
+const textOutlinedBody = ui.slice(ui.indexOf('void Ui::textOutlined('), ui.indexOf('void Ui::textOutlinedRotated('));
+ok(/auto layout = layoutFor\(value, size, bold, mono, align, Align::Leading, false, nullptr, rect\.w, rect\.h(?:, weight)?\);/.test(ui) &&
+   textOutlinedBody.includes('outlineCacheGet(key, bw, bh)') && textOutlinedBody.includes('renderOutlineBitmap(') &&
+   textOutlinedBody.includes('DrawBitmap(bitmap,') && textOutlinedBody.includes('D2D1_BITMAP_INTERPOLATION_MODE_LINEAR'),
+    'textOutlined is not the cached single-bitmap blit (nine passes per label again?)');
 const renderStart = ground.indexOf('function renderTraffic()');
 const renderEnd = ground.indexOf('function setTraffic(', renderStart);
 const renderTraffic = renderStart >= 0 && renderEnd > renderStart ? ground.slice(renderStart, renderEnd) : '';

@@ -166,7 +166,7 @@ The native client must not invent values the web does not have:
 
 - `Aircraft` carries `altitude`, `airspeed` (`speed`), `groundSpeed` (`gs`),
   `heading`, `wind`, `status`, `filedLevel`, `origin`, `destination`, `route`,
-  `isOnGround`, `isTaxiing` and `isEmergencyOccuring`.
+  `isOnGround` and `isTaxiing`.
 - `groundSpeed` is read from the feed's own `gs`; it must not fall back to
   airspeed when the feed reports `0`.
 - ATIS reports are sorted case-insensitively by airport, with an entry that has

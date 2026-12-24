@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-centre-routes.mjs - the controller's own airways contract.
  *
@@ -146,7 +147,7 @@ const LINE = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
 // 3. Wiring: overlay controls, draw mode, layer, per-cycle refresh
 // ---------------------------------------------------------------------------
 {
-    const mainSrc = fs.readFileSync('src/main.js', 'utf8');
+    const mainSrc = radarSourceText();
     const centreSrc = fs.readFileSync('src/centre.js', 'utf8');
     const pageSrc = fs.readFileSync('index.php', 'utf8');
     ok(/from '\.\/centreRoutes\.js\?v=/.test(centreSrc), 'centre.js does not import the user-route module');

@@ -36,10 +36,11 @@ $notices = [
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
-    // The per-session CSRF token is the gate here. The old Host/Origin check
-    // was brittle behind LiteSpeed/Cloudflare and blocked legitimate form
-    // submissions before the CSRF token was even evaluated.
-    if (!hash_equals($csrf, (string) ($_POST['csrf'] ?? ''))) {
+    // Every write needs the same-origin proof and the per-session CSRF token.
+    if (!atasoft_auth_same_origin()) {
+        http_response_code(403);
+        $errors[] = 'This form is only accepted from ATC24 Radar.';
+    } elseif (!hash_equals($csrf, (string) ($_POST['csrf'] ?? ''))) {
         $errors[] = 'Your session expired. Reload the page and try again.';
     }
 
@@ -174,7 +175,7 @@ atasoft_api_page_start('Temporary localhost testing', 'playground', $userLabel);
                 <p class="api-test-result" id="temp-browser-result" role="status" aria-live="polite"></p>
             </div>
             <form class="api-inline-form" method="post" action="/api/playground" style="margin-top:14px;"
-                  onsubmit="return confirm('Revoke this temporary testing access now?');">
+                  data-confirm="Revoke this temporary testing access now?">
                 <input type="hidden" name="action" value="revoke">
                 <input type="hidden" name="access_id" value="<?= (int) $tempPublic['id'] ?>">
                 <input type="hidden" name="csrf" value="<?= atasoft_api_e($csrf) ?>">
@@ -182,60 +183,7 @@ atasoft_api_page_start('Temporary localhost testing', 'playground', $userLabel);
             </form>
         </div>
     </section>
-    <script>
-        (function () {
-            var el = document.getElementById('temp-countdown');
-            if (!el) return;
-            var expires = Number(el.getAttribute('data-expires-at') || 0);
-            var serverNow = Number(el.getAttribute('data-server-now') || 0);
-            var clientStart = Math.floor(Date.now() / 1000);
-            var status = document.getElementById('temp-status');
-            function pad(value) { return String(value).padStart(2, '0'); }
-            function tick() {
-                var current = serverNow + (Math.floor(Date.now() / 1000) - clientStart);
-                var left = Math.max(0, expires - current);
-                el.textContent = pad(Math.floor(left / 3600)) + ':' + pad(Math.floor((left % 3600) / 60)) + ':' + pad(left % 60);
-                if (left <= 0) {
-                    el.classList.add('is-expired');
-                    if (status) status.textContent = 'Expired - temporary access has ended. The server enforces this independently of the browser.';
-                }
-            }
-            tick();
-            setInterval(tick, 1000);
-        })();
-        (function () {
-            var button = document.getElementById('temp-browser-test');
-            var result = document.getElementById('temp-browser-result');
-            if (!button || !result) return;
-            button.addEventListener('click', async function () {
-                button.disabled = true;
-                result.className = 'api-test-result is-pending';
-                result.textContent = 'Testing /api/controllers...';
-                try {
-                    var response = await fetch('/api/controllers', {
-                        headers: { 'Accept': 'application/json' },
-                        cache: 'no-store',
-                        credentials: 'same-origin'
-                    });
-                    var body = await response.json().catch(function () { return null; });
-                    if (response.ok) {
-                        var count = Array.isArray(body) ? body.length : 0;
-                        result.className = 'api-test-result is-ok';
-                        result.textContent = 'HTTP ' + response.status + ' · ' + count + ' controller' + (count === 1 ? '' : 's') + ' returned.';
-                    } else {
-                        var error = body && body.error ? body.error : {};
-                        result.className = 'api-test-result is-bad';
-                        result.textContent = 'HTTP ' + response.status + (error.code ? ' · ' + error.code : '') + (error.message ? ' — ' + error.message : '');
-                    }
-                } catch (error) {
-                    result.className = 'api-test-result is-bad';
-                    result.textContent = 'The browser test could not reach the API: ' + String(error);
-                } finally {
-                    button.disabled = false;
-                }
-            });
-        })();
-    </script>
+<script src="/public/api-playground.js?v=<?= @filemtime(dirname(__DIR__) . '/public/api-playground.js') ?: time() ?>" defer></script>
 <?php elseif ($tempPublic !== null && $tempPublic['status'] === 'pending'): ?>
     <section class="api-section" id="temporary-access">
         <div class="api-app-head">

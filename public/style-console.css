@@ -3,14 +3,13 @@
    --------------------------------------------------------------------------
    The front page ("/") and the sign-in page (/login) use the radar's own dark
    palette, the default "Transparent - radar black" mode of index.php: the
-   #060814 sea, violet #8b7dff and cyan #4fd6ff accents, IBM Plex Sans for prose
+   #060814 sea, violet #8b7dff and cyan #ffd27a accents, IBM Plex Sans for prose
    and IBM Plex Mono for readouts, with a fixed scope grid and range rings behind
    the content. The document pages (guide, docs, about, terms) keep the light
    paper stylesheet; this file is loaded only by the two entry pages.
    ========================================================================== */
 
-:root,
-body.console-body {
+:root {
     --c-bg: #060814;
     --c-bg-deep: #04060f;
     --c-panel: #11142a;
@@ -28,10 +27,6 @@ body.console-body {
     --c-green: #4fe6b3;
     --c-amber: #ffb454;
     --c-red: #ff5f6d;
-
-    --c-ui: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
-    --c-data: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-    --c-body: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
     --c-radius: 10px;
 }
 
@@ -43,9 +38,38 @@ body.console-body *::after {
 }
 
 body.console-body {
+    --c-bg: #060814;
+    --c-bg-deep: #05080c;
+    --c-panel: #0a1017;
+    --c-panel-2: #0e1620;
+    --c-panel-3: #141e2a;
+    --c-line: #1c2733;
+    --c-line-soft: rgba(28, 39, 51, .72);
+    --c-line-strong: #2b3a4a;
+    --c-text: #e8eef5;
+    --c-dim: #a3b2c2;
+    --c-muted: #7f90a3;
+    --c-accent: #e5a93c;
+    --c-accent-2: #ffd27a;
+    --c-accent-deep: #b9822a;
+    --c-green: #7be3a6;
+    --c-amber: #ffd27a;
+    --c-red: #ff7a6b;
+
+    --c-ui: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --c-data: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --c-body: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --c-radius: 4px;
+
     margin: 0;
     min-height: 100vh;
-    background: var(--c-bg);
+    background-color: #060814;
+    background-image:
+        radial-gradient(circle at 50% 0%, rgba(124, 255, 178, 0.055), transparent 58%),
+        linear-gradient(rgba(124, 255, 178, 0.022) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(124, 255, 178, 0.022) 1px, transparent 1px);
+    background-size: 100% 100%, 64px 64px, 64px 64px;
+    background-attachment: fixed;
     color: var(--c-text);
     font-family: var(--c-body);
     font-size: 16px;
@@ -53,37 +77,9 @@ body.console-body {
     -webkit-font-smoothing: antialiased;
 }
 
-/* The static scope: one grid, one set of range rings, the same cool blue rings
-   the map draws. It is fixed behind the content and never scrolls, so the page
-   reads as a console. */
-body.console-body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    background:
-        radial-gradient(1000px 520px at 18% -12%, rgba(139, 125, 255, .12), transparent 62%),
-        radial-gradient(760px 380px at 96% 0%, rgba(79, 214, 255, .07), transparent 58%),
-        repeating-radial-gradient(circle at 50% 46%, rgba(120, 190, 255, .10) 0 1px, transparent 1px 118px),
-        linear-gradient(rgba(120, 190, 255, .035) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(120, 190, 255, .035) 1px, transparent 1px),
-        radial-gradient(900px 900px at 50% 46%, transparent 30%, rgba(0, 0, 0, .55) 100%);
-    background-size: auto, auto, auto, 56px 56px, 56px 56px, auto;
-}
-
+body.console-body::before,
 body.console-body::after {
-    content: "";
-    position: fixed;
-    left: 50%;
-    top: 46%;
-    width: 480px;
-    height: 480px;
-    margin: -240px 0 0 -240px;
-    z-index: 0;
-    pointer-events: none;
-    border: 1px solid rgba(130, 200, 255, .14);
-    border-radius: 50%;
+    content: none;
 }
 
 body.console-body :focus-visible {
@@ -101,7 +97,7 @@ body.console-body a {
 }
 
 body.console-body ::selection {
-    background: rgba(150, 160, 255, .30);
+    background: rgba(255, 210, 122, .30);
     color: #fff;
 }
 
@@ -112,7 +108,7 @@ body.console-body ::selection {
     z-index: 60;
     padding: 10px 16px;
     background: var(--c-accent);
-    color: #05060f !important;
+    color: #0a0803 !important;
     font-family: var(--c-data);
     font-size: .7rem;
     font-weight: 600;
@@ -202,7 +198,7 @@ body.console-body ::selection {
 
 .console-nav a:hover {
     color: var(--c-accent-2) !important;
-    border-bottom-color: rgba(150, 160, 255, .5);
+    border-bottom-color: rgba(255, 210, 122, .5);
 }
 
 .console-nav a.is-active {
@@ -268,7 +264,7 @@ body.console-body ::selection {
     border: 1px solid var(--c-accent);
     border-radius: var(--c-radius);
     background: var(--c-accent);
-    color: #05060f !important;
+    color: #0a0803 !important;
     font-family: var(--c-data);
     font-size: .61rem;
     font-weight: 600;
@@ -448,7 +444,7 @@ body.console-body ::selection {
     border: 1px solid var(--c-line-strong);
     border-radius: var(--c-radius);
     background:
-        linear-gradient(180deg, rgba(23, 27, 54, .72), rgba(8, 9, 26, .94)),
+        linear-gradient(180deg, rgba(14, 22, 32, .72), rgba(6, 8, 20, .94)),
         var(--c-panel);
     box-shadow: 0 30px 90px rgba(0, 0, 0, .65);
 }
@@ -457,7 +453,7 @@ body.console-body ::selection {
     content: "";
     position: absolute;
     inset: 6px;
-    border: 1px solid rgba(150, 160, 255, .10);
+    border: 1px solid rgba(255, 210, 122, .10);
     pointer-events: none;
 }
 
@@ -566,7 +562,7 @@ body.console-body ::selection {
     border: 1px solid var(--c-accent);
     border-radius: var(--c-radius);
     background: linear-gradient(120deg, var(--c-accent), var(--c-accent-deep));
-    color: #05060f !important;
+    color: #0a0803 !important;
     font-family: var(--c-data);
     font-size: .78rem;
     font-weight: 600;
@@ -614,7 +610,7 @@ body.console-body ::selection {
     padding: 11px 14px;
     border: 1px solid var(--c-line);
     border-radius: var(--c-radius);
-    background: rgba(150, 160, 255, .04);
+    background: rgba(255, 210, 122, .04);
     color: var(--c-dim) !important;
     font-family: var(--c-data);
     font-size: .68rem;
@@ -716,7 +712,7 @@ body.console-body ::selection {
     border: 1px solid var(--c-accent);
     border-radius: var(--c-radius);
     background: linear-gradient(120deg, var(--c-accent), var(--c-accent-deep));
-    color: #05060f !important;
+    color: #0a0803 !important;
     font-family: var(--c-data);
     font-size: .66rem;
     font-weight: 600;
@@ -731,13 +727,13 @@ body.console-body ::selection {
 }
 
 .console-body .public-button--quiet {
-    background: rgba(150, 160, 255, .04);
+    background: rgba(255, 210, 122, .04);
     border-color: var(--c-line-strong);
     color: var(--c-accent-2) !important;
 }
 
 .console-body .public-button--quiet:hover {
-    background: rgba(150, 160, 255, .10);
+    background: rgba(255, 210, 122, .10);
     filter: none;
 }
 
@@ -746,7 +742,7 @@ body.console-body ::selection {
     border: 1px solid var(--c-line-strong);
     border-radius: var(--c-radius);
     background:
-        linear-gradient(180deg, rgba(23, 27, 54, .55), rgba(8, 9, 26, .90)),
+        linear-gradient(180deg, rgba(14, 22, 32, .55), rgba(6, 8, 20, .90)),
         var(--c-panel);
     box-shadow: 0 24px 70px rgba(0, 0, 0, .55);
 }
@@ -901,7 +897,7 @@ body.console-body ::selection {
 .console-body .public-note {
     padding: 14px 16px;
     border-left: 3px solid var(--c-accent);
-    background: rgba(150, 160, 255, .05);
+    background: rgba(255, 210, 122, .05);
     color: var(--c-dim);
     font-size: .88rem;
 }
@@ -917,13 +913,13 @@ body.console-body ::selection {
     padding: 18px 20px;
     border: 1px solid var(--c-line);
     border-radius: var(--c-radius);
-    background: linear-gradient(180deg, rgba(17, 20, 42, .70), rgba(8, 9, 26, .80));
+    background: linear-gradient(180deg, rgba(10, 16, 23, .70), rgba(6, 8, 20, .80));
     transition: border-color .16s ease, background .16s ease;
 }
 
 .console-body .public-card:hover {
     border-color: var(--c-line-strong);
-    background: linear-gradient(180deg, rgba(23, 27, 54, .80), rgba(8, 9, 26, .85));
+    background: linear-gradient(180deg, rgba(14, 22, 32, .80), rgba(6, 8, 20, .85));
 }
 
 .console-body .public-card h3 {
@@ -962,7 +958,7 @@ body.console-body ::selection {
     border: 1px solid var(--c-line-strong);
     border-radius: var(--c-radius);
     background:
-        linear-gradient(120deg, rgba(150, 160, 255, .10), transparent 55%),
+        linear-gradient(120deg, rgba(255, 210, 122, .10), transparent 55%),
         var(--c-panel);
 }
 
@@ -1129,6 +1125,397 @@ body.console-body ::selection {
     border-radius: 50%;
     background: var(--c-accent-2);
     z-index: 1;
+}
+
+/* -------------------------------------------------------------------------
+   ATIS alignment: dark radar scope + gold accent
+   ------------------------------------------------------------------------- */
+
+.console-body .console-head {
+    background: rgba(5, 8, 12, .94);
+    border-bottom: 1px solid #1c2733;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.console-body .console-head__inner {
+    width: min(1400px, 100%);
+    min-height: 60px;
+    padding: 8px 20px;
+    gap: 8px 16px;
+}
+
+.console-body .console-brand img {
+    height: 28px;
+}
+
+.console-body .console-brand__by {
+    border-left-color: #2b3a4a;
+    color: #8b9bad;
+    letter-spacing: .16em;
+}
+
+.console-body .console-nav {
+    gap: 4px;
+}
+
+.console-body .console-nav a {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    color: #8b9bad !important;
+    font: 600 10px/1 var(--c-data);
+    letter-spacing: .09em;
+}
+
+.console-body .console-nav a:hover {
+    background: #0e1620;
+    border-color: #1c2733;
+    color: #e8eef5 !important;
+}
+
+.console-body .console-nav a.is-active {
+    background: rgba(229, 169, 60, .14);
+    border-color: #e5a93c;
+    color: #ffd27a !important;
+}
+
+.console-body .console-live {
+    color: #8b9bad;
+    font: 600 10px/1 var(--c-data);
+    letter-spacing: .12em;
+}
+
+.console-body .console-note {
+    color: #8b9bad;
+    font: 600 10px/1 var(--c-data);
+    letter-spacing: .06em;
+}
+
+.console-body .console-signin {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid #2b3a4a;
+    border-radius: 3px;
+    color: #e8eef5 !important;
+    font: 700 10px/1 var(--c-data);
+    letter-spacing: .09em;
+}
+
+.console-body .console-signin:hover {
+    border-color: #e5a93c;
+    color: #ffd27a !important;
+}
+
+.console-body .console-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid #e5a93c;
+    border-radius: 3px;
+    background: #e5a93c;
+    color: #0a0803 !important;
+    font: 800 10px/1 var(--c-data);
+    letter-spacing: .09em;
+}
+
+.console-body .console-open:hover {
+    background: #ffd27a;
+    border-color: #ffd27a;
+}
+
+.console-body .public-kicker {
+    gap: 10px;
+    margin: 0 0 14px;
+    color: #e5a93c;
+    font: 700 10px/1.4 var(--c-data);
+    letter-spacing: .16em;
+}
+
+.console-body .public-kicker::before {
+    width: 18px;
+    height: 2px;
+    background: #e5a93c;
+}
+
+.public-login__copy h1,
+.console-body .public-hero h1 {
+    color: #e8eef5;
+    font-family: var(--c-ui);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 1.04;
+}
+
+.public-login__copy h1 em,
+.console-body .public-hero h1 em {
+    color: #ffd27a;
+}
+
+.public-login__lede,
+.console-body .public-hero__lede {
+    color: #a3b2c2;
+}
+
+.public-login__steps li {
+    border-top-color: #1c2733;
+}
+
+.public-login__steps li::before {
+    color: #e5a93c;
+    font-weight: 700;
+}
+
+.public-login__steps strong {
+    color: #e8eef5;
+    font-weight: 700;
+}
+
+.public-login__steps span {
+    color: #8b9bad;
+}
+
+.public-login__public {
+    border-top-color: #1c2733;
+}
+
+.public-login__public > span {
+    color: #8b9bad;
+}
+
+.public-login__card {
+    padding: 24px 26px 22px;
+    border: 1px solid #2b3a4a;
+    border-left: 3px solid #e5a93c;
+    border-radius: 4px;
+    background: #0a1017;
+    box-shadow: none;
+}
+
+.public-login__card::before {
+    content: none;
+}
+
+.public-login__card-top {
+    padding-bottom: 12px;
+    border-bottom-color: #1c2733;
+    color: #e5a93c;
+    font: 700 10px/1 var(--c-data);
+    letter-spacing: .16em;
+}
+
+.public-login__card h2 {
+    margin: 18px 0 6px;
+    color: #e8eef5;
+    font-size: 1.7rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+}
+
+.public-login__card > p {
+    color: #a3b2c2;
+}
+
+.public-login__discord {
+    border: 1px solid #e5a93c;
+    border-radius: 3px;
+    background: #e5a93c;
+    color: #0a0803 !important;
+    font-family: var(--c-data);
+    font-weight: 700;
+    letter-spacing: .08em;
+}
+
+.public-login__discord:hover {
+    background: #ffd27a;
+    border-color: #ffd27a;
+    filter: none;
+    transform: none;
+}
+
+.public-login__prereq {
+    color: #8b9bad;
+}
+
+.public-login__prereq code {
+    color: #ffd27a;
+}
+
+.public-login__invite {
+    border: 1px solid #2b3a4a;
+    border-radius: 3px;
+    background: transparent;
+    color: #a3b2c2 !important;
+}
+
+.public-login__invite:hover {
+    border-color: #e5a93c;
+    color: #ffd27a !important;
+}
+
+.public-login__why {
+    border-top-color: #1c2733;
+}
+
+.public-login__why summary {
+    color: #ffd27a;
+}
+
+.public-login__why p,
+.public-login__legal {
+    color: #8b9bad;
+}
+
+.public-login__alert {
+    border-radius: 3px;
+}
+
+.console-body .public-panel {
+    border: 1px solid #2b3a4a;
+    border-left: 3px solid #e5a93c;
+    border-radius: 4px;
+    background: #0a1017;
+    box-shadow: none;
+}
+
+.console-body .public-panel__label {
+    border-bottom-color: #1c2733;
+    color: #e5a93c;
+    font: 700 10px/1 var(--c-data);
+    letter-spacing: .15em;
+}
+
+.console-body .public-stats div {
+    border-top-color: #1c2733;
+}
+
+.console-body .public-stats dt {
+    color: #8b9bad;
+}
+
+.console-body .public-stats dd {
+    color: #e8eef5;
+    font-weight: 700;
+}
+
+.console-body .public-hero {
+    border-bottom-color: #1c2733;
+}
+
+.console-body .public-button {
+    border: 1px solid #e5a93c;
+    border-radius: 3px;
+    background: #e5a93c;
+    color: #0a0803 !important;
+    font-family: var(--c-data);
+    font-weight: 700;
+    letter-spacing: .09em;
+}
+
+.console-body .public-button:hover {
+    background: #ffd27a;
+    border-color: #ffd27a;
+    filter: none;
+    transform: none;
+}
+
+.console-body .public-button--quiet {
+    border-color: #2b3a4a;
+    background: transparent;
+    color: #e8eef5 !important;
+}
+
+.console-body .public-button--quiet:hover {
+    border-color: #e5a93c;
+    background: #0e1620;
+    color: #ffd27a !important;
+}
+
+.console-body .public-section {
+    border-bottom-color: #1c2733;
+}
+
+.console-body .public-section__index {
+    color: #e5a93c;
+    font-weight: 700;
+}
+
+.console-body .public-section__aside h2 {
+    color: #e8eef5;
+    font-weight: 700;
+}
+
+.console-body .public-section__content h2,
+.console-body .public-section__content h3 {
+    color: #e8eef5;
+    font-weight: 700;
+}
+
+.console-body .public-section__content p,
+.console-body .public-section__content li {
+    color: #a3b2c2;
+}
+
+.console-body .public-card {
+    border: 1px solid #1c2733;
+    border-radius: 4px;
+    background: #0a1017;
+}
+
+.console-body .public-card:hover {
+    border-color: #e5a93c;
+    background: #0e1620;
+}
+
+.console-body .public-card h3 {
+    color: #e8eef5;
+    font-weight: 700;
+}
+
+.console-body .public-card h3 a {
+    color: #ffd27a !important;
+}
+
+.console-body .public-card p {
+    color: #8b9bad;
+}
+
+.console-body .public-endcap {
+    border: 1px solid #2b3a4a;
+    border-left: 3px solid #e5a93c;
+    border-radius: 4px;
+    background: #0a1017;
+}
+
+.console-body .public-endcap strong {
+    color: #e8eef5;
+    font-weight: 800;
+}
+
+.console-body .public-endcap p {
+    color: #8b9bad;
+}
+
+.console-body .public-footer {
+    border-top-color: #1c2733;
+    background: #05080c;
+}
+
+.console-body .public-footer__col > span {
+    color: #e5a93c;
+}
+
+.console-body .public-stamp {
+    border-color: #2b3a4a;
+    border-radius: 3px;
+    color: #e5a93c;
 }
 
 /* -------------------------------------------------------------------------

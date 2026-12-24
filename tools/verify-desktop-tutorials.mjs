@@ -1,6 +1,8 @@
+import { cppSource } from './cpp-source.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // =============================================================================
@@ -33,9 +35,9 @@ function read(relative) {
     return fs.readFileSync(path.join(root, relative), 'utf8');
 }
 
-const pages = read('desktop/src/pages.cpp');
+const pages = cppSource('pages');
 const shell = read('desktop/src/shell.cpp');
-const app = read('desktop/src/app.cpp');
+const app = cppSource('app');
 const appHeader = read('desktop/src/app.h');
 
 check('the nav tab is called TUTORIALS', shell.includes('case 6: return "TUTORIALS";'));
@@ -110,9 +112,20 @@ if (manifestPath && fs.existsSync(manifestPath) && fs.existsSync(exe)) {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     const entry = (manifest.files || []).find((file) => file.path === 'ATC24Radar.exe');
     const sha = crypto.createHash('sha256').update(fs.readFileSync(exe)).digest('hex');
-    check(`the ${releaseVersion} release manifest names this exact EXE`,
-        Boolean(entry) && entry.sha256 === sha && entry.size === fs.statSync(exe).size,
-        entry ? `manifest ${entry.sha256.slice(0, 12)} / exe ${sha.slice(0, 12)}` : 'no entry');
+    const matchesManifest = Boolean(entry) && entry.sha256 === sha && entry.size === fs.statSync(exe).size;
+    const desktopStatus = spawnSync('git', ['status', '--porcelain', '--', 'desktop/src', 'desktop/build.ps1'],
+        { cwd: root, encoding: 'utf8' });
+    const unreleasedDesktopChanges = desktopStatus.status === 0 && desktopStatus.stdout.trim().length > 0;
+    if (!matchesManifest && unreleasedDesktopChanges) {
+        // The signed payload is still the published release; a local build from
+        // uncommitted bugfix sources cannot match it until it is packaged.
+        skipped += 1;
+        console.log(`  skip the ${releaseVersion} release manifest names this exact EXE :: uncommitted desktop sources are not packaged`);
+    } else {
+        check(`the ${releaseVersion} release manifest names this exact EXE`,
+            matchesManifest,
+            entry ? `manifest ${entry.sha256.slice(0, 12)} / exe ${sha.slice(0, 12)}` : 'no entry');
+    }
 } else {
     skipped += 1;
     console.log(`  skip the signed ${releaseVersion} manifest names this exact EXE :: signed payload not built`);

@@ -12,6 +12,29 @@
 
 export const SPEECH_QUEUE_LIMIT = 7;
 
+// A sentence that waited longer than this behind earlier speech has lost its
+// moment: the robot voice skips it instead of reading stale notifications.
+export const SPEECH_MAX_AGE_MS = 8000;
+
+// Queue and queue-order changes must always be heard, and an emergency is
+// never skipped for being late.
+const STALE_EXEMPT_KINDS = new Set(['queue', 'order', 'queue-order', 'sequence', 'turn', 'emergency']);
+
+export function speechStaleExempt(kind, item) {
+    if (item && (item.exempt === true || item.keep === true)) return true;
+    return STALE_EXEMPT_KINDS.has(String(kind == null ? '' : kind).toLowerCase());
+}
+
+/** True when a queued sentence is too old to speak now (item 7). */
+export function isStaleSpeech(item, now = Date.now(), maxAgeMs = SPEECH_MAX_AGE_MS) {
+    if (!item) return true;
+    if (speechStaleExempt(item.kind, item)) return false;
+    const queuedAt = Number(item.queuedAt);
+    if (!Number.isFinite(queuedAt) || queuedAt <= 0) return false;
+    const limit = Number.isFinite(Number(item.maxAgeMs)) && Number(item.maxAgeMs) > 0 ? Number(item.maxAgeMs) : maxAgeMs;
+    return (Number(now) || 0) - queuedAt > limit;
+}
+
 export function speechPriority(kind) {
     if (kind === 'emergency') return 3;
     if (kind === 'traffic') return 2;
@@ -19,7 +42,12 @@ export function speechPriority(kind) {
 }
 
 export function enqueueSpeech(queue, item, limit = SPEECH_QUEUE_LIMIT) {
-    const entry = { ...item, priority: Number(item?.priority) || speechPriority(item?.kind) };
+    const entry = {
+        ...item,
+        kind: item && item.kind != null ? String(item.kind) : '',
+        queuedAt: item && Number.isFinite(Number(item.queuedAt)) && Number(item.queuedAt) > 0 ? Number(item.queuedAt) : Date.now(),
+        priority: Number(item?.priority) || speechPriority(item?.kind),
+    };
     if (!Number.isFinite(entry.priority) || entry.priority <= 0) entry.priority = 1;
     if (queue.length < limit) {
         queue.push(entry);

@@ -1,0 +1,120 @@
+html { display: block; width: 100%; background: #060814; }
+html, body { overflow: auto; height: auto; }
+body { margin: 0; padding: 0 0 64px; font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; color: #e8eef5; font-size: 13px; line-height: 1.5; }
+body.admin-body { width: 100%; margin: 0; padding: 0 0 64px; }
+.admin-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; min-height: 58px; padding: 8px clamp(16px, 4vw, 40px); margin-bottom: 24px; background: rgba(5, 8, 12, 0.94); border-bottom: 1px solid #1c2733; position: sticky; top: 0; z-index: 30; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.admin-head .admin-brand { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; flex: 0 0 auto; }
+.admin-brand-mark { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1.5px solid #e5a93c; border-radius: 50%; flex: 0 0 auto; }
+.admin-brand-mark::before, .admin-brand-mark::after { content: ""; position: absolute; left: 50%; top: 50%; background: #e5a93c; }
+.admin-brand-mark::before { width: 14px; height: 1px; transform: translate(-50%, -50%); }
+.admin-brand-mark::after { width: 1px; height: 14px; transform: translate(-50%, -50%); }
+.admin-brand-mark i { position: relative; z-index: 1; width: 4px; height: 4px; border-radius: 50%; background: #ffd27a; box-shadow: 0 0 0 2px #05080c; }
+.admin-brand-name { color: #e8eef5; font: 800 15px/1 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.06em; white-space: nowrap; }
+.admin-brand-name b { color: #ffd27a; font-weight: 800; }
+.admin-brand-by { padding-left: 9px; border-left: 1px solid #2b3a4a; color: #8b9bad; font: 600 9px/1 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap; }
+.admin-head-links { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.admin-head-links a { display: inline-flex; align-items: center; height: 30px; padding: 0 10px; border: 1px solid transparent; border-radius: 3px; color: #8b9bad; font: 600 10px/1 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.09em; text-transform: uppercase; text-decoration: none; white-space: nowrap; }
+.admin-head-links a:hover { background: #0e1620; border-color: #1c2733; color: #e8eef5; }
+.admin-head-build { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; background: #060a11; border: 1px solid #2b3a4a; border-radius: 3px; color: #8b9bad; font: 700 9px/1 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.09em; }
+body.admin-body .admin-wrap { box-sizing: border-box; width: 100%; max-width: 1320px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 40px); }
+body.admin-body .admin-card { background: #0a1017; border: 1px solid #2b3a4a; border-left: 3px solid #e5a93c; border-radius: 6px; padding: clamp(18px, 2.4vw, 26px); margin-bottom: 16px; }
+.admin-card h1 { font-size: 18px; font-weight: 800; letter-spacing: -0.005em; margin: 0 0 4px; color: #e8eef5; }
+.admin-card h2 { margin: 22px 0 4px; color: #e8eef5; font-size: 15px; font-weight: 700; letter-spacing: -0.005em; }
+.admin-card p.sub { color: #8b9bad; font-size: 12.5px; line-height: 1.6; margin: 0 0 14px; }
+.admin-card p.sub a { color: #ffd27a; text-decoration: none; }
+.admin-card p.sub a:hover { text-decoration: underline; }
+.admin-sessions-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.admin-sessions-head p.sub { margin-bottom: 0; }
+.admin-build { display: inline-flex; align-items: center; white-space: nowrap; color: #ffd27a; border: 1px solid rgba(229, 169, 60, 0.4); background: rgba(229, 169, 60, 0.1); border-radius: 3px; padding: 3px 8px; font: 700 10px/1.2 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.06em; }
+.admin-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.admin-stat { background: #0e1620; border: 1px solid #1c2733; border-radius: 6px; padding: 11px 12px; }
+.admin-stat span { display: block; color: #8b9bad; font: 600 9px/1.3 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 4px; }
+.admin-stat b { font: 700 22px/1.1 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; color: #e8eef5; font-variant-numeric: tabular-nums; }
+.admin-table-wrap { overflow-x: auto; margin-top: 12px; border: 1px solid #1c2733; border-radius: 6px; background: rgba(6, 10, 17, 0.5); }
+.admin-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 12px; }
+.admin-table th { text-align: left; color: #8b9bad; font: 600 9.5px/1.3 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.1em; text-transform: uppercase; padding: 9px 10px; background: rgba(6, 10, 17, 0.85); border-bottom: 1px solid #1c2733; }
+.admin-table td { padding: 10px; border-bottom: 1px solid #1c2733; vertical-align: middle; }
+.admin-table tr:last-child td { border-bottom: none; }
+.admin-table.status-table { min-width: 640px; }
+.admin-table.status-table td { vertical-align: top; }
+.admin-table.status-table .admin-ref { color: #ffd27a; font-family: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; font-size: 11px; text-decoration: none; overflow-wrap: anywhere; }
+.admin-table.status-table .admin-ref:hover { text-decoration: underline; }
+.admin-table.status-table .state-ok { color: #7be3a6; font-weight: 700; white-space: nowrap; }
+.admin-table.status-table .state-warn { color: #e5a93c; font-weight: 700; white-space: nowrap; }
+.admin-table.status-table .cell-muted { color: #8b9bad; font-size: 11px; }
+.admin-pilot { display: flex; align-items: center; gap: 9px; min-width: 170px; }
+.admin-pilot img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; background: #0e1620; flex-shrink: 0; }
+.admin-pilot b { display: block; font-size: 12.5px; color: #e8eef5; }
+.admin-pilot span, .admin-cell-sub { display: block; color: #8b9bad; font-size: 10.5px; margin-top: 2px; }
+.admin-cell-sub { margin-top: 3px; }
+.session-live { display: inline-block; border-radius: 3px; padding: 2px 7px; font: 700 9px/1.3 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+.session-live.is-live { color: #8fe0b4; background: rgba(111, 214, 160, 0.14); border: 1px solid rgba(111, 214, 160, 0.45); }
+.session-live.is-idle { color: #8b9bad; background: #0e1620; border: 1px solid #1c2733; }
+.session-seen { display: block; color: #8b9bad; font-size: 10.5px; margin-top: 4px; white-space: nowrap; }
+.admin-refresh { color: #ffd27a; font-size: 11px; text-decoration: none; }
+.admin-refresh:hover { text-decoration: underline; }
+.api-admin-pill { display: inline-block; border-radius: 3px; padding: 2px 7px; font: 700 9px/1.3 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+.api-admin-approved { color: #8fe0b4; background: rgba(111, 214, 160, 0.14); border: 1px solid rgba(111, 214, 160, 0.45); }
+.api-admin-pending { color: #ffd27a; background: rgba(229, 169, 60, 0.14); border: 1px solid rgba(229, 169, 60, 0.45); }
+.api-admin-rejected, .api-admin-revoked { color: #ffd7d8; background: rgba(224, 101, 108, 0.16); border: 1px solid rgba(224, 101, 108, 0.45); }
+.api-admin-banned { color: #ffd7d8; background: rgba(224, 101, 108, 0.24); border: 1px solid rgba(224, 101, 108, 0.6); }
+.api-admin-domain { font-family: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; color: #ffd27a; font-size: 11px; }
+.api-admin-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.api-admin-actions form { display: flex; gap: 4px; align-items: center; }
+.api-admin-actions input[type=number] { width: 64px; padding: 5px 6px; font-size: 11px; }
+.api-admin-actions input[type=text] { width: 118px; padding: 5px 6px; font-size: 11px; }
+.api-admin-actions button { padding: 5px 9px; font-size: 10px; }
+label { display: block; font: 600 9.5px/1.3 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; color: #8b9bad; margin-bottom: 5px; }
+input[type=password], input[type=text], input[type=url], input[type=date], input[type=number], select, textarea { width: 100%; box-sizing: border-box; background: #060a11; border: 1px solid #2b3a4a; border-radius: 3px; color: #e8eef5; padding: 8px 10px; font-family: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+input[type=password]::placeholder, textarea::placeholder { color: #5b6a7b; opacity: 1; }
+textarea { min-height: 82px; resize: vertical; line-height: 1.5; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: #e5a93c; box-shadow: 0 0 0 2px rgba(229, 169, 60, 0.2); }
+.maintenance-toggle { display: flex; align-items: center; gap: 9px; color: #e8eef5; font-size: 12.5px; font-weight: 600; margin: 4px 0 14px; }
+.maintenance-toggle input { width: 16px; height: 16px; accent-color: #e5a93c; }
+.maintenance-state { display: inline-flex; align-items: center; gap: 7px; padding: 3px 9px; border-radius: 3px; font: 700 9.5px/1.3 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+.maintenance-state.on { color: #0a0803; background: #e5a93c; }
+.maintenance-state.off { color: #8b9bad; background: #0e1620; border: 1px solid #1c2733; }
+body.admin-body .maintenance-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 12px; margin-bottom: 12px; }
+.maintenance-grid .field { min-width: 0; }
+body.admin-body .maintenance-time { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+body.admin-body .maintenance-time input[type="date"] { flex: 1 1 160px; width: auto; min-width: 0; }
+body.admin-body .maintenance-time .mtime-clock { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+body.admin-body .maintenance-time select { width: auto; min-width: 58px; flex: 0 0 auto; padding-right: 24px; }
+.maintenance-time .mtime-clock > span { flex: 0 0 auto; color: #8b9bad; font: 700 12px/1 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; }
+.maintenance-note { color: #8b9bad; font-size: 11px; line-height: 1.55; margin: 8px 0 0; }
+.announcement-version { font-family: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; color: #ffd27a; font-size: 11px; white-space: nowrap; }
+.button-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+button { background: #e5a93c; color: #0a0803; border: 1px solid #e5a93c; border-radius: 3px; padding: 8px 14px; font-family: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; font-weight: 800; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
+button:hover { background: #ffd27a; border-color: #ffd27a; }
+button.secondary { background: #0e1620; color: #e8eef5; border: 1px solid #2b3a4a; }
+button.secondary:hover { border-color: #e5a93c; color: #ffd27a; background: #121c27; }
+.row { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #1c2733; }
+.row:last-of-type { border-bottom: none; }
+.row .name { flex: 1; min-width: 0; }
+.row .name b { display: block; font-size: 12.5px; }
+.row .name span { color: #8b9bad; font-size: 10.5px; }
+.row .field { flex: 1.3; }
+.row img.preview { width: 26px; height: 26px; object-fit: contain; border-radius: 3px; background: #0e1620; flex-shrink: 0; }
+.row-name { min-width: 0; }
+.admin-inline-form { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; }
+.admin-cleanup-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.msg { padding: 10px 12px; border-radius: 3px; margin-bottom: 14px; font-size: 12px; border: 1px solid #2b3a4a; border-left-width: 3px; }
+.msg.ok { background: rgba(111, 214, 160, 0.08); color: #a9eed3; border-color: rgba(111, 214, 160, 0.4); }
+.msg.err { background: rgba(224, 101, 108, 0.1); color: #ffd7d8; border-color: rgba(224, 101, 108, 0.45); }
+.top-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.top-actions h1 { font-size: 20px; font-weight: 800; color: #e8eef5; }
+.logo-hdr { font: 600 9.5px/1.3 ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; color: #8b9bad; text-transform: uppercase; letter-spacing: 0.1em; }
+.admin-card code { padding: 1px 5px; background: #060a11; border: 1px solid #1c2733; border-radius: 3px; color: #ffd27a; font-family: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace; font-size: 0.92em; }
+@media (max-width: 900px) {
+  body.admin-body .maintenance-time input[type="date"] { flex-basis: 100%; }
+}
+@media (max-width: 720px) {
+  .admin-head { padding: 8px 14px; }
+  body.admin-body .admin-wrap { padding: 0 14px; }
+  .admin-brand-by { display: none; }
+  .top-actions { align-items: flex-start; }
+  .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  body.admin-body .maintenance-grid { grid-template-columns: 1fr; }
+}

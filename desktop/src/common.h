@@ -37,9 +37,9 @@
 namespace atc {
 
 constexpr const wchar_t* APP_NAME = L"ATC24 Radar";
-constexpr const wchar_t* APP_VERSION = L"9.1.5";
+constexpr const wchar_t* APP_VERSION = L"10.0.0";
 constexpr const wchar_t* APP_PUBLISHER = L"ATASOFT";
-constexpr const char* APP_VERSION_A = "9.1.5";
+constexpr const char* APP_VERSION_A = "10.0.0";
 // Feature marker, not the app version: the release that introduced the
 // optional Suggested theme. Keep it pinned so an update does not ask every
 // controller to choose a theme again.
@@ -179,9 +179,14 @@ inline HttpResponse httpPost(const std::wstring& url, const std::string& body,
 // read one event, close. The caller owns reconnect/backoff, so a dropped
 // stream can never block the UI or the ordinary 1 s polling path.
 struct SseStream {
-    HINTERNET session = nullptr;
-    HINTERNET connection = nullptr;
-    HINTERNET request = nullptr;
+    // 10.0.0: handles are atomic so App::stopLiveFeed() can cancel a read that
+    // is blocked in WinHttpQueryDataAvailable from the worker thread (logout,
+    // sign-in swap, session expiry) instead of waiting up to a full receive
+    // timeout for the stream thread to notice liveRunning=false.
+    std::atomic<HINTERNET> session{nullptr};
+    std::atomic<HINTERNET> connection{nullptr};
+    std::atomic<HINTERNET> request{nullptr};
+    std::atomic<bool> cancelled{false};
     std::string buffer;
     int status = 0;
 
@@ -195,11 +200,22 @@ struct SseStream {
     // 1 = event returned, 0 = no complete event yet (timeout), -1 = closed.
     int read(std::string& eventName, std::string& data, std::wstring& error);
     void close();
+    // Thread-safe: abort a blocked read without touching the read buffer.
+    void cancel();
 };
+
+// Origin/URL trust helpers shared by the updater and installer.
+// isTrustedOrigin: the canonical site or a real loopback development server.
+// isTrustedUpdateUrl: an HTTPS URL whose scheme/host/port match a trusted origin.
+// isAllowedMediaUrl: HTTPS image/API URL on the site or a known media CDN.
+bool isTrustedOrigin(const std::wstring& origin);
+bool isTrustedUpdateUrl(const std::wstring& url, const std::wstring& origin);
+bool isAllowedMediaUrl(const std::wstring& url);
 
 using DownloadProgress = std::function<void(uint64_t received, uint64_t total)>;
 bool httpDownload(const std::wstring& url, const std::wstring& filePath,
-                  DownloadProgress progress, std::wstring& error, int timeoutMs = 120000);
+                  DownloadProgress progress, std::wstring& error, int timeoutMs = 120000,
+                  uint64_t maxBytes = 0);
 
 // Release versions are dotted digits only ("8.7.1"). They are also used as a
 // staging directory name, so a slash, dot segment or space must never reach
@@ -221,12 +237,29 @@ std::optional<std::string> dpapiUnprotect(const std::string& cipher, const std::
 
 bool readFile(const std::wstring& path, std::string& out);
 bool writeFileAtomic(const std::wstring& path, const std::string& data);
+// Turn 29: private temporary script for the updater/uninstaller. The name is
+// prefix + 32 random hex chars + ext, the file is created with CREATE_NEW
+// (an existing path is never reused or overwritten) and marked temporary.
+// The script deletes itself when it ends, so it cannot be run again.
+bool writePrivateTempScript(const std::wstring& dir, const std::wstring& prefix, const std::wstring& ext,
+                            const std::string& content, std::wstring& outPath);
+// Appends bytes to a UTF-16 path with CreateFileW (safe for Turkish/non-ASCII
+// user profile paths); locks the file so concurrent log lines do not interleave.
+bool appendUtf8File(const std::wstring& path, const std::string& data);
+// Age in seconds, treating a negative difference (system clock moved backward)
+// as stale instead of fresh.
+long long ageSeconds(long long now, long long then);
 bool fileExists(const std::wstring& path);
 uint64_t fileSize(const std::wstring& path);
 std::wstring appDir();
 std::wstring dataDir();
 std::wstring joinPath(const std::wstring& a, const std::wstring& b);
 std::wstring exePath();
+// True for a UNC/network/device path (\\server\share, //server/share or
+// \\?\UNC\...). Local drive paths, including \\?\C:\..., and relative paths are
+// false. Used before loading the WebView2 loader DLL so a network path can
+// never be used to force a DLL load.
+bool isNetworkPath(const std::wstring& path);
 std::wstring knownFolder(REFKNOWNFOLDERID id);
 std::wstring defaultInstallDir();
 
@@ -245,6 +278,11 @@ std::string deviceName();
 std::string machineId();
 
 void debugLog(const std::string& line);
+// Local security/access event log: %LOCALAPPDATA%\ATC24 Radar\logs\
+// local-YYYY-MM-DD-HH-MM-<event>.log. Secrets are masked and the folder is
+// bounded (per-file rotation + total size/file cap).
+void securityLog(const std::string& event, const std::string& details = "");
+std::string maskDesktopSecrets(std::string text);
 std::wstring appDataFile(const std::wstring& name);
 
 // Single-instance helper: returns an existing window for the class, or nullptr.

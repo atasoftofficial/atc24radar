@@ -1,3 +1,4 @@
+import { cppSource } from './cpp-source.mjs';
 // ATASOFT 9.1.0 - D15 ATIS page web/C++ parity.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -17,7 +18,7 @@ const src = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 const web = src('../src/atisBoard.js');
 const panel = src('../src/atisPanel.js');
-const pages = src('../desktop/src/pages.cpp');
+const pages = cppSource('pages');
 const client = src('../desktop/src/client.cpp');
 
 const FIELDS = ['DEP RWY', 'ARR RWY', 'WIND', 'QNH', 'TRANS LEVEL'];
@@ -49,15 +50,16 @@ check('web parser derives runways, wind, QNH (Q/A) and transition level only fro
 
 check('C++ ATIS board uses the same field labels in the same order', () => {
     let last = -1;
+    // Turn 25: the web-parity cards draw the chips through drawValueChip().
     for (const field of FIELDS) {
-        const pos = pages.indexOf(`addChip("${field}"`, last + 1);
+        const pos = pages.indexOf(`drawValueChip("${field}"`, last + 1);
         assert.ok(pos > last, `C++ chip ${field} missing or out of order`);
         last = pos;
     }
-    assert.match(pages, /INFO " \+ report\.letter|INFO \?/);
-    assert.match(pages, /std::string\(\) : "by " \+ report\.editor/);
-    assert.ok(pages.indexOf('parseAtisFields(report)') < pages.indexOf('addChip("DEP RWY"'));
-    assert.ok(pages.indexOf('addChip("TRANS LEVEL"') < pages.indexOf('atisVerbatimLines(report)'));
+    assert.match(pages, /"INFO " \+ r\.letter|INFO \?/);
+    assert.match(pages, /std::string\(\) : \("by " \+ r\.editor\)/);
+    assert.ok(pages.indexOf('parseAtisFields(report)') < pages.indexOf('drawValueChip("DEP RWY"'));
+    assert.ok(pages.indexOf('drawValueChip("TRANS LEVEL"') < pages.indexOf('const auto verbatim = atisVerbatimLines(report);'));
 });
 
 check('C++ ATIS parser has the same QNH A conversion and derived fields', () => {

@@ -1,0 +1,84 @@
+PASS  conflict: a live squawk of another aircraft is refused :: {"ok":true,"autoAssigned":true,"value":"3323","rejected":"4521","note":"SQUAWK 4521 IN USE - AUTO 3323"}
+PASS  conflict: an auto squawk replaces it (4 octal digits, unique) :: 3323
+PASS  conflict: the note marks the conflict and the AUTO squawk :: SQUAWK 4521 IN USE - AUTO 3323
+PASS  conflict: whitespace/case normalisation keeps the same decision
+PASS  auto generator never repeats a used squawk (64 in a row) :: used=67
+PASS  auto squawk is deterministic for the same aircraft and used set :: 3323
+PASS  auto squawk is free even when the first pick is taken
+PASS  empty squawk is accepted (cleared, not auto) :: {"ok":true,"autoAssigned":false,"value":"","rejected":"","note":"SQUAWK CLEARED"}
+PASS  whitespace-only squawk is accepted as cleared
+PASS  free squawk is accepted as typed
+PASS  invalid squawk "12" is refused with a hint :: SQUAWK NEEDS 4 DIGITS 0-7
+PASS  invalid squawk "12345" is refused with a hint :: SQUAWK NEEDS 4 DIGITS 0-7
+PASS  invalid squawk "4589" is refused with a hint :: SQUAWK NEEDS 4 DIGITS 0-7
+PASS  invalid squawk "12a4" is refused with a hint :: SQUAWK NEEDS 4 DIGITS 0-7
+PASS  invalid squawk "7788" is refused with a hint :: SQUAWK NEEDS 4 DIGITS 0-7
+PASS  clamp: a window inside the viewport does not move
+PASS  clamp: negative drag stops at the 8 px top-left margin :: {"x":8,"y":8}
+PASS  clamp: bottom-right drag stops 8 px inside the viewport :: {"x":1102,"y":630}
+PASS  clamp: viewport smaller than the window keeps the 8 px origin :: {"x":8,"y":8}
+PASS  clamp: 1360 width still keeps the window fully on screen
+PASS  clamp with bar insets: bottom-right stop is above the bottom bar (1440x900 -> 1102,602) :: {"x":1102,"y":602}
+PASS  clamp with bar insets: top-left stop is below the top bar (8,54) :: {"x":8,"y":54}
+PASS  clamp with bar insets: 1360x900 bottom-right stays clear of the bottom bar :: {"x":1022,"y":602}
+PASS  DEP list -> field: picking ITKO sets dep and highlights the list
+PASS  DEP field -> list: typing IRFD highlights IRFD
+PASS  DEP field -> list: partial IR highlights the first match (IRFD)
+PASS  ARR list -> field: picking IPPH sets arr and highlights the list
+PASS  ARR field -> list: partial IB highlights the first match (IBTH)
+PASS  empty DEP/ARR highlight nothing
+PASS  list pick is a no-op for other fields
+PASS  board -> window: FL/squawk/DEP/ARR are the same data
+PASS  window -> board: FL/squawk/DEP/ARR round-trip
+PASS  board edit of FL reaches the open window without losing other fields
+PASS  conflict set: own squawk excluded, other live squawks and saved plans included :: 1234,7654
+PASS  board key: "QA 1" -> "QA-1" (same rule as flightKeyFor and atc::boardKey)
+PASS  spaced callsign: own squawk never leaks into the conflict set :: 4521
+PASS  spaced callsign: unchanged own squawk is accepted (no auto regeneration) :: {"ok":true,"autoAssigned":false,"value":"1234","rejected":"","note":"SQUAWK SET"}
+PASS  spaced callsign: another aircraft's squawk is refused and auto-replaced :: 7524
+PASS  live feed shape: aircraft key comes from the map key, not ac.callsign
+PASS  live feed shape: conflict set excludes own 1234 and includes PGS12 4521 (never empty) :: 4521
+PASS  live feed shape: own unchanged squawk accepted, other aircraft squawk refused -> auto :: 7524
+PASS  live feed shape: filed ac.flightPlan seeds the window (VFR, IRFD, ITKO, route, FL090, callsign) :: {"type":"VFR","autoSquawk":false,"note":"","saved":false,"published":false,"publishedBy":"","publishedAt":0,"fplRev":0,"callsign":"QA 1","route":"IRFD DCT ITKO","climb":"","level":"FL090","dep":"IRFD","arr":"ITKO","squawk":"1234"}
+PASS  live feed shape: bare aircraft falls back to map key and live squawk, IFR by default
+PASS  board record path uses the same sanitiser as typing/normalise :: {"fl":"FL350","dep":"IRFD","arr":"ITKO"}
+PASS  DEP/ARR list pick uses the same sanitiser
+PASS  normalizePlan strips HTML metacharacters and caps 16/64/8/6/4/4/4 :: {"cs":"IMG SRCX ONERROR","dep":"ITKO","sq":"1234"}
+PASS  sanitizeFpField keeps the shared allowlist per field
+PASS  shared airport list is identical in web and C++ :: IBTH,IGAR,IGRV,ISAU,IPPH,IRFD,ITKO,IBLT
+PASS  shared LCG/FNV auto-squawk constants match
+PASS  shared squawk notes match
+PASS  shared 8 px clamp margin in both implementations
+PASS  C++ editSquawk has the same three branches (empty / invalid / conflict)
+PASS  index.php has the Flight Plan window markup and fields
+PASS  FPL boxes are gone from the map and the aircraft panel carries the FPL button
+PASS  flightPlanWindow opens from the delegated panel FPL button and wires the close/save buttons
+PASS  flightPlanWindow drags the header and clamps to the viewport
+PASS  flightPlanWindow runs the live conflict check on save and marks AUTO
+PASS  flightPlanWindow clamps with the bar insets and shares the board key for the conflict check
+PASS  flightPlanWindow uses the single shared sanitiser (no sanitizeInput wrapper, normalizePlan loops FP_FIELDS)
+PASS  Turn 31: flightPlanWindow publishes every FPL field through ONE board patch and keeps all fields two-way with the board listener
+PASS  flightBoard setFlightField delegates to applyFlightPatch; the claim gate is skipped only with force: true and idempotent saves send nothing
+PASS  CSS styles the FPL badge and the 330 px Flight Plan card
+PASS  flightPlanWindow has ONE source for shared fields: no second plans Map; the board store is the source
+PASS  flightPlanWindow has no unused module exports (loaded as a page module)
+PASS  flightPlanWindow stays compact while carrying the shared publish/merge logic (<= 360 lines) :: 356 lines
+PASS  Flight Plan CSS uses the C++ geometry offsets (168/47/152 columns, 10/186/310 note, 188/264 actions) and stays <= 70 lines :: 70 lines
+PASS  C++ radar shows the FPL button in the aircraft panel (not over the map) and opens acplan:<key>
+PASS  C++ Flight Plan window draws title, drag hit, type, callsign, route, climb, level, DEP/ARR, squawk, AUTO, SAVE/CLOSE
+PASS  C++ window drags from the title bar and clamps every move
+PASS  C++ fpSave reuses the shared conflict/auto rule and marks the saved plan PUBLISHED
+PASS  C++ typing edits the window fields and Enter saves
+PASS  C++ DEP/ARR list picks update the field and the list highlight follows the field
+PASS  C++ Flight Plan hits have one owner: fpHit() feeds the hit list at the window draw position (inside drawRadar), no late queue
+PASS  C++ Flight Plan window draw is split into header / fields / list functions
+PASS  C++ Flight Plan clamp uses the shared bar-inset helper (no dead H+18 argument)
+PASS  C++ focus ids are named enum values; field list and note strings live once in flightplan_window.h
+PASS  C++ board -> window live merge (fpSyncBoard) uses the shared board record; QA override hook is under ATC24_QA_BUILD
+PASS  C++ board row overlay follows a saved window edit for DEP/ARR/FL/squawk (window -> board)
+PASS  C++ private temp script: random 128-bit name, CREATE_NEW, self-deleting; no fixed pid name in updater/uninstaller
+PASS  C++ DEP/ARR list shows a saved Flight Plan edit by canonical key (window -> list, callsign included)
+PASS  C++ hidden selftest has the Flight Plan states (44..53) and state JSON block
+NOTE  C++ run states not provided here; verify-headless-selftest.mjs checks them on the hidden run
+
+PASS (81 flight-plan checks, 0 failed)

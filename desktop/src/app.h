@@ -1,4 +1,6 @@
 #pragma once
+#include <cmath>
+#include <cstdint>
 
 #include "browser.h"
 #include "client.h"
@@ -9,6 +11,8 @@
 #include "media.h"
 #include "ui.h"
 
+#include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -16,6 +20,9 @@
 #include <unordered_set>
 
 namespace atc {
+
+// Registry key for the UI preferences (app_prefs.cpp, restore in create()).
+inline constexpr wchar_t PREFS_KEY[] = L"Software\\ATASOFT\\ATC24 Radar";
 
 struct Snapshot {
     bool signedIn = false;
@@ -50,6 +57,11 @@ struct Snapshot {
     bool flightBoardShared = false;
     std::string flightBoardError;
     long long flightBoardAt = 0;
+    // Last failed flight-board write (worker -> UI): the pending flight key
+    // and a rising sequence so the open window can drop its optimistic
+    // PUBLISHED state and let SAVE retry the same plan.
+    std::string flightBoardFailedKey;
+    unsigned long long flightBoardFailSeq = 0;
     long long trackedAt = 0;
     bool chatCanSend = false;
     std::string chatError;
@@ -76,6 +88,9 @@ struct Snapshot {
     // The archive read is a normal signed-in request; a failure is shown on
     // the Replay page instead of an empty list that looks like "no flights".
     std::string replayError;
+    // v10.0.0 global replay: true while `replays` holds the flights of a
+    // date/hour/minute window instead of the recent archive list.
+    std::string replayGlobalLabel;
     UpdateInfo update;
     bool updateDownloading = false;
     bool updateDownloaded = false;
@@ -83,6 +98,7 @@ struct Snapshot {
     long long updateCheckedAt = 0;
 
     long long dataAt = 0;
+    long long dataFrameSeq = 0;
     long long atisAt = 0;
     long long statusAt = 0;
     // The dedicated live feed writes these. The scope draws them on top of the
@@ -116,8 +132,8 @@ struct LiveFeed {
     std::vector<AtisReport> atis;
     std::vector<Controller> controllers;
     std::unordered_map<std::string, std::vector<std::array<double, 4>>> trails;
-    std::vector<EmergencyMark> emergencyMarks;
     long long dataAt = 0;
+    long long dataFrameSeq = 0;
     long long atisAt = 0;
     long long controllersAt = 0;
     int dataStatus = 0;
@@ -143,6 +159,10 @@ struct AirportPoint {
     float twr = -1.0f;
     float gnd = -1.0f;
     float ctr = -1.0f;
+    // Trail airport-over radius from src/data/GroundOffsets.js zoom:
+    // clamp(22, 45, 1 / (zoom * 2)). A trail segment touching this circle is
+    // drawn grey and dashed, matching the browser isPointOverAirport().
+    float overRadius = 0.0f;
 };
 
 const AirportPoint* airportTable(size_t& count);
@@ -181,6 +201,13 @@ struct App {
     std::mutex liveThreadMutex;
     std::atomic<bool> liveRunning{false};
     std::atomic<bool> liveAuthLost{false};
+    // 10.0.0: interruptible feed waits. stopLiveFeed() wakes every worker and
+    // cancels the SSE request, so logout / sign-in swap / session expiry never
+    // freeze behind a 30 s backoff sleep or a blocked network read.
+    std::condition_variable liveStopCv;
+    std::mutex liveStopMutex;
+    std::mutex liveStreamMutex;
+    std::shared_ptr<SseStream> liveStream;
     std::atomic<bool> running{true};
     std::mutex commandMutex;
     std::deque<std::string> commands;
@@ -193,6 +220,59 @@ struct App {
     // airport layout with live traffic, split beside the airspace scope),
     // 23 SHIFT (report, history, traffic load and team mode).
     int page = 0;
+    // Turn 26: hidden QA measurements (ATC24_QA_HIDDEN=1). The QA harness
+    // drives the real window, but it must never appear on the user's desktop:
+    // every show path checks this flag and the frame comes from offscreen
+    // renders or PrintWindow-style captures of the hidden client area.
+    bool qaHidden = false;
+#ifdef ATC24_QA_BUILD
+    // QA offscreen capture (QA build only): present a clean signed-in frame
+    // for the QA view screenshots (chat, browser, seasonal, pilot).
+    bool qaPreview = false;
+    // Tracks whether the cached snapshot was built with the QA preview
+    // overrides, so a cached live frame can never leak into a QA capture.
+    bool snapshotQa = false;
+    // Headless self-test (QA build only): hidden window, posted mouse/key
+    // messages, offscreen frames, JSON state and perf metrics. Enabled with
+    // the ATC24_SELFTEST_DIR environment variable; the product build has none
+    // of this and never shows a hidden test surface.
+    bool qaSelfTest = false;
+    std::string qaSelfTestDir;
+    int qaSelfStep = 0;
+    bool qaRestartProbe = false;
+    bool qaSelfBuilt = false;
+    DWORD qaSelfWaitUntil = 0;
+    long long qaInvalidates = 0;
+    long long qaGroundNativeFrames = 0;
+    long long qaRedraws = 0;
+    bool qaProfiling = false;
+    double qaProfAcc[4] = {0.0, 0.0, 0.0, 0.0};
+    long long qaProfLast = 0;
+    void qaProfMark(int slot);
+    long long qaDraws = 0;
+    long long qaTicks = 0;
+    long long qaPostCommands = 0;
+    long long qaBridgePosts = 0;
+    bool qaIdleProbe = false;
+    std::string qaIdleName;
+    DWORD qaIdleProbeAt = 0;
+    DWORD qaIdleDuration = 0;
+    long long qaIdleStartInvalidates = 0;
+    long long qaIdleStartRedraws = 0;
+    long long qaIdleStartDraws = 0;
+    long long qaIdleStartTicks = 0;
+    long long qaIdleStartBridge = 0;
+    long long qaIdleStartPost = 0;
+    unsigned long long qaIdleStartKernel = 0;
+    unsigned long long qaIdleStartUser = 0;
+    void selfTestRunStep();
+    void selfTestState(const std::string& name);
+    void qaPaintNow();
+    void selfTestShot(const std::string& name);
+    void saveOffscreenPng(const std::string& path);
+    void selfTestMetrics();
+    void selfTestClickAt(float lx, float ly);
+#endif
     // The website's three screen layouts: radar only, radar + page (split),
     // page only. `split` is kept as the second case so every existing draw
     // path keeps working; pageOnly is the third.
@@ -240,8 +320,89 @@ struct App {
     float layoutViewW = 0.0f, layoutViewH = 0.0f;
     Rect layoutRect{};
     bool layoutDragging = false;
+    // Turn 22: web ground-view camera parity. LAYOUT hides only the layout
+    // overlay (taxiway lines, labels, markers); FLIP mirrors the chart left
+    // to right; TILT foreshortens the chart vertically (0..60 degrees, step
+    // 15), like public/ground-view.html #cam-flip / #cam-tilt.
+    bool groundLayoutOn = true;
+    bool groundFlip = false;
+    int groundTilt = 0;
+    int groundRot = 0; // camera ROT stop: 0 / 90 / 180 / 270, like the web cam-rot-cw/ccw
+    // Turn 23: one camera transform for web and desktop. These two functions
+    // mirror public/assets/ground-camera-math.js exactly (fit stage, flip,
+    // rotateX with perspective 1300 px, rotateZ). The native ground chart
+    // (pages.cpp), the drag inverse (app.cpp) and the QA probe log all call
+    // them, and tools/verify-camera-math-parity.mjs compares the C++ log with
+    // the JavaScript module at tilt 0 / 15 / 30 and rot 0 / 90.
+    // zoom: view-box zoom factor (1 = published view); dpi: physical pixel
+    // ratio (1 = 96 DPI, 1.25 = 120 DPI, 1.5 = 144 DPI). Both default to 1.
+    static float groundCameraFit(float stageW, float stageH, float rotDeg, int tilt,
+                                 float zoom = 1.0f, float dpi = 1.0f) {
+        const int rot = (((int)std::lround(rotDeg / 90.0f) * 90 % 360) + 360) % 360;
+        const int t = std::clamp(tilt, 0, 60);
+        const float w = stageW > 0.0f ? stageW : 1.0f;
+        const float h = stageH > 0.0f ? stageH : 1.0f;
+        const float z = zoom > 0.0f ? zoom : 1.0f;
+        const float d = dpi > 0.0f ? dpi : 1.0f;
+        float s = 1.0f;
+        if ((rot % 180) != 0) s = std::min(w / h, h / w) * 0.96f;
+        if (t > 0) s *= std::max(0.62f, 1.0f - (float)t / 180.0f);
+        return s * z * d;
+    }
+    static float groundTotalScale(float fit, float zoom, float dpi) {
+        return fit * (zoom > 0.0f ? zoom : 1.0f) * (dpi > 0.0f ? dpi : 1.0f);
+    }
+    static void groundProjectPoint(float localX, float localY, float stageW, float stageH,
+                                   float rotDeg, int tilt, bool flip, float fit,
+                                   float& outX, float& outY, float zoom = 1.0f, float dpi = 1.0f) {
+        const float t = (float)std::clamp(tilt, 0, 60);
+        const float tiltRad = t * 3.14159265f / 180.0f;
+        const float rotRad = rotDeg * 3.14159265f / 180.0f;
+        // Same order as the CSS chain: flip -> rotateX -> rotateZ ->
+        // scale(fit) -> stage perspective (z from the unscaled rotateX depth).
+        const float dx = (localX - stageW * 0.5f) * (flip ? -1.0f : 1.0f);
+        const float dy = localY - stageH * 0.5f;
+        const float y1 = dy * std::cos(tiltRad);
+        const float z1 = dy * std::sin(tiltRad);
+        const float xr = dx * std::cos(rotRad) - y1 * std::sin(rotRad);
+        const float yr = dx * std::sin(rotRad) + y1 * std::cos(rotRad);
+        const float persp = t > 0.0f ? 1300.0f / (1300.0f - z1) : 1.0f;
+        const float s = groundTotalScale(fit, zoom, dpi) * persp;
+        outX = stageW * 0.5f + xr * s;
+        outY = stageH * 0.5f + yr * s;
+    }
+    // Inverse of the camera for a screen-pixel delta at the stage centre
+    // (mirror of ATAGroundCameraMath.unprojectDelta; used by the drag pan).
+    static void groundUnprojectDelta(float stageDx, float stageDy, float rotDeg, int tilt, bool flip, float fit,
+                                     float& outX, float& outY, float zoom = 1.0f, float dpi = 1.0f) {
+        const float t = (float)std::clamp(tilt, 0, 60);
+        const float rad = -rotDeg * 3.14159265f / 180.0f;
+        const float f = std::max(0.05f, groundTotalScale(fit, zoom, dpi));
+        float ux = (stageDx * std::cos(rad) - stageDy * std::sin(rad)) / f;
+        float uy = (stageDx * std::sin(rad) + stageDy * std::cos(rad)) / f;
+        if (flip) ux = -ux;
+        outX = ux;
+        outY = uy / std::max(0.2f, std::cos(t * 3.14159265f / 180.0f));
+    }
+    // QA probe log filled by the native ground draw: canvas size, camera and
+    // four projected chart points (local x/y, screen x/y).
+    float layoutCamW = 0.0f, layoutCamH = 0.0f, layoutCamFit = 1.0f, layoutCamRot = 0.0f;
+    int layoutCamTilt = 0;
+    bool layoutCamFlip = false;
+    int layoutProbeCount = 0;
+    float layoutProbe[4][4] = {};
+    // Turn 23: hover popover state of the IRFD C/T/G/ATIS badge (web
+    // .map-posture-pop): hover rect, visibility and measured box.
+    Rect postureBadgeHoverRect{};
+    bool posturePopoverVisible = false;
+    float posturePopoverW = 0.0f, posturePopoverH = 0.0f;
+    // Turn 22 (B4): data blocks that overlap the C/T/G/ATIS posture badge in
+    // the last paint. The badge is a fixed obstacle in the label solver.
+    int labelBadgeOverlaps = 0;
     float layoutDragX = 0.0f, layoutDragY = 0.0f;
     bool minimalToolbar = true;
+    // Turn 25: TOOLS dropdown under the single command bar (tabs + scope row).
+    bool toolsOpen = false;
     bool speedVectors = true;
     int vectorMinutes = 1;
     bool windArrow = true;
@@ -257,7 +418,7 @@ struct App {
     bool approachLines = true;
     bool ilsCones = true;
     bool followAtis = true;
-    // Emergency/traffic TONES only. The spoken readback is voiceAtis plus the
+    // Traffic alert tones only. The spoken readback is voiceAtis plus the
     // per-event notifyX rows; never gate a speak() call on this flag.
     bool voiceAlerts = true;
     bool voiceAtis = true;
@@ -277,7 +438,6 @@ struct App {
     bool notifyTraffic = true;
     bool notifyFpl = true;
     bool notifySurface = true;
-    bool notifyEmergency = true;
     int volumeAtis = 95;
     int volumeClaim = 95;
     int volumeQueue = 95;
@@ -286,7 +446,6 @@ struct App {
     int volumeTraffic = 100;
     int volumeFpl = 90;
     int volumeSurface = 90;
-    int volumeEmergency = 100;
     int masterVolume = 90;
     // Centre Mode (website header CENTRE): airspace picker, radius and the
     // auto-route switch. The scope already draws the derived sector; these are
@@ -318,6 +477,10 @@ struct App {
     Rect chatPanelRect{};
     Rect chatToggleRect{};
     Rect chatListRect{};
+    // A6: chat scrollbar shares pageScrollbar geometry and dragging.
+    Rect chatScrollTrack{};
+    float chatViewH = 0.0f;
+    bool draggingChatScroll = false;
     DWORD chatPollAt = 0;
     int airspaceCapNm = 40;
     int alertScope = 0; // 0 station, 1 all, 2 off
@@ -326,6 +489,7 @@ struct App {
     // handed to WebView2 in physical pixels; focusField 40 owns the address
     // bar, exactly like the other native text fields.
     Rect browserViewRect;
+    // 10.0.0: split divider drag range matches the web split (30-70 %).
     std::wstring browserAddress;
     bool browserAddressEditing = false;
     bool airportMenu = false;
@@ -339,11 +503,31 @@ struct App {
     DWORD groundTrafficPushAt = 0;
     long long groundTrafficDataAt = -1;
     bool groundTrafficPageActive = false;
+    // 10.0.0: when a ground-page load fails, the native fallback retries the
+    // WebView2 navigation after this cooldown instead of staying on D2D forever.
+    DWORD groundRetryAt = 0;
     bool draggingSplit = false;
     bool draggingWindow = false;
     bool draggingRadar = false;
     bool maximized = false;
     WINDOWPLACEMENT savedPlacement{};
+    // 10.0.0 item 3: true borderless fullscreen (F11 / title-bar button) on the
+    // current monitor. Kept separate from the work-area maximize state so
+    // leaving fullscreen restores the exact previous placement.
+    bool fullscreen = false;
+    WINDOWPLACEMENT fullscreenPlacement{};
+    // Item 1: coalesce repaints. invalidate() queues at most one paint; the
+    // WM_PAINT handler clears the flag before draw() so an invalidate issued
+    // during a frame still schedules the next one.
+    bool paintPending = false;
+    // Item 1: idle tick signature (clock second, data revision, overlay and
+    // animation state). tick() only repaints when it changes, so an idle
+    // window stops drawing instead of repainting 8 times a second.
+    unsigned long long tickSignature = 0;
+    // Item 1: action resolved at mouse-down. WM_LBUTTONUP uses the release
+    // point first and falls back to this, so a click still fires when the
+    // hit list was rebuilt between press and release.
+    std::string pressedAction;
 
     std::string airport = "IRFD";
     // Per-aircraft scratchpad, kept like the website's local scratchpad: it is
@@ -382,12 +566,81 @@ struct App {
         bool cleared = false;
     };
     std::unordered_map<std::string, PanelOpsDraft> panelOpsDrafts;
+    // Turn 27: per-aircraft Flight Plan window (web src/flightPlanWindow.js).
+    // One edited plan per aircraft, keyed by atc::boardKey(callsign).
+    struct FpEdit {
+        bool present = false;
+        bool saved = false;
+        bool autoSquawk = false;
+        std::string type = "IFR";
+        std::string callsign;
+        std::string route;
+        std::string climb;
+        std::string level;
+        std::string dep;
+        std::string arr;
+        std::string squawk;
+        std::string rejected;
+        std::string note;
+        // Turn 29: last board record values merged into the window (board ->
+        // window live merge, App::fpSyncBoard).
+        bool boardSynced = false;
+        bool boardSeen = false;
+        std::string boardDep;
+        std::string boardArr;
+        std::string boardSquawk;
+        std::string boardFl;
+        // Turn 31: same baseline for the full FPL field set + PUBLISHED meta.
+        std::string boardCallsign;
+        std::string boardRoute;
+        std::string boardClimb;
+        std::string boardType;
+        std::string boardPublished;
+        std::string boardPublishedBy;
+        std::string boardPublishedAt;
+        long long boardFplRev = 0;
+        bool published = false;
+        std::string publishedBy;
+        std::string publishedAt;
+        long long fplRev = 0;
+        // Signature of the plan last sent to the shared board; a second SAVE
+        // with nothing changed is a no-op (idempotent double save).
+        std::string lastPostedSig;
+        unsigned long long lastFailSeq = 0;
+    };
+    std::unordered_map<std::string, FpEdit> fpEdits;
+    // Item 13: optimistic board overlay written by fpSave (UI thread only), so
+    // an FPL save reaches the panel and datablock before the next board poll.
+    struct LocalBoardEdit { FlightOpsRecord rec; DWORD at = 0; };
+    std::unordered_map<std::string, LocalBoardEdit> localBoardEdits;
+    unsigned long long boardOverlayRev = 0;
+    std::string fpOpen;
+    Rect fpRect;
+    bool fpPlaced = false;
+    bool fpDragging = false;
+    float fpDragDx = 0.0f;
+    float fpDragDy = 0.0f;
+    int fpListOpen = 0;
+    FpEdit& fpEnsure(const std::string& key);
+    void fpOpenFor(const std::string& id);
+    void fpSave();
+    void fpClampRect();
+    void fpSyncBoard(const Snapshot& snap);
+    bool fpBoardRecord(const Snapshot& snap, const std::string& key, FlightOpsRecord& out) const;
+    // Turn 29: Flight Plan hit ownership. Every window hit is collected here
+    // and appended after all other hits at the end of App::draw(), so a bar
+    // hit can never win an overlap with the window.
+    void fpHit(Rect rect, const std::string& id);
+    void fpDrawHeader(const Rect& r, FpEdit& e);
+    void fpDrawFields(const Rect& r, FpEdit& e, Rect& depInput, Rect& arrInput);
+    void fpDrawListMenu(const Rect& r, FpEdit& e, const Rect& anchor);
+    void drawFlightPlanWindow();
+    std::string fpStateJson();
+#ifdef ATC24_QA_BUILD
+    // Hidden self-test only: emulates a remote board update for one flight.
+    std::unordered_map<std::string, FlightOpsRecord> qaBoardEdits;
+#endif
     bool sentenceHelperEnabled = false;
-    // The website asks for confirmation before publishing a global 7700. The
-    // native OPS SAVE is the same two-step: the first SAVE arms this, the
-    // second within 15 s publishes and saves the strip.
-    std::string emergencyArmKey;
-    DWORD emergencyArmUntil = 0;
     // Settings is the website's docked overlay, not a workspace page. The
     // panel keeps its own scroll and an open select menu, exactly as the web
     // <select> does; both are UI state and are not persisted.
@@ -414,6 +667,10 @@ struct App {
     bool notepadFollow = true;
     Rect notepadRect{};
     float notepadContentH = 0.0f;
+    // A6: notepad scrollbar shares pageScrollbar geometry and dragging.
+    Rect notepadScrollTrack{};
+    float notepadViewH = 0.0f;
+    bool draggingNotepadScroll = false;
     // Web Operations: Centre Mode, the debug readout and the flight-plan tag
     // switch. Debug draws live route/field values in the Centre page.
     bool centreDebug = false;
@@ -428,6 +685,17 @@ struct App {
     Rect aircraftPanelRect;
     float aircraftPanelContentH = 0.0f;
     std::string aircraftPanelKey;
+    bool aircraftPanelFloating = false;
+    bool aircraftPanelCollapsed = false;
+    bool aircraftPanelDragging = false;
+    bool aircraftPanelGripDown = false;
+    float aircraftPanelX = 0.0f;
+    float aircraftPanelY = 0.0f;
+    float aircraftPanelDragDx = 0.0f;
+    float aircraftPanelDragDy = 0.0f;
+    float aircraftPanelDownX = 0.0f;
+    float aircraftPanelDownY = 0.0f;
+    Rect radarOverlayRect{};
     // Website vector-to-point (HDG) tool: with an aircraft selected, HDG arms
     // the scope and the next empty click stores a world aim point. The native
     // side previously had no such tool, so there was nothing to read.
@@ -467,6 +735,19 @@ struct App {
     float scrollPlanner = 0;
 
     float scrollAtis = 0;
+    float scrollTraffic = 0;
+    // Page 12 (Live traffic) and page 24 (Airport overview) scrollbars: track
+    // rectangle, content/view heights and the drag flag. Same interactive
+    // pattern as the settings overlay scrollbar.
+    Rect trafficScrollTrack{};
+    float trafficContentH = 0.0f;
+    float trafficViewH = 0.0f;
+    bool draggingTrafficScroll = false;
+    float scrollAirport = 0;
+    Rect airportScrollTrack{};
+    float airportContentH = 0.0f;
+    float airportViewH = 0.0f;
+    bool draggingAirportScroll = false;
     float scrollBoard = 0;
     float scrollBoardX = 0;
     float scrollStatus = 0;
@@ -504,6 +785,15 @@ struct App {
     std::string boardType = "dep";
     std::string replaySelected;
     DWORD replayListAt = 0;
+    // v10.0.0 replay parity: global window selector and controller edit form.
+    bool replayGlobalMode = false;
+    std::string replayDate;
+    std::string replayHour;
+    std::string replayMinute = "00";
+    std::string replayWindowSel = "60";
+    std::string replayEditCallsign;
+    std::string replayEditAlt;
+    std::string replayEditSeeded;
     // Native parity surfaces: OPS, Centre routes, planner session, sound log,
     // Pilot board, Follow Flight, Sky Art, replay window and chart viewer.
     ExtraState extras;
@@ -538,6 +828,11 @@ struct App {
     std::vector<Hit> hits;
     std::vector<Hit> pinHits;
     Rect radarRect;
+    // The scope area inside radarRect: with the aircraft panel docked the
+    // projection uses this narrower rect. Every screen<->world transform
+    // (HDG aim, zoom anchor, route drawing) reads it so a click lands under
+    // the pointer.
+    Rect radarScopeRect;
     Rect splitterRect;
     Rect contentRect;
     bool showLoginOverlay = false;
@@ -563,13 +858,17 @@ struct App {
     std::vector<std::string> approachRunwaysManual;
     bool approachRunwayManual = false;
     std::unordered_map<std::string, AircraftGlide> aircraftGlides;
+    // v10.0.0: stable automatic squawk per aircraft key, released on removal.
+    std::unordered_map<std::string, std::string> autoSquawks;
     std::shared_ptr<Snapshot> renderSnapshot;
     long long glideDataAt = -1;
+    long long glideDataSeq = -1;
     // 9.1.3: snapshot() is called from several panels during one paint. Cache
     // the evaluated frame for the current tick and raw snapshot pointer so a
     // split-ground frame copies the fleet once instead of five times.
     const Snapshot* snapshotRaw = nullptr;
     DWORD snapshotTick = 0;
+    unsigned long long snapshotOverlayRev = 0;
     // 9.1.3: split-ground repaint budget (30 Hz animation, 2 Hz idle tick).
     DWORD splitFrameAt = 0;
     DWORD splitIdlePaintAt = 0;
@@ -632,6 +931,7 @@ struct App {
     std::unordered_map<std::string, bool> airspaceInside;
     std::vector<std::pair<float, float>> airspaceOutline;
     std::string airspaceOutlineKey;
+    bool airspaceChartDerived = false;
     int airspaceOutlineVersion = 0;
     // Website SCOPE_MARK_MS: a 5 s IN / OUT / EM ring around the aircraft
     // that just crossed the selected sector. The key follows the live
@@ -639,13 +939,27 @@ struct App {
     struct ScopeMark { std::string key; int kind = 0; DWORD until = 0; };
     std::vector<ScopeMark> scopeMarks;
     std::string scopeMarkAirport;
-    std::unordered_map<std::string, bool> emergencySeen;
-    bool emergencySeeded = false;
     // Flight-plan-filed alerts: a new filed plan is a new strip, not a
     // position change. Seeded on the first frame so opening the app does not
     // read every plan already on the feed.
     std::unordered_set<std::string> fplSeen;
     bool fplSeeded = false;
+
+    // Item 2: native port of the web handoff panel. One row per field, kind
+    // and aircraft; every tick rebuilds the target frequency and drops an
+    // aircraft that ended its flight and is parked on the ground (or left the
+    // feed), exactly like src/handoffPanel.js on the website.
+    struct HandoffRow {
+        std::string key;
+        std::string station;
+        std::string kind;      // tower / ground / centre / approach
+        std::string callsign;
+        std::string aircraftKey;
+        std::string runway;
+        DWORD at = 0;
+    };
+    std::vector<HandoffRow> handoffRows;
+    std::string handoffPanelStation;
 
     // Website src/handoffAlerts.js: holding-point, runway-vacated and
     // departure-through-1500 surface handoffs, derived from the same feed.
@@ -717,20 +1031,24 @@ struct App {
     void startWorker();
     void startLiveFeed();
     void stopLiveFeed();
+    void liveWaitFor(std::chrono::milliseconds duration);
     void applyLiveAircraft(std::vector<Aircraft> aircraft, bool appendTrail);
     void applyLiveTrails(const std::unordered_map<std::string, std::vector<std::array<double, 4>>>& trails);
     void applyLiveAtis(std::vector<AtisReport> atis);
     void applyLiveControllers(std::vector<Controller> controllers);
-    void applyLiveEmergencies(const std::vector<EmergencyMark>& marks);
     void postCommand(const std::string& command);
     void invalidate();
+    void toggleFullscreen();
+    // One scrollbar helper for the native pages (Live traffic, Airport
+    // overview): geometry, drawing and hit registration live here only.
+    Rect pageScrollbar(const Rect& body, float contentH, float viewH, float scroll, const std::string& id);
     void draw();
     void drawTopBar();
-    void drawNav();
-    void drawScopeBar();
+    void drawNav(float y0);
+    void drawScopeBar(float y0);
+    void drawToolsSheet();
     void drawStatusBar();
     void drawToasts();
-    void drawEmergencyMode();
     void drawTrafficCards();
     void drawTooltip();
     void drawAirportMenu(Rect rect);
@@ -763,11 +1081,30 @@ struct App {
     void savePlannerSession();
     void updatePlannerSession(const Snapshot& snap);
     bool scopeToWorld(float sx, float sy, double& wx, double& wy) const;
+    // Projection centre (without pan) and scale for the scope rect; the one
+    // transform source shared by draws, HDG aim and zoom anchoring.
+    bool scopeFrame(float& baseCx, float& baseCy, float& scale, float rangeNm = -1.0f) const;
     void drawTracked(Rect rect);
+    void drawAirportOverview(Rect rect);
     void drawLogin(Rect rect);
     void drawPane(Rect rect);
+    void drawAtisBoardPage(const std::shared_ptr<Snapshot>& snap, Rect body);
+    void drawFlightBoardPage(const std::shared_ptr<Snapshot>& snap, Rect body);
+    void drawApproachesPage(const std::shared_ptr<Snapshot>& snap, Rect body);
+    void drawFlightPlannerPage(const std::shared_ptr<Snapshot>& snap, Rect body);
+    void drawReplayArchivePage(const std::shared_ptr<Snapshot>& snap, Rect body);
+    void drawSystemStatusPage(const std::shared_ptr<Snapshot>& snap, Rect body);
+    void drawTutorialsPage(const std::shared_ptr<Snapshot>& snap, Rect body);
+    void drawUpdatesPage(const std::shared_ptr<Snapshot>& snap, Rect body);
+    void drawAccountPage(const std::shared_ptr<Snapshot>& snap, Rect body);
+    void drawAppSettingsPage(const std::shared_ptr<Snapshot>& snap, Rect body);
+    void drawRadarToolsPage(const std::shared_ptr<Snapshot>& snap, Rect body);
     void drawBrowser(Rect rect);
     void syncBrowser();
+    // Single place for pane wheel scrolling math shared by the scrolling pages.
+    static float wheelScroll(float scroll, float contentH, float viewH, float delta);
+    // Scroll value for a pointer at y on a scrollbar track returned by pageScrollbar().
+    static float scrollbarValueForY(const Rect& track, float y, float contentH, float viewH);
     void browseTo(const std::wstring& input);
     void drawBanner(Rect rect);
     void drawMaintenanceLock(Rect rect);
@@ -833,28 +1170,34 @@ struct App {
     void applySuggestedSettings();
     void saveUiPrefs();
     void loadUiPrefs();
-    void speak(const std::string& text, int volume = -1, bool force = false, int rate = -1, int priority = 1);
+    void speak(const std::string& text, int volume = -1, bool force = false, int rate = -1, int priority = 1, bool agingExempt = false);
     // A3: 250 kt below 3000 ft repeat guard, key -> GetTickCount64() of last read.
     std::unordered_map<std::string, unsigned long long> speedLimitSpoken;
     // B8: steep-dive sample (altitude, tick) and 20 s repeat guard per aircraft.
     struct DiveSample { int altitude = 0; unsigned long long tick = 0; };
     std::unordered_map<std::string, DiveSample> diveSamples;
     std::unordered_map<std::string, unsigned long long> diveSpoken;
-    // B6: UI-thread snapshot of aircraft in a 7700/7600/7500 emergency.
-    struct EmergencyModeItem { std::string callsign; std::string code; };
-    std::vector<EmergencyModeItem> emergencyModeItems;
-    bool emergencyModeDismissed = false;
-    std::set<std::string> emergencyModeDismissedKeys;
-    void dismissEmergencyMode();
     void pushToast(const std::string& title, const std::string& text, int tone = 0);
     void alertTone(int kind);
     void refreshAirspaceZone();
     // ATIS-published arrival runways for one field (empty when no report).
     std::vector<std::string> atisArrivalRunways(const Snapshot& snap, const std::string& field) const;
     void refreshApproachRunways();
+    std::vector<TrafficField> alertScopeFields() const;
+    bool aircraftInAlertScope(const Aircraft& ac) const;
+    bool hasFplAlertPosition(const Snapshot& snap) const;
+    void resetAlertQueue();
+    void resetStationAlerts();
     void checkLiveNotifications(const Snapshot& snap);
     void checkSurfaceAlerts(const Snapshot& snap);
     void checkApproachAlerts(const Snapshot& snap);
+    void pushHandoffRow(const std::string& kind, const Aircraft& ac, const std::string& field,
+                        const std::string& runway);
+    void refreshHandoffPanel(const Snapshot& snap);
+    static std::string handoffFromRole(const std::string& kind);
+    static std::string handoffToRole(const std::string& kind);
+    static std::wstring handoffTargetText(const std::string& station, const std::string& kind);
+    void drawHandoffPanel(Rect area);
     void checkWatchlistAlerts(const Snapshot& snap);
     void checkRadarToolsAlerts(const Snapshot& snap);
     // C11/C12/D16/D17/D18 live tracking. They read the same snapshot the scope

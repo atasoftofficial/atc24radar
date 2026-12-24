@@ -172,7 +172,10 @@ void MediaCache::startLogo(const std::string& icao, const std::string& url) {
     startThread(self, [self, icao, url]() {
         const std::wstring file = joinPath(joinPath(self->root_, L"logos"), safeName(icao) + L"-site.img");
         const std::wstring bundled = joinPath(joinPath(self->root_, L"logos"), safeName(icao) + L"-bundled.img");
-        HttpResponse response = httpGet(utf8ToWide(url), {}, 15000);
+        HttpResponse response;
+        if (isAllowedMediaUrl(utf8ToWide(url))) {
+            response = httpGet(utf8ToWide(url), {}, 15000);
+        }
         bool ready = false;
         if (response.ok() && mediaImageBytes(response.body) && response.body.size() < (8u << 20)) {
             ready = writeFileAtomic(file, response.body) && fileExists(file);
@@ -237,7 +240,7 @@ void MediaCache::startPhoto(const std::string& type, const std::string& wikiTitl
             }
         }
         bool ready = false;
-        if (!source.empty()) {
+        if (!source.empty() && isAllowedMediaUrl(utf8ToWide(source))) {
             HttpResponse image = httpGet(utf8ToWide(source), {}, 20000);
             if (image.ok() && mediaImageBytes(image.body) && image.body.size() < (16u << 20)) {
                 ready = writeFileAtomic(file, image.body) && fileExists(file);
@@ -285,7 +288,10 @@ void MediaCache::startAvatar(const std::string& key, const std::string& url) {
     auto self = shared_from_this();
     startThread(self, [self, key, url]() {
         const std::wstring file = joinPath(joinPath(self->root_, L"avatars"), safeName(key) + L".img");
-        HttpResponse response = httpGet(utf8ToWide(url), {}, 12000);
+        HttpResponse response;
+        if (isAllowedMediaUrl(utf8ToWide(url))) {
+            response = httpGet(utf8ToWide(url), {}, 12000);
+        }
         bool ready = false;
         if (response.ok() && mediaImageBytes(response.body) && response.body.size() < (4u << 20)) {
             ready = writeFileAtomic(file, response.body) && fileExists(file);

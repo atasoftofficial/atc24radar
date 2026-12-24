@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { cppSource } from './cpp-source.mjs';
 /*
  * verify-desktop-voice.mjs - the native notification readback contract.
  *
@@ -6,7 +7,7 @@
  * per event. The rows are VOICE switches: switching one off must not remove its
  * card or its chime. The 8.7.5 report was the opposite - new surface and
  * approach cards appeared with the robotic voice on but stayed silent, because
- * their speak() calls were gated on the Voice Alerts (Emergency & Traffic)
+ * their speak() calls were gated on the Voice Alerts tone switch
  * switch, which Suggested leaves off.
  *
  * These are source contracts, not audio tests. They fail if a future edit puts
@@ -22,8 +23,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 const read = (relative) => readFileSync(join(root, relative), 'utf8').replace(/\r/g, '');
 
-const app = read('desktop/src/app.cpp');
-const pages = read('desktop/src/pages.cpp');
+const app = cppSource('app');
+const pages = cppSource('pages');
 
 const failures = [];
 const ok = (cond, msg) => { if (!cond) failures.push(msg); };
@@ -60,10 +61,8 @@ ok(/if \(notifyTraffic \|\| notifySurface\)\s+speak\(spokenCallsign\(ac\) \+ ", 
     'go-around speech does not follow Traffic advisory or Runway / surface / handoff');
 
 // 5. A card that has no voice row of its own must not stay silent.
-ok(/if \(notifyEmergency\)\s+speak\("Emergency\. " \+ spokenCallsign\(ac\)/.test(app),
-    'the EMERGENCY card is not read by the Emergency row');
-ok(/pushToast\("EMERGENCY ENDED"[\s\S]{0,400}?if \(notifyEmergency\)\s+speak\("Emergency ended\./.test(app),
-    'the EMERGENCY ENDED card has no Emergency voice');
+ok(!/pushToast\("EMERGENCY"/.test(app) && !/pushToast\("EMERGENCY ENDED"/.test(app),
+    'the removed emergency mode toasts are still in the desktop app');
 ok(/pushToast\("POSITION", "ATC position released"[\s\S]{0,500}?if \(notifyClaim\)\s+speak\("ATC position ended\./.test(app),
     'the POSITION released card has no Position claim voice');
 
@@ -74,7 +73,7 @@ ok(/const bool wanted = scopeToasts \|\| airspaceChime \|\| notifySurface \|\| n
     'the approach detector dies when cards, chimes and both go-around voice rows are off');
 ok(!/if \(notifyTraffic\) \{\s*const long long nowSeconds/.test(app),
     'the Traffic advisory row still gates the card and tone, not only the voice');
-ok(/Voice Alerts enables the emergency and traffic alert tones/.test(pages),
+ok(/Voice Alerts enables the traffic alert tones/.test(pages),
     'the Alerts note does not explain that Voice Alerts is the tone switch');
 
 // ---------------------------------------------------------------------------

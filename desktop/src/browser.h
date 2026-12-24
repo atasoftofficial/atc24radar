@@ -69,6 +69,9 @@ public:
     // The native split's one trusted radar-origin document. ATC24Browser still
     // uses navigateUrl(), which keeps the radar host blocked.
     void navigateGroundUrl(const std::wstring& url);
+#ifdef ATC24_QA_BUILD
+    void qaLogProbe(const std::wstring& address, const std::wstring& note);
+#endif
     void home();
     void back();
     void forward();
@@ -80,6 +83,9 @@ public:
 
     // Called on the UI thread by WM_APP_BROWSER_BLOCK / INVALID.
     void showBlocked(const std::wstring& url, const std::wstring& reason = {});
+    // Offscreen PNG of the embedded document via ICoreWebView2::CapturePreview
+    // (QA capture while the Windows session is locked).
+    bool capturePreview(const std::wstring& file);
 
 private:
     struct Impl;
@@ -94,6 +100,8 @@ private:
     friend class NavigationCompletedHandler;
     friend class WebMessageReceivedHandler;
     friend class AcceleratorKeyPressedHandler;
+    friend class ProcessFailedHandler;
+    friend class CapturePreviewHandler;
 };
 
 } // namespace atc

@@ -1,0 +1,74 @@
+    :root { --bg: #070d18; --panel: #0d1627; --line: rgba(140,168,226,.24); --dim: #93a7c4; --text: #edf3ff; --accent: #6f9bff; --warn: #ffd45e; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; }
+    /* Keep the fitted chart below the toolbar and above the legend/note so
+       no airport label is covered by the floating bars. */
+    #stage { position: fixed; top: 62px; left: 0; right: 0; bottom: 56px; background: var(--bg); }
+    #chart { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+    #chart.panning { cursor: grabbing; }
+    .ground-chart-base image { pointer-events: none; }
+    #ground-layout-layer { pointer-events: none; }
+    #ground-layout-layer path { vector-effect: non-scaling-stroke; }
+    /* Ground labels: crisp screen-size text over the baked chart lettering.
+       Taxiway identifiers are wide, letter-spaced and NOT bold. */
+    #ground-layout-layer .ground-label text { font-family: "Segoe UI", "IBM Plex Sans", Arial, sans-serif; paint-order: stroke fill; stroke-linejoin: round; stroke-linecap: round; font-weight: 500; }
+    #ground-layout-layer .ground-label-taxiway text { fill: #ffe066; stroke: #05070d; stroke-width: 1.9px; font-weight: 500; letter-spacing: 0.12em; }
+    #ground-layout-layer .ground-label-runway text { fill: #eef4ff; stroke: #05070d; stroke-width: 1.9px; font-weight: 600; letter-spacing: 0.03em; }
+    #ground-layout-layer .ground-label-stand circle { fill: #0a1626; stroke: #a9c1df; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+    #ground-layout-layer .ground-label-stand text { fill: #eef4ff; stroke: none; font-weight: 600; }
+    #ground-layout-layer .ground-label-fuel path { fill: #3a2412; stroke: #ffb36b; stroke-width: 1.2px; }
+    #ground-layout-layer .ground-label-fuel text, #ground-layout-layer .ground-label-hangar text { fill: #f4f8ff; stroke: #05070d; stroke-width: 1.7px; font-weight: 600; letter-spacing: 0.06em; }
+    #ground-layout-layer .ground-label-hangar rect { fill: #10251e; stroke: #9fe3c1; stroke-width: 1px; }
+    #ground-layout-layer .ground-label-apron text, #ground-layout-layer .ground-label-building text { fill: #d7e5f6; stroke: #05070d; stroke-width: 1.8px; font-weight: 500; letter-spacing: 0.1em; }
+    #ground-layout-layer .ground-label-stand.is-hidden, #ground-layout-layer .ground-label.is-hidden { display: none; }
+    /* Live traffic sits in a flat screen-pixel overlay above the camera-
+       transformed chart: symbols rotate with the map camera and datablocks
+       stay upright in the same three-line style as the radar scope. */
+    #traffic-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 2; }
+    #ground-traffic-layer { pointer-events: none; }
+    .ground-traffic-symbol { fill: #ffe066; stroke: #05070d; stroke-width: 1.5px; stroke-linejoin: round; paint-order: stroke fill; }
+    .ground-traffic.is-dep .ground-traffic-symbol { fill: #48b8fb; }
+    .ground-traffic.is-arr .ground-traffic-symbol { fill: #fce241; }
+    .ground-traffic.is-vfr .ground-traffic-symbol { fill: #48fb99; }
+    .ground-traffic.is-neutral .ground-traffic-symbol { fill: #eef4ff; }
+    .ground-traffic.is-emergency .ground-traffic-symbol { fill: #ff5f6d; }
+    .ground-traffic-label text { stroke: #05070d; paint-order: stroke fill; stroke-width: 3px; stroke-linejoin: round; font-family: "IBM Plex Mono", Consolas, ui-monospace, monospace; font-variant-numeric: tabular-nums; fill: #eef4ff; }
+    .ground-traffic-leader { stroke: #9fb0c2; stroke-opacity: 0.45; stroke-width: 1px; fill: none; vector-effect: non-scaling-stroke; }
+    .ground-traffic.is-dep + .ground-traffic-label text, .ground-traffic-label.is-dep text { fill: #48b8fb; }
+    .ground-traffic-label.is-arr text { fill: #fce241; }
+    .ground-traffic-label.is-vfr text { fill: #48fb99; }
+    .ground-traffic-label.is-neutral text { fill: #eef4ff; }
+    .ground-traffic-label.is-emergency text { fill: #ff6b78; }
+    .ground-traffic-label .gt-line1 { font-weight: 700; font-size: 11.5px; }
+    .ground-traffic-label .gt-line2, .ground-traffic-label .gt-line3 { font-weight: 600; font-size: 10.5px; fill-opacity: 0.94; }
+    .ground-traffic-label.is-hidden { display: none; }
+    #bar { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(8,14,26,.86); backdrop-filter: blur(10px); z-index: 5; }
+    #title { font-weight: 700; letter-spacing: .04em; flex: 1 1 130px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #counts { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #frequencies { flex: 1 1 auto; min-width: 0; max-width: 100%; color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+    #live { display: inline-flex; align-items: center; gap: 5px; color: #8fe3b0; font-size: 11px; font-weight: 700; letter-spacing: .06em; white-space: nowrap; }
+    #live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 6px rgba(74,222,128,.8); }
+    #bar button { border: 1px solid var(--line); background: #13203a; color: var(--text); border-radius: 5px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 12px; }
+    #bar button:hover { border-color: var(--accent); }
+    #legend { position: fixed; left: 14px; bottom: 14px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 7px 11px; border: 1px solid var(--line); border-radius: 7px; background: rgba(8,14,26,.84); font-size: 11px; color: var(--dim); z-index: 5; }
+    #legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .key { width: 16px; height: 3px; display: inline-block; border-radius: 2px; }
+    .key-taxi { background: #ffd45e; }
+    .key-stand { width: 7px; height: 7px; border-radius: 50%; background: #8fa9c9; }
+    .key-fuel { width: 7px; height: 7px; background: #ffb36b; transform: rotate(45deg); }
+    .key-hangar { width: 8px; height: 8px; border-radius: 2px; background: #9fe3c1; }
+    .key-air { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 7px solid #ffd45e; }
+    .key-ground { width: 7px; height: 7px; border-radius: 50%; background: #c9d3e2; }
+    #note { position: fixed; right: 14px; bottom: 14px; max-width: 46vw; padding: 7px 11px; border: 1px solid var(--line); border-radius: 7px; background: rgba(8,14,26,.84); font-size: 11px; color: var(--dim); z-index: 5; }
+    #error { display: none; position: fixed; inset: 0; align-items: center; justify-content: center; text-align: center; padding: 30px; color: #ffd45e; z-index: 4; pointer-events: none; }
+    /* Embedded in the web split: the iframe starts below the host top bar, so
+       the ground toolbar uses the same 10px inset as the standalone page. */
+    body.embed #bar { top: 10px; }
+    body.embed #stage { top: 62px; }
+    @media (max-width: 760px) {
+        #counts { display: none; }
+        #note { display: none; }
+        #frequencies { font-size: 10.5px; }
+        body.embed #bar { top: 10px; }
+        body.embed #stage { top: 62px; }
+    }

@@ -31,3 +31,8 @@ GPL-3.0 requires the source for a distributed build, and CC BY-SA 4.0 requires a
 Secrets are not part of the repository: `inc/admin-credentials.php`, `inc/secrets/credentials.php`, `inc/secrets/mail.php`, `.keys/` and `storage/desktop/` are gitignored. Their `.example` templates are committed.
 
 See [`LICENSE`](./LICENSE) for the full GPL-3.0 text.
+
+## v10.0.0 additions (Madde 6)
+
+- **[ptfstools/24charts](https://github.com/ptfstools/24charts)** (24Charts, <https://charts.awdevsoftware.org/>) - 31 approach charts fetched from GitHub at commit `6a268a39750559e83e40ff035bfce79b9c415a83` and wrapped as self-contained SVG plates (`<ICAO> GHA ...svg`) under `public/assets/maps/`. Upstream ships no licence file; each plate records its contributor (ryse, sweet, formicacid, aeronav, midwest, aloha, nikita39_ryse, VilleWilleK10, sander, nikryenat, AreoNav, 737) and source path in `public/assets/maps/github-approach-charts-manifest.json`.
+- **Seasonal artwork** (`public/assets/seasonal/`, `desktop/assets/seasonal/`): original ATASOFT illustrations generated for ATC24 Radar 10.0.0 (Christmas tower, New Year runway) - WebP stills and animated GIFs, no third-party licence.

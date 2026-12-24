@@ -463,7 +463,7 @@ const MapPoint BOUNDARY_1[] = {
     {130.633f,231.085f}, {330.0f,174.0f}, {370.0f,211.0f}, {600.0f,260.0f},
 };
 const MapPoint BOUNDARY_2[] = {
-    {-230.0f,-22.0f}, {-169.0f,-169.0f}, {88.0f,-169.0f}, {134.0f,-147.0f}, {165.0f,-51.0f}, {219.0f,-3.0f}, {200.342f,68.643f},
+    {-230.0f,-22.0f}, {-169.0f,-169.0f}, {88.0f,-169.0f}, {134.0f,-147.0f}, {165.0f,-51.0f}, {200.342f,68.643f},
 };
 const MapPoint BOUNDARY_3[] = {
     {165.0f,-51.0f}, {220.0f,-81.0f}, {299.0f,-81.0f}, {383.0f,-140.0f}, {461.0f,-177.0f}, {600.0f,-174.0f},
@@ -484,7 +484,7 @@ const MapPoint BOUNDARY_7[] = {
 const Shape BOUNDARIES[] = {
     {BOUNDARY_0, 11},
     {BOUNDARY_1, 4},
-    {BOUNDARY_2, 7},
+    {BOUNDARY_2, 6},
     {BOUNDARY_3, 6},
     {BOUNDARY_4, 3},
     {BOUNDARY_5, 2},

@@ -71,6 +71,11 @@ function atasoft_chart_runway(string $file): string
     if (preg_match('/^[A-Z]{3,4}[ _-]+([0-9]{1,2}[LCR]?)\b/', $base, $match) === 1) {
         return $match[1];
     }
+    // 10.0.0: plates that carry the runway later in the name ("IPPH GHA ILS LOC
+    // RWY 11", "ITKO RNAV RNP RWY 13 - FAA") still expose it for search.
+    if (preg_match('/\bRWY[ _-]?([0-9]{1,2}[LCR]?)\b/', $base, $match) === 1) {
+        return $match[1];
+    }
     return '';
 }
 
@@ -108,6 +113,7 @@ function atasoft_chart_catalog_build(string $mapsRoot): array
                 'label' => atasoft_chart_label($file, $kind),
                 'runway' => atasoft_chart_runway($file),
                 'bytes' => is_file($full) ? (int) filesize($full) : 0,
+                'source' => str_contains($file, ' GHA ') ? 'github-24charts' : 'ptfs-charts',
             ];
         }
     }
@@ -119,7 +125,7 @@ function atasoft_chart_catalog_build(string $mapsRoot): array
     });
     return [
         'generated' => time(),
-        'attribution' => 'PTFS Charts by Treelon, CC BY-SA 4.0 - https://github.com/Treelon/ptfs-charts',
+        'attribution' => 'PTFS Charts by Treelon, CC BY-SA 4.0 - https://github.com/Treelon/ptfs-charts; GitHub approach charts (GHA) from 24Charts - https://github.com/ptfstools/24charts',
         'charts' => $charts,
     ];
 }
@@ -161,10 +167,10 @@ function atasoft_charts_payload(string $icao = '', string $query = ''): array
     $root = dirname(__DIR__, 2) . '/public/assets/maps';
     $ttl = 900;
     $hit = false;
-            $catalog = atasoft_api_cache_get('charts', 'catalog-9.1', $hit);
+            $catalog = atasoft_api_cache_get('charts', 'catalog-10.0', $hit);
     if (!$hit || !is_array($catalog) || !isset($catalog['charts'])) {
         $catalog = atasoft_chart_catalog_build($root);
-        atasoft_api_cache_set('charts', 'catalog-9.1', $catalog, $ttl);
+        atasoft_api_cache_set('charts', 'catalog-10.0', $catalog, $ttl);
     }
     $charts = atasoft_chart_filter($catalog, $icao, $query);
     $airports = [];

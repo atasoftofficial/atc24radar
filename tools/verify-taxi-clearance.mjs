@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.0 - C13 taxi clearance text from the ground chart.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -87,11 +88,12 @@ check('real IPPH ground chart produces a chart-backed route to runway 29', () =>
     for (const label of result.route) assert.ok(chartLabels.has(label));
 });
 
-check('selected-aircraft panel shows the phrase with a KOPYALA button', () => {
+check('selected-aircraft panel shows the phrase with a COPY button', () => {
     const panel = readFileSync(new URL('../src/taxiClearancePanel.js', import.meta.url), 'utf8');
-    const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    const main = radarSourceText();
     const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
-    assert.match(panel, /id="taxi-clearance-copy"[^>]*>KOPYALA</);
+    assert.match(panel, /id="taxi-clearance-copy"[^>]*>COPY</);
+    assert.ok(!/KOPYALA/.test(panel), 'Turkish button labels must stay out of the UI');
     assert.match(panel, /id="taxi-clearance-text"/);
     assert.match(panel, /navigator\.clipboard\.writeText\(value\)/);
     assert.match(panel, /buildTaxiClearance\(/);

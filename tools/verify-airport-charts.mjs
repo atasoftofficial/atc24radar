@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // =============================================================================
 // ATASOFT ATC24 Radar - v6.1.3 airport chart checks.
 //
@@ -18,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const mainJs = fs.readFileSync(path.join(root, 'src', 'main.js'), 'utf8');
+const mainJs = radarSourceText();
 const { default: airports } = await import('../src/data/AirportInfo.js');
 const { default: thresholds } = await import('../src/data/RunwayThresholds.js');
 

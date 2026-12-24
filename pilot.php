@@ -28,6 +28,7 @@ $description = 'Free public pilot board for ' . $airportName . ' (' . $icao . ')
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <title><?= htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></title>
     <meta name="description" content="<?= htmlspecialchars($description, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
@@ -38,11 +39,12 @@ $description = 'Free public pilot board for ' . $airportName . ' (' . $icao . ')
     <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.1.0" />
     <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>">
-    <link rel="stylesheet" href="public/style-planner.css?v=<?= @filemtime(__DIR__ . '/public/style-planner.css') ?: time() ?>">
-    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>">
-    <link rel="stylesheet" href="public/style-pilot.css?v=<?= @filemtime(__DIR__ . '/public/style-pilot.css') ?: time() ?>">
-    <script type="module" src="src/pilotBoard.js?v=<?= @filemtime(__DIR__ . '/src/pilotBoard.js') ?: time() ?>"></script>
+    <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>" <?= atasoft_sri('public/style.css') ?>>
+    <link rel="stylesheet" href="public/style-planner.css?v=<?= @filemtime(__DIR__ . '/public/style-planner.css') ?: time() ?>" <?= atasoft_sri('public/style-planner.css') ?>>
+    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" <?= atasoft_sri('public/style-gold.css') ?>>
+    <link rel="stylesheet" href="public/style-pilot.css?v=<?= @filemtime(__DIR__ . '/public/style-pilot.css') ?: time() ?>" <?= atasoft_sri('public/style-pilot.css') ?>>
+    <script type="module" src="src/pilotBoard.js?v=<?= @filemtime(__DIR__ . '/src/pilotBoard.js') ?: time() ?>" <?= atasoft_sri('src/pilotBoard.js') ?>></script>
+    <link rel="stylesheet" href="public/style-v10-pages.css?v=<?= @filemtime(__DIR__ . '/public/style-v10-pages.css') ?: time() ?>" <?= atasoft_sri('public/style-v10-pages.css') ?>>
 </head>
 
 <body class="fp-body pb-body" data-radar-mode="gold-transparent" data-airport="<?= htmlspecialchars($icao, ENT_QUOTES, 'UTF-8') ?>">

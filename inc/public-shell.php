@@ -118,7 +118,7 @@ if (!function_exists('atasoft_public_meta')) {
     <meta name="twitter:description" content="<?= $e($description) ?>" />
     <meta name="twitter:image" content="<?= $e($image) ?>" />
     <meta name="twitter:image:alt" content="ATASOFT ATC24 Radar icon" />
-    <script type="application/ld+json"><?= json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+    <script type="application/ld+json" nonce="<?= htmlspecialchars(atasoft_csp_nonce(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"><?= json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
         <?php
     }
 }

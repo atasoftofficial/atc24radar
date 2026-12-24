@@ -1,3 +1,5 @@
+import { cppSource } from './cpp-source.mjs';
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.3 - the three-role frequency strip.
 //
 // The web and the Windows app must show the same CTR, TWR and GND rows, use an
@@ -76,7 +78,7 @@ check('frequencyText is the same strip as one line', () => {
 });
 
 check('the web ground view renders three roles, both fallbacks, no APP, and a narrow-safe bar', () => {
-    const page = read('../public/ground-view.html');
+    const page = read('../public/ground-view.html') + '\n' + read('../public/assets/ground-view-page.js') + '\n' + read('../public/assets/ground-view-page.css');
     assert.match(page, /id="frequencies"/);
     const blockStart = page.indexOf('var freq = airport.frequency');
     const block = page.slice(blockStart, page.indexOf('note.textContent', blockStart));
@@ -94,38 +96,33 @@ check('the web ground view renders three roles, both fallbacks, no APP, and a na
     assert.match(page, /@media \(max-width: 760px\)[\s\S]*?#frequencies/);
 });
 
-check('the Windows emergency strip and ground header use only CTR, TWR and GND', () => {
+check('the Windows ground header uses only CTR, TWR and GND', () => {
     const shell = read('../desktop/src/shell.cpp');
-    const pages = read('../desktop/src/pages.cpp');
-    const shellBlock = shell.slice(shell.indexOf('std::wstring freqs = L"FREQUENCIES"'), shell.indexOf('const Rect freqRect'));
-    assert.ok(shellBlock.length > 0, 'Windows emergency frequency block is missing');
-    assert.match(shellBlock, /L"CTR"/);
-    assert.match(shellBlock, /L"TWR"/);
-    assert.match(shellBlock, /L"GND"/);
-    assert.ok(shellBlock.includes('L" (via "'), 'Windows emergency strip lacks the via label');
-    assert.match(shellBlock, /gndVia = L"TWR"/);
-    assert.match(shellBlock, /gndVia = L"CTR"/);
-    assert.doesNotMatch(shellBlock, /APP|APPROACH|freqApp/);
-    const pagesStart = pages.indexOf('// 9.1.3: the same three-role frequency strip');
-    const pagesBlock = pages.slice(pagesStart, pages.indexOf('y += 52.0f;', pagesStart));
-    assert.ok(pagesBlock.length > 0, 'Windows ground view frequency block is missing');
+    const pages = cppSource('pages');
+    assert.ok(!shell.includes('emergency-mode-freq') && !shell.includes('EMERGENCY MODE'), 'Windows still carries the removed emergency mode strip');
+    // Turn 26: the ground header was rebuilt to the web #bar, so the frequency
+    // strip is now the inline `freqLine` row-1 text (CTR · TWR · GND with the
+    // same via fallback) instead of the old standalone strip with ellipsis.
+    const pagesStart = pages.indexOf('const char* gndVia = "";');
+    const pagesBlock = pages.slice(pagesStart, pages.indexOf('const std::wstring freqW', pagesStart));
+    assert.ok(pagesStart >= 0 && pagesBlock.length > 0, 'Windows ground view frequency block is missing');
     assert.match(pagesBlock, /"CTR "/);
     assert.match(pagesBlock, /TWR "/);
     assert.match(pagesBlock, /GND "/);
     assert.match(pagesBlock, /\(via TWR\)/);
     assert.match(pagesBlock, /\(via CTR\)/);
-    assert.match(pagesBlock, /ui\.ellipsis/);
-    assert.match(pagesBlock, /body\.w - 28\.0f/);
     assert.doesNotMatch(pagesBlock, /APP|APPROACH|freqApp/);
+    // The ground canvas keeps the inset width the old strip was clipped to.
+    assert.match(pages, /Rect canvas\(body\.x \+ 14, y, body\.w - 28\.0f/);
     assert.doesNotMatch(shell, /freqApp/);
     assert.doesNotMatch(pages, /freqApp/);
 });
 
 check('handoff cards, phrases and the Windows surface handoff use the fallback chain with no APP', () => {
-    const main = read('../src/main.js');
+    const main = radarSourceText();
     const phrases = read('../src/atcPhrases.js');
     const handoff = read('../src/handoffPanel.js');
-    const app = read('../desktop/src/app.cpp');
+    const app = cppSource('app');
     assert.match(main, /position === 'GND'[\s\S]{0,400}via TWR/);
     assert.match(main, /position === 'GND'[\s\S]{0,500}via CTR/);
     assert.match(phrases, /function groundFrequency[\s\S]{0,500}via TWR/);
@@ -147,14 +144,14 @@ check('handoff cards, phrases and the Windows surface handoff use the fallback c
     assert.doesNotMatch(freqBlock, /APP|Approach/);
     const contactBlock = app.slice(app.indexOf('std::string contactForField'), app.indexOf('std::string positionContact'));
     assert.doesNotMatch(contactBlock, /APP|Approach/);
-    const gndBlock = app.slice(app.indexOf('std::string positionContact'), app.indexOf('using AirspacePolygon'));
+    const gndBlock = app.slice(app.indexOf('std::string positionContact'), app.indexOf('const AirspacePolygon& airspacePolygonFor'));
     assert.doesNotMatch(gndBlock, /APP|Approach/);
 });
 
 check('the Windows ground fallback reads only CTR, TWR and GND from the layout frequency record', () => {
     const header = read('../desktop/src/layout_data.h');
     const parser = read('../desktop/src/layout_data.cpp');
-    const pages = read('../desktop/src/pages.cpp');
+    const pages = cppSource('pages');
     assert.match(header, /freqCtr/);
     assert.match(header, /freqTwr/);
     assert.match(header, /freqGnd/);
@@ -181,30 +178,28 @@ check('no APP or APPROACH frequency remains in any airport record or source', ()
         if (!layout.frequency) continue;
         assert.equal(Object.prototype.hasOwnProperty.call(layout.frequency, 'APP'), false, `${code} layout still has APP`);
     }
-    const radar = read('../desktop/src/radar.cpp');
-    const table = radar.slice(radar.indexOf('const AirportPoint AIRPORTS[]'), radar.indexOf('struct Projection'));
+    const radar = cppSource('radar');
+    const table = radar.slice(radar.indexOf('const AirportPoint AIRPORTS[]'), radar.indexOf('const AirportPoint* airportTable('));
     assert.ok(table.length > 0, 'Windows AIRPORTS table is missing');
     assert.doesNotMatch(table, /\bAPP\b|\.app\b/);
     const appHeader = read('../desktop/src/app.h');
     const airportStruct = appHeader.slice(appHeader.indexOf('struct AirportPoint'), appHeader.indexOf('const AirportPoint* airportTable'));
     assert.ok(airportStruct.length > 0, 'AirportPoint struct is missing');
     assert.doesNotMatch(airportStruct, /\bapp\b/);
-    const emergencyMode = read('../src/emergencyMode.js');
-    assert.doesNotMatch(emergencyMode, /freq\.APP|freqApp|FREQ_APP/);
     const emergency = read('../src/emergency.js');
     assert.doesNotMatch(emergency, /FREQ_APP|freq\.APP|frequency\.APP|Approach frequency/);
 });
 
 check('the web, the layout JSON and the Windows table carry the same CTR, TWR and GND', () => {
     const layouts = JSON.parse(read('../public/assets/maps/airport-layouts.json'));
-    const radar = read('../desktop/src/radar.cpp');
+    const radar = cppSource('radar');
     const table = radar.slice(radar.indexOf('const AirportPoint AIRPORTS[]'), radar.indexOf('struct Projection'));
     const windows = new Map();
     for (const line of table.split('\n')) {
         const match = line.match(/^\s*\{"([A-Z]{4})",\s*"[^"]*",\s*([^}]+)\}/);
         if (!match) continue;
         const values = match[2].split(',').map(value => Number(value.trim().replace(/f$/, '')));
-        assert.ok(values.length <= 5, `${match[1]} has more than x, y, TWR, GND and CTR`);
+        assert.ok(values.length <= 6, `${match[1]} has more than x, y, TWR, GND, CTR and the over-airport radius`);
         const [, , twr = -1, gnd = -1, ctr = -1] = values;
         windows.set(match[1], { twr, gnd, ctr });
     }

@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.0 - E21 team mode.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -92,7 +93,7 @@ check('two ATC sessions share one room, roles and task split', () => {
 
 check('team mode panel, role buttons and main wiring exist', () => {
     const mod = src('../src/teamMode.js');
-    const main = src('../src/main.js');
+    const main = radarSourceText();
     const css = src('../public/style.css');
     assert.match(mod, /button\.textContent = 'TEAM MODE'/);
     assert.match(mod, /TEAM MODE - TOWER \/ GROUND/);

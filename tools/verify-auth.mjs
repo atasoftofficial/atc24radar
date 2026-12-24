@@ -19,7 +19,6 @@
 //   * chat requires a position, requires same-origin + CSRF, is stored and
 //     filtered by local airspace region;
 //   * queue join / your-turn events fire once;
-//   * a 7700 mark is published to /api-state.php and can be cleared;
 //   * logout revokes the row and expires a session.
 //
 // The scratch directory is removed when the run passes. On a failure it is kept
@@ -651,7 +650,7 @@ async function main() {
 
     const index = await request('/');
     const indexHtml = await index.text();
-    check('radar renders for the verified account', index.status === 200 && indexHtml.includes('window.ATASOFT_SESSION'));
+    check('radar renders for the verified account', index.status === 200 && indexHtml.includes('id="atasoft-bootstrap"') && indexHtml.includes('radar-bootstrap.js') && indexHtml.includes('"roblox_name":"dorukbabapro2025"') && indexHtml.includes('"csrf":"'));
     const indexCanonical = `${origin}/`;
     check('signed-in radar page is excluded from search indexes', indexHtml.includes('name="robots" content="noindex, nofollow"') && indexHtml.includes(`rel="canonical" href="${indexCanonical}"`) && indexHtml.includes('application/ld+json'));
     check('radar embeds the linked Roblox name', indexHtml.includes('dorukbabapro2025'));
@@ -870,25 +869,6 @@ async function main() {
 
     writeControllers([{ holder: 'dorukbabapro2025', airport: 'IRFD', position: 'GND', queue: [], heldSince: 1 }]);
 
-    console.log('6. 7700');
-    const emergency = await request('/api-emergency.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Origin': origin, 'X-ATASOFT-CSRF': csrfNow },
-        body: JSON.stringify({ callsign: 'TEST123', squawk: '7700', active: true }),
-    });
-    check('7700 is published by a controller', emergency.status === 200 && (await emergency.json()).active === true);
-    const withEmergency = await (await request('/api-state.php')).json();
-    check('every session sees the 7700 mark', Array.isArray(withEmergency.emergencies) && withEmergency.emergencies.some((mark) => mark.callsign === 'TEST123'));
-
-    const cleared = await request('/api-emergency.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Origin': origin, 'X-ATASOFT-CSRF': csrfNow },
-        body: JSON.stringify({ callsign: 'TEST123', squawk: '7700', active: false }),
-    });
-    check('7700 can be cleared', cleared.status === 200 && (await cleared.json()).active === false);
-    const afterClear = await (await request('/api-state.php')).json();
-    check('cleared mark disappears from the state', !(afterClear.emergencies || []).some((mark) => mark.callsign === 'TEST123'));
-
     writeControllers([]);
     await request('/api-state.php');
     await sleep(80);
@@ -900,13 +880,6 @@ async function main() {
         && String(lostMail.subject).includes('IRFD_GND')
         && String(lostMail.html).includes('no longer ATC'),
         lostMail ? String(lostMail.subject) : 'no lost-seat mail');
-    const noSeat = await request('/api-emergency.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Origin': origin, 'X-ATASOFT-CSRF': csrfNow },
-        body: JSON.stringify({ callsign: 'TEST123', squawk: '7700', active: true }),
-    });
-    check('7700 without a position is refused', noSeat.status === 403);
-
     console.log('7. Clean URLs, private paths and expiry');
     check('clean /guide works for a session', (await request('/guide')).status === 200);
     check('/about.html maps to the guarded about page', (await request('/about.html')).status === 200);

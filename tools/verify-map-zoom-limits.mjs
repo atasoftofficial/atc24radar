@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // =============================================================================
 // ATASOFT ATC24 Radar - v6.1.3 scope zoom limits.
 //
@@ -16,7 +17,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const mainJs = fs.readFileSync(path.join(root, 'src', 'main.js'), 'utf8');
+const mainJs = radarSourceText();
 const replayScope = fs.readFileSync(path.join(root, 'src', 'replayScope.js'), 'utf8');
 
 let checks = 0;
@@ -40,8 +41,18 @@ const context = {
     Number,
     Math,
 };
+// The modular split stores the constants in radarBoot.js and the two pure
+// zoom helpers in radarCore.js; pull each definition out of the combined
+// normalized radar source and evaluate them together in the same context.
+const fnSource = (name) => {
+    const at = mainJs.indexOf('function ' + name + '(');
+    if (at < 0) return '';
+    const close = mainJs.indexOf('\n}', at);
+    return close > at ? mainJs.slice(at, close + 2) : '';
+};
 if (start >= 0 && end > start) {
-    vm.runInNewContext(mainJs.slice(start, end), context);
+    const block = mainJs.slice(start, end) + '\n' + fnSource('mapZoomWidthBounds') + '\n' + fnSource('clampMapViewBoxWidth');
+    vm.runInNewContext(block, context);
 }
 
 const bounds = typeof context.mapZoomWidthBounds === 'function'

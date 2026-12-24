@@ -1,0 +1,82 @@
+/* ATASOFT v10.0.0 - ground view camera layer.
+   Loaded by public/ground-view.html through <link> (the page CSP allows
+   'self' stylesheets). The flat toolbar, legend and note are untouched.
+   The camera snaps (no CSS transition): an operational display must show
+   the new angle at once, and panning must not lag behind the pointer. */
+#stage { overflow: hidden; perspective: 1300px; }
+/* The stage starts below the measured toolbar height (--gv-stage-top is set
+   by ground-view-camera.js). The toolbar wraps in narrow panes, and the
+   fixed 62 px inline offset would let it cover the chart. */
+html body #stage,
+html body.embed #stage { top: var(--gv-stage-top, 72px); }
+#chart {
+    transform-origin: 50% 50%;
+    will-change: transform;
+}
+#stage.gv-camera-active #chart {
+    transform:
+        scale(var(--gv-fit, 1))
+        rotateZ(var(--gv-rot, 0deg))
+        rotateX(var(--gv-tilt, 0deg))
+        scaleX(var(--gv-flip, 1));
+}
+
+/* Camera controls inside the ground toolbar */
+#camera-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 6px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: rgba(10, 18, 32, 0.72);
+}
+#camera-group button { padding: 4px 8px; font-size: 11px; letter-spacing: 0.04em; }
+#camera-group button.is-on {
+    background: #1d3a63;
+    border-color: var(--accent);
+    color: #ffffff;
+}
+#camera-group button:focus-visible,
+#camera-group input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+#cam-tilt-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--dim);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+}
+#cam-tilt-out { color: var(--text); font-variant-numeric: tabular-nums; min-width: 26px; display: inline-block; }
+#cam-tilt {
+    width: 78px;
+    height: 18px;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+#cam-info {
+    color: var(--dim);
+    font-size: 10px;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+body.embed #bar { gap: 6px 8px; }
+
+/* Narrow panes: keep the toolbar to one row where possible. The TILT slider
+   readout stays visible; only the redundant text summary is dropped. */
+@media (max-width: 860px) {
+    #cam-info { display: none; }
+    #cam-tilt { width: 62px; }
+    #camera-group { gap: 4px; padding: 2px 4px; }
+    #camera-group button { padding: 4px 6px; }
+}
+@media (max-width: 560px) {
+    #title { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #cam-tilt-label { letter-spacing: 0.02em; }
+}

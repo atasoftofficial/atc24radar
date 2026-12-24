@@ -35,6 +35,7 @@ import {
     formatSpeed,
 } from './radarTools.js?v=1';
 import { announceNotice } from './voice.js?v=16';
+import { isTrafficPointInMyArea } from './emergency.js?v=32';
 
 const REFRESH_MS = 15000;
 const WATCH_MS = 4000;
@@ -212,11 +213,20 @@ function syncWatchlist() {
     if (!live) return;
 
     const matches = watchlistMatches(live, entries);
+    const matchInAirspace = (match) => {
+        const record = Array.isArray(live)
+            ? live.find(item => item && (item.id === match.id || item.callsign === match.id))
+            : (live && live[match.id]);
+        const pos = record && record.position;
+        if (!pos) return false;
+        return isTrafficPointInMyArea(Number(pos.x) / 100, Number(pos.y) / 100);
+    };
     const liveKeys = new Set();
     let added = 0;
     const seed = !watchSeeded;
     watchSeeded = true;
     for (const match of matches) {
+        const inScope = matchInAirspace(match);
         for (const entry of match.entries) {
             const key = `${match.id}|${entry}`;
             liveKeys.add(key);
@@ -233,6 +243,7 @@ function syncWatchlist() {
                 at: Date.now(),
             });
             if (watchAlerts.length > 30) watchAlerts.length = 30;
+            if (!inScope) continue;
             toast('WATCHLIST', `${match.callsign || match.id} matched ${entry}`);
             try {
                 announceNotice('traffic', 'WATCHLIST', watchlistText(match), {

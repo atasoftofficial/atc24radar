@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-position-claim.mjs - the ATC claim -> radar setup contract.
  *
@@ -31,7 +32,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 
 const claimSrc = readFileSync(join(root, 'src', 'positionClaim.js'), 'utf8');
-const mainSrc = readFileSync(join(root, 'src', 'main.js'), 'utf8').replace(/\r/g, '');
+const mainSrc = radarSourceText().replace(/\r/g, '');
 const centreSrc = readFileSync(join(root, 'src', 'centre.js'), 'utf8').replace(/\r/g, '');
 const scopeSrc = readFileSync(join(root, 'src', 'scopeAlerts.js'), 'utf8').replace(/\r/g, '');
 const cssSrc = readFileSync(join(root, 'public', 'style.css'), 'utf8').replace(/\r/g, '');

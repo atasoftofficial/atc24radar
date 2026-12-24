@@ -62,6 +62,7 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
@@ -70,9 +71,9 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.2.0.1" />
     <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.2.0.1" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" />
-    <link rel="stylesheet" href="public/style-legal-notice.css?v=<?= @filemtime(__DIR__ . '/public/style-legal-notice.css') ?: time() ?>" />
-    <link rel="stylesheet" href="public/style-status.css?v=<?= @filemtime(__DIR__ . '/public/style-status.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" <?= atasoft_sri('public/style-auth.css') ?>>
+    <link rel="stylesheet" href="public/style-legal-notice.css?v=<?= @filemtime(__DIR__ . '/public/style-legal-notice.css') ?: time() ?>" <?= atasoft_sri('public/style-legal-notice.css') ?>>
+    <link rel="stylesheet" href="public/style-status.css?v=<?= @filemtime(__DIR__ . '/public/style-status.css') ?: time() ?>" <?= atasoft_sri('public/style-status.css') ?>>
 </head>
 
 <body class="auth-body auth-body-doc legal-body">
@@ -126,7 +127,7 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
                         <span>
                             I accept the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
                             <span class="legal-rev">rev. <?= $e($consentVersion) ?></span> - fair conduct, no abuse of the
-                            7700 mark, and no real-world aviation use.
+                            API, and no real-world aviation use.
                         </span>
                     </label>
 
@@ -149,7 +150,7 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
 
                     <div class="legal-actions">
                         <button type="submit" class="legal-submit">Accept and open the radar</button>
-                        <a class="legal-secondary" href="/logout" onclick="event.preventDefault(); document.getElementById('legal-logout').submit();">Sign out instead</a>
+                        <a class="legal-secondary" href="/logout" data-submit-form="legal-logout">Sign out instead</a>
                     </div>
                 </form>
                 <form method="post" action="/logout" id="legal-logout" class="legal-hidden-form">
@@ -171,6 +172,7 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
             <span><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/status">Status</a></span>
         </footer>
     </main>
+    <script src="/public/ui-guard.js" defer<?= atasoft_sri('public/ui-guard.js') ?>></script>
 </body>
 
 </html>

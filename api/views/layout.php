@@ -21,15 +21,16 @@ function atasoft_api_page_start(string $title, string $active = '', string $user
 <!doctype html>
 <html lang="en">
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#060814">
 <meta name="robots" content="noindex, nofollow">
 <title><?= atasoft_api_e($title) ?> · ATC24Radar API</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/api/assets/dashboard.css"><link rel="stylesheet" href="/public/style-api.css?v=<?= rawurlencode(ATASOFT_VERSION) ?>">
+<?php require dirname(__DIR__, 2) . '/inc/fonts.php'; ?>
+<link rel="stylesheet" href="/api/assets/dashboard.css" <?= atasoft_sri('api/assets/dashboard.css') ?>>
+<link rel="stylesheet" href="/public/style-api.css?v=<?= rawurlencode(ATASOFT_VERSION) ?>" <?= atasoft_sri('public/style-api.css') ?>>
+<link rel="stylesheet" href="/public/style-v10-pages.css?v=<?= rawurlencode(ATASOFT_VERSION) ?>">
 </head>
 <body class="api-body public-body public-api">
 <?php atasoft_api_header($active, $userLabel); ?>
@@ -42,6 +43,7 @@ function atasoft_api_page_end(): void
     ?>
 </main>
 <?php atasoft_public_footer(); ?>
+<script src="/public/ui-guard.js" defer<?= atasoft_sri('public/ui-guard.js') ?>></script>
 </body>
 </html>
     <?php

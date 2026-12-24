@@ -48,10 +48,14 @@ struct Aircraft {
     std::string dep;
     std::string arr;
     std::string route;
+    std::string climb;
     std::string level;
     std::string rules;
     std::string status;
     std::string squawk;
+    // Board-published flight plan state (flightboard.php "PUBLISHED").
+    bool fplPublished = false;
+    std::string fplPublishedBy;
     double x = 0;
     double y = 0;
     int altitude = 0;
@@ -63,24 +67,10 @@ struct Aircraft {
     int displayHeading = 0;
     std::string wind;
     bool ground = false;
-    bool emergency = false;
-    // /data.php's own emergency flag. A /api-state.php 7700 mark is OR-ed on
-    // top; when a mark is cleared the feed flag must survive.
-    bool emergencyFeed = false;
     // A filed-only strip selected from the board: no live telemetry, but the
     // aircraft panel can still edit its FL/squawk/route fields like the web.
     bool boardOnly = false;
     std::vector<std::array<double, 4>> trail;
-};
-
-// One /api-state.php emergency mark. A controller-published 7700 is a
-// server-wide mark, so it has to reach the scope even when the feed itself
-// does not carry an emergency flag for the flight.
-struct EmergencyMark {
-    std::string callsign;
-    std::string squawk = "7700";
-    std::string by;
-    bool mine = false;
 };
 
 struct AtisReport {
@@ -162,11 +152,22 @@ struct FlightOpsRecord {
     std::string dep;
     std::string arr;
     std::string type;
+    // Turn 31: the flight plan's own fields live in the same shared record,
+    // so one source (flightboard.php) feeds the web window, both boards, the
+    // right panel and C++.
+    std::string callsign;
+    std::string route;
+    std::string climb;
+    std::string published;
+    std::string publishedAt;
+    std::string publishedBy;
+    long long fplRev = 0;
     std::string by;
     long long updatedAt = 0;
     bool empty() const {
         return fl.empty() && squawk.empty() && rwy.empty() && sid.empty() &&
-               stand.empty() && rmk.empty() && cleared.empty() && by.empty();
+               stand.empty() && rmk.empty() && cleared.empty() && by.empty() &&
+               callsign.empty() && route.empty() && climb.empty() && published.empty();
     }
 };
 
@@ -281,6 +282,11 @@ struct ReplayFlight {
     std::string aircraft;
     long long lastTs = 0;
     int samples = 0;
+    // 10.0.0 replay parity: server-decorated fields from api-replay.php.
+    std::string depRunway;
+    std::string arrRunway;
+    std::string editedCallsign;
+    int altitudeOffset = 0;
 };
 
 struct ReplayPoint {
@@ -301,6 +307,11 @@ struct ReplayTrack {
     std::string aircraft;
     std::string route;
     std::string level;
+    std::string displayCallsign;
+    std::string editedCallsign;
+    std::string depRunway;
+    std::string arrRunway;
+    int altitudeOffset = 0;
     std::vector<ReplayPoint> points;
 };
 
@@ -356,10 +367,6 @@ public:
     std::string token;
     User user;
     Position position;
-    // Active 7700 marks from the last /api-state.php poll. The worker merges
-    // them into the aircraft frame so the red EM tag, alerts and siren behave
-    // exactly like the website's __atasoftServerEmergencies map.
-    std::vector<EmergencyMark> emergencies;
     bool signedIn = false;
     long long expiresAt = 0;
 
@@ -405,8 +412,6 @@ public:
     Res<ChatFeed> fetchChat(const std::string& scope, long long after);
     Res<ChatMessage> sendChat(const std::string& scope, const std::string& body);
     Res<std::string> fetchCsrf();
-    // Publishes or clears the server-wide 7700 mark for a callsign.
-    Res<bool> setEmergency(const std::string& callsign, bool active);
 
     // Per-session CSRF token, fetched once from /api-session.php. The chat
     // POST is the only state-changing endpoint the desktop calls.
@@ -418,11 +423,16 @@ public:
     // board also carries runway, SID, stand, remarks and the cleared tick in
     // the same shared per-flight record.
     Res<FlightOpsRecord> updateFlightBoard(const std::string& key, const std::string& by,
-                                           const FlightOpsRecord& fields);
+                                           const FlightOpsRecord& fields, bool publishFpl = false);
     Res<std::vector<ReplayFlight>> fetchReplayRecent();
+    Res<std::vector<ReplayFlight>> fetchReplayGlobal(const std::string& date, const std::string& hour,
+                                                     const std::string& minute, int windowMinutes,
+                                                     const std::string& tz, std::string* label = nullptr);
     Res<ReplayTrack> fetchReplay(const std::string& callsign);
+    Res<bool> saveReplayEdit(const std::string& callsign, long long from, long long to,
+                             const std::string& editedCallsign, int altitudeOffset);
     // Radar Tools (v8.8.0). GET is public like the live feed; the go-around
-    // write uses the session CSRF exactly like chat and 7700.
+    // write uses the session CSRF exactly like chat and flight-plan saves.
     Res<RadarTools> fetchRadarTools(const std::string& icao);
     // /approaches.php?icao=... returns the SVG chart filenames for the field.
     Res<std::vector<std::string>> fetchApproachCharts(const std::string& icao);

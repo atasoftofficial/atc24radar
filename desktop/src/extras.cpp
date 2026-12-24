@@ -634,7 +634,6 @@ struct OpsTrafficRow {
     double conflictCpa = 0.0;
     bool hasDistance = false;
     bool ground = false;
-    bool emergency = false;
     bool conflict = false;
     bool approach = false;
     bool descending = false;
@@ -642,7 +641,6 @@ struct OpsTrafficRow {
 };
 
 int opsTrafficRank(const OpsTrafficRow& row) {
-    if (row.emergency) return 0;
     if (row.conflict) return 1;
     if (row.approach) return 2;
     if (row.descending) return 3;
@@ -778,7 +776,6 @@ runwayqueue::Result updateOpsQueue(App& app, const Snapshot& snap,
         row.altitude = ac.altitude;
         row.speed = ac.groundspeed > 0 ? ac.groundspeed : ac.speed;
         row.ground = ac.ground;
-        row.emergency = ac.emergency;
         row.descending = trailFpm(ac) <= -300;
         auto conflict = conflictByCallsign.find(row.callsign);
         row.priorityConflict = conflict != conflictByCallsign.end();
@@ -827,7 +824,6 @@ std::vector<OpsTrafficRow> buildOpsTrafficRows(App& app, const Snapshot& snap,
         row.fpm = trailFpm(ac);
         row.trailAge = trailAgeSeconds(ac);
         row.ground = ac.ground;
-        row.emergency = ac.emergency;
         if (field) {
             row.distanceNm = std::hypot(ac.x - field->x, ac.y - field->y) / NM_UNITS;
             row.hasDistance = true;
@@ -879,8 +875,8 @@ void App::drawOps(Rect body) {
         const float width = ui.textWidth(utf8ToWide(tabs[i]), 8.2f, true, false) + 24.0f;
         Rect tab(x, y, width, 28);
         const bool active = extras.opsTab == i;
-        ui.fill(tab, active ? palette::ACCENT.withAlpha(0.20f) : palette::CONTROL, 5.0f);
-        ui.stroke(tab, active ? palette::ACCENT.withAlpha(0.55f) : palette::BORDER, 1.0f, 5.0f);
+        ui.fill(tab, active ? palette::ACCENT.withAlpha(0.16f) : palette::CONTROL, 6.0f);
+        ui.stroke(tab, active ? palette::ACCENT.withAlpha(0.55f) : palette::BORDER, 1.0f, 6.0f);
         ui.text(tab, utf8ToWide(tabs[i]), active ? palette::TEXT_COLOR : palette::DIM, 8.2f, true,
                 Align::Center, false, false, Align::Center);
         hit(tab, "opsw:tab:" + std::to_string(i));
@@ -1208,7 +1204,7 @@ void App::drawOps(Rect body) {
         }
     } else {
         const auto rows = buildOpsTrafficRows(*this, *snap, traffic);
-        const long long age = snap->dataAt > 0 ? (long long)time(nullptr) - snap->dataAt : -1;
+        const long long age = snap->dataAt > 0 ? ageSeconds((long long)time(nullptr), snap->dataAt) : -1;
         const bool stale = age > 15;
         const char* kindLabels[] = {"ALL", "ARR", "DEP", "OVER"};
         const char* altLabels[] = {"ALL ALT", "GND", "LOW", "MID", "HIGH", "ULTRA"};
@@ -1292,20 +1288,16 @@ void App::drawOps(Rect body) {
 
             Rect card(body.x, y, body.w, 54);
             if (card.y + card.h < body.y || card.y > body.bottom()) { y += 58; continue; }
-            const bool critical = row.emergency || row.conflict || row.runwayConflict;
-            ui.fill(card, row.emergency ? palette::DANGER.withAlpha(0.13f)
-                          : (critical ? palette::WARNING.withAlpha(0.09f) : palette::PANEL_SOFT), 6.0f);
+            const bool critical = row.conflict || row.runwayConflict;
+            ui.fill(card, critical ? palette::WARNING.withAlpha(0.09f) : palette::PANEL_SOFT, 6.0f);
             ui.stroke(card, critical ? palette::DANGER.withAlpha(0.45f) : palette::BORDER, 1.0f, 6.0f);
-            ui.fill({card.x, card.y, 3, card.h}, row.emergency ? palette::DANGER
-                    : row.conflict ? palette::WARNING : palette::CYAN, 1.5f);
+            ui.fill({card.x, card.y, 3, card.h}, row.conflict ? palette::WARNING : palette::CYAN, 1.5f);
 
-            const char* label = row.emergency ? "EMERGENCY"
-                : row.conflict ? "CONFLICT"
+            const char* label = row.conflict ? "CONFLICT"
                 : row.approach ? "APPROACH"
                 : row.descending ? "DESCENDING"
                 : row.ground ? "ON GROUND" : "EN ROUTE";
-            const Color labelColor = row.emergency ? palette::DANGER
-                : row.conflict ? palette::WARNING
+            const Color labelColor = row.conflict ? palette::WARNING
                 : row.approach ? palette::CYAN
                 : row.descending ? palette::SUCCESS : palette::DIM;
 
@@ -1363,8 +1355,8 @@ void App::drawPilot(Rect body) {
         const float width = ui.textWidth(utf8ToWide(tabs[i]), 8.2f, true, false) + 24.0f;
         Rect tab(x, y, width, 28);
         const bool active = extras.pilotTab == i;
-        ui.fill(tab, active ? palette::ACCENT.withAlpha(0.20f) : palette::CONTROL, 5.0f);
-        ui.stroke(tab, active ? palette::ACCENT.withAlpha(0.55f) : palette::BORDER, 1.0f, 5.0f);
+        ui.fill(tab, active ? palette::ACCENT.withAlpha(0.16f) : palette::CONTROL, 6.0f);
+        ui.stroke(tab, active ? palette::ACCENT.withAlpha(0.55f) : palette::BORDER, 1.0f, 6.0f);
         ui.text(tab, utf8ToWide(tabs[i]), active ? palette::TEXT_COLOR : palette::DIM, 8.2f, true,
                 Align::Center, false, false, Align::Center);
         hit(tab, "pilot:tab:" + std::to_string(i));
@@ -1374,10 +1366,10 @@ void App::drawPilot(Rect body) {
 
     if (extras.pilotTab == 0) {
         Rect head(body.x, y, body.w, 48);
-        ui.fill(head, palette::PANEL, 8.0f);
-        ui.stroke(head, palette::BORDER, 1.0f, 8.0f);
+        ui.fill(head, palette::PANEL.withAlpha(0.97f), 16.0f);
+        ui.stroke(head, palette::BORDER, 1.0f, 16.0f);
         ui.text(Rect(head.x + 14, head.y + 7, head.w - 230, 18), utf8ToWide("PUBLIC PILOT BOARD - " + airport),
-                palette::ACCENT, 10.5f, true, Align::Leading, true);
+                palette::GOLD_SOFT, 10.5f, true, Align::Leading, true, false, Align::Leading, nullptr, 800);
         ui.text(Rect(head.x + 14, head.y + 27, head.w - 230, 14), L"Filed departures and arrivals, live from the same board the website shows.",
                 palette::DIM, 8.2f, false, Align::Leading, true);
         button(Rect(head.right() - 204, head.y + 10, 92, 28), "DEPARTURES", "pilot:board:dep", boardType == "dep", true);
@@ -1411,10 +1403,10 @@ void App::drawPilot(Rect body) {
         }
     } else if (extras.pilotTab == 1) {
         Rect card(body.x, y, body.w, 190);
-        ui.fill(card, palette::PANEL, 9.0f);
-        ui.stroke(card, palette::BORDER, 1.0f, 9.0f);
+        ui.fill(card, palette::PANEL.withAlpha(0.97f), 16.0f);
+        ui.stroke(card, palette::BORDER, 1.0f, 16.0f);
         const auto& session = extras.planner;
-        ui.text(Rect(card.x + 14, card.y + 10, card.w - 28, 18), L"FOLLOW FLIGHT", palette::ACCENT, 9.0f, true, Align::Leading, true);
+        ui.text(Rect(card.x + 14, card.y + 10, card.w - 28, 18), L"FOLLOW FLIGHT", palette::GOLD_SOFT, 9.0f, true, Align::Leading, true);
         if (session.callsign.empty()) {
             ui.text(Rect(card.x + 14, card.y + 36, card.w - 28, 80),
                     L"No live session yet. Open PLANNER, build a plan and press START SESSION. The exact callsign match then follows the aircraft here and on the scope.",
@@ -1449,8 +1441,8 @@ void App::drawPilot(Rect body) {
     } else {
         Rect canvas(body.x, y, body.w, std::max(120.0f, body.h - 132));
         extras.skyCanvasRect = canvas;
-        ui.fill(canvas, palette::DEEP, 8.0f);
-        ui.stroke(canvas, extras.skyPoints.empty() ? palette::BORDER : palette::ACCENT.withAlpha(0.45f), 1.0f, 8.0f);
+        ui.fill(canvas, palette::DEEP, 10.0f);
+        ui.stroke(canvas, extras.skyPoints.empty() ? palette::BORDER : palette::ACCENT.withAlpha(0.45f), 1.0f, 10.0f);
         ui.text(Rect(canvas.x + 12, canvas.y + 10, canvas.w - 24, 16),
                 L"SKY ART - click the map to add a waypoint", palette::FAINT, 8.0f, true, Align::Leading, true);
         const auto* field = findAirport(airport);
@@ -1499,10 +1491,8 @@ void App::drawSounds(Rect body) {
         {"ATIS change", "two rising notes", "The ATIS letter of the airport you are working has changed."},
         {"Airspace entry", "a rising pair of notes", "An aircraft has crossed into your airspace."},
         {"Airspace exit", "a falling pair of notes", "An aircraft has crossed out of your airspace."},
-        {"Emergency entry", "a fast high/low klaxon", "An aircraft already in an emergency entered your airspace."},
         {"Traffic alert", "two short identical beeps", "Two aircraft are close enough to each other to need a look."},
         {"Position set up", "a soft rising three-note chime", "ATC24 shows you holding a new position, so the radar configured itself."},
-        {"Emergency declared", "a rising and falling siren", "An aircraft on the scope has declared an emergency - it carries a red EM tag."},
         {"ILS cone entry", "a short low pair opening upward", "An arrival entered the ILS cone of the runway you are working."},
         {"Established on the approach", "two equal mid notes", "The aircraft is established on the approach line and closing the runway."},
         {"Handoff due", "two long notes, the second falling", "A frequency change is due - contact Tower, Ground or Centre."},
@@ -1719,14 +1709,6 @@ void App::drawSectorDesk(Rect body) {
             true, Align::Leading, true);
     dy += 20;
     bool anyAlert = false;
-    for (const auto& ac : traffic) {
-        if (!ac.emergency) continue;
-        ui.text(Rect(side.x + 14, dy, side.w - 28, 18),
-                utf8ToWide("EMERGENCY  " + (ac.callsign.empty() ? ac.key : ac.callsign)),
-                palette::DANGER, 8.4f, true, Align::Leading, true);
-        dy += 19;
-        anyAlert = true;
-    }
     int alertRows = 0;
     for (const auto& row : conflicts) {
         if (alertRows++ >= 4) break;

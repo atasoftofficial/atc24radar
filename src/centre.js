@@ -55,14 +55,15 @@ import { createApproachLines, APPROACH_WAYPOINT_NM } from './approachLine.js?v=4
 // ATASOFT: the airspace boundary is no longer invented here - it is the sector
 // the chart draws around the field (see src/airspace.js). This module keeps the
 // circle only as the documented fallback for a field with no drawn boundary.
-import { getAirspaceZone, circleZone, zoneContains, zoneEdgeDistance, zonePathData, zoneRadiusStats } from './airspace.js?v=1';
+import { getAirspaceZone, circleZone, zoneContains, zoneEdgeDistance, zonePathData, zoneRadiusStats } from './airspace.js?v=2';
 // ATASOFT: the controller's own temporary airways (ARR/DEP/OFT), drawn by hand
 // in the Route Workshop below and suggested per selected aircraft - pure logic
 // plus browser storage, see src/centreRoutes.js.
 import { ROUTE_KINDS, ROUTE_KIND_LABELS, ROUTE_KIND_DEFAULT_COLORS, loadUserRoutes, saveUserRoutes, routesFor, addUserRoute, deleteUserRoute, setUserRouteVisible, routeKindForFlight, suggestRouteFor, formatJoinHeading } from './centreRoutes.js?v=1';
 // ATASOFT: live traffic separation and traffic-aware route planning. Pure
 // geometry (no DOM), tested by tools/verify-traffic-ai.mjs.
-import { planPath, planAvoidance, commandLines } from './trafficAdvisor.js?v=3';
+import { planPath, planAvoidance, commandLines } from './trafficAdvisor.js?v=4';
+import { isTrafficPointInMyArea, getAlertScope } from './emergency.js?v=32';
 // ATASOFT: the panel's arrival briefing and the spoken-ATIS sentence share one
 // formatter so the EXTIMATED runway and the readback can never disagree.
 import { buildBriefing } from './arrivalBriefing.js?v=8';
@@ -77,6 +78,11 @@ const planPathSafe = typeof planPath === 'function'
     : () => ({ points: [], lengthNM: 0, conflictSamples: 0, offsetNM: 0 });
 const planAvoidanceSafe = typeof planAvoidance === 'function' ? planAvoidance : () => null;
 const commandLinesSafe = typeof commandLines === 'function' ? commandLines : () => [];
+// The standalone Centre test harnesses strip imports; when the real helper is
+// present, every AUTO ALTITUDE/AUTO HEADING pair must be inside the selected
+// station airspace, exactly like the emergency traffic engine.
+const trafficPointInMyAreaSafe = typeof isTrafficPointInMyArea === 'function'
+    ? isTrafficPointInMyArea : () => true;
 const buildBriefingSafe = typeof buildBriefing === 'function' ? buildBriefing : (input = {}) => {
     const runway = input.runway ? String(input.runway) : null;
     const alternates = Array.isArray(input.alternates) ? input.alternates.filter(r => r !== runway) : [];
@@ -705,12 +711,57 @@ const FINAL_ZONE_NM = 3.0;           // "on final" = inside this of the threshol
 const FINAL_CORRIDOR_NM = 1.0;       // ...and this close to the centreline
 
 let trafficPlan = new Map(); // icao -> plan (rebuilt every cycle)
-// ATASOFT: one separation instruction per aircraft, recomputed every five
-// seconds (the requested scan cadence) from live vectors. The panel and the
-// notification cards read these, never a second opinion.
+// ATASOFT: one separation instruction per aircraft, recomputed every Centre
+// cycle from live vectors so the distance, clock position and command never
+// lag behind the aircraft. The panel and the notification cards read these,
+// never a second opinion.
 const trafficAdvice = new Map(); // aircraftId -> planAvoidance result
-let lastAdviceScanAt = 0;
-const TRAFFIC_ADVICE_INTERVAL_MS = 5000;
+// Same close-range window as the TA engine (4 NM): a pair further apart must
+// not generate an AUTO ALTITUDE/HEADING card just because a 120 s prediction
+// says it could meet later.
+const CENTRE_TRAFFIC_ADVICE_RANGE_NM = 4;
+// If the Centre cycle stops (mode off or an exception), an old command must not
+// stay on screen forever.
+const TRAFFIC_ADVICE_STALE_MS = 8000;
+function resetTrafficAdvice() {
+    trafficAdvice.clear();
+}
+
+// Who is "ours" for a Centre card. The Centre airspace picker is the selected
+// airspace in Centre Mode (even if the main airport selector points at a
+// neighbouring field); fall back to the main station predicate when the
+// picker has no known field. Alert Scope still wins: 'off' silences every
+// traffic card and 'all' applies to the whole feed, exactly like emergency.js.
+function trafficPointInCentreArea(x, y) {
+    const scope = typeof getAlertScope === 'function' ? getAlertScope() : 'all';
+    if (scope === 'off') return false;
+    if (scope === 'all') return true;
+    const icao = String(centreState.airspaceIcao || '').trim().toUpperCase();
+    const center = icao ? getAirportPoint(icao) : null;
+    if (!center) return trafficPointInMyAreaSafe(x, y);
+    let zone = null;
+    try {
+        const mapSvg = (typeof document !== 'undefined' && document && typeof document.getElementById === 'function')
+            ? document.getElementById('map-svg') : null;
+        zone = getAirspaceZone(mapSvg, icao, centreState.radiusNM * NM_TO_UNITS);
+    } catch (_) { zone = null; }
+    const chartDerived = !!(zone && zone.chartDerived);
+    if (!zone) zone = circleZone(center.cx, center.cy, centreState.radiusNM * NM_TO_UNITS);
+    if (!zoneContains(zone, x, y)) return false;
+    // The chart-drawn sector is the authoritative boundary. Only the wide
+    // fallback circle needs the nearest-field ownership rule (same as the TA
+    // scope) so it cannot claim a neighbouring field's traffic.
+    if (chartDerived) return true;
+    let nearest = null, bestD = Infinity;
+    for (const a of airportPoints) {
+        const d = Math.hypot(x - a.cx, y - a.cy) / NM_TO_UNITS;
+        if (d < bestD - 1e-9 || (Math.abs(d - bestD) <= 1e-9 && (!nearest || a.code < nearest.code))) {
+            bestD = d;
+            nearest = a;
+        }
+    }
+    return !nearest || bestD > 25 || nearest.code === icao;
+}
 
 // Who is physically on which runway, as reported by emergency.js.
 function runwayOccupancySnapshot() {
@@ -895,21 +946,43 @@ function getTrafficPlanFor(icao) {
 }
 
 function refreshTrafficAdvice(aircraftData, now) {
-    if (now - lastAdviceScanAt < TRAFFIC_ADVICE_INTERVAL_MS) return;
-    lastAdviceScanAt = now;
+    if (!centreState.enabled) {
+        resetTrafficAdvice();
+        return;
+    }
     trafficAdvice.clear();
     for (const [id, route] of activeRoutes.entries()) {
         if (!route || route.state === 'INVALID' || route.emergency) continue;
         const ac = aircraftData[id];
         if (!ac || !ac.position) continue;
-        const advice = planAvoidanceSafe(id, aircraftData, { horizonSec: 120, maxNM: 30 });
-        if (advice) trafficAdvice.set(id, advice);
+        const advice = planAvoidanceSafe(id, aircraftData, {
+            horizonSec: 120,
+            maxNM: CENTRE_TRAFFIC_ADVICE_RANGE_NM,
+            inArea: trafficPointInCentreArea,
+        });
+        if (advice) {
+            advice.scannedAt = now;
+            trafficAdvice.set(id, advice);
+        }
     }
+}
+
+/** Drop the cached separation instructions (station/airspace/mode changed). */
+export function resetCentreTrafficAdvice() {
+    resetTrafficAdvice();
+}
+
+function adviceIsLive(advice, now = Date.now()) {
+    if (!advice) return false;
+    if (typeof advice.scannedAt === 'number' && now - advice.scannedAt > TRAFFIC_ADVICE_STALE_MS) return false;
+    return true;
 }
 
 /** The separation instruction for one aircraft, or null. */
 export function getCentreTrafficAdvice(id) {
-    return trafficAdvice.get(id) || null;
+    if (!centreState.enabled) return null;
+    const advice = trafficAdvice.get(id) || null;
+    return adviceIsLive(advice) ? advice : null;
 }
 
 /**
@@ -919,7 +992,10 @@ export function getCentreTrafficAdvice(id) {
  */
 export function getCentreAdviceSummaries() {
     const list = [];
+    if (!centreState.enabled) return list;
+    const now = Date.now();
     for (const [id, advice] of trafficAdvice.entries()) {
+        if (!adviceIsLive(advice, now)) continue;
         const other = advice.conflict ? advice.conflict.otherId : '';
         // The card headline is what the controller reads: the FILED callsign
         // from each flight plan, not the feed's in-game handle. The key stays
@@ -1025,9 +1101,14 @@ export function isCentreAutoRouteEnabled() {
  * not dispatched: they would only re-run this.
  */
 export function applyCentreConfiguration(next = {}) {
+    const previousEnabled = centreState.enabled;
+    const previousIcao = centreState.airspaceIcao;
     if (typeof next.enabled === 'boolean') centreState.enabled = next.enabled;
     const icao = String(next.airspaceIcao || '').trim().toUpperCase();
     if (icao) centreState.airspaceIcao = icao;
+    if (!centreState.enabled || centreState.enabled !== previousEnabled || centreState.airspaceIcao !== previousIcao) {
+        resetTrafficAdvice();
+    }
 
     try {
         localStorage.setItem('atasoft_centre_enabled', String(centreState.enabled));
@@ -1554,6 +1635,7 @@ export function evaluateCentreMode(aircraftData, currentSelectedId, mapSvg, curr
     window.__atasoftAircraftData = () => aircraftData;
 
     if (!centreState.enabled) {
+        resetTrafficAdvice();
         clearCentreMapLayers(mapSvg);
         return;
     }
@@ -2362,6 +2444,7 @@ export function initCentreModule() {
         toggle.checked = centreState.enabled;
         toggle.addEventListener('change', () => {
             centreState.enabled = toggle.checked;
+            resetTrafficAdvice();
             try { localStorage.setItem('atasoft_centre_enabled', String(centreState.enabled)); } catch (_) {}
             if (btn) btn.style.display = centreState.enabled ? 'inline-flex' : 'none';
             if (!centreState.enabled) {
@@ -2376,6 +2459,7 @@ export function initCentreModule() {
     if (select) {
         select.addEventListener('change', () => {
             centreState.airspaceIcao = select.value;
+            resetTrafficAdvice();
             try { localStorage.setItem('atasoft_centre_airspace', centreState.airspaceIcao); } catch (_) {}
             // A different sector is a different set of workshop routes.
             setRouteDraftMode(false);

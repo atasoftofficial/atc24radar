@@ -36,7 +36,7 @@ function check(string $name, bool $ok, string $detail = ''): void
 }
 
 $charts = $catalog['charts'] ?? [];
-check('catalogue has 63 original charts', count($charts) === 63, (string) count($charts));
+check('catalogue has 63 original + 31 GitHub approach charts', count($charts) === 94, (string) count($charts));
 check('catalogue has 31 airports', count(array_unique(array_column($charts, 'icao'))) === 31,
     (string) count(array_unique(array_column($charts, 'icao'))));
 
@@ -53,10 +53,10 @@ check('the legacy files still exist on disk',
 check('IRFD original ground chart is the ground plate',
     ($byFile['IRFD/IRFD Ground Chart.svg']['kind'] ?? '') === 'ground' &&
     ($byFile['IRFD/IRFD Ground Chart.svg']['label'] ?? '') === 'GROUND DIAGRAM');
-check('IPPH original plates are all listed', count(atasoft_chart_filter($catalog, 'IPPH', '')) === 8);
-check('ITKO original plates are all listed', count(atasoft_chart_filter($catalog, 'ITKO', '')) === 4);
-check('ISAU original plate is listed', count(atasoft_chart_filter($catalog, 'ISAU', '')) === 1);
-check('IGRV archived originals are listed', count(atasoft_chart_filter($catalog, 'IGRV', '')) === 4);
+check('IPPH plates (8 original + 4 GitHub approach) are all listed', count(atasoft_chart_filter($catalog, 'IPPH', '')) === 12);
+check('ITKO plates (4 original + 3 GitHub approach) are all listed', count(atasoft_chart_filter($catalog, 'ITKO', '')) === 7);
+check('ISAU plates (1 original + 2 GitHub approach) are all listed', count(atasoft_chart_filter($catalog, 'ISAU', '')) === 3);
+check('IGRV plates (4 original + 2 GitHub approach) are all listed', count(atasoft_chart_filter($catalog, 'IGRV', '')) === 6);
 check('heliport originals are listed',
     isset($byFile['IGCG/IGCG Heliport Chart.svg']) && isset($byFile['IOCG/IOCG Heliport Chart.svg']));
 
@@ -67,7 +67,7 @@ check('an original plate carries a human label',
     is_array($ils) && $ils['label'] === '15 ILS');
 
 $irfd = atasoft_chart_filter($catalog, 'IRFD', '');
-check('airport filter returns only that field', count($irfd) === 1 &&
+check('airport filter returns only that field (ground + 4 GitHub approach plates)', count($irfd) === 5 &&
     ($irfd[0]['file'] ?? '') === 'IRFD Ground Chart.svg');
 $groundSearch = atasoft_chart_filter($catalog, 'IRFD', 'ground');
 check('search finds the original ground plate', count($groundSearch) === 1 &&

@@ -18,8 +18,8 @@ WHAT THIS RELEASE FIXES
     FL350           -> "Flight level three five zero"
     QNH1013, RWY25 and HDG090 are left alone, as on the website.
 - Callsigns are no longer truncated to three letters, so any length and any
-  trailing letter is read correctly in traffic, airspace, emergency, flight
-  plan and chat notifications.
+  trailing letter is read correctly in traffic, airspace, flight plan
+  and chat notifications.
 - The ATIS readback is the website's FAA-style broadcast: departure and arrival
   runways, ILS or visual expectation, wind, visibility, sky condition,
   temperature, dew point, altimeter and the information letter. The raw report

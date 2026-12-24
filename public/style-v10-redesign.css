@@ -1,0 +1,543 @@
+/* ==========================================================================
+   ATASOFT ATC24 Radar v10.0.0 - Operations Console (final override layer)
+   --------------------------------------------------------------------------
+   Loaded LAST on the radar page. Flat dark slate, one amber accent, square
+   3-4 px corners, uppercase monospace labels, thin 1 px separators.
+   Kept compact on purpose: one rule per line, duplicate declarations merged,
+   !important only where an earlier sheet also uses it or the docked panel
+   geometry must win (tools drawer, right-docked #info-overlay, active menu
+   buttons, logo height).
+   Sections: 1 tokens, 2 command bar, 3 counters + toasts, 4 aircraft panel,
+   5 map posture badge, 6 map tags/overlays, 7 motion + small screens.
+   ========================================================================== */
+
+:root { --v10-ink: #e8eef5; --v10-dim: #8b9bad; --v10-faint: #5b6a7b; --v10-bg: #05080c; --v10-surface: #0a1017; --v10-surface-2: #0e1620; --v10-line: #1c2733; --v10-line-strong: #2b3a4a; --v10-amber: #e5a93c; --v10-amber-hi: #ffd27a; --v10-cyan: #58c7e8; --v10-shell-h: 46px; --v10-ease: cubic-bezier(0.2, 0.6, 0.25, 1); --v10-mono: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, "SFMono-Regular", monospace; }
+#top-shell { background: linear-gradient(180deg, rgba(5, 8, 12, 0.99) 0%, rgba(5, 8, 12, 0.94) 86%, rgba(5, 8, 12, 0) 100%); padding-bottom: 2px; }
+#top-brand { flex-direction: row; align-items: center; gap: 10px; padding: 5px 14px 4px; }
+#top-logo img { height: 24px !important; opacity: 0.92; }
+#top-counters { gap: 10px; padding: 0; border: 0; border-radius: 0; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; font-size: 10px; letter-spacing: 0.05em; }
+#top-counters .top-counter-glyph { font-size: 10px; color: var(--v10-faint); }
+#top-counters .top-counter strong { color: var(--v10-amber-hi); font-weight: 700; }
+#top-menu-toggle { top: 6px; right: 12px; width: 26px; height: 22px; border-radius: 3px; background: transparent; border: 1px solid var(--v10-line); color: var(--v10-dim); font-size: 11px; }
+#top-menu-toggle:hover, #top-menu-toggle:focus-visible { background: var(--v10-surface-2); border-color: var(--v10-amber); color: #fff; }
+html body #top-bar { width: 100%; max-width: none; margin: 0; padding: 5px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; background: rgba(8, 12, 18, 0.96); border: 0; border-top: 1px solid var(--v10-line); border-bottom: 1px solid var(--v10-line); border-radius: 0; box-shadow: none; max-height: 260px; }
+#top-bar > * { order: 1; }
+#top-bar > #top-more { order: 1; }
+#top-bar > .top-auth { order: 2; margin-left: auto; }
+#top-bar > #atasoft-status { order: 2; }
+@keyframes v10-tool-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+html body #top-bar .menu-button, html body #top-bar a.menu-button, html body #top-bar .menu-button.top-login-button, html body #top-bar #ground-aircraft, html body #top-bar #approach-button, html body #top-bar #all-airports-button, html body #top-bar #atc-button, html body #top-bar #strips-button, html body #top-bar #tracked-button, html body #top-bar #replay-button, html body #top-bar #ops-button, html body #top-bar #tools-button, html body #top-bar #centre-button, html body #top-bar #hdg-button, html body #top-bar #shift-report-button, html body #top-bar #position-history-button, html body #top-bar #traffic-heatmap-button, html body #top-bar #team-mode-button, html body #top-bar #training-mode-button, html body #top-bar #top-more { height: 26px; padding: 0 9px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; background: transparent; color: #b6c4d3; border: 1px solid var(--v10-line); border-radius: 3px; box-shadow: none; text-shadow: none; font: 600 9.5px/1 var(--v10-mono); letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background 120ms var(--v10-ease), border-color 120ms var(--v10-ease),
+        color 120ms var(--v10-ease), transform 100ms var(--v10-ease); }
+html body #top-bar .menu-button:hover, html body #top-bar a.menu-button:hover, html body #top-bar #top-more:hover { background: #121c27; border-color: var(--v10-amber); color: #fff; }
+html body #top-bar .menu-button:active, html body #top-bar a.menu-button:active, html body #top-bar #top-more:active { transform: translateY(1px); }
+html body #top-bar .menu-button:focus-visible, html body #top-bar a.menu-button:focus-visible, html body #top-bar #top-more:focus-visible { outline: 2px solid var(--v10-amber); outline-offset: 1px; }
+html body #top-bar .menu-button-active, html body #top-bar #top-more[aria-expanded="true"] { background: rgba(229, 169, 60, 0.14) !important; border-color: var(--v10-amber) !important; color: var(--v10-amber-hi) !important; }
+html body #top-bar #emergency-button { color: #ff9da0; border-color: rgba(217, 74, 79, 0.45); }
+html body #top-bar #emergency-button.menu-button-active, html body #top-bar #emergency-button:hover { background: rgba(217, 74, 79, 0.16) !important; border-color: #d94a4f !important; color: #ffd7d8 !important; }
+html body #top-bar #top-logout-button, html body #top-bar .top-logout-button { color: #c8a6a7; border-color: rgba(217, 74, 79, 0.28); }
+html body #top-bar #top-more { border-color: var(--v10-line-strong); color: var(--v10-ink); }
+html body #top-bar .time-display { min-width: 0; height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 0; border: 0; background: transparent; }
+html body #top-bar #time-button { height: 24px; padding: 0 7px; color: var(--v10-dim); }
+html body #top-bar #time { font: 700 12px/1 var(--v10-mono); color: var(--v10-amber-hi); letter-spacing: 0.04em; font-variant-numeric: tabular-nums; min-width: 68px; }
+html body #top-bar .dropdown-label, html body #top-bar #station-icon { display: none; }
+html body #top-bar #airport-dropdown, html body #airport-dropdown { height: 26px; padding: 0 6px; background: #0b131c; color: var(--v10-ink); border: 1px solid var(--v10-line-strong); border-radius: 3px; font: 700 11px/1 var(--v10-mono); letter-spacing: 0.04em; cursor: pointer; }
+html body #airport-dropdown:focus-visible { outline: 2px solid var(--v10-amber); outline-offset: 1px; }
+#top-posture { background: transparent; border: 0; padding: 0; border-radius: 0; gap: 4px; align-items: center; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+#top-station { height: 26px; padding: 0 8px; gap: 6px; margin: 0; background: #0b131c; border: 1px solid var(--v10-line); border-radius: 3px; }
+#top-station-name { color: var(--v10-ink); font: 700 11px/1 var(--v10-mono); letter-spacing: 0.05em; }
+#top-airport-open { background: transparent; border: 0; padding: 0; color: var(--v10-dim); font: 600 9px/1 var(--v10-mono); letter-spacing: 0.07em; text-transform: uppercase; cursor: pointer; }
+#top-airport-open:hover { color: var(--v10-amber-hi); }
+#top-info-cont { height: 26px; display: inline-flex; align-items: center; padding: 0 8px; background: #0b131c; border: 1px solid var(--v10-line); border-radius: 3px; color: var(--v10-dim); font: 600 9.5px/1 var(--v10-mono); letter-spacing: 0.05em; white-space: nowrap; }
+#callsign-search-box { height: 26px; padding: 0; gap: 0; background: #0b131c; border: 1px solid var(--v10-line-strong); border-radius: 3px; overflow: hidden; transition: border-color 120ms var(--v10-ease); }
+#callsign-search-box:focus-within { border-color: var(--v10-amber); }
+#callsign-search { width: 168px; height: 24px; padding: 0 8px; border: 0; border-radius: 0; background: transparent; color: var(--v10-ink); font: 500 10.5px/1 var(--v10-mono); outline: none; }
+#callsign-search::placeholder { color: var(--v10-faint); }
+#callsign-search-btn { height: 24px; border: 0; border-left: 1px solid var(--v10-line); border-radius: 0; }
+#atasoft-status.atasoft-status { height: 26px; padding: 0 8px; background: #0b131c; border: 1px solid var(--v10-line); border-radius: 3px; font: 700 9px/1 var(--v10-mono); letter-spacing: 0.09em; }
+#top-bar .top-auth { display: inline-flex; align-items: center; gap: 4px; }
+#top-bar .top-logout-form { margin: 0; display: inline-flex; }
+html body #scope-stats.scope-stats { top: calc(var(--v10-shell-h, 46px) + 14px); left: 14px; display: flex; flex-direction: column; gap: 6px; width: auto; pointer-events: none; }
+#scope-stats .scope-stats-track { display: flex; flex-direction: column; gap: 4px; pointer-events: auto; }
+#scope-stats .scope-stat { display: inline-flex; flex-direction: row; align-items: baseline; gap: 6px; width: auto; min-width: 0; padding: 4px 8px; border-radius: 3px; border: 1px solid var(--v10-line); background: rgba(8, 13, 19, 0.9); box-shadow: none; transition: border-color 120ms var(--v10-ease), background 120ms var(--v10-ease); }
+#scope-stats .scope-stat:hover { border-color: var(--v10-amber); background: #0e1620; }
+#scope-stats .scope-stat-value { font: 700 12px/1 var(--v10-mono); color: var(--v10-ink); min-width: 18px; text-align: right; font-variant-numeric: tabular-nums; }
+#scope-stats .scope-stat[data-table="aircraft"] .scope-stat-value { color: var(--v10-amber-hi); }
+#scope-stats .scope-stat-label { font: 600 8.5px/1 var(--v10-mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--v10-dim); }
+#scope-stats .scope-stats-collapse, #scope-stats .scope-stats-open { align-self: flex-start; width: 22px; height: 20px; padding: 0; border-radius: 3px; border: 1px solid var(--v10-line); background: rgba(8, 13, 19, 0.9); color: var(--v10-dim); pointer-events: auto; }
+html body #scope-toasts { width: min(284px, 42vw); gap: 5px; }
+html body .scope-toast { padding: 7px 8px 7px 10px; gap: 6px; border: 1px solid var(--v10-line-strong); border-left: 3px solid var(--v10-amber); border-radius: 3px; background: rgba(8, 13, 19, 0.97); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--v10-ink); font-size: 11px; line-height: 1.3; }
+html body .scope-toast__title { font: 700 10px/1.2 var(--v10-mono); letter-spacing: 0.07em; text-transform: uppercase; }
+html body .scope-toast__title { color: var(--v10-amber-hi); }
+html body .scope-toast__detail { color: #ffffff; font-size: 10.5px; opacity: 1; }
+.scope-toast--atis { border-left-color: #58c7e8; }
+.scope-toast--atis .scope-toast__title { color: #9adcf0; }
+.scope-toast--in { border-left-color: #1fa25b; }
+.scope-toast--in .scope-toast__title { color: #8fe0b4; }
+.scope-toast--out { border-left-color: #e5a93c; }
+.scope-toast--traffic { border-left-color: #e5a93c; }
+html body #info-overlay { position: fixed !important; top: var(--ap-top, var(--v10-shell-h, 46px)) !important; left: var(--ap-left, auto) !important; right: 0 !important; bottom: 0 !important; width: 372px !important; min-width: 0; max-width: min(372px, 94vw) !important; height: auto !important; max-height: none !important; margin: 0 !important; padding: 14px 14px 40px !important; background: rgba(7, 11, 17, 0.975) !important; border: 0 !important; border-left: 1px solid var(--v10-line-strong) !important; border-top: 2px solid var(--v10-amber) !important; border-radius: 0 !important; box-shadow: -14px 0 36px rgba(0, 0, 0, 0.48) !important; overflow-x: hidden !important; overflow-y: auto !important; z-index: 120 !important; transform: none !important; transition: opacity 0.18s var(--v10-ease), visibility 0s linear 0.18s; scrollbar-width: thin; scrollbar-color: var(--v10-line-strong) transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html body #info-overlay.show { transition: opacity 0.18s var(--v10-ease), visibility 0s; }
+html body #info-overlay.is-detached { right: auto !important; bottom: auto !important; height: min(72vh, 720px) !important; border: 1px solid var(--v10-line-strong) !important; border-top: 2px solid var(--v10-amber) !important; border-radius: 4px !important; box-shadow: 0 22px 54px rgba(0, 0, 0, 0.62) !important; }
+html body #info-overlay.is-dragging { user-select: none; cursor: grabbing; }
+html body #info-overlay * { box-sizing: border-box; }
+#info-overlay::-webkit-scrollbar { width: 8px; }
+#info-overlay::-webkit-scrollbar-thumb { background: var(--v10-line-strong); border-radius: 4px; }
+#info-overlay::-webkit-scrollbar-track { background: transparent; }
+html body #info-overlay .close-svg { position: absolute; top: 10px; right: 10px; width: 22px; height: 22px; opacity: 0.8; cursor: pointer; transition: opacity 120ms var(--v10-ease), transform 120ms var(--v10-ease); }
+html body #info-overlay .close-svg:hover { opacity: 1; transform: scale(1.08); }
+#info-overlay #callsign-container { display: flex; align-items: center; gap: 10px; padding: 6px 28px 10px 0; margin: 0 0 8px; border-bottom: 1px solid var(--v10-line); cursor: move; }
+#info-overlay #airline-logo-box { flex: 0 0 38px; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; background: #0c141d; border: 1px solid var(--v10-line); border-radius: 3px; overflow: hidden; }
+#info-overlay #airline-logo-box.is-missing { background: #0e1722; border-color: var(--v10-line-strong); }
+#info-overlay .airline-logo-mono { font: 800 12px/1 var(--v10-mono); letter-spacing: 0.04em; color: var(--v10-amber-hi); }
+#info-overlay #airline-logo { max-width: 34px; max-height: 34px; object-fit: contain; }
+#info-overlay #aircraft-panel-grip.panel-grip { display: flex; align-items: center; justify-content: center; gap: 4px; height: 14px; margin: -8px 0 4px; cursor: move; touch-action: none; }
+#info-overlay #aircraft-panel-grip.panel-grip span { width: 4px; height: 4px; border-radius: 50%; background: var(--v10-line-strong); }
+#info-overlay #aircraft-panel-grip.panel-grip:hover span { background: var(--v10-amber); }
+#info-overlay #player-name { cursor: move; }
+#info-overlay #callsign-bar { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#info-overlay .callsign-code { font: 800 18px/1.05 var(--v10-mono); color: #fff; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#info-overlay .callsign-icao { font: 600 9.5px/1.2 var(--v10-mono); color: var(--v10-dim); letter-spacing: 0.06em; text-transform: uppercase; }
+#info-overlay .callsign-airline-name { display: none; }
+#info-overlay #aircraft-tag { align-self: start; padding: 4px 6px; background: rgba(229, 169, 60, 0.13); border: 1px solid rgba(229, 169, 60, 0.45); border-radius: 3px; color: var(--v10-amber-hi); font: 700 9.5px/1 var(--v10-mono); letter-spacing: 0.06em; }
+#info-overlay #player-name { margin: 0 0 8px; padding-left: 2px; color: var(--v10-dim); font: 500 10px/1.3 var(--v10-mono); letter-spacing: 0.03em; }
+#info-overlay #aircraft-photo-container { margin: 6px 0 10px; border: 1px solid var(--v10-line); border-radius: 3px; overflow: hidden; background: #0c131b; }
+#info-overlay #aircraft-photo-container img { display: block; width: 100%; height: 132px; object-fit: cover; border-radius: 0; }
+#info-overlay .aircraft-photo-credit { display: block; padding: 4px 6px; border-top: 1px solid var(--v10-line); background: #090f16; color: var(--v10-faint); font: 500 8.5px/1.3 var(--v10-mono); text-decoration: none; }
+#info-overlay .aircraft-photo-credit:hover { color: var(--v10-dim); }
+#info-overlay #aircraft-photo-container:not(.show) { display: none; }
+#info-overlay #aircraft-photo-container.has-photo .aircraft-photo-pending { display: none; }
+#info-overlay #aircraft-photo-container:not(.has-photo):not(.is-placeholder) img { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+#info-overlay #aircraft-photo-container:not(.has-photo) .aircraft-photo-credit { display: none; }
+#info-overlay .aircraft-photo-pending { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 132px; padding: 12px 10px; background: #0a1118; text-align: center; }
+#info-overlay .aircraft-photo-pending .apf-note { color: var(--v10-amber); opacity: 0.75; }
+#info-overlay .aircraft-photo-fallback { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 132px; padding: 12px 10px; background: radial-gradient(circle at 50% 38%, rgba(229, 169, 60, 0.12), transparent 62%),
+        #0a1118; text-align: center; }
+#info-overlay .aircraft-photo-fallback .apf-icon { width: 50px; height: 50px; color: var(--v10-amber); opacity: 0.82; }
+#info-overlay .apf-type { color: var(--v10-ink); font: 700 11px/1.1 var(--v10-mono); letter-spacing: 0.12em; }
+#info-overlay .apf-note { color: var(--v10-faint); font: 600 8px/1.3 var(--v10-mono); letter-spacing: 0.1em; }
+#info-overlay #aircraft-telemetry { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin: 0 0 8px; background: var(--v10-line); border: 1px solid var(--v10-line); border-radius: 3px; overflow: hidden; }
+#info-overlay #aircraft-telemetry:not(.show) { display: none; }
+#info-overlay .ac-telemetry-cell { display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; background: #0a1118; min-width: 0; }
+#info-overlay .ac-telemetry-label { color: var(--v10-faint); font: 600 8px/1 var(--v10-mono); letter-spacing: 0.09em; text-transform: uppercase; }
+#info-overlay .ac-telemetry-value { color: var(--v10-ink); font: 700 12px/1.15 var(--v10-mono); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#info-overlay .ac-telemetry-value small { color: var(--v10-dim); font-size: 8px; font-weight: 600; letter-spacing: 0.04em; }
+#info-overlay #route-container { display: grid; grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr); align-items: center; gap: 8px; margin: 8px 0; padding: 10px 10px; background: #0a1118; border: 1px solid var(--v10-line); border-radius: 3px; height: auto; min-height: 62px; }
+#info-overlay #route-container .route { margin: 0; padding: 0; width: 100%; min-width: 0; overflow: hidden; background: transparent; border: 0; border-radius: 0; color: var(--v10-amber-hi); font: 800 18px/1.05 var(--v10-mono); letter-spacing: 0.02em; text-align: center; box-shadow: none; }
+#info-overlay #route-container .route .airport-name { display: block; max-width: 100%; margin-top: 4px; color: var(--v10-dim); font: 500 8.5px/1.3 var(--v10-mono); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#info-overlay #plane-icon-container { position: static; transform: none; width: 28px; height: 28px; min-width: 28px; justify-self: center; display: flex; align-items: center; justify-content: center; background: #0c141d; border: 1px solid var(--v10-line-strong); border-radius: 50%; opacity: 1; }
+#info-overlay #plane-icon-container svg { width: 15px; height: 15px; }
+#info-overlay #route-progress-container { margin: 0 0 8px; padding: 9px 10px 8px; background: #0a1118; border: 1px solid var(--v10-line); border-radius: 3px; font: 600 9.5px/1.35 var(--v10-mono); }
+#info-overlay #route-progress-container.show { margin-block: 0 8px; }
+#info-overlay .route-progress-head, #info-overlay .route-progress-meta { color: var(--v10-dim); font-size: 9px; letter-spacing: 0.05em; }
+#info-overlay .route-progress-head { gap: 6px; margin-bottom: 2px; }
+#info-overlay .route-progress-airport { min-width: 0; overflow: hidden; white-space: nowrap; }
+#info-overlay .route-progress-airport b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#info-overlay .route-progress-track { margin: 12px 6px 10px; }
+#info-overlay .route-progress-plane { width: 18px; height: 18px; }
+#info-overlay .route-progress-plane-glyph { font-size: 10px; }
+#info-overlay .route-progress-meta { flex-wrap: wrap; gap: 2px 8px; margin-top: 4px; line-height: 1.4; }
+#info-overlay .route-progress-eta { color: var(--v10-amber-hi); }
+#info-overlay .route-progress-remain { margin-left: auto; }
+#info-overlay #detailed-info-container { margin: 8px 0; }
+#info-overlay .ac-data-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--v10-line); border: 1px solid var(--v10-line); border-radius: 3px; overflow: hidden; }
+#info-overlay .ac-data-cell { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; background: #0a1118; border: 0; border-radius: 0; box-shadow: none; }
+#info-overlay .ac-data-cell-wide { grid-column: 1 / -1; }
+#info-overlay .ac-data-label { color: var(--v10-faint); font: 600 8px/1 var(--v10-mono); letter-spacing: 0.09em; text-transform: uppercase; }
+#info-overlay .ac-data-value { color: var(--v10-ink); font: 700 13px/1.1 var(--v10-mono); font-variant-numeric: tabular-nums; }
+#info-overlay .ac-data-value small { margin-left: 2px; color: var(--v10-dim); font-size: 8.5px; font-weight: 600; letter-spacing: 0.04em; }
+#info-overlay #flight-plan, #info-overlay #arrival-briefing, #info-overlay #flight-ops-container, #info-overlay #centre-route-container, #info-overlay #scratchpad-container { margin: 8px 0; }
+#info-overlay .fp-summary, #info-overlay .briefing-card, #info-overlay .flight-ops-card, #info-overlay .centre-route-shell { padding: 9px 10px; background: #0a1118; border: 1px solid var(--v10-line); border-radius: 3px; box-shadow: none; color: var(--v10-ink); }
+#info-overlay .fp-summary-title, #info-overlay .briefing-head, #info-overlay .flight-ops-title, #info-overlay .centre-route-toggle-title { color: var(--v10-dim); font: 700 8.5px/1.3 var(--v10-mono); letter-spacing: 0.1em; text-transform: uppercase; }
+#info-overlay .fp-summary-title, #info-overlay .flight-ops-title { color: var(--v10-amber-hi); }
+#info-overlay .fp-badge { background: rgba(229, 169, 60, 0.12); border: 1px solid rgba(229, 169, 60, 0.4); border-radius: 2px; color: var(--v10-amber-hi); font: 700 8.5px/1 var(--v10-mono); padding: 2px 4px; }
+#info-overlay .fp-route-label { color: var(--v10-faint); font: 600 8.5px/1.3 var(--v10-mono); letter-spacing: 0.08em; }
+#info-overlay .fp-route-val { color: var(--v10-ink); font: 600 10.5px/1.4 var(--v10-mono); word-break: break-word; }
+#info-overlay .fp-meta-row { color: var(--v10-dim); font: 500 9px/1.5 var(--v10-mono); }
+#info-overlay .fp-meta-row b { color: var(--v10-ink); font-weight: 600; }
+#info-overlay .briefing-label { color: var(--v10-faint); font: 600 8.5px/1.4 var(--v10-mono); letter-spacing: 0.06em; text-transform: uppercase; }
+#info-overlay .briefing-icao { color: var(--v10-amber-hi); font: 700 11px/1.2 var(--v10-mono); }
+#info-overlay .briefing-runway { background: rgba(229, 169, 60, 0.14); border: 1px solid rgba(229, 169, 60, 0.45); border-radius: 2px; color: var(--v10-amber-hi); font: 700 10px/1 var(--v10-mono); padding: 3px 5px; }
+#info-overlay .flight-ops-row { border-top: 1px solid var(--v10-line); }
+#info-overlay .flight-ops-row label { color: var(--v10-dim); font: 600 8.5px/1 var(--v10-mono); letter-spacing: 0.07em; }
+#info-overlay .flight-ops-row input, #info-overlay .flight-ops-row select { background: #070c12; border: 1px solid var(--v10-line-strong); border-radius: 2px; color: var(--v10-ink); font: 600 10.5px/1.2 var(--v10-mono); }
+#info-overlay .flight-ops-row input:focus, #info-overlay .flight-ops-row select:focus { border-color: var(--v10-amber); outline: none; }
+#info-overlay .flight-ops-status { font: 700 8px/1 var(--v10-mono); letter-spacing: 0.08em; border-radius: 2px; padding: 2px 4px; }
+#info-overlay .centre-route-toggle { background: transparent; border: 1px dashed var(--v10-line-strong); border-radius: 3px; color: var(--v10-ink); }
+#info-overlay .centre-route-toggle:hover { border-color: var(--v10-amber); }
+#info-overlay #scratchpad-container { display: flex; flex-direction: column; gap: 4px; }
+#info-overlay #scratchpad-container label { color: var(--v10-faint); font: 600 8px/1 var(--v10-mono); letter-spacing: 0.1em; }
+#info-overlay #scratchpad-input { width: 100%; height: 28px; padding: 0 8px; background: #070c12; border: 1px solid var(--v10-line-strong); border-radius: 3px; color: var(--v10-ink); font: 600 10.5px/1 var(--v10-mono); }
+#info-overlay #scratchpad-input:focus { border-color: var(--v10-amber); outline: none; }
+.map-posture-badge { cursor: pointer; pointer-events: all; outline: none; }
+.map-posture-badge .mp-tower-pin { fill: #102a47; stroke: #9ec4ec; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.map-posture-badge .mp-tower-stem { stroke: #9ec4ec; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.map-posture-badge .mp-tower-glyph { font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; pointer-events: none; }
+.map-posture-badge .mp-box { fill: none; }
+.map-posture-badge .mp-seg { fill: #101b28; stroke: #55677b; stroke-width: 1.35; vector-effect: non-scaling-stroke; transition: fill 120ms var(--v10-ease), stroke 120ms var(--v10-ease); }
+.map-posture-badge .mp-seg.mp-blue.is-on { fill: #2f6fc4; stroke: #a8d2ff; }
+.map-posture-badge .mp-seg.mp-red.is-on { fill: #c93c3c; stroke: #ffb3b3; }
+.map-posture-badge .mp-seg.mp-green.is-on { fill: #2a8f63; stroke: #a5ebc7; }
+.map-posture-badge .mp-seg.mp-atis { fill: #1d1a14; }
+.map-posture-badge .mp-seg.mp-atis.is-on { fill: #d9942a; stroke: #ffe0a8; }
+/* No font-size here: the letter size is an attribute in world units set by
+   src/postureBadge.js. A CSS px value is a user-unit value on SVG text and
+   grew into huge overlapping letters at every zoom step. */
+.map-posture-badge .mp-letter { font-family: var(--v10-mono); font-weight: 800; fill: #9fb0c2; pointer-events: none; }
+.map-posture-badge .mp-letter.is-on { fill: #ffffff; }
+.map-posture-badge:hover .mp-seg, .map-posture-badge:focus .mp-seg, .map-posture-badge.is-open .mp-seg { stroke: var(--v10-amber-hi); }
+.map-posture-badge .map-posture-pop { opacity: 0; visibility: hidden; transition: opacity 120ms var(--v10-ease), visibility 0s linear 120ms; pointer-events: none; }
+.map-posture-badge:hover .map-posture-pop, .map-posture-badge:focus .map-posture-pop, .map-posture-badge.is-open .map-posture-pop { opacity: 1; visibility: visible; transition: opacity 120ms var(--v10-ease), visibility 0s; }
+.map-posture-pop .mpp-bg { fill: rgba(7, 11, 17, 0.97); stroke: #3a4b5e; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.map-posture-pop .mpp-head { font-family: var(--v10-mono); font-weight: 800; fill: var(--v10-amber-hi); letter-spacing: 0.06em; }
+.map-posture-pop .mpp-line { font-family: var(--v10-mono); font-weight: 600; fill: #e8eef5; }
+.map-posture-pop .mpp-line.is-off { fill: #6b7c8f; }
+.atc-airport-btn rect { fill: rgba(8, 13, 19, 0.88); stroke: var(--v10-line-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.atc-airport-btn text { fill: var(--v10-dim); font-family: var(--v10-mono); letter-spacing: 0.02em; }
+.atc-airport-btn:hover rect { stroke: var(--v10-amber); }
+.atc-airport-btn:hover text { fill: var(--v10-amber-hi); }
+.atc-airport-popover rect { fill: rgba(7, 11, 17, 0.97); stroke: var(--v10-amber); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.atc-airport-popover text { fill: var(--v10-ink); font-family: var(--v10-mono); }
+/* Data block colours come from --label-tone, which src/hover.js sets from the
+   departure (blue #48b8fb), arrival (yellow #fce241) and VFR (green #48fb99)
+   rules. These fills replace the old blanket white override so the web block
+   matches the Windows labelTone() palette line for line. */
+#map-svg .aircraft-label { fill: var(--label-tone, #ffffff); font-weight: 700; letter-spacing: 0.015em; }
+#map-svg .aircraft-label [id="tspan1"] { fill: var(--label-tone, #ffffff); font-weight: 700; }
+#map-svg .aircraft-label [id="tspan2"], #map-svg .aircraft-label [id="tspan3"] { fill: var(--label-tone, #ffffff); fill-opacity: 0.94; font-weight: 600; }
+#map-svg .aircraft-label [id^="tspanExtra"] { fill: #e5a93c; }
+#map-svg .aircraft-label .label-squawk { fill: var(--label-tone, #ffffff); fill-opacity: 0.78; font-weight: 600; }
+#map-svg .label-connector { stroke: var(--label-tone, #b9c7d6); stroke-opacity: 0.55; }
+#map-svg .aircraft-plane-shape:not(.selected-aircraft) { fill: #e8f0f8; }
+#build-version, #source, #status-link, #credits { position: fixed; right: 10px; left: auto; margin: 0; padding: 4px 7px; background: rgba(7, 11, 17, 0.86); border: 1px solid var(--v10-line); border-radius: 2px; color: var(--v10-dim); font: 600 8.5px/1 var(--v10-mono); letter-spacing: 0.05em; text-transform: uppercase; text-decoration: none; z-index: 4; }
+#credits { bottom: 10px; }
+#source { bottom: 30px; }
+#build-version { bottom: 50px; }
+#status-link { bottom: 70px; }
+#credits:hover, #source:hover, #status-link:hover { color: var(--v10-amber-hi); border-color: var(--v10-amber); }
+.atasoft-chat { bottom: 18px; left: 14px; }
+.atasoft-chat-toggle { padding: 8px 11px; border-radius: 3px; border: 1px solid var(--v10-line-strong); background: rgba(7, 11, 17, 0.94); color: var(--v10-ink); font: 700 9.5px/1 var(--v10-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.atasoft-chat-toggle:hover, .atasoft-chat-toggle:focus-visible { border-color: var(--v10-amber); color: var(--v10-amber-hi); }
+#rotate-chart { border-radius: 3px; border: 1px solid var(--v10-line-strong); background: rgba(7, 11, 17, 0.92); color: var(--v10-ink); font: 700 12px/1 var(--v10-mono); }
+#rotate-chart:hover { border-color: var(--v10-amber); color: var(--v10-amber-hi); }
+#side-panel-content button, #side-panel-content select { border-radius: 3px; font-family: var(--v10-mono); }
+.map-hover-preview { position: fixed; z-index: 140; pointer-events: none; min-width: 190px; max-width: 280px; padding: 8px 9px; background: rgba(7, 11, 17, 0.97); border: 1px solid var(--v10-line-strong); border-left: 2px solid var(--v10-amber); border-radius: 3px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55); }
+.map-hover-preview[hidden] { display: none; }
+.map-hover-preview .mhp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 5px; padding-bottom: 5px; border-bottom: 1px solid var(--v10-line); }
+.map-hover-preview .mhp-head b { color: #fff; font: 800 12px/1 var(--v10-mono); letter-spacing: 0.03em; }
+.map-hover-preview .mhp-head span { color: var(--v10-amber-hi); font: 700 9.5px/1 var(--v10-mono); }
+.map-hover-preview .mhp-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; color: var(--v10-faint); font: 600 8px/1.4 var(--v10-mono); letter-spacing: 0.06em; }
+.map-hover-preview .mhp-row b { color: var(--v10-ink); font: 700 9.5px/1.4 var(--v10-mono); margin-right: 4px; }
+@media (max-width: 900px) {
+  #top-bar > .top-auth { margin-left: 0; }
+  html body #scope-toasts { width: 240px; }
+  #info-overlay #aircraft-photo-container img { height: 104px; }
+}
+@media (max-width: 520px) {
+  html body #info-overlay { width: 100vw !important; max-width: 100vw !important; border-left: 0 !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #top-tools-panel, html body #info-overlay, html body #top-bar .menu-button, .map-posture-badge .mp-seg { animation: none; transition: none; }
+}
+
+/* ==========================================================================
+   TURN 16 - RADAR READABILITY PASS
+   Scale: 11 / 13 / 15 / 18 / 24 / 32 / 44. Space: 4 / 8 / 12 / 16 / 24 / 32 / 48.
+   Top bar: 32 px controls, 11 px labels, 15 px clock. Traffic list: aligned
+   5-column numeric grid. Right aircraft panel stays docked and draggable.
+   ========================================================================== */
+html body #top-brand { gap: 12px; padding: 8px 16px 4px; }
+html body #top-logo img { height: 28px !important; }
+html body #top-counters { gap: 12px; padding: 0 4px; font-size: 13px; letter-spacing: 0.04em; }
+html body #top-counters .top-counter { gap: 4px; padding: 4px 4px; }
+html body #top-counters .top-counter-glyph { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--v10-cyan); }
+html body #top-counters .top-counter-glyph svg { width: 16px; height: 16px; }
+html body #top-counters .top-counter strong { color: var(--v10-ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+html body #top-menu-toggle { top: 8px; right: 12px; width: 32px; height: 28px; font-size: 13px; }
+html body #top-bar { padding: 6px 12px; gap: 8px; row-gap: 8px; align-items: center; }
+html body #top-bar .menu-button, html body #top-bar a.menu-button, html body #top-bar #top-more { height: 32px; padding: 0 12px; gap: 8px; border-radius: 6px; font: 600 11px/1 var(--v10-mono); letter-spacing: 0.06em; }
+html body #top-bar #top-more { min-width: 88px; }
+html body #top-bar .v10-icon, html body #top-bar tool-icon svg { width: 16px; height: 16px; }
+html body #top-bar .time-display { height: 32px; gap: 4px; }
+html body #top-bar #time-button { height: 32px; padding: 0 10px; }
+html body #top-bar #time { height: 32px; min-width: 80px; padding: 0 4px; font: 700 15px/1 var(--v10-mono); letter-spacing: 0.03em; }
+html body #top-bar #airport-dropdown { height: 32px; padding: 0 8px; font: 700 13px/1 var(--v10-mono); }
+html body #top-bar #ground-button { height: 32px; padding: 0 12px; font: 600 11px/1 var(--v10-mono); }
+html body #top-bar #top-posture { display: none; }
+html body #top-bar #top-info-cont { height: 32px; padding: 0 12px; font: 600 11px/1 var(--v10-mono); gap: 8px; }
+html body #top-bar #callsign-search-box { height: 32px; border-radius: 6px; flex: 0 0 auto; }
+html body #top-bar #callsign-search { width: 264px; min-width: 264px; flex: 0 0 264px; height: 30px; padding: 0 12px; font: 500 13px/1 var(--v10-ui, "Segoe UI", sans-serif); }
+html body #top-bar #callsign-search-btn { height: 30px; padding: 0 12px; }
+html body #top-bar #atasoft-status.atasoft-status { height: 32px; padding: 0 12px; font: 700 11px/1 var(--v10-mono); letter-spacing: 0.08em; }
+html body #top-bar .top-auth { gap: 8px; }
+html body #top-bar .top-auth .menu-button { height: 32px; padding: 0 12px; font: 600 11px/1 var(--v10-mono); }
+html body #top-bar #tools { gap: 4px; }
+html body #top-bar .tool-icon { width: 32px; height: 32px; padding: 0; align-items: center; justify-content: center; }
+html body #top-bar #vector-icon span[hidden] { display: none !important; }
+
+/* Traffic / live figures list: readable labels, aligned numbers, real rows. */
+html body #scope-stats.scope-stats { top: calc(var(--v10-shell-h, 108px) + 12px); left: 16px; gap: 8px; }
+#scope-stats .scope-stat { display: grid; grid-template-columns: 28px minmax(96px, 1fr); align-items: baseline; gap: 8px; min-width: 148px; padding: 6px 12px; border-radius: 4px; background: rgba(8, 13, 19, 0.92); transition: border-color 140ms var(--v10-ease), background 140ms var(--v10-ease); }
+#scope-stats .scope-stat-value { min-width: 0; text-align: right; font: 700 15px/1 var(--v10-mono); font-variant-numeric: tabular-nums; }
+#scope-stats .scope-stat-label { font: 600 11px/1.2 var(--v10-mono); letter-spacing: 0.08em; }
+#scope-stats .scope-stats-collapse, #scope-stats .scope-stats-open { width: 28px; height: 28px; font-size: 13px; }
+.scope-stats-panel { width: min(600px, calc(100vw - 190px)); max-height: min(68vh, 620px); margin-left: 4px; border-radius: 8px; background: rgba(8, 14, 24, 0.98); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); }
+.scope-stats-panel.is-open { animation: v10-panel-in 180ms var(--v10-ease) both; }
+@keyframes v10-panel-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.scope-stats-panel-head { padding: 12px 16px; font-size: 11px; letter-spacing: 0.1em; }
+.scope-stats-panel-head .traffic-title { font-size: 15px; letter-spacing: 0.04em; }
+.scope-stats-panel-close { width: 28px; height: 28px; font-size: 18px; }
+.traffic-filters { gap: 8px; padding: 12px 16px; }
+.traffic-filter { gap: 4px; font-size: 11px; letter-spacing: 0.08em; }
+.traffic-filter input, .traffic-filter select { min-height: 32px; padding: 6px 8px; border-radius: 6px; font-size: 13px; }
+.traffic-livebar { padding: 0 16px 8px; gap: 12px; font-size: 11px; }
+.traffic-live { font-size: 11px; }
+.traffic-list { gap: 8px; padding: 0 16px 8px; }
+.traffic-item { max-height: 240px; transition: opacity 140ms ease, transform 140ms ease, max-height 140ms ease, margin 140ms ease; }
+.traffic-card { gap: 8px; padding: 12px; border-radius: 8px; transition: background 140ms ease, border-color 140ms ease; }
+.traffic-card-top { gap: 12px; }
+.traffic-identity { gap: 8px; }
+.traffic-callsign { font-size: 15px; font-weight: 700; }
+.traffic-type { font-size: 11px; letter-spacing: 0.04em; }
+.traffic-state { gap: 4px; padding: 4px 8px; border-radius: 4px; font-size: 11px; letter-spacing: 0.05em; }
+.traffic-route-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; line-height: 1.4; }
+.traffic-kind { font-size: 11px; padding: 2px 6px; }
+.traffic-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding-top: 8px; border-top: 1px solid var(--v10-line); }
+.traffic-metric { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.traffic-metric small { color: var(--v10-faint); font: 600 11px/1 var(--v10-mono); letter-spacing: 0.06em; }
+.traffic-metric b { color: var(--v10-ink); font: 700 13px/1.1 var(--v10-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.traffic-note { padding: 4px 16px 12px; font-size: 11px; line-height: 1.55; }
+
+/* Aircraft panel: docked right, visible drag grip, 180 ms open. */
+html body #info-overlay { transition: opacity 180ms var(--v10-ease), visibility 0s linear 180ms; }
+html body #info-overlay.show { transition: opacity 180ms var(--v10-ease), visibility 0s; }
+html body #info-overlay #aircraft-panel-grip.panel-grip { height: 20px; margin: -8px 0 8px; gap: 4px; cursor: grab; border-top: 1px solid var(--v10-line); border-bottom: 1px solid var(--v10-line); }
+html body #info-overlay #aircraft-panel-grip.panel-grip span { width: 4px; height: 4px; }
+html body #info-overlay.is-dragging #aircraft-panel-grip.panel-grip { cursor: grabbing; }
+html body #info-overlay #callsign-container { cursor: grab; }
+html body #info-overlay.is-dragging #callsign-container { cursor: grabbing; }
+html body #info-overlay .ac-telemetry-label, html body #info-overlay .ac-data-label { font-size: 11px; }
+html body #info-overlay .ac-telemetry-value, html body #info-overlay .ac-data-value { font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* C / T / G + ATIS are four separate boxes under one tower pin.
+   Letter size stays owned by src/postureBadge.js (world-unit attribute +
+   inline style); no CSS font-size rule may override it. */
+
+/* The v10.0.0 changelog card is a quiet once-per-version card, not a blocker. */
+#changes-overlay { width: min(560px, calc(100vw - 32px)); padding: 24px; border-radius: 10px; border: 1px solid var(--v10-line-strong); background: #0a1320; color: var(--v10-ink); font-family: "Segoe UI", system-ui, sans-serif; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); }
+#changes-overlay .changes-header { font-size: 18px; }
+#changes-overlay h3 { font-size: 15px; margin: 16px 0 8px; color: #fff; }
+#changes-overlay p { margin: 4px 0; font-size: 13px; line-height: 1.6; color: var(--v10-dim); }
+
+@media (prefers-reduced-motion: reduce) {
+  .scope-stats-panel.is-open { animation: none; }
+  .traffic-card, .traffic-item, #scope-stats .scope-stat { transition: none; }
+}
+
+/* ==========================================================================
+   TURN 25 - SINGLE COMMAND BAR
+   Web and Windows share ONE 46 px bar. Brand + counters, clock, station,
+   GROUND, search + FIND, wind/station readout, TOOLS, LIVE, SETTINGS and the
+   auth buttons sit in one row in this exact order. The long tail opens as a
+   dropdown panel (#top-tools-panel) under the bar; the bar height never
+   changes. --v10-shell-h is the measured shell height (46 px).
+   ========================================================================== */
+:root { --v10-bar-h: 46px; --v10-shell-h: 46px; }
+#top-shell { background: transparent; padding-bottom: 0; }
+html body #top-brand { flex-direction: row; align-items: center; gap: 9px; padding: 0; margin: 0; flex: 0 0 auto; }
+html body #top-logo img { height: 22px !important; }
+html body #top-counters { gap: 8px; padding: 0; font-size: 10px; letter-spacing: 0.05em; }
+html body #top-counters .top-counter { gap: 3px; padding: 0; }
+html body #top-counters .top-counter-glyph { width: 14px; height: 14px; color: var(--v10-faint); }
+html body #top-counters .top-counter-glyph svg { width: 14px; height: 14px; }
+html body #top-counters .top-counter strong { color: var(--v10-amber-hi); font-size: 12px; }
+html body #top-menu-toggle { top: 10px; right: 10px; width: 26px; height: 26px; font-size: 11px; border-radius: 3px; background: #060a10; border: 1px solid var(--v10-line); color: var(--v10-dim); }
+html body #top-menu-toggle:hover, html body #top-menu-toggle:focus-visible { background: var(--v10-surface-2); border-color: var(--v10-amber); color: #fff; }
+html body #top-bar { box-sizing: border-box; height: var(--v10-bar-h); min-height: var(--v10-bar-h); max-height: var(--v10-bar-h); width: 100%; max-width: none; margin: 0; padding: 0 44px 0 10px; display: flex; flex-wrap: nowrap; align-items: center; gap: 5px; background: #060a10; border: 0; border-bottom: 1px solid var(--v10-line); border-radius: 0; box-shadow: none; overflow: visible; }
+html body #top-bar .menu-button, html body #top-bar a.menu-button, html body #top-bar #top-more, html body #top-bar #ground-button { height: 26px; padding: 0 9px; gap: 5px; border-radius: 3px; font: 600 9.5px/1 var(--v10-mono); letter-spacing: 0.07em; }
+html body #top-bar #top-more { min-width: 0; }
+html body #top-bar .time-display { height: 26px; gap: 4px; min-width: 0; padding: 0; }
+html body #top-bar #time-button { height: 24px; padding: 0 7px; }
+html body #top-bar #time { height: 24px; min-width: 62px; padding: 0 2px; font: 700 12px/1 var(--v10-mono); letter-spacing: 0.03em; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; white-space: nowrap; overflow: hidden; }
+html body #top-bar #airport-dropdown { height: 26px; padding: 0 6px; font: 700 11px/1 var(--v10-mono); }
+html body #top-bar #top-posture { display: inline-flex; align-items: center; }
+html body #top-bar #top-station { height: 26px; padding: 0 8px; }
+html body #top-bar #top-info-cont { height: 26px; padding: 0 8px; font: 600 9.5px/1 var(--v10-mono); gap: 8px; }
+html body #top-bar #callsign-search-box { height: 26px; border-radius: 3px; flex: 0 1 auto; }
+html body #top-bar #callsign-search { width: 150px; min-width: 80px; flex: 0 1 150px; height: 24px; padding: 0 8px; font: 500 10.5px/1 var(--v10-mono); }
+html body #top-bar #callsign-search-btn { height: 24px; padding: 0 9px; }
+html body #top-bar #atasoft-status.atasoft-status { height: 26px; padding: 0 8px; font: 700 9px/1 var(--v10-mono); letter-spacing: 0.08em; }
+html body #top-bar .top-auth { gap: 4px; }
+html body #top-bar .top-auth .menu-button { height: 26px; padding: 0 9px; font: 600 9.5px/1 var(--v10-mono); }
+html body #top-bar #tools { gap: 4px; }
+html body #top-bar .tool-icon { width: 26px; height: 26px; padding: 0; }
+html body #top-bar #vector-icon span[hidden] { display: none !important; }
+#top-bar > * { order: 1; flex: 0 0 auto; }
+#top-bar > #top-more { order: 1; flex: 0 0 auto; }
+#top-bar > .top-auth { order: 2; margin-left: auto; }
+#top-bar > #atasoft-status { order: 2; }
+#top-tools-panel { position: absolute; top: calc(var(--v10-bar-h) + 6px); left: 10px; right: 10px; z-index: 70; display: none; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 10px; background: rgba(8, 12, 18, 0.985); border: 1px solid var(--v10-line-strong); border-radius: 4px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); }
+#top-shell.top-tools-open #top-tools-panel { display: flex; animation: v10-tool-in 160ms var(--v10-ease) both; }
+#top-tools-panel .menu-button, #top-tools-panel a.menu-button, #top-tools-panel #name { height: 26px; padding: 0 9px; gap: 5px; display: inline-flex; align-items: center; justify-content: center; background: transparent; color: #b6c4d3; border: 1px solid var(--v10-line); border-radius: 3px; box-shadow: none; text-shadow: none; font: 600 9.5px/1 var(--v10-mono); letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; white-space: nowrap; cursor: pointer; }
+#top-tools-panel .menu-button:hover, #top-tools-panel a.menu-button:hover { background: #121c27; border-color: var(--v10-amber); color: #fff; }
+#top-tools-panel #name { border-color: transparent; color: var(--v10-faint); }
+#top-tools-panel #tools { display: inline-flex; gap: 4px; }
+#top-tools-panel .top-logout-form { margin: 0; display: inline-flex; }
+@media (max-width: 1400px) {
+  html body #top-bar { gap: 4px; padding-left: 8px; }
+  html body #top-bar #callsign-search { width: 112px; flex-basis: 112px; }
+  html body #top-counters { gap: 6px; }
+  html body #top-bar #time { min-width: 58px; }
+}
+@media (max-width: 1180px) {
+  html body #top-bar #top-logo { display: none; }
+  html body #top-bar #top-info-cont { display: none; }
+}
+
+/* Turn 29: Flight Plan window - same 330 x 262 geometry as the C++ window
+   (labels above boxes, 10 px pad, 6 px gutter, 29 px rows, 20 px boxes). */
+html body .ac-fpl-btn { cursor: pointer; }
+html body .ac-fpl-btn:hover rect { fill: #1b2433; stroke: #ffd27a; }
+html body #fp-window.fp-window {
+  position: fixed; z-index: 90; width: 330px; height: 262px; box-sizing: border-box; border: 0;
+  background: #080d19; border-radius: 8px; box-shadow: 0 0 0 1px #263248, 0 14px 34px rgba(2, 6, 14, 0.62);
+  color: #e8eef5; font-family: "Inter", "Segoe UI", system-ui, sans-serif; user-select: none; overflow: visible;
+}
+html body #fp-window.fp-window[hidden], html body #fp-window.fp-window[data-open="false"] { display: none; }
+html body #fp-window .fp-head {
+  position: absolute; left: 1px; top: 1px; width: 328px; height: 30px; box-sizing: border-box;
+  display: flex; align-items: center; gap: 10px; padding: 0 34px 0 11px;
+  background: #0b131c; border-bottom: 1px solid #263248; border-radius: 7px 7px 0 0; cursor: move;
+}
+html body #fp-window .fp-title { color: #ffd27a; font: 700 9.6px/1 "Inter", "Segoe UI", sans-serif; letter-spacing: 0.08em; white-space: nowrap; }
+html body #fp-window .fp-id { color: #e8eef5; font: 600 10.2px/1 "Inter", "Segoe UI", sans-serif; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html body #fp-window .fp-pub { flex: 0 0 auto; padding: 2px 5px; border: 1px solid rgba(79, 230, 179, 0.45); border-radius: 3px; background: rgba(79, 230, 179, 0.12); color: #4fe6b3; font: 700 7.2px/1 "Inter", "Segoe UI", sans-serif; letter-spacing: 0.08em; white-space: nowrap; }
+html body #fp-window .fp-pub[hidden] { display: none; }
+html body #fp-window .fp-x {
+  position: absolute; right: 4px; top: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px;
+  background: transparent; color: #93a4bd; font: 13px/1 "Inter", "Segoe UI", sans-serif; cursor: pointer;
+}
+html body #fp-window .fp-x:hover { background: #1b2433; color: #e8eef5; }
+html body #fp-window .fp-label { position: absolute; height: 9px; color: #6f829c; font: 700 7.4px/9px "Inter", "Segoe UI", sans-serif; letter-spacing: 0.07em; white-space: nowrap; }
+html body #fp-window .fp-l-type, html body #fp-window .fp-l-route, html body #fp-window .fp-l-climb, html body #fp-window .fp-l-dep, html body #fp-window .fp-l-squawk { left: 10px; }
+html body #fp-window .fp-l-cs, html body #fp-window .fp-l-level, html body #fp-window .fp-l-arr { left: 168px; }
+html body #fp-window .fp-l-type { top: 38px; } html body #fp-window .fp-l-cs { top: 38px; }
+html body #fp-window .fp-l-route { top: 67px; }
+html body #fp-window .fp-l-climb { top: 96px; } html body #fp-window .fp-l-level { top: 96px; }
+html body #fp-window .fp-l-dep { top: 125px; } html body #fp-window .fp-l-arr { top: 125px; }
+html body #fp-window .fp-l-squawk { top: 154px; }
+html body #fp-window .fp-input {
+  position: absolute; height: 20px; box-sizing: border-box; padding: 0 5px; background: #0b131c;
+  border: 1px solid #263248; border-radius: 4px; color: #e8eef5; outline: none;
+  font: 600 10.2px/18px "JetBrains Mono", "Cascadia Mono", Consolas, monospace; letter-spacing: 0.02em;
+}
+html body #fp-window .fp-input:focus { border-color: #e5a93c; }
+html body #fp-window .fp-input.is-auto { border-color: #e5a93c; color: #ffd27a; }
+html body #fp-window .fp-input.is-error { border-color: #e06c75; }
+html body #fp-window .fp-i-cs { left: 168px; top: 47px; width: 152px; }
+html body #fp-window .fp-i-route { left: 10px; top: 76px; width: 310px; }
+html body #fp-window .fp-i-climb { left: 10px; top: 105px; width: 152px; }
+html body #fp-window .fp-i-level { left: 168px; top: 105px; width: 152px; }
+html body #fp-window .fp-squawk { left: 10px; top: 163px; width: 96px; letter-spacing: 0.12em; }
+html body #fp-window .fp-seg { position: absolute; left: 10px; top: 47px; width: 92px; height: 20px; box-sizing: border-box; display: flex; border: 1px solid #263248; border-radius: 4px; overflow: hidden; }
+html body #fp-window .fp-seg-btn { flex: 1; padding: 0; border: 0; background: #0b131c; color: #93a4bd; font: 700 8.6px/18px "Inter", "Segoe UI", sans-serif; letter-spacing: 0.06em; cursor: pointer; }
+html body #fp-window .fp-seg-btn.is-active { background: rgba(229, 169, 60, 0.16); color: #ffd27a; box-shadow: inset 0 0 0 1px #e5a93c; }
+html body #fp-window .fp-pick { position: absolute; top: 134px; width: 152px; height: 20px; display: flex; gap: 3px; }
+html body #fp-window .fp-pick-dep { left: 10px; } html body #fp-window .fp-pick-arr { left: 168px; }
+html body #fp-window .fp-pick .fp-input { position: static; flex: 1; min-width: 0; width: auto; }
+html body #fp-window .fp-list-btn { flex: 0 0 21px; width: 21px; height: 20px; padding: 0; border: 1px solid #263248; border-radius: 4px; background: #0b131c; color: #93a4bd; font-size: 9px; line-height: 1; cursor: pointer; }
+html body #fp-window .fp-list-btn.is-open { border-color: #e5a93c; color: #ffd27a; }
+html body #fp-window .fp-list { position: absolute; top: 24px; left: 0; z-index: 4; width: 76px; box-sizing: border-box; padding: 2px; display: flex; flex-direction: column; background: #0b131c; border: 1px solid #263248; border-radius: 4px; box-shadow: 0 8px 18px rgba(2, 6, 14, 0.6); }
+html body #fp-window .fp-list[hidden] { display: none; }
+html body #fp-window .fp-list-item { height: 19px; padding: 0 5px; border: 0; border-radius: 3px; background: transparent; color: #b7c4d6; text-align: left; font: 600 9px/19px "JetBrains Mono", "Cascadia Mono", Consolas, monospace; cursor: pointer; }
+html body #fp-window .fp-list-item:hover { background: #1b2433; color: #e8eef5; }
+html body #fp-window .fp-list-item.is-sel { background: rgba(229, 169, 60, 0.18); color: #ffd27a; }
+html body #fp-window .fp-auto { position: absolute; left: 112px; top: 163px; width: 44px; height: 20px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 1px solid #e5a93c; border-radius: 3px; color: #ffd27a; background: rgba(229, 169, 60, 0.14); font: 700 7.6px/1 "Inter", "Segoe UI", sans-serif; letter-spacing: 0.08em; }
+html body #fp-window .fp-auto[hidden] { display: none; }
+html body #fp-window .fp-note { position: absolute; left: 10px; top: 186px; width: 310px; height: 12px; color: #4fe6b3; font: 600 8.4px/12px "Inter", "Segoe UI", sans-serif; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html body #fp-window .fp-note.is-auto { color: #ffd27a; }
+html body #fp-window .fp-note.is-error { color: #e06c75; }
+html body #fp-window .fp-btn { position: absolute; top: 228px; height: 24px; padding: 0; box-sizing: border-box; border: 1px solid #263248; border-radius: 4px; background: #0b131c; color: #93a4bd; font: 700 8.6px/22px "Inter", "Segoe UI", sans-serif; letter-spacing: 0.08em; cursor: pointer; }
+html body #fp-window .fp-btn:hover { background: #1b2433; color: #e8eef5; }
+html body #fp-window .fp-save { left: 188px; width: 70px; background: #e5a93c; border-color: #e5a93c; color: #0b131c; }
+html body #fp-window .fp-save:hover { background: #ffd27a; color: #0b131c; }
+html body #fp-window .fp-close-btn { left: 264px; width: 56px; }
+
+/* ATIS alignment: radar console details (panel dock, FPL button, posture, tools, intro) */
+html body #info-overlay.is-detached { height: min(var(--ap-h, 72vh), calc(100vh - 16px)) !important; }
+html body #info-overlay.is-minimized { height: auto !important; min-height: 0 !important; max-height: 140px !important; overflow: hidden !important; }
+html body #info-overlay.is-minimized > :not(#aircraft-panel-grip):not(#callsign-container):not(.close-svg):not(.panel-dock-btn) { display: none !important; }
+#info-overlay #aircraft-panel-grip.panel-grip { gap: 5px; cursor: grab; }
+#info-overlay #aircraft-panel-grip.panel-grip span { width: 5px; height: 5px; background: #6b7c8f; }
+#info-overlay #aircraft-panel-grip.panel-grip:hover span { background: var(--v10-amber); }
+html body #info-overlay.is-dragging #aircraft-panel-grip.panel-grip { cursor: grabbing; }
+html body .panel-dock-btn { display: none; position: absolute; top: 11px; right: 38px; z-index: 3; height: 22px; padding: 0 8px; align-items: center; justify-content: center; background: rgba(229, 169, 60, 0.14); border: 1px solid rgba(229, 169, 60, 0.55); border-radius: 3px; color: var(--v10-amber-hi); font: 700 8.5px/1 var(--v10-mono); letter-spacing: 0.1em; cursor: pointer; }
+html body .panel-dock-btn:hover { background: rgba(229, 169, 60, 0.28); border-color: var(--v10-amber-hi); color: #fff; }
+html body #info-overlay.is-detached .panel-dock-btn { display: inline-flex; }
+html body #info-overlay .panel-fpl-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin: 0 0 9px; padding: 9px 11px; background: linear-gradient(90deg, rgba(229, 169, 60, 0.17), rgba(229, 169, 60, 0.04)); border: 1px solid rgba(229, 169, 60, 0.5); border-left: 3px solid var(--v10-amber); border-radius: 3px; color: var(--v10-amber-hi); cursor: pointer; text-align: left; transition: background 120ms var(--v10-ease), border-color 120ms var(--v10-ease); }
+html body #info-overlay .panel-fpl-btn:hover { background: linear-gradient(90deg, rgba(229, 169, 60, 0.3), rgba(229, 169, 60, 0.08)); border-color: var(--v10-amber-hi); }
+html body #info-overlay .panel-fpl-btn:focus-visible { outline: 2px solid var(--v10-amber-hi); outline-offset: 1px; }
+html body #info-overlay .panel-fpl-kicker { color: var(--v10-dim); font: 700 8.5px/1 var(--v10-mono); letter-spacing: 0.14em; text-transform: uppercase; }
+html body #info-overlay .panel-fpl-label { color: var(--v10-amber-hi); font: 800 10px/1 var(--v10-mono); letter-spacing: 0.1em; text-transform: uppercase; }
+html body #info-overlay .panel-fpl-label::after { content: " \2192"; }
+html body #info-overlay input.is-auto-squawk, #departures-table input.is-auto-squawk, #arrivals-table input.is-auto-squawk, #strips-overlay input.is-auto-squawk { color: var(--v10-amber-hi) !important; background: rgba(229, 169, 60, 0.1) !important; border-color: rgba(229, 169, 60, 0.45) !important; box-shadow: inset 2px 0 0 var(--v10-amber); }
+.map-posture-badge .map-posture-pop { pointer-events: none; }
+.map-posture-badge.is-open .map-posture-pop { pointer-events: auto; opacity: 1; visibility: visible; }
+.map-posture-badge .mp-box { cursor: pointer; }
+.map-posture-badge .mp-box:hover .mp-seg { stroke: var(--v10-amber-hi); }
+.map-posture-pop .mp-read-atis { cursor: pointer; }
+.map-posture-pop .mp-read-atis rect { fill: rgba(229, 169, 60, 0.18); stroke: #e5a93c; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.map-posture-pop .mp-read-atis text { fill: #ffd27a; font-family: var(--v10-mono); font-weight: 800; letter-spacing: 0.08em; pointer-events: none; }
+.map-posture-pop .mp-read-atis:hover rect { fill: rgba(229, 169, 60, 0.34); }
+#top-tools-panel > * { flex: 0 0 auto; width: auto !important; min-width: 0 !important; max-width: none !important; }
+#top-tools-panel > div:not([id]) { display: none; }
+#top-tools-panel .menu-button, #top-tools-panel a.menu-button, #top-tools-panel button.menu-button, #top-tools-panel .v10-secondary { width: auto !important; min-width: max-content; height: 26px !important; padding: 0 9px !important; font: 600 9.5px/1 var(--v10-mono) !important; letter-spacing: 0.07em !important; white-space: nowrap; }
+#top-tools-panel .shift-report-button, #top-tools-panel .position-history-button, #top-tools-panel .traffic-heatmap-button, #top-tools-panel .team-mode-button, #top-tools-panel .training-mode-button { height: 26px !important; padding: 0 9px !important; border: 1px solid var(--v10-line) !important; border-radius: 3px !important; background: transparent !important; color: #b6c4d3 !important; font: 600 9.5px/1 var(--v10-mono) !important; letter-spacing: 0.07em !important; box-shadow: none !important; }
+#top-tools-panel { max-height: calc(100vh - 72px); overflow-y: auto; align-content: flex-start; }
+html body .apt-posture { display: flex; align-items: center; gap: 6px; }
+html body .apt-pos-chip { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px; border: 1px solid var(--v10-line-strong); border-radius: 3px; background: #070c12; color: var(--v10-faint); font: 800 11px/1 var(--v10-mono); cursor: help; }
+html body .apt-pos-chip.is-on { background: var(--v10-amber); border-color: var(--v10-amber-hi); color: #0a0803; }
+html body .apt-pos-atis.is-on { background: rgba(229, 169, 60, 0.18); color: var(--v10-amber-hi); }
+html body .apt-posture-legend { display: block; margin-top: 6px; color: var(--v10-faint); font: 500 9.5px/1.45 var(--v10-mono); }
+html body .apt-read-atis { margin-top: 8px; border: 1px solid rgba(229, 169, 60, 0.55) !important; background: rgba(229, 169, 60, 0.14) !important; color: var(--v10-amber-hi) !important; font: 700 9.5px/1 var(--v10-mono) !important; letter-spacing: 0.1em; padding: 8px 11px !important; border-radius: 3px !important; cursor: pointer; }
+html body .apt-read-atis:hover { background: rgba(229, 169, 60, 0.28) !important; border-color: var(--v10-amber-hi) !important; }
+html body .apt-read-atis:disabled { opacity: 0.4; cursor: default; }
+html body #fp-window.fp-window { background: #0a1017; border-radius: 6px; box-shadow: 0 0 0 1px var(--v10-line-strong), 0 18px 46px rgba(0, 0, 0, 0.6); color: var(--v10-ink); }
+html body #fp-window .fp-head { background: #0e1620; border-bottom-color: var(--v10-line-strong); }
+html body #fp-window .fp-title { color: var(--v10-amber-hi); font-family: var(--v10-mono); letter-spacing: 0.14em; }
+html body #fp-window .fp-id { font-family: var(--v10-mono); }
+html body #fp-window .fp-label { font-family: var(--v10-mono); color: var(--v10-dim); }
+html body #fp-window .fp-input { background: #070c12; border-color: var(--v10-line-strong); font-family: var(--v10-mono); }
+html body #fp-window .fp-input:focus { border-color: var(--v10-amber); box-shadow: 0 0 0 2px rgba(229, 169, 60, 0.22); }
+html body #fp-window .fp-seg { background: #070c12; border-color: var(--v10-line-strong); }
+html body #fp-window .fp-seg-btn { background: #070c12; font-family: var(--v10-mono); }
+html body #fp-window .fp-list-btn { background: #0e1620; border-color: var(--v10-line-strong); }
+html body #fp-window .fp-btn { background: #0e1620; border-color: var(--v10-line-strong); font-family: var(--v10-mono); }
+html body #fp-window .fp-save { background: var(--v10-amber); border-color: var(--v10-amber); color: #0a0803; }
+html body #fp-window .fp-save:hover { background: var(--v10-amber-hi); border-color: var(--v10-amber-hi); color: #0a0803; }
+html body #intro-sequence.intro { background: radial-gradient(1100px 620px at 58% 42%, rgba(124, 255, 178, 0.055), transparent 62%), linear-gradient(180deg, #05070c 0%, #060814 58%, #04060a 100%); color: var(--v10-ink); }
+html body #intro-sequence.intro::before { content: ""; position: absolute; inset: 0; background-image: linear-gradient(rgba(124, 255, 178, 0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(124, 255, 178, 0.045) 1px, transparent 1px); background-size: 64px 64px; -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 30%, transparent 80%); mask-image: radial-gradient(circle at 50% 50%, #000 30%, transparent 80%); pointer-events: none; }
+html body #intro-sequence .intro-body, html body #intro-sequence .intro-scope { position: relative; z-index: 1; }
+html body #intro-sequence .intro-kicker { display: flex; align-items: center; gap: 10px; color: var(--v10-amber); font-family: var(--v10-mono); font-size: 10px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; }
+html body #intro-sequence .intro-kicker::before { content: ""; width: 18px; height: 2px; background: var(--v10-amber); }
+html body #intro-sequence .intro-title { color: #f3f6fa; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; font-weight: 800; letter-spacing: -0.025em; }
+html body #intro-sequence .intro-rule { background: linear-gradient(90deg, var(--v10-amber), rgba(229, 169, 60, 0)); height: 2px; }
+html body #intro-sequence .intro-by { color: var(--v10-amber-hi); font-family: var(--v10-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; }
+html body #intro-sequence .intro-lead { color: var(--v10-dim); }
+html body #intro-sequence .intro-action { background: var(--v10-amber); color: #0a0803; border: 1px solid var(--v10-amber); border-radius: 3px; font-family: var(--v10-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+html body #intro-sequence .intro-action:hover { background: var(--v10-amber-hi); border-color: var(--v10-amber-hi); color: #0a0803; }
+html body #intro-sequence .intro-skip-link { color: var(--v10-dim); font-family: var(--v10-mono); font-size: 10px; letter-spacing: 0.14em; }
+html body #intro-sequence .intro-skip-link:hover { color: var(--v10-amber-hi); border-bottom-color: var(--v10-amber); }
+html body #intro-sequence .intro-progress-seg { height: 2px; background: var(--v10-line-strong); }
+html body #intro-sequence .intro-progress-seg.is-on { background: var(--v10-amber); }
+html body #intro-sequence .intro-ring { stroke: rgba(124, 255, 178, 0.16); }
+html body #intro-sequence .intro-ring-major { stroke: rgba(229, 169, 60, 0.5); }
+html body #intro-sequence .intro-axis { stroke: rgba(124, 255, 178, 0.14); }
+html body #intro-sequence .intro-sweep-line { stroke: var(--v10-amber); }
+html body #intro-sequence .intro-sweep-trail { stroke: rgba(229, 169, 60, 0.35); }
+html body #intro-sequence .intro-blip { fill: var(--v10-cyan); }
+html body #intro-sequence .intro-reticle { fill: var(--v10-amber-hi); }
+html body #intro-sequence .intro-scope-readout { fill: var(--v10-amber); opacity: 0.75; }

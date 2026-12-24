@@ -12,7 +12,7 @@ declare(strict_types=1);
  */
 
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '9.1.5';
+$version = $argv[1] ?? '10.0.0';
 if (!preg_match('/^\d+\.\d+\.\d+(?:\.\d+)?$/', $version)) {
     fwrite(STDERR, "Invalid version\n");
     exit(2);
@@ -97,12 +97,12 @@ $manifest = [
     'minimum_version' => '8.0.0',
     'mandatory' => false,
     'notes' => [
-        'Ground split input is isolated on web and Windows: clicking, dragging or zooming one pane does not freeze live traffic or animation in either pane. Both panes keep independent pan/zoom and live traffic.',
-        'Web: the ground page applies every traffic snapshot immediately instead of waiting for requestAnimationFrame, and coalesces chart-label work so a wheel burst cannot stall the other pane. A watchdog flushes pending layout if animation frames are throttled.',
-        'Windows: the ground traffic push runs from the timer as well as the paint path, so WebView2 keeps receiving live snapshots during clicks, drags and wheel zoom. Scope drags force an immediate paint.',
-        'The ground view can always be closed: CLOSE, Esc, GROUND or a tab change restores the full-screen radar. The close latch resets after every close, and RADAR clears page 22 state.',
-        'Version 9.1.5 is a full package: the app, updater, installer and uninstaller are rebuilt together. A completed update writes the new version to install.json.',
-        'Version 9.1.5.',
+        'Clean radar interface: the top command bar folds away with one button, the logo sits centred with live counters for aircraft in the feed, online controllers and open maintenance records, and Center / Tower / Ground plus the ATIS letter show as compact chips at the selected station.',
+        'Traffic and vectoring: every aircraft receives a unique discrete squawk in its data block, the HDG vector tool shows turn direction and time-to-point, and landed aircraft keep their trail until the feed removes them.',
+        'Web and Windows share one authenticated chat tunnel on the Discord session, so a desktop message lands in the website chat and website messages appear on the desktop without a reload.',
+        'Ground view and replay: each split pane keeps its own input and live traffic, the ground view closes from CLOSE, Esc, GROUND or a tab change, replay keeps the last 24 hours, and clean /status and API addresses keep working.',
+        'Installer and uninstaller: setup and removal now close every ATC24 Radar window and background updater running from the install folder, name the file and the program that blocks them, retry with a rename-aside copy, schedule leftover cleanup after a restart, and write a plain-text log.',
+        'Version ' . $version . ' is a full package: the app, updater, installer and uninstaller are rebuilt together, and the install folder carries a signed manifest of every file.',
     ],
     'files' => $entries,
     'total_bytes' => array_sum(array_column($entries, 'size')),

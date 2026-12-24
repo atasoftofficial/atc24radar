@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.0 - B10 flight-plan route deviation marking.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -67,7 +68,7 @@ check('routes with fewer than two remaining planned points are ignored', () => {
 });
 
 check('main.js marks the aircraft symbol and CSS gives it the amber off-route style', () => {
-    const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    const main = radarSourceText();
     const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
     assert.match(main, /routeDeviationWatcher\.update\(previews/);
     assert.match(main, /is-off-route/);

@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.0 - C11 wind / runway change.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -110,7 +111,7 @@ check('notification text names airport, old/new runway, wind and reason', () => 
 });
 
 check('main.js wires the watcher and announces the change to ATC', () => {
-    const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    const main = radarSourceText();
     assert.match(main, /createRunwayChangeWatcher/);
     assert.match(main, /runwayChangeWatcher\.update/);
     assert.match(main, /announceNotice\('surface', .*RUNWAY CHANGE/);

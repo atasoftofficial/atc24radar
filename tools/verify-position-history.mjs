@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.0 - D17 ATC position history + rating.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -75,7 +76,7 @@ check('history records, sorts newest first and persists through storage', () => 
 
 check('position history UI, summary and session-end hooks are wired', () => {
     const mod = src('../src/positionHistory.js');
-    const main = src('../src/main.js');
+    const main = radarSourceText();
     assert.match(mod, /button\.textContent = 'POSITION HISTORY'/);
     assert.match(mod, /END SESSION &amp; SAVE/);
     assert.match(mod, /CURRENT SESSION/);

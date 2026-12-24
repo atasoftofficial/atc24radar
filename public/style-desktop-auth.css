@@ -1,0 +1,80 @@
+        :root {
+            --bg:#060814; --panel:#0a1017; --panel-alt:#0e1620; --deep:#060814;
+            --line:#1c2733; --strong:#2b3a4a;
+            --ink:#e8eef5; --dim:#8b9bad; --faint:#5b6a7b;
+            --amber:#e5a93c; --amber-hi:#ffd27a; --ok:#7be3a6; --bad:#ff7a6b;
+            --ui:"Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+            --data:"IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+        }
+        * { box-sizing:border-box; }
+        body { margin:0; min-height:100vh; display:grid; place-items:center; padding:28px 18px;
+            background-color:var(--bg);
+            background-image:
+                radial-gradient(circle at 50% 0%, rgba(124,255,178,.055), transparent 58%),
+                linear-gradient(rgba(124,255,178,.022) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(124,255,178,.022) 1px, transparent 1px);
+            background-size:100% 100%, 64px 64px, 64px 64px;
+            background-attachment:fixed;
+            color:var(--ink); font-family:var(--ui); font-size:14px; line-height:1.55;
+            -webkit-font-smoothing:antialiased; }
+        ::selection { background:rgba(229,169,60,.32); color:var(--ink); }
+        a { color:var(--amber-hi); }
+        .shell { width:100%; max-width:860px; display:grid; grid-template-columns:280px minmax(0,1fr);
+            background:var(--panel); border:1px solid var(--strong); border-left:3px solid var(--amber);
+            border-radius:4px; overflow:hidden; }
+        .brand { padding:32px 26px; background:#070c12; border-right:1px solid var(--line);
+            display:flex; flex-direction:column; gap:18px; }
+        .brand .logo { width:100%; max-width:210px; height:auto; display:block; }
+        .eyebrow { display:flex; align-items:center; gap:10px; margin:0;
+            font:700 10px/1.4 var(--data); letter-spacing:.16em; color:var(--amber); text-transform:uppercase; }
+        .eyebrow::before { content:""; width:18px; height:2px; background:var(--amber); flex:0 0 auto; }
+        .brand h1 { margin:2px 0 0; font:800 30px/1.08 var(--ui); letter-spacing:-.025em; color:var(--ink); }
+        .brand p { margin:0; color:var(--dim); font-size:13px; line-height:1.65; }
+        .pill { display:inline-flex; gap:8px; align-items:center; align-self:flex-start; padding:6px 10px;
+            border:1px solid var(--line); border-radius:3px; background:var(--panel-alt);
+            font:600 10px/1 var(--data); letter-spacing:.08em; color:var(--dim); text-transform:uppercase; }
+        .dot { width:6px; height:6px; border-radius:50%; background:var(--ok); }
+        .main { padding:32px 34px 28px; min-width:0; }
+        .main h2 { margin:0 0 8px; font-size:24px; font-weight:800; letter-spacing:-.02em; color:var(--ink); }
+        .lead { margin:0 0 22px; color:#a3b2c2; line-height:1.7; font-size:14px; max-width:62ch; }
+        .card { background:var(--panel-alt); border:1px solid var(--line); border-radius:4px; padding:16px 18px; margin-bottom:14px; }
+        .device { display:flex; gap:14px; align-items:center; }
+        .device .icon { width:42px; height:42px; flex:0 0 auto; border-radius:3px; display:grid; place-items:center;
+            background:#0a1017; border:1px solid var(--strong); color:var(--amber-hi); }
+        .device b { display:block; font-size:15px; color:var(--ink); font-weight:700; }
+        .device span { font:600 10px/1.6 var(--data); letter-spacing:.04em; color:var(--dim); }
+        .account { display:flex; gap:12px; align-items:center; padding-top:14px; margin-top:14px; border-top:1px solid var(--line); }
+        .account img, .avatar-fallback { width:36px; height:36px; flex:0 0 auto; border-radius:3px; object-fit:cover;
+            background:var(--deep); border:1px solid var(--strong); }
+        .avatar-fallback { display:grid; place-items:center; color:var(--amber-hi); font:700 14px var(--data); }
+        .account small { color:var(--dim); display:block; font-size:12px; }
+        .account b { font-size:14px; color:var(--ink); }
+        .scopes { margin:0 0 22px; padding:0; list-style:none; display:grid; gap:9px; }
+        .scopes li { display:flex; gap:10px; color:#a3b2c2; font-size:13px; line-height:1.6; }
+        .scopes li::before { content:""; width:6px; height:6px; margin-top:7px; flex:0 0 auto;
+            background:var(--amber); transform:rotate(45deg); }
+        .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:20px; }
+        button, .button { appearance:none; border-radius:3px; padding:12px 18px; font:700 11px/1 var(--data);
+            letter-spacing:.08em; text-transform:uppercase; cursor:pointer; text-decoration:none;
+            display:inline-flex; align-items:center; justify-content:center; }
+        .approve { background:var(--amber); color:#0a0803; border:1px solid var(--amber); }
+        .approve:hover { background:var(--amber-hi); border-color:var(--amber-hi); }
+        .cancel { background:transparent; color:var(--ink); border:1px solid var(--strong); }
+        .cancel:hover { color:var(--amber-hi); border-color:var(--amber); }
+        .success { border-color:rgba(123,227,166,.4); border-left:3px solid var(--ok); background:rgba(123,227,166,.06); }
+        .success h3 { margin:0 0 6px; font-size:16px; color:var(--ok); font-weight:700; }
+        .success p { margin:0 0 12px; color:#a3b2c2; font-size:13px; line-height:1.65; }
+        .open { background:var(--amber); border:1px solid var(--amber); color:#0a0803; }
+        .open:hover { background:var(--amber-hi); border-color:var(--amber-hi); }
+        .error { border-color:rgba(255,122,107,.42); border-left:3px solid var(--bad); background:rgba(255,122,107,.07); }
+        .error h3 { color:var(--bad); margin:0 0 6px; font-size:16px; }
+        .error p { margin:0; color:#c8d3de; line-height:1.65; font-size:13px; }
+        .fine { margin:18px 0 0; color:var(--faint); font:500 11px/1.65 var(--data); }
+        code { font-family:var(--data); color:var(--amber-hi); font-size:.95em; }
+        a:focus-visible, button:focus-visible { outline:2px solid var(--amber); outline-offset:2px; }
+        @media (max-width:720px) {
+            .shell { grid-template-columns:1fr; }
+            .brand { border-right:0; border-bottom:1px solid var(--line); padding:24px 20px; }
+            .brand .logo { max-width:180px; }
+            .main { padding:24px 20px; }
+        }

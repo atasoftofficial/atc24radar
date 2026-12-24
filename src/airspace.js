@@ -42,6 +42,9 @@ export const AIRSPACE_STEP_DEG = 3;
 /** Below this share of rays finding a line, the chart gives us no boundary. */
 const MIN_BOUNDED_RATIO = 0.25;
 
+/** Map-unit tolerance for a point sitting on a polygon edge or vertex. */
+const POLYGON_EDGE_EPSILON = 1e-6;
+
 /**
  * How much further than the Settings radius a ray may look for the drawn
  * boundary. The setting bounds the search (it is not the shape - see the module
@@ -306,8 +309,23 @@ export function circleZone(cx, cy, radiusUnits) {
     return { chartDerived: false, cx, cy, radius: radiusUnits, points: null };
 }
 
-/** Even-odd point-in-polygon, the standard crossing test. */
+/** True when (x, y) lies on a polygon edge or vertex, within map-unit tolerance. */
+function pointOnPolygonBoundary(points, x, y) {
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+        const [x1, y1] = points[j];
+        const [x2, y2] = points[i];
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const length2 = dx * dx + dy * dy;
+        const t = length2 > 0 ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / length2)) : 0;
+        if (Math.hypot(x - (x1 + t * dx), y - (y1 + t * dy)) <= POLYGON_EDGE_EPSILON) return true;
+    }
+    return false;
+}
+
+/** Boundary-inclusive even-odd point-in-polygon, the standard crossing test. */
 function pointInPolygon(points, x, y) {
+    if (pointOnPolygonBoundary(points, x, y)) return true;
     let inside = false;
     for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
         const [xi, yi] = points[i];
@@ -317,7 +335,7 @@ function pointInPolygon(points, x, y) {
     return inside;
 }
 
-/** True when (x, y) is inside the zone (polygon or circle). */
+/** True when (x, y) is inside the zone (polygon or circle), boundary included. */
 export function zoneContains(zone, x, y) {
     if (!zone || !Number.isFinite(x) || !Number.isFinite(y)) return false;
     if (zone.chartDerived && Array.isArray(zone.points) && zone.points.length >= 3) {
@@ -326,6 +344,49 @@ export function zoneContains(zone, x, y) {
     const radius = Number(zone.radius);
     if (!(radius > 0)) return false;
     return Math.hypot(x - zone.cx, y - zone.cy) <= radius;
+}
+
+/**
+ * The airspace membership test for the selected station.
+ *
+ * A chart-derived polygon is the authoritative boundary: every point inside
+ * the DRAWN sector belongs to that sector, even when a close neighbour's map
+ * point is nearer (Tokyo/ITKO and Saba/IDCS are only 3.5 NM apart and their
+ * published polygons overlap). The wide circle fallback still needs the
+ * nearest-field ownership test so it cannot claim a neighbour's traffic.
+ */
+export function zoneContainsForStation(zone, x, y, fallbackOwnership = null) {
+    if (!zoneContains(zone, x, y)) return false;
+    if (!zone || zone.chartDerived) return true;
+    if (typeof fallbackOwnership !== 'function') return true;
+    try {
+        return fallbackOwnership(x, y) === true;
+    } catch (_) {
+        return false;
+    }
+}
+
+/**
+ * Stable identity for one zone shape. The airspace watcher re-seeds silently
+ * when this changes, even if the new polygon happens to have the same number
+ * of vertices as the old one (for example after a radius cap or chart edit).
+ */
+export function zoneFingerprint(zone) {
+    if (!zone) return 'none';
+    if (!zone.chartDerived || !Array.isArray(zone.points) || zone.points.length < 3) {
+        const radius = Number(zone.radius);
+        return Number.isFinite(radius)
+            ? `circle:${Math.round(Number(zone.cx) * 1000)}:${Math.round(Number(zone.cy) * 1000)}:${Math.round(radius * 1000)}`
+            : 'none';
+    }
+    let hash = 2166136261;
+    for (const point of zone.points) {
+        const x = Math.round(Number(point && point[0]) * 1000) | 0;
+        const y = Math.round(Number(point && point[1]) * 1000) | 0;
+        hash = Math.imul(hash ^ x, 16777619);
+        hash = Math.imul(hash ^ y, 16777619);
+    }
+    return `chart:${zone.points.length}:${(hash >>> 0).toString(16)}`;
 }
 
 /**

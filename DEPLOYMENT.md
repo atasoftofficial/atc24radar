@@ -24,8 +24,8 @@ step 4). Both are git-ignored and blocked over HTTP.
   caches over HTTP.
   - `login.php`, `auth-discord.php`, `verify.php` and `logout.php` implement the
     Discord OAuth round trip, the Bloxlink/Roblox check and the 15-day session.
-  - `api-session.php`, `api-state.php`, `api-chat.php` and `api-emergency.php`
-    are the signed-in JSON endpoints used by chat, the queue and the 7700 mark.
+  - `api-session.php`, `api-state.php` and `api-chat.php`
+    are the signed-in JSON endpoints used by chat and the queue.
   - `flightboard.php` is the one **write** endpoint: it stores the
     controller-entered ops data (cleared level, squawk, rwy/sid/stand/rmk,
     cleared tick) for the DEP/ARR boards and the aircraft panel in

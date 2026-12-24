@@ -424,3 +424,259 @@
 .fp-plan-view .planner-plane-followed .planner-label {
     fill: #ffd166;
 }
+
+/* =====================================================================
+   ATASOFT v10 - Follow Flight redesign (item 10)
+   ---------------------------------------------------------------------
+   The page now shares the planner's v10 console design: flat dark slate
+   surfaces, one amber accent, mono uppercase labels, square corners and a
+   proper empty-state card with steps and one primary action. It no longer
+   carries the old gold serif "No flight session" box.
+   ===================================================================== */
+
+.ff-body {
+    background: #05080c;
+    color: var(--v10-ink, #e8eef5);
+}
+
+.ff-main {
+    max-width: 1560px;
+    padding: 16px 16px 32px;
+    gap: 12px;
+}
+
+.ff-hud {
+    gap: 10px;
+}
+
+.ff-tile {
+    padding: 12px 14px;
+    gap: 4px;
+    background: linear-gradient(180deg, #0e1620 0%, #0a1017 100%);
+    border: 1px solid #2b3a4a;
+    border-left: 3px solid #e5a93c;
+    border-radius: 4px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+}
+
+.ff-tile.ff-tile-empty {
+    border-left-color: #d94a4f;
+    opacity: 0.8;
+}
+
+.ff-tile-label {
+    font: 700 9px/1.2 var(--v10-mono, ui-monospace, Consolas, monospace);
+    letter-spacing: 0.1em;
+    color: #8b9bad;
+    opacity: 1;
+}
+
+.ff-tile-value,
+.ff-tile-headline,
+.ff-turn {
+    font-family: var(--v10-mono, ui-monospace, Consolas, monospace);
+    color: #e8eef5;
+    font-variant-numeric: tabular-nums;
+}
+
+.ff-turn {
+    color: #ffd27a;
+}
+
+.ff-tile-sub {
+    color: #8b9bad;
+    opacity: 0.92;
+    font-size: 0.78em;
+}
+
+.ff-advisory {
+    background: #0a1017;
+    border: 1px solid #2b3a4a;
+    border-left: 3px solid #e5a93c;
+    border-radius: 4px;
+}
+
+.ff-advisory-row {
+    color: #e8eef5;
+}
+
+.ff-advisory-row strong {
+    color: #ffd27a;
+}
+
+.ff-body .fp-card {
+    background: #0a1017;
+    border: 1px solid #1c2733;
+    border-radius: 4px;
+}
+
+.ff-body .fp-card-title {
+    color: #ffd27a;
+    font-family: var(--v10-mono, ui-monospace, Consolas, monospace);
+    letter-spacing: 0.09em;
+}
+
+.ff-plan-row,
+.ff-traffic-row {
+    border-bottom-color: #1c2733;
+}
+
+.ff-plan-label {
+    color: #8b9bad;
+}
+
+.ff-plan-value,
+.ff-traffic-name {
+    color: #e8eef5;
+}
+
+.ff-map-bar .fp-scope-title {
+    color: #e8eef5;
+}
+
+/* ---------- Empty state: v10 card ---------- */
+
+.ff-empty {
+    position: relative;
+    max-width: 640px;
+    margin: 9vh auto 0;
+    padding: 30px 32px 28px;
+    text-align: left;
+    background: linear-gradient(160deg, #0e1620 0%, #080d14 100%);
+    border: 1px solid #2b3a4a;
+    border-top: 2px solid #e5a93c;
+    border-radius: 5px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+}
+
+.ff-empty::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: linear-gradient(180deg, #e5a93c, rgba(229, 169, 60, 0) 72%);
+}
+
+.ff-empty-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border: 1px solid #e5a93c;
+    border-radius: 4px;
+    background: rgba(229, 169, 60, 0.12);
+    color: #ffd27a;
+    font: 800 13px/1 var(--v10-mono, ui-monospace, Consolas, monospace);
+    letter-spacing: 0.08em;
+}
+
+.ff-empty-kicker {
+    margin: 16px 0 6px;
+    color: #e5a93c;
+    font: 700 10px/1 var(--v10-mono, ui-monospace, Consolas, monospace);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+.ff-empty-title {
+    margin-bottom: 10px;
+    color: #e8eef5;
+    font: 700 clamp(1.5rem, 2.4vw, 2rem) / 1.12 "Segoe UI", system-ui, -apple-system, sans-serif;
+    letter-spacing: -0.01em;
+}
+
+.ff-empty-text {
+    margin-bottom: 18px;
+    color: #e8eef5;
+    opacity: 0.86;
+    font-size: 14px;
+    line-height: 1.55;
+}
+
+.ff-empty-text strong {
+    color: #ffd27a;
+    font-weight: 700;
+}
+
+.ff-empty-steps {
+    list-style: none;
+    margin: 0 0 22px;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.ff-empty-steps li {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid #1c2733;
+    border-radius: 3px;
+    background: rgba(229, 169, 60, 0.05);
+    color: #e8eef5;
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+.ff-empty-steps li span {
+    flex: 0 0 auto;
+    color: #ffd27a;
+    font: 700 10px/1 var(--v10-mono, ui-monospace, Consolas, monospace);
+    letter-spacing: 0.08em;
+}
+
+.ff-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.ff-body .ff-empty .fp-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    padding: 0 16px;
+    border: 1px solid #e5a93c;
+    border-radius: 3px;
+    font: 700 10px/1 var(--v10-mono, ui-monospace, Consolas, monospace);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    text-decoration: none;
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.ff-body .ff-empty .fp-button-primary {
+    background: #e5a93c;
+    color: #14100a;
+}
+
+.ff-body .ff-empty .fp-button-primary:hover,
+.ff-body .ff-empty .fp-button-primary:focus-visible {
+    background: #ffd27a;
+    border-color: #ffd27a;
+}
+
+.ff-body .ff-empty .ff-empty-guide {
+    background: transparent;
+    border-color: #2b3a4a;
+    color: #e8eef5;
+}
+
+.ff-body .ff-empty .ff-empty-guide:hover,
+.ff-body .ff-empty .ff-empty-guide:focus-visible {
+    border-color: #e5a93c;
+    color: #ffd27a;
+}
+
+@media (max-width: 640px) {
+    .ff-empty {
+        margin: 5vh 12px 0;
+        padding: 22px 18px;
+    }
+}

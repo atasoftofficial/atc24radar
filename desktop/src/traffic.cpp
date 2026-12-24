@@ -68,6 +68,10 @@ constexpr double SPEED_FPS = 1.0;
 
 constexpr double STATION_RADIUS_NM = 25.0;
 constexpr double AIRPORT_RADIUS_NM = 1.0;
+// Map-unit tolerance for a point lying on an airspace polygon edge. The
+// desktop polygon stores float vertices, so this is a little wider than the
+// web's double-precision epsilon; it is still about 5 cm on the world map.
+constexpr double POLYGON_EDGE_EPSILON = 1e-3;
 
 std::string callsignOf(const Aircraft& ac)
 {
@@ -279,7 +283,7 @@ struct PlanInput {
     bool holdA = false;
     bool holdB = false;
     // The option search: the rest of the sector, so a climb into somebody else
-    // is never offered, and one aircraft already in an emergency is frozen.
+    // is never offered.
     struct Other { double x = 0, y = 0, alt = 0; };
     std::vector<Other> others;
     bool hasOthers = false;
@@ -289,8 +293,6 @@ struct PlanInput {
     double closingKt = 0;
     double tcpa = -1;
     bool hasTcpa = false;
-    bool emergencyA = false;
-    bool emergencyB = false;
 };
 
 struct Move {
@@ -323,38 +325,6 @@ Plan verticalPlan(const PlanInput& in, int altitudeA, int altitudeB, int gap, bo
     const std::string descender = in.nameA <= in.nameB ? in.nameB : in.nameA;
     const bool aClimbs = climber == in.nameA;
     const double rateLow = aIsHigh ? in.rateB : in.rateA;
-
-    // A crew dealing with an emergency is never given a manoeuvre. The other
-    // aircraft takes the whole avoidance and moves away in height.
-    if (in.emergencyA || in.emergencyB) {
-        const bool frozenIsA = in.emergencyA;
-        const bool moverIsA = !frozenIsA;
-        const bool moverHolds = moverIsA ? in.holdA : in.holdB;
-        const std::string frozenName = frozenIsA ? in.nameA : in.nameB;
-        const int frozenAlt = frozenIsA ? altitudeA : altitudeB;
-        const int moverAlt = moverIsA ? altitudeA : altitudeB;
-        const std::string moverName = moverIsA ? in.nameA : in.nameB;
-        // The arbiter already committed the only aircraft that could move, or
-        // both crews are dealing with an emergency: nothing may move here.
-        if (moverHolds || (in.emergencyA && in.emergencyB)) {
-            out.moves.push_back({true, "maintain"});
-            out.moves.push_back({false, "maintain"});
-            out.text = upperCase(in.nameA + " maintain " + std::to_string(altitudeA) + " ft, "
-                + in.nameB + " maintain " + std::to_string(altitudeB) + " ft.", in.urgent);
-            return out;
-        }
-        const bool up = sameLevelGap(gap) || moverAlt >= frozenAlt;
-        std::string verb = up ? "climb" : "descend";
-        if (verb == "climb" && moverAlt + CLIMB_FT > CEILING_FT) verb = "descend";
-        if (verb == "descend" && moverAlt - CLIMB_FT < FLOOR_FT) verb = "climb";
-        if (verb == "climb" && moverAlt + CLIMB_FT > CEILING_FT) verb = "maintain";
-        if (verb == "descend" && moverAlt - CLIMB_FT < FLOOR_FT) verb = "maintain";
-        out.moves.push_back({moverIsA, verb});
-        out.moves.push_back({frozenIsA, "maintain"});
-        out.text = upperCase(moverName + " " + verb + " " + std::to_string(CLIMB_FT) + " ft, "
-            + frozenName + " maintain " + std::to_string(frozenAlt) + " ft.", in.urgent);
-        return out;
-    }
 
     // The arbiter gave this aircraft a manoeuvre from a worse pair: it holds
     // its level here and the other aircraft takes the whole avoidance, moving
@@ -437,9 +407,8 @@ bool actionBlocked(const std::string& action, double alt, double x, double y,
 }
 
 bool actionAllowed(const std::string& action, double alt, double spd, double x, double y,
-                   const std::vector<PlanInput::Other>& others, bool isRA, bool emergency)
+                   const std::vector<PlanInput::Other>& others, bool isRA)
 {
-    if (emergency) return action == "hold";
     if (isRA && action != "climb" && action != "descend" && action != "hold") return false;
     if (action == "climb") {
         if (alt + CLIMB_FT > CEILING_FT) return false;
@@ -538,13 +507,13 @@ Plan solvePair(const PlanInput& in, double dist, double& missOut)
         const std::string actA = orderA[i];
         if (in.holdA && actA != "hold") continue;
         if (!turnOk && (actA == "left" || actA == "right")) continue;
-        if (!actionAllowed(actA, in.altitudeA, in.speedA, in.xA, in.yA, in.others, isRA, in.emergencyA)) continue;
+        if (!actionAllowed(actA, in.altitudeA, in.speedA, in.xA, in.yA, in.others, isRA)) continue;
         for (int j = 0; j < 6; ++j) {
             const std::string actB = orderB[j];
             if (actA == "hold" && actB == "hold") continue;
             if (in.holdB && actB != "hold") continue;
             if (!turnOk && (actB == "left" || actB == "right")) continue;
-            if (!actionAllowed(actB, in.altitudeB, in.speedB, in.xB, in.yB, in.others, isRA, in.emergencyB)) continue;
+            if (!actionAllowed(actB, in.altitudeB, in.speedB, in.xB, in.yB, in.others, isRA)) continue;
             const Score score = simulateOption(in, dist, actA, actB);
             const double cost = actionCost(actA) + actionCost(actB);
             if (!found || score.miss > bestMiss + 1e-9
@@ -665,17 +634,6 @@ Plan pairPlan(const PlanInput& in)
     // solvePair): hold, climb, descend, turn or change speed for both
     // aircraft, scored over the next minute. It only replaces the plain rule
     // when it clearly does better.
-    // An emergency aircraft is never manoeuvred, and no later branch may turn
-    // it: the vertical split (which freezes it) is the only answer here.
-    if (in.emergencyA || in.emergencyB) {
-        PlanInput emergencyInput = in;
-        emergencyInput.urgent = out.urgent;
-        Plan split = verticalPlan(emergencyInput, altA, altB, gap, aIsHigh);
-        split.urgent = out.urgent;
-        split.text = verticalLabel(split.text, split.urgent);
-        return split;
-    }
-
     if (in.hasOthers && !keepTurn && !in.preferVertical) {
         double miss = 0;
         // The search has to know that this pair is urgent, or it writes the
@@ -813,12 +771,28 @@ std::string nearestFieldCode(double x, double y, const std::vector<TrafficField>
 
 bool pointInPolygon(double x, double y, const std::vector<std::pair<float, float>>& polygon)
 {
+    if (polygon.size() < 3) return false;
+    // Boundary points count as inside. The strict crossing test alone flipped
+    // points sitting on a drawn edge (and vertices) to "outside", which made a
+    // multi-point sector report an exit while the aircraft was still on its line.
+    for (size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+        const double x1 = polygon[j].first, y1 = polygon[j].second;
+        const double x2 = polygon[i].first, y2 = polygon[i].second;
+        const double dx = x2 - x1, dy = y2 - y1;
+        const double length2 = dx * dx + dy * dy;
+        const double t = length2 > 0.0
+            ? std::clamp(((x - x1) * dx + (y - y1) * dy) / length2, 0.0, 1.0)
+            : 0.0;
+        if (std::hypot(x - (x1 + dx * t), y - (y1 + dy * t)) <= POLYGON_EDGE_EPSILON) {
+            return true;
+        }
+    }
     bool inside = false;
     for (size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
         const double xi = polygon[i].first, yi = polygon[i].second;
         const double xj = polygon[j].first, yj = polygon[j].second;
         if (((yi > y) != (yj > y)) &&
-            (x < (xj - xi) * (y - yi) / ((yj - yi) == 0 ? 1e-9 : (yj - yi)) + xi)) {
+            (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) {
             inside = !inside;
         }
     }
@@ -872,6 +846,28 @@ bool pointInArea(double x, double y, const std::vector<TrafficField>& fields,
 }
 
 } // namespace
+
+bool trafficPointInScope(double x, double y, const std::vector<TrafficField>& fields,
+                         const std::string& station,
+                         const std::vector<std::pair<float, float>>* sector,
+                         int alertScope)
+{
+    return pointInArea(x, y, fields, station, sector, alertScope);
+}
+
+bool airspacePointInScope(double x, double y,
+                          const std::vector<std::pair<float, float>>& outline,
+                          bool chartDerived,
+                          const std::vector<TrafficField>& fields,
+                          const std::string& station)
+{
+    if (outline.size() < 3 || !pointInPolygon(x, y, outline)) return false;
+    if (chartDerived) return true;
+    // Circle fallback: keep nearest-field ownership so the wide radius does not
+    // claim a neighbouring field's traffic. The traffic engine's own gate in
+    // pointInArea() is unchanged.
+    return pointInArea(x, y, fields, station, &outline, 0);
+}
 
 std::vector<TrafficConflict> TrafficEngine::update(
     const std::vector<Aircraft>& aircraft,
@@ -980,6 +976,11 @@ std::vector<TrafficConflict> TrafficEngine::update(
             const double midX = (a.x + b.x) / 2.0;
             const double midY = (a.y + b.y) / 2.0;
             if (!pointInArea(midX, midY, fields, airport, sector, scope)) continue;
+            // Both aircraft must belong to the selected airspace, not just
+            // their midpoint: one aircraft outside cannot borrow a neighbour's
+            // scope for its alert.
+            if (!pointInArea(a.x, a.y, fields, airport, sector, scope)
+                || !pointInArea(b.x, b.y, fields, airport, sector, scope)) continue;
 
             const double bearingAB = bearingTo(a.x, a.y, b.x, b.y);
             const Measure measure = pairMeasure(distNM, bearingAB, a.hdg, b.hdg, a.spd, b.spd);
@@ -1122,8 +1123,6 @@ std::vector<TrafficConflict> TrafficEngine::update(
         input.separating = tier != "RA" && cand.separating;
         input.blockedAbove = cand.blockedAbove;
         input.hasOthers = true;
-        input.emergencyA = a.ac->emergency;
-        input.emergencyB = b.ac->emergency;
         input.xA = a.x; input.yA = a.y; input.xB = b.x; input.yB = b.y;
         input.closingKt = cand.measure.closingKt;
         input.tcpa = cand.measure.tcpa;
@@ -1138,9 +1137,9 @@ std::vector<TrafficConflict> TrafficEngine::update(
         // 8.8.0: do not change the decision type while the situation is
         // unchanged. A pair answered in height stays in height (the altitudes
         // are recomputed), and a pair answered with headings stays on headings
-        // while turning still works. Urgent cases and emergencies always win.
+        // while turning still works. Urgent cases always win.
         auto latched = families_.find(cand.pairKey);
-        if (latched != families_.end() && !plan.urgent && !a.ac->emergency && !b.ac->emergency
+        if (latched != families_.end() && !plan.urgent
             && !quietPlanKind(plan.kind)) {
             const std::string family = planFamily(plan);
             if (family != latched->second) {
@@ -1323,6 +1322,116 @@ std::vector<TrafficConflict> TrafficEngine::update(
         else ++it;
     }
     return out;
+}
+
+namespace {
+
+bool isAutoSquawk(const std::string& code)
+{
+    if (code.size() != 4) return false;
+    for (char ch : code) {
+        if (ch < '0' || ch > '7') return false;
+    }
+    if (code[0] == '7' || code[0] == '1') return false;
+    return code != "7500" && code != "7600" && code != "7700";
+}
+
+} // namespace
+
+std::string nextAutoSquawk(const std::unordered_set<std::string>& used)
+{
+    static const char firsts[] = "023456";
+    for (char first : std::string(firsts)) {
+        for (int n = 0; n < 512; ++n) {
+            char buffer[8];
+            std::snprintf(buffer, sizeof buffer, "%c%c%c%c", first,
+                          '0' + ((n >> 6) & 7), '0' + ((n >> 3) & 7), '0' + (n & 7));
+            std::string code(buffer);
+            if (!isAutoSquawk(code)) continue;
+            if (!used.count(code)) return code;
+        }
+    }
+    return {};
+}
+
+// Item 12: the same code the website derives for this aircraft key. The web
+// (src/squawkAssign.js autoSquawkForKey) hashes the upper-cased key with
+// FNV-1a and draws digits from an LCG; this is the identical integer maths.
+std::string autoSquawkForKey(const std::string& rawKey, const std::unordered_set<std::string>& used)
+{
+    std::string text = atc::trim(rawKey);
+    for (char& ch : text) ch = (char)std::toupper((unsigned char)ch);
+    std::uint32_t hash = 0x811c9dc5u;
+    for (unsigned char c : text) {
+        hash ^= (std::uint32_t)c;
+        hash *= 0x01000193u;
+    }
+    std::uint32_t state = hash ? hash : 1u;
+    static const char firsts[] = "023456";
+    static const char all[] = "01234567";
+    for (int attempt = 0; attempt < 128; ++attempt) {
+        state = state * 1664525u + 1013904223u;
+        char code[5];
+        code[0] = firsts[(std::uint32_t)(((std::uint64_t)state * 6u) >> 32)];
+        for (int d = 1; d < 4; ++d) {
+            state = state * 1664525u + 1013904223u;
+            code[d] = all[(std::uint32_t)(((std::uint64_t)state * 8u) >> 32)];
+        }
+        code[4] = '\0';
+        std::string out(code);
+        if (isAutoSquawk(out) && !used.count(out)) return out;
+    }
+    return nextAutoSquawk(used);
+}
+
+void assignAutoSquawks(std::vector<Aircraft>& aircraft,
+                       std::unordered_map<std::string, std::string>& assigned)
+{
+    std::unordered_set<std::string> live;
+    for (const auto& ac : aircraft) {
+        const std::string key = ac.key.empty() ? ac.callsign : ac.key;
+        if (!key.empty()) live.insert(key);
+    }
+    for (auto it = assigned.begin(); it != assigned.end();) {
+        if (!live.count(it->first)) it = assigned.erase(it);
+        else ++it;
+    }
+    std::unordered_set<std::string> used;
+    for (auto& ac : aircraft) {
+        if (!ac.squawk.empty()) used.insert(ac.squawk);
+    }
+    std::vector<std::string> pending;
+    for (auto& ac : aircraft) {
+        const std::string key = ac.key.empty() ? ac.callsign : ac.key;
+        if (key.empty()) continue;
+        if (!ac.squawk.empty()) {
+            // The feed or the board owns this code; drop any stale auto mark.
+            auto it = assigned.find(key);
+            if (it != assigned.end() && it->second != ac.squawk) assigned.erase(it);
+            continue;
+        }
+        auto kept = assigned.find(key);
+        if (kept != assigned.end() && isAutoSquawk(kept->second) && !used.count(kept->second)) {
+            ac.squawk = kept->second;
+            used.insert(ac.squawk);
+            continue;
+        }
+        if (kept != assigned.end()) assigned.erase(kept);
+        pending.push_back(key);
+    }
+    // Item 12: stable sorted order, deterministic per-key code - identical to
+    // the website's pending.sort() + autoSquawkForKey(id, used).
+    std::sort(pending.begin(), pending.end());
+    for (const auto& key : pending) {
+        const std::string fresh = autoSquawkForKey(key, used);
+        if (fresh.empty()) continue;
+        assigned[key] = fresh;
+        used.insert(fresh);
+        for (auto& ac : aircraft) {
+            const std::string k = ac.key.empty() ? ac.callsign : ac.key;
+            if (k == key && ac.squawk.empty()) { ac.squawk = fresh; break; }
+        }
+    }
 }
 
 void TrafficEngine::reset()

@@ -1,0 +1,33 @@
+{
+  "version": "10.0.0",
+  "generatedFor": "Christmas and New Year seasonal layer (web + Windows desktop)",
+  "attribution": "Original ATASOFT artwork generated for ATC24 Radar 10.0.0; no third-party license applies.",
+  "seasons": {
+    "christmas": {
+      "window": "December 1 - December 26",
+      "still": "christmas-tower.webp",
+      "animated": "christmas-tower.gif",
+      "width": 1200,
+      "height": 648,
+      "palette": ["#0e1c2e", "#edf3ff", "#e39a3b"]
+    },
+    "newyear": {
+      "window": "December 27 - January 3",
+      "still": "new-year-runway.webp",
+      "animated": "new-year-runway.gif",
+      "width": 1200,
+      "height": 648,
+      "palette": ["#0b1626", "#edf3ff", "#f0c56a"]
+    }
+  },
+  "web": {
+    "css": "public/assets/seasonal/seasonal.css",
+    "js": "public/assets/seasonal/seasonal.js",
+    "phpHelper": "inc/seasonal.php"
+  },
+  "desktop": {
+    "dir": "desktop/assets/seasonal",
+    "files": ["christmas-tower.webp", "christmas-tower.gif", "new-year-runway.webp", "new-year-runway.gif", "seasonal.json"],
+    "wiring": "Embed via desktop/build.ps1 RCDATA and draw with Ui::imageFit when the desktop date is inside a seasonal window."
+  }
+}

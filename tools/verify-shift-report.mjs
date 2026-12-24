@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.0 - D16 shift report PNG/PDF.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -35,7 +36,7 @@ check('duration formatting and report fields', () => {
     assert.equal(report.events.length, 1);
 });
 
-check('tracker counts unique traffic, landings, departures, emergency events', () => {
+check('tracker counts unique traffic, landings and departures', () => {
     const tracker = createShiftTracker({ startedAt: 0 });
     tracker.observe({
         a: { callsign: 'THY1', isOnGround: false, squawk: '1234' },
@@ -54,7 +55,7 @@ check('tracker counts unique traffic, landings, departures, emergency events', (
     assert.equal(snap.departures[0].callsign, 'PGS2');
     assert.ok(snap.events.some(e => e.type === 'LANDING' && e.title === 'THY1 landed'));
     assert.ok(snap.events.some(e => e.type === 'DEPARTURE' && e.title === 'PGS2 departed'));
-    assert.ok(snap.events.some(e => e.type === 'EMERGENCY' && /squawk 7700/.test(e.title)));
+    assert.ok(!snap.events.some(e => e.type === 'EMERGENCY'));
     const report = buildShiftReport({ ...snap, station: 'IRFD', controller: 'Doruk' });
     assert.equal(report.trafficCount, 3);
     assert.equal(report.landings, 1);
@@ -103,7 +104,7 @@ check('PDF output is a valid single-page PDF with the report text', () => {
 
 check('web UI has SHIFT REPORT button, PNG canvas and both downloads', () => {
     const mod = src('../src/shiftReport.js');
-    const main = src('../src/main.js');
+    const main = radarSourceText();
     assert.match(mod, /button\.textContent = 'SHIFT REPORT'/);
     assert.match(mod, /DOWNLOAD PNG/);
     assert.match(mod, /DOWNLOAD PDF/);

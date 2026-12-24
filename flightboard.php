@@ -57,7 +57,7 @@ const MAX_FIELD   = 40;    // chars per field value
 
 // The only field names a client may write. Anything else in "fields" is
 // ignored rather than stored, so this file can never accumulate junk.
-const BOARD_FIELDS = ['fl', 'squawk', 'rwy', 'sid', 'stand', 'rmk', 'cleared', 'dep', 'arr', 'type'];
+const BOARD_FIELDS = ['fl', 'squawk', 'rwy', 'sid', 'stand', 'rmk', 'cleared', 'dep', 'arr', 'type', 'callsign', 'route', 'climb'];
 
 // WHO MAY AMEND: amending a flight - the cleared level, runway, SID, stand,
 // remarks and the cleared tick - is a controller action, so it needs a
@@ -71,8 +71,10 @@ const BOARD_FIELDS = ['fl', 'squawk', 'rwy', 'sid', 'stand', 'rmk', 'cleared', '
 // src/flightBoard.js) - this is the server-side half of it, so a hand-crafted
 // POST cannot amend a flight plan either. Field names the flight plan itself
 // supplies (dep/arr/type) are context, not amendments, and are never gated.
-const AMENDMENT_FIELDS = ['fl', 'squawk', 'rwy', 'sid', 'stand', 'rmk', 'cleared'];
+const AMENDMENT_FIELDS = ['fl', 'squawk', 'rwy', 'sid', 'stand', 'rmk', 'cleared', 'callsign', 'route', 'climb'];
 const CONTEXT_FIELDS = ['dep', 'arr', 'type'];
+// Per-field caps so the FPL window and the board agree on one vocabulary.
+const FIELD_LIMITS = ['callsign' => 16, 'route' => 64, 'climb' => 8, 'dep' => 4, 'arr' => 4, 'squawk' => 4];
 define('CONTROLLERS_CACHE', getenv('ATASOFT_CONTROLLERS_FILE') ?: __DIR__ . '/cache/controllers.json');
 const CLAIM_CACHE_MAX_AGE = 900; // s: a stale controller list cannot prove a claim
 
@@ -252,8 +254,18 @@ function board_value(string $field, $value): string {
     $text = preg_replace('/[\x00-\x1F\x7F]+/', ' ', $text);
     $text = strip_tags($text);
     $text = trim(preg_replace('/\s+/', ' ', $text));
-    if (mb_strlen($text) > MAX_FIELD) {
-        $text = mb_substr($text, 0, MAX_FIELD);
+    $limit = FIELD_LIMITS[$field] ?? MAX_FIELD;
+    if ($field === 'route') {
+        $text = trim(preg_replace('~[^A-Z0-9 ./_-]~', '', strtoupper($text)));
+    } elseif ($field === 'callsign') {
+        $text = trim(preg_replace('~[^A-Z0-9 _-]~', '', strtoupper($text)));
+    } elseif ($field === 'climb') {
+        $text = trim(preg_replace('~[^A-Z0-9]~', '', strtoupper($text)));
+    } elseif ($field === 'dep' || $field === 'arr') {
+        $text = trim(preg_replace('~[^A-Z]~', '', strtoupper($text)));
+    }
+    if (mb_strlen($text) > $limit) {
+        $text = mb_substr($text, 0, $limit);
     }
     if ($field === 'squawk') {
         // Stored exactly as typed (digits only, never padded or re-derived):
@@ -285,14 +297,18 @@ if ($method !== 'POST') {
 }
 
 // A write has to come from this site's own page or the desktop app. Both send
-// the canonical Origin/Referer, so a cross-site form that reaches here with a
-// borrowed session is refused even before SameSite is considered. Requests
-// without either header (the documented curl/debug path) keep working.
-$originHeader = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
-$refererHeader = (string) ($_SERVER['HTTP_REFERER'] ?? '');
-if (($originHeader !== '' || $refererHeader !== '') && !atasoft_auth_same_origin()) {
+// the canonical Origin/Referer and the per-session CSRF header. A request with
+// neither header is refused, and the CSRF token is always required.
+if (!atasoft_auth_same_origin()) {
     http_response_code(403);
-    echo json_encode(['error' => 'Cross-origin write refused']);
+    echo json_encode(['error' => 'forbidden_origin']);
+    exit;
+}
+$boardCsrf = (string) ($_SERVER['HTTP_X_ATASOFT_CSRF'] ?? ($_POST['csrf'] ?? ''));
+$boardCsrfKnown = (string) ($atasoftUser['session']['csrf'] ?? '');
+if ($boardCsrfKnown === '' || $boardCsrf === '' || !hash_equals($boardCsrfKnown, $boardCsrf)) {
+    http_response_code(403);
+    echo json_encode(['error' => 'csrf_failed']);
     exit;
 }
 
@@ -404,9 +420,15 @@ if (!$clean) {
 // carries them, otherwise from the record already on the board - the client
 // sends dep/arr along with every edit it learned from the flight plan.
 $before = board_read();
-$existing = $before['flights'][$key] ?? [];
-$dep = strtoupper((string) ($clean['dep'] ?? $existing['dep'] ?? ''));
-$arr = strtoupper((string) ($clean['arr'] ?? $existing['arr'] ?? ''));
+$existing = (isset($before['flights'][$key]) && is_array($before['flights'][$key])) ? $before['flights'][$key] : [];
+// Context airports may travel as "airports" so the gate can resolve a claim
+// without writing dep/arr back over a newer value from another controller.
+$airports = is_array($payload['airports'] ?? null) ? $payload['airports'] : [];
+$depCtx = board_value('dep', $airports['dep'] ?? '');
+$arrCtx = board_value('arr', $airports['arr'] ?? '');
+$dep = strtoupper((string) ($clean['dep'] ?? $existing['dep'] ?? $depCtx));
+$arr = strtoupper((string) ($clean['arr'] ?? $existing['arr'] ?? $arrCtx));
+$publish = !empty($payload['publish']);
 
 $blocked = [];
 $claim = board_claim($by, $dep, $arr);
@@ -423,27 +445,40 @@ if (!$claim['held']) {
             'error' => $claim['why'],
             'blocked' => $blocked,
             'by' => $by,
+            'record' => $existing ?: null,
         ]);
         exit;
     }
+    // A refused amendment must never be stamped PUBLISHED.
+    $publish = false;
 }
 
-$saved = board_update(function (array &$board) use ($key, $clean, $by) {
+$saved = board_update(function (array &$board) use ($key, $clean, $by, $publish) {
     $rec = isset($board['flights'][$key]) && is_array($board['flights'][$key])
         ? $board['flights'][$key]
         : [];
+    $nowMs = (int) round(microtime(true) * 1000);
     foreach ($clean as $field => $value) {
         // An emptied field is dropped from the record instead of stored as
         // "" - the record stays alive (someone may still have the flight on
         // a board) but reads back as "not set", which is what an empty
-        // squawk box actually means.
+        // squawk box actually means. Only the fields PRESENT in this patch
+        // are touched: a partial write never deletes what it did not carry.
         if ($value === '') {
             unset($rec[$field]);
         } else {
             $rec[$field] = $value;
         }
     }
-    $rec['updatedAt'] = (int) round(microtime(true) * 1000);
+    if ($publish) {
+        // PUBLISHED is controller state, stamped by the server. Every accepted
+        // FPL save bumps fplRev so clients can tell one publish from the next.
+        $rec['published'] = '1';
+        $rec['publishedAt'] = $nowMs;
+        $rec['publishedBy'] = $by !== '' ? $by : 'FPL';
+        $rec['fplRev'] = (int) ($rec['fplRev'] ?? 0) + 1;
+    }
+    $rec['updatedAt'] = $nowMs;
     if ($by !== '') {
         $rec['by'] = $by;
     }

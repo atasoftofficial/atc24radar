@@ -1,0 +1,6 @@
+2026-12-24T09:07:46Z uninstall start target=C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\u-graceful
+2026-12-24T09:07:46Z running from target: lockapp.exe (PID 31676), lockupd.exe (PID 27200)
+2026-12-24T09:07:46Z closed gracefully: lockapp.exe (PID 31676)
+2026-12-24T09:07:46Z closed gracefully: lockupd.exe (PID 27200)
+2026-12-24T09:07:46Z qa build: shortcuts and Windows registration untouched
+2026-12-24T09:07:46Z result=ok blocking=0 scheduled=0

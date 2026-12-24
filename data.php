@@ -22,6 +22,7 @@ header_remove('Pragma');
 header_remove('Expires');
 require_once __DIR__ . '/inc/upstream.php';
 require_once __DIR__ . '/inc/fpl-match.php';
+require_once __DIR__ . '/inc/fpl-sync.php';
 require_once __DIR__ . '/inc/replay-store.php';
 
 // ATASOFT: ?status=1 answers "is the host itself getting the plan feed, and
@@ -151,11 +152,6 @@ if (isset($_GET['probe'])) {
 const RESPONSE_FILE     = __DIR__ . '/cache/data-response.json';
 const RESPONSE_MAX_AGE  = 1; // seconds a rendered snapshot is reused
 
-const EMERGENCY_URL           = 'https://ws.awdevsoftware.org/sse/acft-data';
-const EMERGENCY_CACHE_FILE    = __DIR__ . '/cache/emergency.json';
-const EMERGENCY_CACHE_MAX_AGE = 6;
-const EMERGENCY_TIMEOUT_MS    = 800; // Under 1 sec to ensure data.php is never blocked
-
 // ATASOFT: server-side full-flight trail store, so a browser that opens the
 // radar mid-flight still sees the aircraft's route from takeoff instead of
 // only points captured after that tab was open. This does NOT add any new
@@ -181,6 +177,7 @@ const TRAIL_MAX_POINTS = 3000; // high density trail points
 const FPL_STORE_FILE   = __DIR__ . '/cache/fpl-store.json';
 const FPL_STORE_TTL    = 600; // seconds an aircraft may be missing from the feed before its saved plan is dropped
 const FPL_STORE_TOUCH  = 60;  // refresh an entry's lastSeen at most this often (avoids a file write per request)
+define('FLIGHTBOARD_FILE', getenv('ATASOFT_FLIGHTBOARD_FILE') ?: __DIR__ . '/cache/flightboard.json');
 
 // Returns the cached raw upstream body, refreshing it first if stale.
 // Uses a non-blocking lock file so concurrent requests hitting an expired cache
@@ -229,86 +226,6 @@ function atasoft_get_cached(string $cacheFile, string $upstreamUrl, int $maxAge,
     }
 
     return file_exists($cacheFile) ? @file_get_contents($cacheFile) : null;
-}
-
-// ATASOFT: updates and returns the saved flight plans, keyed by callsign.
-// $states: callsign => ['fp' => live matched plan or null, 'ground' => bool].
-// One request at a time writes (non-blocking lock, like the trail store);
-// the others just read the last saved copy.
-function atasoft_fpl_store_update(string $file, array $states): array {
-    $dir = dirname($file);
-    if (!is_dir($dir)) {
-        @mkdir($dir, 0755, true);
-    }
-
-    $lockHandle = @fopen($file . '.lock', 'c');
-    $canWrite = $lockHandle && flock($lockHandle, LOCK_EX | LOCK_NB);
-
-    $store = [];
-    $raw = file_exists($file) ? @file_get_contents($file) : false;
-    if ($raw) {
-        $decoded = json_decode($raw, true);
-        if (is_array($decoded)) {
-            $store = $decoded;
-        }
-    }
-
-    if ($canWrite) {
-        $before = json_encode($store);
-        $now = time();
-
-        foreach ($states as $callsign => $st) {
-            $entry = $store[$callsign] ?? null;
-            $fp = $st['fp'] ?? null;
-
-            if (is_array($fp)) {
-                $filedAt = (int)($fp['filedAt'] ?? 0);
-                $savedFiledAt = is_array($entry) ? (int)($entry['filedAt'] ?? 0) : 0;
-                if (!is_array($entry) || $filedAt > $savedFiledAt) {
-                    // First sighting of this plan (or a newer one): save it.
-                    $entry = [
-                        'fp'       => $fp,
-                        'filedAt'  => $filedAt,
-                        'lastSeen' => $now,
-                    ];
-                } elseif ($filedAt === $savedFiledAt) {
-                    $entry['fp'] = $fp; // same plan - keep the saved copy current
-                }
-            }
-            if (!is_array($entry)) {
-                continue;
-            }
-
-            // Still in the feed this cycle (on the ground or not - landing is
-            // not a reason to let this entry go stale) - refresh lastSeen so
-            // the TTL sweep below never touches an aircraft that's still here.
-            if ($now - (int)($entry['lastSeen'] ?? 0) >= FPL_STORE_TOUCH) {
-                $entry['lastSeen'] = $now;
-            }
-            $store[$callsign] = $entry;
-        }
-
-        // Aircraft that left the feed a while ago: drop their saved plan.
-        foreach ($store as $callsign => $entry) {
-            if (!isset($states[$callsign]) && $now - (int)($entry['lastSeen'] ?? 0) > FPL_STORE_TTL) {
-                unset($store[$callsign]);
-            }
-        }
-
-        $after = json_encode($store);
-        if ($after !== $before) {
-            @file_put_contents($file, $after, LOCK_EX);
-        }
-    }
-
-    if ($lockHandle) {
-        if ($canWrite) {
-            flock($lockHandle, LOCK_UN);
-        }
-        @fclose($lockHandle);
-    }
-
-    return $store;
 }
 
 // ATASOFT: load + (if a fresh upstream fetch just happened) update the
@@ -537,18 +454,11 @@ if (is_array($fplsList)) {
     $fplIndex = atasoft_fpl_build_index($fplsList);
 }
 
-// Load auxiliary emergency data (/sse/acft-data) with <=800ms abort to prevent blocking
-$emergencyCache = atasoft_fetch_sse_emergency(
-    EMERGENCY_CACHE_FILE,
-    EMERGENCY_URL,
-    EMERGENCY_CACHE_MAX_AGE,
-    EMERGENCY_TIMEOUT_MS,
-    !$atasoftDeferRefresh
-);
-
 // ATASOFT: pass 1 - match every aircraft to a live plan and note whether it is
-// on the ground, then let the plan store save new plans / retire ones whose
-// aircraft has actually left the feed (not just landed).
+// on the ground, then let the plan store run the FPL lifecycle: save new
+// plans, clear the plan when an airborne flight lands, refuse the retired
+// plan afterwards until the API publishes a new one, and retire entries whose
+// aircraft has left the feed for FPL_STORE_TTL seconds.
 $fplStates = [];
 foreach ($aircraftRaw as $callsign => $ac) {
     $altitude    = $ac['altitude'] ?? null;
@@ -567,7 +477,17 @@ foreach ($aircraftRaw as $callsign => $ac) {
         'ground' => ($computedGround === true || ($ac['isOnGround'] ?? null) === true),
     ];
 }
-$fplStore = atasoft_fpl_store_update(FPL_STORE_FILE, $fplStates);
+$fplCycle = atasoft_fpl_store_cycle(FPL_STORE_FILE, $fplStates, FPL_STORE_TTL, FPL_STORE_TOUCH);
+$fplStore = $fplCycle['store'];
+// Landing cleanup reaches the shared board too: the retired flight's record
+// (level, squawk, callsign, runway...) must not bleed into the next flight.
+if (!empty($fplCycle['cleared'])) {
+    $clearedPlans = [];
+    foreach ($fplCycle['cleared'] as $clearedCall => $clearedFp) {
+        $clearedPlans[] = ['feed' => $clearedCall, 'fp' => $clearedFp];
+    }
+    atasoft_flightboard_prune(FLIGHTBOARD_FILE, $clearedPlans);
+}
 
 $enriched = [];
 foreach ($aircraftRaw as $callsign => $ac) {
@@ -577,23 +497,15 @@ foreach ($aircraftRaw as $callsign => $ac) {
     $rawOnGround = $ac['isOnGround'] ?? null;
     $normCallsign = strtolower(preg_replace('/[\s_-]+/', '-', $callsign));
 
-    // Live plan if the feed still has one, otherwise the plan saved when this
-    // flight was first matched - kept regardless of ground/airborne state,
-    // dropped only once the aircraft itself has been gone from the feed for
-    // FPL_STORE_TTL seconds (see atasoft_fpl_store_update above).
-    $matchedFp = $fplStates[$callsign]['fp'] ?? null;
-    if ($matchedFp === null
-        && isset($fplStore[$callsign])
-        && is_array($fplStore[$callsign]['fp'] ?? null)) {
-        $storedFp = $fplStore[$callsign]['fp'];
-        // ATASOFT: the saved plan is only reused when it still belongs to
-        // THIS aircraft. Callsigns get reused; without this check a new pilot
-        // could inherit the previous flight's plan from the store, which is
-        // exactly the "FPL belongs to someone else" report.
-        if (atasoft_fpl_belongs($storedFp, $callsign, $ac)) {
-            $matchedFp = $storedFp;
-        }
+    // The plan store owns the lifecycle. After a landing it holds a tombstone
+    // instead of a plan, so no old FPL is carried into the next flight; the
+    // next plan comes only from the API (a newer filedAt / new plan).
+    $storeEntry = (isset($fplStore[$callsign]) && is_array($fplStore[$callsign])) ? $fplStore[$callsign] : null;
+    $matchedFp = is_array($storeEntry['fp'] ?? null) ? $storeEntry['fp'] : null;
+    if ($matchedFp !== null && !atasoft_fpl_belongs($matchedFp, $callsign, $ac)) {
+        $matchedFp = null;
     }
+    $clearedForCall = is_array($storeEntry) && !empty($storeEntry['clearedAt']) && !is_array($storeEntry['fp'] ?? null);
 
     // ATASOFT: the same PILOT's plan under any callsign key. A pilot who
     // reconnects (or whose live key is rebuilt by the game) keeps their plan
@@ -619,6 +531,9 @@ foreach ($aircraftRaw as $callsign => $ac) {
             if (!atasoft_fpl_belongs($storedFp, $callsign, $ac)) {
                 continue;
             }
+            if ($clearedForCall) {
+                continue; // landed: wait for a new plan from the API
+            }
             if ($bestStoredFp === null
                 || (int) ($storedFp['filedAt'] ?? 0) > (int) ($bestStoredFp['filedAt'] ?? 0)) {
                 $bestStoredFp = $storedFp;
@@ -626,6 +541,9 @@ foreach ($aircraftRaw as $callsign => $ac) {
         }
     }
 
+    if ($clearedForCall) {
+        $bestStoredFp = null;
+    }
     if ($matchedFp === null) {
         $matchedFp = $bestStoredFp;
     } elseif ($bestStoredFp !== null
@@ -648,11 +566,6 @@ foreach ($aircraftRaw as $callsign => $ac) {
         }
     }
 
-    // Emergency verification: 24data emergency OR SSE emergency cache
-    $isEmergency = (!empty($ac['isEmergencyOccuring']))
-        || (!empty($emergencyCache[$callsign]))
-        || (!empty($emergencyCache[$normCallsign]));
-
     $enriched[$callsign] = [
         'heading'             => $ac['heading'] ?? null,
         'altitude'            => $altitude,
@@ -666,7 +579,6 @@ foreach ($aircraftRaw as $callsign => $ac) {
             : null,
         'isTaxiing'           => $rawOnGround,
         'groundSpeed'         => $groundSpeed,
-        'isEmergencyOccuring' => $isEmergency,
         'flightPlan'          => $matchedFp,
         'flightStatus'        => $flightStatus,
         'trail'               => [],
@@ -788,11 +700,5 @@ if ($atasoftFinished) {
         3,
         'atasoft_fpl_list_plausible',
         10
-    );
-    atasoft_fetch_sse_emergency(
-        EMERGENCY_CACHE_FILE,
-        EMERGENCY_URL,
-        EMERGENCY_CACHE_MAX_AGE,
-        EMERGENCY_TIMEOUT_MS
     );
 }

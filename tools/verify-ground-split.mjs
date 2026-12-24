@@ -1,3 +1,5 @@
+import { cppSource } from './cpp-source.mjs';
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.3 ground split parity check.
 //
 // The request: the ground view is a split screen on web and Windows, both
@@ -13,29 +15,35 @@
 //      PostWebMessageAsJson pushes the same traffic JSON, Direct2D fallback
 //      draws live traffic from chart.world;
 //   4. aircraft glyphs: web 1.0/0.65 matches desktop 1.0f/0.65f, counter-scaled.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const split = read('src/groundView.js');
-const main = read('src/main.js');
+const main = radarSourceText();
 const css = read('public/style.css');
-const page = read('public/ground-view.html');
-const pages = read('desktop/src/pages.cpp');
-const app = read('desktop/src/app.cpp');
+const page = read('public/ground-view.html') + '\n' + read('public/assets/ground-view-page.js') + '\n' + read('public/assets/ground-view-page.css');
+const pages = cppSource('pages');
+// Turn 24: loadUiPrefs moved to app_prefs.cpp (module split); the PAGE-mode
+// guard is asserted over both files so the check survives the split.
+const app = cppSource('app') + '\n' + read('desktop/src/app_prefs.cpp');
 const appHeader = read('desktop/src/app.h');
 const shell = read('desktop/src/shell.cpp');
 const browser = read('desktop/src/browser.cpp');
 const browserHeader = read('desktop/src/browser.h');
 const layoutHeader = read('desktop/src/layout_data.h');
 const layoutSource = read('desktop/src/layout_data.cpp');
-const radar = read('desktop/src/radar.cpp');
+const radar = cppSource('radar');
 const common = read('desktop/src/common.h');
 const version = read('inc/version.php');
 const updates = read('inc/updates.php');
 const htaccess = read('.htaccess');
 const browserUrl = read('desktop/src/browser_url.cpp');
+const hashOf = (file) => 'sha256-' + crypto.createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('base64');
+const camJsHash = hashOf('public/assets/ground-view-camera.js');
+const camCssHash = hashOf('public/assets/ground-view-camera.css');
 
 let checks = 0;
 const failures = [];
@@ -47,7 +55,8 @@ function ok(condition, message) {
 // 1. Web split.
 ok(split.includes("document.createElement('iframe')") && split.includes('public/ground-view.html') &&
     split.includes('embed=1'), 'web split does not embed the shared ground page');
-ok(split.includes("radar.style.width = '50vw'") && split.includes("radar.style.width = '100vw'"),
+ok(split.includes("const radarVw = half ? '50vw'") && split.includes("'100vw'") &&
+    split.includes('function applySplitWidths') && /radar\.style\.width = open \? radarVw : '100vw'/.test(split),
     'web split does not keep the radar at 50vw and restore 100vw');
 ok(split.includes('toggleGroundView') && split.includes('closeGroundView') &&
     split.includes('isGroundViewOpen'), 'web split has no toggle/close API');
@@ -74,8 +83,62 @@ ok(/<Files "ground-view\.html">[\s\S]*?X-Frame-Options "SAMEORIGIN"/.test(htacce
     /<Files "ground-view\.html">[\s\S]*?frame-ancestors 'self'/.test(htaccess),
     'ground-view.html is still blocked from the same-origin split iframe');
 ok(!/\.ground-view-overlay\s*\{/.test(css), 'dead modal CSS is still shipped');
-ok(/@media \(max-width: 900px\)[\s\S]{0,200}#ground-split \{ width: 100vw; \}/.test(css),
+ok(/@media \(max-width: 640px\)[\s\S]{0,220}#ground-split \{ width: 100vw !important; \}/.test(css),
     'split has no narrow-screen full-width fallback');
+
+// 1b. Persistent split (open state + divider ratio) and ground camera layer.
+ok(split.includes("const SPLIT_KEY = 'atasoft_ground_split_v1'") &&
+    split.includes("const RATIO_KEY = 'atasoft_ground_split_ratio_v1'") &&
+    split.includes('function restoreGroundView') && split.includes('saveSplitState(true)') &&
+    split.includes('saveSplitState(false)'), 'split state is not persisted across reloads');
+ok(split.includes('MIN_RATIO = 0.3') && split.includes('MAX_RATIO = 0.7') &&
+    split.includes('function clampSplitRatio') && split.includes('divider.id = DIVIDER_ID') &&
+    split.includes("setAttribute('role', 'separator')") && split.includes("addEventListener('keydown'") &&
+    split.includes('ArrowLeft') && split.includes('ArrowRight') && split.includes('setPointerCapture'),
+    'split divider is missing drag/keyboard resize with a 30-70% clamp');
+ok(/import \{[^}]*restoreGroundView[^}]*\} from '\.\/groundView\.js/.test(main) &&
+    main.includes('setTimeout(() => { restoreGroundView('),
+    'main.js does not restore the remembered split at start-up');
+ok(/\.ground-split-divider\s*\{/.test(css) &&
+    css.includes('body.ground-split-open .ground-split-divider { display: block; }') &&
+    css.includes('cursor: col-resize'), 'split divider CSS is missing');
+const camJs = read('public/assets/ground-view-camera.js');
+const camCss = read('public/assets/ground-view-camera.css');
+const mathSource = read('public/assets/ground-camera-math.js');
+const mathHash = 'sha256-' + crypto.createHash('sha256').update(mathSource, 'utf8').digest('base64');
+const escRe = (s) => s.replace(/[+/=]/g, (c) => '\\' + c);
+const scriptPin = `script-src 'sha256-[A-Za-z0-9+/=]+' '${escRe(mathHash)}' '${escRe(camJsHash)}'`;
+const scriptPinRe = new RegExp(scriptPin);
+ok(page.includes('href="assets/ground-view-camera.css?v=1"') &&
+    page.includes('src="assets/ground-camera-math.js?v=1" defer') &&
+    page.includes('src="assets/ground-view-camera.js?v=1" defer'),
+    'shared page does not load the external camera layer');
+ok(page.includes(`integrity="${camCssHash}"`) && page.includes(`integrity="${camJsHash}"`) &&
+    page.includes(`integrity="${mathHash}"`),
+    'camera tags lack SRI integrity matching the CSP hashes');
+ok(camJs.includes("KEY = 'atasoft_ground_camera_v1'") && camJs.includes("getElementById('cam-flip')") &&
+    camJs.includes("getElementById('cam-rot-ccw')") && camJs.includes("getElementById('cam-rot-cw')") &&
+    camJs.includes("getElementById('cam-tilt')") && camJs.includes("getElementById('cam-reset')") &&
+    camJs.includes('localStorage.setItem(KEY'),
+    'ground camera does not wire flip/rotate/tilt/reset with persistence');
+ok(camCss.includes('rotateX(var(--gv-tilt') && camCss.includes('rotateZ(var(--gv-rot') &&
+    camCss.includes('scaleX(var(--gv-flip') && camCss.includes('#stage { overflow: hidden;') &&
+    camCss.includes('top: var(--gv-stage-top, 72px)'),
+    'ground camera transform layer is missing');
+ok(camJs.includes('function syncStageTop') && camJs.includes("setProperty('--gv-stage-top'"),
+    'camera does not keep the stage below the measured toolbar');
+ok(page.includes('id="cam-flip"') && page.includes('id="cam-rot-ccw"') &&
+    page.includes('id="cam-rot-cw"') && page.includes('id="cam-tilt"') &&
+    page.includes('min="0" max="60" step="5"') && page.includes('id="cam-reset"'),
+    'ground toolbar has no camera controls');
+const groundHtmlRaw = read('public/ground-view.html');
+const groundCspMatch = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(groundHtmlRaw);
+const groundCsp = groundCspMatch ? groundCspMatch[1] : '';
+ok(groundCsp.includes("script-src 'self'") && groundCsp.includes('style-src \'self\'') && !/sha256-/.test(groundCsp) &&
+    htaccess.includes(`Header set Content-Security-Policy "${groundCsp}; frame-ancestors 'self'"`) &&
+    !/<style\b/i.test(groundHtmlRaw) && !/<script>/i.test(groundHtmlRaw) &&
+    groundHtmlRaw.includes('assets/ground-view-page.js') && groundHtmlRaw.includes('assets/ground-view-page.css'),
+    'ground-view must load its script/style as files under a self-only CSP (the proxy CSP blocks inline blocks)');
 
 // 2. Shared ground page.
 ok(page.includes('ground-chart-base') && page.includes('ground-chart-image') &&
@@ -88,7 +151,7 @@ ok(page.includes('ground-chart-base') && page.includes('ground-chart-image'),
 ok(JSON.parse(read('public/assets/maps/airport-layouts.json')).airports.IRFD.elements.aprons.length > 0 &&
     JSON.parse(read('public/assets/maps/airport-layouts.json')).airports.IRFD.elements.pavements.length > 0,
     'layout JSON lost apron/pavement geometry');
-ok(page.includes('ground-traffic-layer') && page.includes('setTraffic') &&
+ok(page.includes("ground-traffic-layer") && page.includes('setTraffic') &&
     page.includes('inverseWorld') && page.includes('sizeTraffic') &&
     page.includes('collideTrafficLabels') && page.includes('LIVE'),
     'shared page has no live traffic layer');
@@ -111,16 +174,16 @@ ok(page.includes('chart.radar') && page.includes('assets/radar-charts/'),
     'shared page does not use the clean radar chart');
 
 // 3. Windows split + live traffic.
-ok(app.includes('if (id == "nav:page:22")') && app.includes('handleAction("nav:radar")'),
-    'Windows GROUND is not a split toggle');
-ok(app.includes('if (page == 22) { split = true; pageOnly = false; }') &&
-    app.includes('if (page == 22 && pageOnly) { pageOnly = false; split = true; }'),
-    'Windows PAGE mode can hide the airspace scope on page 22');
-ok(/if \(id == "nav:page:22"\)[\s\S]{0,700}?splitRatio = 0\.5f;/.test(app) &&
-    /if \(page == 22\) splitRatio = 0\.5f;/.test(app) &&
-    /if \(id == "nav:mode:split"\)[\s\S]{0,140}?if \(page == 22\) splitRatio = 0\.5f;/.test(app) &&
+// Turn 25: the Windows ground view is ONE full-window panel like the web
+// ground view page. The old 665x620 split right pane and 50/50 ratio are gone.
+ok(app.includes('if (id == "nav:page:22")') && /if \(id == "nav:page:22"\)[\s\S]{0,600}?handleAction\("nav:radar"\)/.test(app) &&
+    /if \(id == "nav:page:22"\)[\s\S]{0,600}?split = false;\s*pageOnly = true;/.test(app),
+    'Windows GROUND does not open the single full-window ground panel');
+ok(app.includes('if (page == 22) { split = false; pageOnly = true; }') &&
+    !/if \(page == 22 && pageOnly\) \{ pageOnly = false; split = true; \}/.test(app) &&
+    !/if \(page == 22\) splitRatio = 0\.5f;/.test(app) &&
     shell.includes('contentRect.w * splitRatio'),
-    'Windows ground split does not open at the 50/50 web ratio');
+    'Windows page 22 can still fall back to the old split pane');
 ok(app.includes('void App::pushGroundTraffic(const Snapshot& snap)') &&
     appHeader.includes('void pushGroundTraffic(const Snapshot& snap);') &&
     appHeader.includes('groundTrafficPushAt') && appHeader.includes('groundTrafficDataAt'),
@@ -139,7 +202,7 @@ ok(pages.includes('ground-view.html?icao=') && pages.includes('&v=') &&
     pages.includes('browserViewRect = body.inset'),
     'Windows does not embed the versioned shared ground page');
 ok(pages.includes('snapshot()') && pages.includes('layout->hasWorld') &&
-    pages.includes('groundShapeForType') && pages.includes('ui.glyph') &&
+    pages.includes('shapeForType') && pages.includes('ui.glyph') &&
     pages.includes('LIVE TRAFFIC') && pages.includes('NO TRAFFIC MAP'),
     'Direct2D fallback has no live traffic or no-map state');
 ok(layoutHeader.includes('hasWorld') && layoutHeader.includes('worldA') &&
@@ -161,9 +224,9 @@ ok(radar.includes('const float glyphScale = 1.0f;') && radar.includes('const flo
     'desktop glyph scales are not 1.0f/0.65f');
 ok(main.includes('aircraft-symbol-scale') && /baseScale \* zoom/.test(main),
     'web glyphs are not counter-scaled at close zoom');
-ok(version.includes("'9.1.5'") && common.includes('APP_VERSION = L"9.1.5"') &&
-    common.includes('APP_VERSION_A = "9.1.5"') && common.includes('SUGGESTED_AUTO_VERSION = L"9.1.2.1"'),
-    'version is not 9.1.5 with Suggested 9.1.2.1');
+ok(version.includes("'10.0.0'") && common.includes('APP_VERSION = L"10.0.0"') &&
+    common.includes('APP_VERSION_A = "10.0.0"') && common.includes('SUGGESTED_AUTO_VERSION = L"9.1.2.1"'),
+    'version is not 10.0.0 with Suggested 9.1.2.1');
 ok(updates.includes("'version' => '9.1.5'") && updates.includes('SPLIT INPUT ISOLATION AND GROUND CLOSE FIXES'),
     'release notes lack the 9.1.5 split entry');
 

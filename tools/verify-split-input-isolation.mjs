@@ -1,3 +1,5 @@
+import { cppSource } from './cpp-source.mjs';
+import { radarSourceText } from './radarSource.mjs';
 // 9.1.5: split ground view input isolation and close regression gate.
 //
 // The split has two independent live panes. Clicking, dragging or zooming one
@@ -11,15 +13,15 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
-const html = read('public/ground-view.html');
+const html = [read('public/ground-view.html'), read('public/assets/ground-view-page.js'), read('public/assets/ground-view-page.css')].join('\n');
 const split = read('src/groundView.js');
-const main = read('src/main.js');
-const app = read('desktop/src/app.cpp');
+const main = radarSourceText();
+const app = cppSource('app');
 const appHeader = read('desktop/src/app.h');
 const browser = read('desktop/src/browser.cpp');
 const browserHeader = read('desktop/src/browser.h');
 const browserUrl = read('desktop/src/browser_url.cpp');
-const pages = read('desktop/src/pages.cpp');
+const pages = cppSource('pages');
 const common = read('desktop/src/common.h');
 const version = read('inc/version.php');
 const updates = read('inc/updates.php');
@@ -61,7 +63,8 @@ ok(html.includes('closingTimer = window.setTimeout(clearClosing, 650)') &&
     html.includes('function clearClosing()') && html.includes('closing = false;'),
     'web ground page can permanently latch CLOSE/Esc after one ignored message');
 ok(split.includes('export function closeGroundView()') &&
-    split.includes('radar.style.width = \'100vw\'') &&
+    split.includes('applySplitWidths();') && /radar\.style\.width = open \? radarVw : '100vw'/.test(split) &&
+    split.includes('saveSplitState(false)') &&
     split.includes("document.body.classList.remove('ground-split-open')") &&
     split.includes('pane.hidden = true') &&
     split.includes("frame.src = 'about:blank'"),
@@ -141,10 +144,10 @@ ok(browserUrl.includes('const bool loopbackHost = host == L"127.0.0.1" || host =
     browserUrl.includes('return (blockedHost || loopbackHost) && isGroundDocumentPath(lowerUrl);'),
     'ground document URL check rejects the supported loopback test origin');
 
-// Version 9.1.5 consistency.
-ok(version.includes("'9.1.5'") && common.includes('APP_VERSION = L"9.1.5"') &&
-    common.includes('APP_VERSION_A = "9.1.5"'),
-    'current version is not 9.1.5 in version.php/common.h');
+// Version consistency (v10.0.0; the 9.1.5 notes stay in history).
+ok(version.includes("'10.0.0'") && common.includes('APP_VERSION = L"10.0.0"') &&
+    common.includes('APP_VERSION_A = "10.0.0"'),
+    'current version is not 10.0.0 in version.php/common.h');
 ok(updates.includes("'version' => '9.1.5'") &&
     updates.includes('SPLIT INPUT ISOLATION AND GROUND CLOSE FIXES'),
     '9.1.5 release notes are missing');

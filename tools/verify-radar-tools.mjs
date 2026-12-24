@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-radar-tools.mjs - the Radar Tools pure contract.
  *
@@ -197,7 +198,7 @@ eq(ghostTrail(points, 0).length, 0, 'a zero ghost limit is empty, not everything
 
 // --- source contracts ----------------------------------------------------
 const panelSource = read('src/toolsPanel.js');
-const mainSource = read('src/main.js');
+const mainSource = radarSourceText();
 const indexSource = read('index.php');
 const cssSource = read('public/style-ops.css');
 ok(panelSource.includes('/api/radar-tools?icao='), 'the panel reads the shared tools endpoint');

@@ -143,12 +143,18 @@ export function findNearestConflict(ownId, aircraftData, options = {}) {
     if (!own || !positionOf(own)) return null;
     const horizonSec = Number.isFinite(options.horizonSec) ? options.horizonSec : DEFAULT_HORIZON_SEC;
     const maxNM = Number.isFinite(options.maxNM) ? options.maxNM : 30;
+    const inArea = typeof options.inArea === 'function' ? options.inArea : () => true;
     const ownPos = positionOf(own);
+    if (!ownPos || !inArea(ownPos.x, ownPos.y)) return null;
 
     const conflicts = [];
     for (const [otherId, other] of Object.entries(data)) {
         if (!otherId || otherId === ownId || !other || isGround(other) || !positionOf(other)) continue;
         const otherPos = positionOf(other);
+        // A conflict instruction is only valid when BOTH aircraft are inside
+        // the controller's selected airspace. One aircraft outside cannot
+        // borrow the other's airspace to raise an alert.
+        if (!inArea(otherPos.x, otherPos.y)) continue;
         const currentDistanceNM = Math.hypot(otherPos.x - ownPos.x, otherPos.y - ownPos.y) / NM_TO_UNITS;
         if (currentDistanceNM > maxNM) continue;
         const cpa = conflictBetween(own, other, horizonSec, options);
@@ -208,6 +214,11 @@ function levelTransitionClear(own, targetAlt, aircraftData, horizonSec, ownId) {
 
     for (const probe of probes) {
         if (probe.t > Math.max(horizonSec, transitionSec + 60)) break;
+        // At t = 0 the pair is already inside the conflict by definition - that
+        // is why this instruction exists. Judge the level from the first step
+        // after the climb/descent starts, otherwise a nearby pair can never be
+        // given a vertical split (it fell through to IMMEDIATE instead).
+        if (probe.t === 0) continue;
         const ownPos = predictedPosition(own, probe.t);
         if (!ownPos) continue;
         for (const [id, other] of Object.entries(data)) {

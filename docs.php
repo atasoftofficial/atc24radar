@@ -16,6 +16,7 @@
 <html lang="en" class="dc-html">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <title>ATC24 Radar Technical Docs | API, Data and Architecture</title>
     <meta name="description"
@@ -23,16 +24,17 @@
     <?php atasoft_public_meta('/docs', 'ATC24 Radar Technical Docs | API, Data and Architecture', 'Technical reference for ATC24 Radar: architecture, PHP endpoints, caches, data shapes, navigation maths, flight-plan commands, silhouettes and verification.'); ?>
     <meta name="theme-color" content="#0a0803" />
 
-    <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
-    <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=8.1.0" />
-    <link rel="apple-touch-icon" href="public/assets/apple-touch-icon.png?v=8.1.0" />
+    <link rel="icon" type="image/svg+xml" href="/public/assets/favicon.svg?v=8.1.0" />
+    <link rel="alternate icon" type="image/png" href="/public/assets/icon.png?v=8.1.0" />
+    <link rel="apple-touch-icon" href="/public/assets/apple-touch-icon.png?v=8.1.0" />
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>">
-    <link rel="stylesheet" href="public/style-docs.css?v=<?= @filemtime(__DIR__ . '/public/style-docs.css') ?: time() ?>">
-    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
-    <link rel="stylesheet" href="public/style-public.css?v=<?= @filemtime(__DIR__ . '/public/style-public.css') ?: time() ?>">
+    <link rel="stylesheet" href="/public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>" <?= atasoft_sri('public/style.css') ?>>
+    <link rel="stylesheet" href="/public/style-docs.css?v=<?= @filemtime(__DIR__ . '/public/style-docs.css') ?: time() ?>" <?= atasoft_sri('public/style-docs.css') ?>>
+    <link rel="stylesheet" href="/public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" <?= atasoft_sri('public/style-gold.css') ?>>
+    <link rel="stylesheet" href="/public/style-public.css?v=<?= @filemtime(__DIR__ . '/public/style-public.css') ?: time() ?>" <?= atasoft_sri('public/style-public.css') ?>>
+    <link rel="stylesheet" href="/public/style-v10-pages.css?v=<?= @filemtime(__DIR__ . '/public/style-v10-pages.css') ?: time() ?>" <?= atasoft_sri('public/style-v10-pages.css') ?>>
 </head>
 
 <body class="dc-body public-body public-docs">
@@ -53,7 +55,11 @@
                 <span class="dc-chip">vanilla ES modules front end</span>
                 <span class="dc-chip">GPL-3.0</span>
                 <span class="dc-chip">source: <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">github.com/atasoftofficial/atc24radar</a></span>
-                <span class="dc-chip">user manual: <a href="guide.php">guide.php</a></span>
+                <span class="dc-chip">user manual: <a href="/guide">guide</a></span>
+                <a class="dc-docx" href="/public/ATC24-Radar-Documentation.docx" download>
+                    <span class="dc-docx-icon" aria-hidden="true">&#8595;</span>
+                    <span>Download .docx</span>
+                </a>
             </div>
         </header>
 
@@ -76,10 +82,11 @@
                     <li><a href="#deploy">Deployment notes</a></li>
                     <li><a href="#limits">Known limitations</a></li>
                     <li><a href="#glossary">Glossary</a></li>
+                    <li><a href="#design">Design system</a></li>
                 </ol>
                 <div class="dc-toc-note">
                     Using the app rather than reading its code? Start with
-                    <a href="guide.php">the guide</a>.
+                    <a href="/guide">the guide</a>.
                 </div>
             </nav>
 
@@ -115,7 +122,6 @@
    ^                                          |                                        |
    |                                          +-- cache/acft-data.json (1 s) &lt;--------+
    |                                          +-- cache/fpls.json      (6 s) &lt;-- ws.awdevsoftware.org/fpls
-   |                                          +-- cache/emergency.json (6 s) &lt;-- .../sse/acft-data
    |                                          +-- cache/trails.json    (own store)
    +----------- JSON aircraft map &lt;-----------+
 </code></pre>
@@ -180,7 +186,7 @@
                             <tr><td><code>src/atisPanel.js</code></td><td>The radar's published-ATIS panel and <code>parsePublishedAtis()</code> - the parser the ATIS board reuses.</td></tr>
                             <tr><td><code>src/flightBoard.js</code></td><td>Client for the shared board: optimistic writes, retry, local fallback, amendment gate.</td></tr>
                             <tr><td><code>src/centre.js</code></td><td>Centre mode: airspace traffic, routes, runway lock, conflicts, go-arounds, divert.</td></tr>
-                            <tr><td><code>src/emergency.js</code></td><td>Emergency and traffic alert engine, map markers, voice queue.</td></tr>
+                            <tr><td><code>src/emergency.js</code></td><td>Alert-centre and traffic alert engine, map markers, voice queue.</td></tr>
                             <tr><td><code>src/atcPhrases.js</code>, <code>src/sentenceHelper.js</code></td><td>The ATC phrase table and the role-aware helper that fills it in.</td></tr>
                             <tr><td><code>src/approachLine.js</code></td><td>One approach-line geometry shared by the ILS cone, the centreline tool, Centre mode and the routes.</td></tr>
                             <tr><td><code>src/data/*.js</code></td><td>Records and lookups: airports, fixes, runway thresholds, chart placement/offsets, icon map, aircraft drawings, zoom/scale tables.</td></tr>
@@ -208,7 +214,7 @@
                             <tr>
                                 <td><code>data.php</code></td>
                                 <td>GET</td>
-                                <td>The aircraft map, enriched: matched flight plan, on-ground/taxiing flags, status, emergency flag, trail.</td>
+                                <td>The aircraft map, enriched: matched flight plan, on-ground/taxiing flags, status, trail.</td>
                                 <td>1 s (<code>CACHE_MAX_AGE</code>)</td>
                             </tr>
                             <tr>
@@ -309,11 +315,6 @@
                                 <td>Merged server-side in <code>data.php</code>; unmatched aircraft keep a saved plan until they land.</td>
                             </tr>
                             <tr>
-                                <td><code>ws.awdevsoftware.org/sse/acft-data</code></td>
-                                <td>Emergency reports.</td>
-                                <td>Fetched with an 800 ms abort so it can never block <code>data.php</code>.</td>
-                            </tr>
-                            <tr>
                                 <td><code>ws.awdevsoftware.org/dep|arr/{ICAO}</code></td>
                                 <td>Filed departure/arrival lists per airport.</td>
                                 <td>Behind <code>airport-flights.php</code>; gives the boards their filed rows.</td>
@@ -346,7 +347,6 @@
   "groundSpeed": 450,
   "isOnGround": false,       // computed: altitude &lt; 100 AND groundspeed &lt; 100
   "isTaxiing": false,        // the feed's own ground flag (absent for helicopters)
-  "isEmergencyOccuring": false,
   "flightPlan": { ... } | null,
   "flightStatus": "In Flight",   // "No FLP" | "Parked" | "Taxiing" | "In Flight"
   "trail": [ [x, y, altitude], ... ]
@@ -760,7 +760,7 @@
                             </tr>
                             <tr>
                                 <td>Two blocks never share the same space, and a block never leaves its own aircraft: it flips to the other side of its symbol first, then steps by whole block heights, never past two heights.</td>
-                                <td>Close traffic printed its callsign, altitude and heading through the neighbouring block, so neither could be read; and a first version that only stepped downwards walked an ITKO aircraft's block onto the IRFD chart, which is not a deconflicted tag but a lost one. The other side of the symbol is tried before any long step because it is still beside the target; sideways travel is not offered at all, since that would lay a block across another aircraft's symbol. The selected aircraft and one in an emergency keep their place, a dragged tag is never moved, a placement that would leave the scope is rejected, and a block that already fits is left at offset 0 so a quiet scope is untouched. <code>src/labelDeconflict.js</code>, checked by <code>tools/verify-label-deconflict.mjs</code>.</td>
+                                <td>Close traffic printed its callsign, altitude and heading through the neighbouring block, so neither could be read; and a first version that only stepped downwards walked an ITKO aircraft's block onto the IRFD chart, which is not a deconflicted tag but a lost one. The other side of the symbol is tried before any long step because it is still beside the target; sideways travel is not offered at all, since that would lay a block across another aircraft's symbol. The selected aircraft keeps its place, a dragged tag is never moved, a placement that would leave the scope is rejected, and a block that already fits is left at offset 0 so a quiet scope is untouched. <code>src/labelDeconflict.js</code>, checked by <code>tools/verify-label-deconflict.mjs</code>.</td>
                             </tr>
                             <tr>
                                 <td>Symbol rims are screen-space hairlines.</td>
@@ -1040,11 +1040,91 @@ node tools/build-chart-from-published.mjs # (maintenance) rebuild a chart layer<
                         re-deriving it every few seconds.</dd>
                 </dl>
 
+                <!-- ============================ DESIGN ============================ -->
+                <h2 id="design"><span class="dc-h2-num">16</span>Design system</h2>
+                <p>
+                    The interface is a dark operations console, not a generic admin theme. The radar,
+                    the aircraft panel, the flight planner, follow flight, the ATIS board, these docs
+                    and the error pages all draw from one token set and one set of component rules.
+                    This section is the design reference: the tokens, the type, the surfaces and the
+                    rules that keep every screen in the same system.
+                </p>
+
+                <h3>Design tokens</h3>
+                <p>
+                    The v10 palette is flat and quiet: near-black slate surfaces separated by 1&nbsp;px
+                    lines, one amber accent for state and action, and semantic colour only for
+                    traffic states. Tokens are declared in
+                    <code>public/style-v10-redesign.css</code> (console) and
+                    <code>public/style-v10-pages.css</code> (public pages).
+                </p>
+                <div class="dc-swatches">
+                    <div class="dc-swatch"><span class="dc-swatch-chip dc-swatch-bg"></span><strong>Background</strong><code>#05080c</code></div>
+                    <div class="dc-swatch"><span class="dc-swatch-chip dc-swatch-surface"></span><strong>Surface</strong><code>#0a1017</code></div>
+                    <div class="dc-swatch"><span class="dc-swatch-chip dc-swatch-surface2"></span><strong>Surface 2</strong><code>#0e1620</code></div>
+                    <div class="dc-swatch"><span class="dc-swatch-chip dc-swatch-line"></span><strong>Line</strong><code>#1c2733</code></div>
+                    <div class="dc-swatch"><span class="dc-swatch-chip dc-swatch-ink"></span><strong>Ink</strong><code>#e8eef5</code></div>
+                    <div class="dc-swatch"><span class="dc-swatch-chip dc-swatch-dim"></span><strong>Dim</strong><code>#8b9bad</code></div>
+                    <div class="dc-swatch"><span class="dc-swatch-chip dc-swatch-amber"></span><strong>Amber (action)</strong><code>#e5a93c</code></div>
+                    <div class="dc-swatch"><span class="dc-swatch-chip dc-swatch-amber-hi"></span><strong>Amber hi</strong><code>#ffd27a</code></div>
+                    <div class="dc-swatch"><span class="dc-swatch-chip dc-swatch-cyan"></span><strong>Cyan (info)</strong><code>#58c7e8</code></div>
+                    <div class="dc-swatch"><span class="dc-swatch-chip dc-swatch-gold"></span><strong>Taxiway gold</strong><code>#FFD400</code></div>
+                </div>
+
+                <h3>Typography</h3>
+                <p>
+                    Two voices, never mixed: a clean sans-serif for prose and headings, and a
+                    monospace for every label, button, readout and control
+                    (<code>ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace</code>).
+                    Labels are uppercase at 9&ndash;11&nbsp;px with 0.07&ndash;0.09em tracking; every
+                    altitude, speed, heading, frequency, squawk and timer uses tabular numerals so
+                    digits do not jump as the feed updates.
+                </p>
+
+                <h3>Surfaces and components</h3>
+                <ul>
+                    <li><strong>Surfaces</strong> are flat: 3&ndash;4&nbsp;px corners, a 1&nbsp;px line, no glass blur. Depth comes from tone and a hairline, not gloss.</li>
+                    <li><strong>Buttons</strong> are square mono chips; amber marks the primary action, red is reserved for destructive controls, and every control has a visible amber focus ring.</li>
+                    <li><strong>Toast cards</strong> carry a 3&nbsp;px left accent bar, an amber or semantic title, and a pure white detail line that stays readable on the dark card.</li>
+                    <li><strong>Aircraft panel</strong> docks to the right edge under a 2&nbsp;px amber top rule; sections are separated by hairlines and mono section labels.</li>
+                    <li><strong>Empty states</strong> (follow flight, no session) are proper cards with a kicker, steps and one primary action instead of a bare box.</li>
+                </ul>
+                <div class="dc-demo">
+                    <div class="dc-demo-toast">
+                        <span class="dc-demo-kicker">TRAFFIC &middot; CLOSE</span>
+                        <span class="dc-demo-detail">Detail lines are pure white (#ffffff) with no opacity fade &mdash; readable at a glance on the dark card.</span>
+                    </div>
+                    <div class="dc-demo-actions">
+                        <span class="dc-demo-btn">SAVE</span>
+                        <span class="dc-demo-btn dc-demo-btn--ghost">CLOSE</span>
+                        <span class="dc-demo-chip">MONO &middot; UPPERCASE &middot; 3&nbsp;px RADIUS</span>
+                    </div>
+                </div>
+
+                <h3>Charts, maps and gold</h3>
+                <p>
+                    The chart artwork is the project's original GitHub plates, kept untouched. The clean
+                    radar-chart derivative keeps the gold taxiway colour <code>#FFD400</code>. The radar
+                    and the flight planner mount the same clean chart through
+                    <code>RadarChartPlacements</code>, so the planner no longer stacks approach plates
+                    on one spot. Fix labels declutter against each other in screen pixels at every zoom
+                    step: route fixes win, then the fixes nearest the view centre.
+                </p>
+
+                <h3>Motion and accessibility</h3>
+                <p>
+                    Motion is short (100&ndash;180&nbsp;ms) and only confirms state: hover lines, panel
+                    slides, toast entry. <code>prefers-reduced-motion</code> removes it. Text on
+                    surfaces keeps high contrast (white detail lines on toasts, ink on slate), icons are
+                    never the only label, and every control is reachable by keyboard with a visible
+                    focus outline.
+                </p>
+
                 <hr>
 
                 <h3>See also</h3>
                 <div class="dc-cards">
-                    <a class="dc-card" href="guide.php">
+                    <a class="dc-card" href="/guide">
                         <span class="dc-card-title">User guide</span>
                         <span class="dc-card-text">Every screen and control, explained in use.</span>
                     </a>
@@ -1068,7 +1148,7 @@ node tools/build-chart-from-published.mjs # (maintenance) rebuild a chart layer<
                         <span class="dc-card-title">Source code &middot; GitHub</span>
                         <span class="dc-card-text">The complete tree these docs describe, GPL-3.0, with the license and every credit.</span>
                     </a>
-                    <a class="dc-card" href="about.html">
+                    <a class="dc-card" href="/about">
                         <span class="dc-card-title">Credits &amp; license</span>
                         <span class="dc-card-text">The same attribution, on the site itself.</span>
                     </a>
@@ -1077,12 +1157,12 @@ node tools/build-chart-from-published.mjs # (maintenance) rebuild a chart layer<
                 <footer class="dc-footer">
                     <span>ATC24 Radar by ATASOFT &middot; community project, GPL-3.0</span>
                     <span class="dc-footer-spacer"></span>
-                    <a href="index.php">Radar</a>
-                    <a href="flight-planner.php">Planner</a>
-                    <a href="follow-flight.php">Follow flight</a>
-                    <a href="atis.php">ATIS</a>
-                    <a href="guide.php">Guide</a>
-                    <a href="about.html">Credits</a>
+                    <a href="/">Radar</a>
+                    <a href="/flight-planner">Planner</a>
+                    <a href="/follow-flight">Follow flight</a>
+                    <a href="/atis">ATIS</a>
+                    <a href="/guide">Guide</a>
+                    <a href="/about">Credits</a>
                     <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">Source</a>
                 </footer>
             </article>

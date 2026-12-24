@@ -1,3 +1,4 @@
+import { cppSource } from './cpp-source.mjs';
 // ATASOFT 9.1.0 - A1/A2 callsign speech regression test.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -61,7 +62,7 @@ check('C++ spoken_text.h ports the same callsign rules', () => {
     assert.match(header, /"Whiskey"/);
 });
 check('C++ app uses heavy type and the 250 kt watcher', () => {
-    const app = readFileSync(new URL('../desktop/src/app.cpp', import.meta.url), 'utf8');
+    const app = cppSource('app') + '\n' + readFileSync(new URL('../desktop/src/app_internal.h', import.meta.url), 'utf8');
     assert.match(app, /isHeavyType\(ac\.type\)/);
     assert.match(app, /passed 250 kts below 3000 ft/);
     assert.match(app, /nowTick - it->second >= 20000ULL/);

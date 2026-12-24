@@ -111,6 +111,7 @@ const state = {
     statsClosed: false,
     openTable: '',
     replay: null,
+    replayEdit: null,
     lastRecordAt: 0,
     recording: false,
     // ATASOFT v7.0.5: the live Aircraft panel. The list is reconciled against
@@ -224,9 +225,75 @@ function fplBadge(filed) {
     return `<span class="replay-fpl ${filed ? 'is-filed' : 'is-none'}">${filed ? 'FPL FILED' : 'NO FPL'}</span>`;
 }
 
-/** What replay should call this flight: the filed plan callsign when present. */
+/** What replay should call this flight: controller edit, then filed plan callsign. */
 function replayLabel(flight) {
-    return String((flight && flight.fpl_callsign) || (flight && flight.callsign) || '').trim();
+    return String((flight && flight.edited_callsign) || (flight && flight.fpl_callsign) || (flight && flight.callsign) || '').trim();
+}
+
+/** Runway / edit chips shown in every replay flight list. */
+function replayRunwayBadges(row) {
+    if (!row) return '';
+    const bits = [];
+    if (row.dep_runway) {
+        bits.push(`<span class="replay-rwy" title="Automatic departure runway record">DEP ${escapeHtml(row.dep_airport || '')} ${escapeHtml(row.dep_runway)}</span>`);
+    }
+    if (row.arr_runway) {
+        bits.push(`<span class="replay-rwy is-arr" title="Automatic arrival runway record">ARR ${escapeHtml(row.arr_airport || '')} ${escapeHtml(row.arr_runway)}</span>`);
+    }
+    if (row.altitude_offset) {
+        bits.push(`<span class="replay-rwy is-edit" title="Controller altitude correction">ALT ${Number(row.altitude_offset) > 0 ? '+' : ''}${Number(row.altitude_offset)} ft</span>`);
+    }
+    return bits.join('');
+}
+
+function replayLocalTz() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (_) { return 'UTC'; }
+}
+
+function replayTzLabel(tz) {
+    try {
+        const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(new Date());
+        const off = parts.find((part) => part.type === 'timeZoneName');
+        return `${tz}${off ? ' (' + off.value + ')' : ''}`;
+    } catch (_) { return tz; }
+}
+
+/** Local-time stamp for the global replay list (timezone is always explicit). */
+function replayLocalStamp(ts, tz) {
+    const value = Number(ts) || 0;
+    if (!value) return '';
+    try {
+        return new Intl.DateTimeFormat('en-GB', {
+            timeZone: tz || replayLocalTz(), day: '2-digit', month: 'short',
+            hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+        }).format(new Date(value * 1000));
+    } catch (_) { return formatReplayStamp(value); }
+}
+
+function ensureReplayV10Style() {
+    if (document.getElementById('replay-v10-css')) return;
+    const link = document.createElement('link');
+    link.id = 'replay-v10-css';
+    link.rel = 'stylesheet';
+    link.href = `${apiBase()}/public/replay-v10.css?v=1`;
+    document.head.appendChild(link);
+}
+
+function bindReplayFlightList(list) {
+    list.querySelectorAll('.replay-flight').forEach((button) => {
+        button.addEventListener('click', () => {
+            if (button.classList.contains('replay-flight-recent')) {
+                loadReplay(button.dataset.callsign);
+                return;
+            }
+            playFlight(button.dataset.callsign, Number(button.dataset.from), Number(button.dataset.to));
+        });
+    });
+    list.querySelectorAll('.replay-share').forEach((button) => {
+        button.addEventListener('click', () => {
+            shareFlight(button.dataset.shareCall, Number(button.dataset.shareFrom), Number(button.dataset.shareTo), 0);
+        });
+    });
 }
 
 /** The game's callsign stays the archive key used by links and "Locate live". */
@@ -1214,6 +1281,7 @@ function ensureReplayShell() {
     const overlay = el('replay-overlay');
     if (!overlay || overlay.dataset.ready === '1') return overlay;
     overlay.dataset.ready = '1';
+    ensureReplayV10Style();
     overlay.innerHTML = `
         <button type="button" class="replay-close close-svg" aria-label="Close replay">
             <svg viewBox="0 0 40 40" aria-hidden="true">
@@ -1240,6 +1308,25 @@ function ensureReplayShell() {
                         <span data-replay-count>No flight loaded</span>
                         <button type="button" class="replay-recent">Recent</button>
                     </div>
+                    <div class="replay-global" data-replay-global>
+                        <div class="replay-global-title"><span>GLOBAL REPLAY</span><span class="replay-tz" data-replay-tz></span></div>
+                        <div class="replay-global-row">
+                            <label>DATE <input type="date" data-global-date aria-label="Replay local date"></label>
+                            <label>HOUR <select data-global-hour aria-label="Start hour"></select></label>
+                            <label>MIN <select data-global-minute aria-label="Start minute"><option value="0">00</option><option value="15">15</option><option value="30">30</option><option value="45">45</option></select></label>
+                            <label>WINDOW <select data-global-window aria-label="Replay window"><option value="60">1 H</option><option value="180">3 H</option><option value="360" selected>6 H</option><option value="720">12 H</option><option value="1440">24 H</option></select></label>
+                            <button type="button" class="replay-global-load" data-global-load>Load</button>
+                        </div>
+                        <p class="replay-global-meta" data-global-meta>Local date, start hour and window. Maximum 24 hours; recordings older than 24 hours are deleted automatically. Ground traffic is included.</p>
+                    </div>
+                    <form class="replay-edit" data-replay-edit hidden autocomplete="off">
+                        <span class="replay-edit-title" data-edit-title>EDIT FLIGHT</span>
+                        <input type="text" data-edit-callsign placeholder="Callsign" maxlength="16" aria-label="Edited callsign">
+                        <input type="number" data-edit-altitude step="100" placeholder="Alt Δ ft" aria-label="Altitude correction in feet">
+                        <button type="submit" class="replay-edit-save">Save</button>
+                        <button type="button" class="replay-edit-clear" data-edit-clear>Clear</button>
+                        <span class="replay-edit-status" data-edit-status aria-live="polite"></span>
+                    </form>
                     <ul class="replay-flights" data-replay-flights>
                         <li class="replay-placeholder">Recorded flights appear here. The archive grows while radar clients are open.</li>
                     </ul>
@@ -1258,6 +1345,30 @@ function ensureReplayShell() {
         const input = overlay.querySelector('.replay-search input');
         loadReplay(String(input.value || '').trim());
     });
+    // ATASOFT v10.0.0: global replay controls (date / hour / minute / window / timezone).
+    const hourSelect = overlay.querySelector('[data-global-hour]');
+    if (hourSelect) {
+        hourSelect.innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${String(h).padStart(2, '0')}</option>`).join('');
+    }
+    const now = new Date();
+    const dateInput = overlay.querySelector('[data-global-date]');
+    if (dateInput && !dateInput.value) {
+        dateInput.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+    if (hourSelect) hourSelect.value = String(now.getHours());
+    const tzBadge = overlay.querySelector('[data-replay-tz]');
+    if (tzBadge) tzBadge.textContent = replayTzLabel(replayLocalTz());
+    const globalLoad = overlay.querySelector('[data-global-load]');
+    if (globalLoad) globalLoad.addEventListener('click', () => loadGlobalReplay());
+    const editForm = overlay.querySelector('[data-replay-edit]');
+    if (editForm) {
+        editForm.addEventListener('submit', (event) => {
+            event.preventDefault();
+            submitReplayEdit(false);
+        });
+        const clearBtn = editForm.querySelector('[data-edit-clear]');
+        if (clearBtn) clearBtn.addEventListener('click', () => submitReplayEdit(true));
+    }
     state.replay = createReplayPlayer(overlay.querySelector('[data-replay-player]'), {
         onLocate(callsign) {
             if (selectAircraft(callsign)) {
@@ -1269,6 +1380,122 @@ function ensureReplayShell() {
         },
     });
     return overlay;
+}
+
+/** ATASOFT v10.0.0: global replay — flights in one capped window of a local day. */
+async function loadGlobalReplay() {
+    const overlay = ensureReplayShell();
+    if (!overlay) return;
+    const list = overlay.querySelector('[data-replay-flights]');
+    const count = overlay.querySelector('[data-replay-count]');
+    const meta = overlay.querySelector('[data-global-meta]');
+    const tz = replayLocalTz();
+    const date = overlay.querySelector('[data-global-date]').value;
+    const hour = Number(overlay.querySelector('[data-global-hour]').value) || 0;
+    const minute = Number(overlay.querySelector('[data-global-minute]').value) || 0;
+    const win = Number(overlay.querySelector('[data-global-window]').value) || 60;
+    list.innerHTML = '<li class="replay-placeholder">Loading the global replay window…</li>';
+    try {
+        const params = new URLSearchParams({ global: '1', date, hour: String(hour), minute: String(minute), window: String(win), tz });
+        const response = await fetch(`${apiBase()}/api-replay?${params.toString()}`, { credentials: 'same-origin', cache: 'no-store' });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data || !data.ok) throw new Error((data && data.error) || String(response.status));
+        const flights = Array.isArray(data.flights) ? data.flights : [];
+        const tzOut = data.timezone || tz;
+        const offset = Number(data.tz_offset_minutes) || 0;
+        if (meta) {
+            meta.textContent = `${data.window_start_local} → ${data.window_end_local} (UTC${offset >= 0 ? '+' : ''}${offset} min) · max 24 h · old recordings are deleted after 24 h · ground traffic included`;
+        }
+        count.textContent = `${flights.length} flight${flights.length === 1 ? '' : 's'} · ${tzOut} · ${data.window_start_local || ''}`;
+        if (!flights.length) {
+            list.innerHTML = '<li class="replay-placeholder">No recorded flights in this window. The archive keeps the last 24 hours automatically.</li>';
+            return;
+        }
+        list.innerHTML = flights.map((flight) => {
+            const label = replayLabel(flight);
+            const live = replayLiveCallsign(flight);
+            const edited = flight.edited_callsign ? ` · edited from ${escapeHtml(live)}` : '';
+            return `
+                <li class="replay-flight-row">
+                    <button type="button" class="replay-flight replay-flight-global" data-callsign="${escapeHtml(live)}" data-from="${Number(flight.from) || 0}" data-to="${Number(flight.to) || 0}">
+                        <span class="replay-flight-main">
+                            <strong>${escapeHtml(label)}</strong>
+                            <small>${escapeHtml(replayLocalStamp(flight.from, tzOut))} → ${escapeHtml(replayLocalStamp(flight.to, tzOut))}${edited}</small>
+                            <span class="replay-rwy-row">${replayRunwayBadges(flight)}${Number(flight.ground) ? '<span class="replay-rwy is-ground">GND</span>' : ''}</span>
+                        </span>
+                        <span class="replay-flight-meta">
+                            <b>${escapeHtml(formatReplayClock(flight.duration || 0))}</b>
+                            <small>${Number(flight.samples) || 0} samples${flight.aircraft ? ' · ' + escapeHtml(flight.aircraft) : ''}</small>
+                            ${fplBadge(Number(flight.fpl) === 1)}
+                        </span>
+                    </button>
+                    <button type="button" class="replay-share" data-share-call="${escapeHtml(label)}" data-share-from="${Number(flight.from) || 0}" data-share-to="${Number(flight.to) || 0}" title="Copy a link to this flight">Share</button>
+                </li>`;
+        }).join('');
+        bindReplayFlightList(list);
+    } catch (error) {
+        count.textContent = 'Global replay could not be loaded';
+        const message = error && error.message === 'auth_required'
+            ? 'Sign in to browse global replay.'
+            : 'The global replay window did not answer. Try again shortly.';
+        list.innerHTML = `<li class="replay-placeholder">${escapeHtml(message)}</li>`;
+    }
+}
+
+/** Show the callsign / altitude correction form for the flight on the scope. */
+function showReplayEdit(flight) {
+    const overlay = ensureReplayShell();
+    const form = overlay && overlay.querySelector('[data-replay-edit]');
+    if (!form) return;
+    if (!flight || !flight.callsign || !flight.from || !flight.to) {
+        form.hidden = true;
+        state.replayEdit = null;
+        return;
+    }
+    state.replayEdit = { callsign: flight.callsign, from: Number(flight.from), to: Number(flight.to) };
+    form.hidden = false;
+    const title = form.querySelector('[data-edit-title]');
+    if (title) title.textContent = `EDIT ${flight.callsign}`;
+    form.querySelector('[data-edit-callsign]').value = (flight.edit && flight.edit.edited_callsign) || '';
+    form.querySelector('[data-edit-altitude]').value = Number(flight.altitude_offset) ? String(flight.altitude_offset) : '';
+    const status = form.querySelector('[data-edit-status]');
+    if (status) status.textContent = flight.edit ? `saved${flight.edit.note ? ' · ' + flight.edit.note : ''}` : '';
+}
+
+async function submitReplayEdit(clear) {
+    const overlay = ensureReplayShell();
+    const form = overlay && overlay.querySelector('[data-replay-edit]');
+    const current = state.replayEdit;
+    if (!form || !current) return;
+    const status = form.querySelector('[data-edit-status]');
+    if (!csrf()) {
+        if (status) status.textContent = 'Sign in to edit a recording.';
+        return;
+    }
+    const payload = {
+        action: 'edit',
+        callsign: current.callsign,
+        from: current.from,
+        to: current.to,
+        edited_callsign: clear ? '' : String(form.querySelector('[data-edit-callsign]').value || '').trim().toUpperCase(),
+        altitude_offset: clear ? 0 : Math.round(Number(form.querySelector('[data-edit-altitude]').value) || 0),
+    };
+    if (status) status.textContent = 'Saving…';
+    try {
+        const response = await fetch(`${apiBase()}/api-replay`, {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-ATASOFT-CSRF': csrf() },
+            body: JSON.stringify(payload),
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data || !data.ok) {
+            if (status) status.textContent = (data && data.error) ? `Edit failed: ${data.error}` : 'Edit failed.';
+            return;
+        }
+        await playFlight(current.callsign, current.from, current.to);
+    } catch (_) {
+        if (status) status.textContent = 'Edit failed. Try again.';
+    }
 }
 
 async function playLinkedFlight(link) {
@@ -1365,6 +1592,7 @@ async function loadReplay(query) {
                         <span class="replay-flight-main">
                             <strong>${escapeHtml(label)}</strong>
                             <small>${escapeHtml(formatReplayStamp(flight.from))} → ${escapeHtml(formatReplayStamp(flight.to))}${liveNote}</small>
+                            <span class="replay-rwy-row">${replayRunwayBadges(flight)}</span>
                         </span>
                         <span class="replay-flight-meta">
                             <b>${escapeHtml(formatReplayClock(flight.duration || 0))}</b>
@@ -1389,6 +1617,7 @@ async function loadReplay(query) {
                         <span class="replay-flight-main">
                             <strong>${escapeHtml(label)}</strong>
                             <small>last sample ${escapeHtml(minutesAgo(row.last_ts))}${liveNote}</small>
+                            <span class="replay-rwy-row">${replayRunwayBadges(row)}</span>
                         </span>
                         <span class="replay-flight-meta">
                             <b>Search</b>
@@ -1404,20 +1633,7 @@ async function loadReplay(query) {
             list.innerHTML = '<li class="replay-placeholder">Nothing recorded yet. Flights are added while any radar client is open, so keep the scope open and search again shortly.</li>';
         }
 
-        list.querySelectorAll('.replay-flight').forEach((button) => {
-            button.addEventListener('click', () => {
-                if (button.classList.contains('replay-flight-recent')) {
-                    loadReplay(button.dataset.callsign);
-                    return;
-                }
-                playFlight(button.dataset.callsign, Number(button.dataset.from), Number(button.dataset.to));
-            });
-        });
-        list.querySelectorAll('.replay-share').forEach((button) => {
-            button.addEventListener('click', () => {
-                shareFlight(button.dataset.shareCall, Number(button.dataset.shareFrom), Number(button.dataset.shareTo), 0);
-            });
-        });
+        bindReplayFlightList(list);
         return flights;
     } catch (error) {
         count.textContent = 'The archive could not be read';
@@ -1442,7 +1658,16 @@ async function playFlight(callsign, from, to, seek = 0) {
         // what Locate live must look for. A share link can name the filed
         // callsign, so take the key the archive resolved, not the request.
         const archiveCallsign = String(data.callsign || callsign).trim() || callsign;
-        const label = String(data.fpl_callsign || archiveCallsign).trim() || archiveCallsign;
+        const label = String(data.display_callsign || data.fpl_callsign || archiveCallsign).trim() || archiveCallsign;
+        const firstTs = points.length ? Number(points[0].ts) || 0 : 0;
+        const lastTs = points.length ? Number(points[points.length - 1].ts) || 0 : 0;
+        showReplayEdit({
+            callsign: archiveCallsign,
+            from: Number(from) || firstTs,
+            to: Number(to) || lastTs,
+            edit: data.edit || null,
+            altitude_offset: Number(data.altitude_offset) || 0,
+        });
         // ATASOFT v6.1.9: play the recording on the real radar map, with the
         // live-style aircraft panel, not in the small dialog track.
         closeReplay();
@@ -1472,7 +1697,12 @@ async function playFlight(callsign, from, to, seek = 0) {
             controller.seek(Number(seek));
         }
         const count = overlay.querySelector('[data-replay-count]');
-        if (count) count.textContent = `${label} · ${formatReplayStamp(from)} → ${formatReplayStamp(to)}`;
+        if (count) {
+            const runwayNote = `${data.dep_runway ? ' · DEP ' + data.dep_runway : ''}${data.arr_runway ? ' · ARR ' + data.arr_runway : ''}${data.edited_callsign ? ' · edited' : ''}`;
+            const rangeFrom = Number(from) || firstTs;
+            const rangeTo = Number(to) || lastTs;
+            count.textContent = `${label} · ${formatReplayStamp(rangeFrom)} → ${formatReplayStamp(rangeTo)}${runwayNote}`;
+        }
     } catch (error) {
         announce(`The recording for ${callsign} could not be loaded.`);
     }

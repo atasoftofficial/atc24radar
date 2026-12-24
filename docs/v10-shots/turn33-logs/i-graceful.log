@@ -1,0 +1,5 @@
+2026-12-24T09:08:03Z qa-install start target=C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\i-graceful
+2026-12-24T09:08:03Z target processes running: lockapp.exe (PID 2256), lockupd.exe (PID 26404)
+2026-12-24T09:08:03Z closed gracefully: lockapp.exe (PID 2256), lockupd.exe (PID 26404)
+2026-12-24T09:08:03Z install target=C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\i-graceful version=10.0.0
+2026-12-24T09:08:03Z qa-install result=ok version=10.0.0 target=C:\Users\ataso\AppData\Local\Temp\atc24-lock-ztkO5s\i-graceful

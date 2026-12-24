@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { cppSource } from './cpp-source.mjs';
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-approach-alerts.mjs - the arrival alerts contract.
  *
@@ -69,7 +71,7 @@ const {
 const { lostClaims, parseClaimKey } = await importSource('src/positionClaim.js');
 const { SOUND_LEGEND } = await importSource('src/soundLog.js');
 
-const mainSrc = read('src/main.js');
+const mainSrc = radarSourceText();
 const cssSrc = read('public/style.css');
 const scopeSrc = read('src/scopeAlerts.js');
 
@@ -504,7 +506,7 @@ const poll = (watcher, feed) => watcher.update(feed, [runway()]);
     ok(/goAroundRule\.js/.test(approachSource) &&
        /isSteepGoAroundDescent/.test(approachSource) && /isGoAround\(/.test(approachSource),
         'the web approach watcher does not use the shared steep-descent +500 ft rule');
-    const appSrc = read('desktop/src/app.cpp');
+    const appSrc = cppSource('app');
     const ruleHeader = read('desktop/src/goaround_rule.h');
     ok(/kMinDescentFpm = 1200\.0/.test(ruleHeader) && /kMinRiseFt = 500\.0/.test(ruleHeader) &&
        /isSteepDescent/.test(ruleHeader) && /isReversal/.test(ruleHeader),

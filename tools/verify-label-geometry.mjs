@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-label-geometry.mjs - the aircraft data block ("tag") contract.
  *
@@ -21,7 +22,7 @@ import { dirname, join } from 'node:path';
 const here = dirname(fileURLToPath(import.meta.url));
 const mainPath = join(here, '..', 'src', 'main.js');
 const cssPath = join(here, '..', 'public', 'style.css');
-const mainSrc = readFileSync(mainPath, 'utf8');
+const mainSrc = radarSourceText();
 const cssSrc = readFileSync(cssPath, 'utf8');
 
 const failures = [];

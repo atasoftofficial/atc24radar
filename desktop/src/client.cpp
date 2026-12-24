@@ -7,6 +7,10 @@
 namespace atc {
 
 namespace {
+void wipeSecret(std::string& value) {
+    if (!value.empty()) SecureZeroMemory(value.data(), value.size());
+    value.clear();
+}
 std::string str(const J& value, const char* key, const std::string& fallback = {}) {
     const J& field = value[key];
     return field.isString() ? field.text : fallback;
@@ -62,9 +66,20 @@ Client::Client() {
 }
 
 void Client::readOriginOverride() {
-    std::string data;
-    if (!readFile(appDataFile(L"origin.txt"), data)) return;
-    std::string value = trim(data);
+    std::string value;
+#ifdef ATC24_QA_BUILD
+    // QA harness override: lets the runtime test target a loopback server
+    // without touching the signed-in user's origin.txt.
+    const char* envOrigin = std::getenv("ATC24_QA_ORIGIN");
+    if (envOrigin && *envOrigin) {
+        value = trim(envOrigin);
+    } else
+#endif
+    {
+        std::string data;
+        if (!readFile(appDataFile(L"origin.txt"), data)) return;
+        value = trim(data);
+    }
     if (value.empty()) return;
     std::wstring wide = utf8ToWide(value);
     while (!wide.empty() && wide.back() == L'/') wide.pop_back();
@@ -83,11 +98,36 @@ void Client::readOriginOverride() {
 }
 
 std::wstring Client::sessionPath() const {
+#ifdef ATC24_QA_BUILD
+    const char* probePath = std::getenv("ATC24_QA_SESSION_FILE");
+    if (probePath && *probePath) return utf8ToWide(probePath);
+#endif
     return appDataFile(L"session.bin");
 }
 
+namespace {
+bool validSessionToken(const std::string& token) {
+    if (token.size() != 64) return false;
+    for (char c : token) {
+        const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        if (!hex) return false;
+    }
+    return true;
+}
+
+bool validCookieName(const std::string& name) {
+    if (name.empty() || name.size() > 64) return false;
+    for (char c : name) {
+        const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+                        (c >= 'A' && c <= 'Z') || c == '_' || c == '-';
+        if (!ok) return false;
+    }
+    return true;
+}
+} // namespace
+
 std::string Client::cookieHeader() const {
-    if (token.empty()) return {};
+    if (!validSessionToken(token) || !validCookieName(cookieName)) return {};
     return cookieName + "=" + token;
 }
 
@@ -102,6 +142,18 @@ User Client::parseUser(const J& value) {
 }
 
 bool Client::loadSession() {
+#ifdef ATC24_QA_BUILD
+    // QA harness override: a 64-hex session token from the environment. The
+    // runtime replay test uses it against a loopback server; nothing is saved
+    // to disk, so the user's real session.bin stays untouched.
+    const char* envToken = std::getenv("ATC24_QA_TOKEN");
+    if (envToken && validSessionToken(envToken)) {
+        token = envToken;
+        cookieName = "atasoft_session";
+        signedIn = true;
+        return true;
+    }
+#endif
     std::string encrypted;
     if (!readFile(sessionPath(), encrypted)) return false;
     auto plain = dpapiUnprotect(encrypted, "ATC24Radar.session.v8");
@@ -110,8 +162,9 @@ bool Client::loadSession() {
     J data = J::parse(*plain, &ok);
     if (!ok || !data.isObject()) return false;
     token = str(data, "token");
-    if (token.size() != 64) { token.clear(); return false; }
+    if (!validSessionToken(token)) { token.clear(); return false; }
     cookieName = str(data, "cookie_name", "atasoft_session");
+    if (!validCookieName(cookieName)) cookieName = "atasoft_session";
     expiresAt = (long long)(data["expires_at"].isNumber() ? data["expires_at"].number : 0);
     user = parseUser(data["user"]);
     signedIn = true;
@@ -131,7 +184,7 @@ void Client::saveSession() {
 }
 
 void Client::clearSession() {
-    token.clear();
+    wipeSecret(token);
     signedIn = false;
     expiresAt = 0;
     user = {};
@@ -140,8 +193,11 @@ void Client::clearSession() {
 }
 
 void Client::applySession(const J& payload, const std::string& fallbackCookie) {
+    wipeSecret(token);
     token = str(payload, "token");
     cookieName = str(payload, "cookie_name", fallbackCookie);
+    if (!validCookieName(cookieName)) cookieName = "atasoft_session";
+    if (!validSessionToken(token)) token.clear();
     expiresAt = (long long)(payload["expires_at"].isNumber() ? payload["expires_at"].number : 0);
     user = parseUser(payload["user"]);
     signedIn = !token.empty();
@@ -246,11 +302,13 @@ Res<User> Client::exchangeCode(const std::string& code, const std::string& verif
     result.status = response.status;
     if (!response.ok()) {
         result.error = errorFrom(response);
+        securityLog("api_auth_failed", "action=exchange status=" + std::to_string(response.status));
         return result;
     }
     J data = response.json();
     if (!data["ok"].flag()) {
         result.error = errorFrom(response);
+        securityLog("api_auth_failed", "action=exchange status=" + std::to_string(response.status));
         return result;
     }
     applySession(data);
@@ -259,6 +317,11 @@ Res<User> Client::exchangeCode(const std::string& code, const std::string& verif
     result.ok = signedIn;
     result.value = user;
     if (!result.ok) result.error = "The server did not return a session.";
+    if (result.ok) {
+        securityLog("api_auth_success", "action=exchange");
+    } else {
+        securityLog("api_auth_failed", "action=exchange reason=no_session");
+    }
     return result;
 }
 
@@ -272,18 +335,21 @@ Res<User> Client::restore() {
     HttpResponse response = httpPost(url(L"/api/v24/auth.php?action=session"), "{}", {}, token);
     result.status = response.status;
     if (response.status == 401) {
+        securityLog("api_auth_failed", "action=session status=401");
         clearSession();
         result.error = "Your session has expired. Sign in again.";
         return result;
     }
     if (!response.ok()) {
         result.error = errorFrom(response);
+        securityLog("api_auth_failed", "action=session status=" + std::to_string(response.status));
         return result;
     }
     J data = response.json();
     user = parseUser(data["user"]);
     signedIn = true;
     saveSession();
+    securityLog("api_auth_success", "action=session");
     fetchPosition();
     result.ok = true;
     result.value = user;
@@ -332,19 +398,6 @@ void Client::fetchPosition() {
             position.queueAirport = position.queueLabel.substr(0, position.queueLabel.find('_'));
         }
     }
-    emergencies.clear();
-    const J& marks = data["emergencies"];
-    if (marks.isArray()) {
-        for (const J& item : marks.items) {
-            if (!item.isObject()) continue;
-            EmergencyMark mark;
-            mark.callsign = str(item, "callsign");
-            mark.squawk = str(item, "squawk", "7700");
-            mark.by = str(item, "by");
-            mark.mine = flag(item, "mine");
-            if (!mark.callsign.empty()) emergencies.push_back(std::move(mark));
-        }
-    }
 }
 
 std::vector<Aircraft> Client::parseAircraft(const J& data) {
@@ -368,6 +421,7 @@ std::vector<Aircraft> Client::parseAircraft(const J& data) {
             ac.registration = str(plan, "registration",
                                     str(plan, "reg", str(plan, "tailNumber", str(plan, "tail"))));
             ac.route = str(plan, "route");
+            ac.climb = str(plan, "climb");
             ac.level = str(plan, "flightlevel");
             ac.rules = str(plan, "flightrules");
         }
@@ -385,8 +439,6 @@ std::vector<Aircraft> Client::parseAircraft(const J& data) {
         ac.heading = num(value, "heading");
         ac.wind = str(value, "wind");
         ac.ground = flag(value, "isOnGround") || flag(value, "isTaxiing");
-        ac.emergencyFeed = flag(value, "isEmergencyOccuring") || str(value, "squawk") == "7700";
-        ac.emergency = ac.emergencyFeed;
         ac.squawk = str(value, "squawk");
         ac.status = str(value, "flightStatus");
         if (ac.status.empty()) {
@@ -676,7 +728,12 @@ Res<std::string> Client::fetchCsrf() {
 
 Res<ChatFeed> Client::fetchChat(const std::string& scope, long long after) {
     Res<ChatFeed> result;
-    std::wstring path = L"/api-chat.php?scope=" + utf8ToWide(scope) +
+    // v10.0.0: chat runs over the authenticated two-way tunnel. The channel
+    // name selects the same global/local chat store the website uses, so a
+    // message sent here lands in the web chat and the website's messages show
+    // up in the desktop client without a reload.
+    const std::wstring channel = scope == "local" ? L"chat-local" : L"chat-global";
+    std::wstring path = L"/api-tunnel.php?channel=" + channel +
                         L"&after=" + std::to_wstring(after > 0 ? after : 0);
     // Send the paired session as both the cookie and a Bearer token. PHP
     // accepts either; a host that strips a manual Cookie header no longer
@@ -738,13 +795,14 @@ Res<ChatMessage> Client::sendChat(const std::string& scope, const std::string& b
         }
         csrf = token.value;
     }
-    std::string payload = "{\"scope\":\"" + jsonEscape(scope) + "\",\"body\":\"" +
+    const std::string tunnelChannel = scope == "local" ? "chat-local" : "chat-global";
+    std::string payload = "{\"channel\":\"" + tunnelChannel + "\",\"body\":\"" +
                           jsonEscape(body) + "\"}";
     const std::string origin = wideToUtf8(url(L""));
     std::string headers = "X-ATASOFT-CSRF: " + csrf + "\r\n";
     headers += "Origin: " + origin + "\r\n";
     headers += "Referer: " + origin + "/\r\n";
-    HttpResponse response = httpPost(url(L"/api-chat.php"), payload, cookieHeader(), token, 8000, headers);
+    HttpResponse response = httpPost(url(L"/api-tunnel.php"), payload, cookieHeader(), token, 8000, headers);
     result.status = response.status;
     if (!response.ok()) {
         result.error = errorFrom(response);
@@ -934,6 +992,15 @@ FlightOpsRecord flightOpsFromJson(const J& item) {
     record.dep = str(item, "dep");
     record.arr = str(item, "arr");
     record.type = str(item, "type");
+    record.callsign = str(item, "callsign");
+    record.route = str(item, "route");
+    record.climb = str(item, "climb");
+    record.published = str(item, "published");
+    if (record.published.empty() && flag(item, "published")) record.published = "1";
+    record.publishedBy = str(item, "publishedBy");
+    const J& pubAt = item["publishedAt"];
+    record.publishedAt = pubAt.isNumber() ? std::to_string((long long)pubAt.num(0)) : str(item, "publishedAt");
+    record.fplRev = (long long)(item.has("fplRev") ? item["fplRev"].num(0) : 0);
     record.by = str(item, "by");
     record.updatedAt = (long long)(item.has("updatedAt") ? item["updatedAt"].num(0) : 0);
     return record;
@@ -963,8 +1030,17 @@ Res<std::unordered_map<std::string, FlightOpsRecord>> Client::fetchFlightBoard()
 }
 
 Res<FlightOpsRecord> Client::updateFlightBoard(const std::string& key, const std::string& by,
-                                               const FlightOpsRecord& fields) {
+                                               const FlightOpsRecord& fields, bool publishFpl) {
     Res<FlightOpsRecord> result;
+    if (csrf.empty()) {
+        Res<std::string> tokenResult = fetchCsrf();
+        if (!tokenResult.ok) {
+            result.status = tokenResult.status;
+            result.error = tokenResult.error;
+            return result;
+        }
+        csrf = tokenResult.value;
+    }
     std::string payload = "{\"action\":\"set\",\"key\":\"" + jsonEscape(key) +
         "\",\"by\":\"" + jsonEscape(by) + "\",\"fields\":{";
     auto addField = [&](const char* name, const std::string& value, bool comma) {
@@ -980,13 +1056,31 @@ Res<FlightOpsRecord> Client::updateFlightBoard(const std::string& key, const std
     addField("cleared", fields.cleared, true);
     addField("dep", fields.dep, true);
     addField("arr", fields.arr, true);
-    addField("type", fields.type, false);
-    payload += "}}";
+    // Panel-ops saves send only the ops fields; an FPL SAVE publishes the
+    // whole plan and stamps PUBLISHED server-side.
+    addField("type", fields.type, publishFpl);
+    if (publishFpl) {
+        addField("callsign", fields.callsign, true);
+        addField("route", fields.route, true);
+        addField("climb", fields.climb, false);
+        // PUBLISHED is a top-level instruction (flightboard.php reads
+        // $payload['publish']); inside "fields" it was only a stray field and
+        // no C++ FPL save was ever stamped PUBLISHED.
+        payload += "},\"publish\":true}";
+    } else {
+        payload += "}}";
+    }
+    // Turn 31: send the payload as JSON, the same shape the website's
+    // flightBoard.js POSTs (flightboard.php reads php://input first). The old
+    // form body added a second Content-Type header on top of httpRequest's
+    // application/json, and WinHTTP rejects duplicate headers with
+    // ERROR_ALREADY_EXISTS (183) before a single byte leaves the client - so
+    // no C++ FPL save ever reached the shared board.
     const std::string origin = wideToUtf8(url(L""));
-    std::string headers = "Content-Type: application/x-www-form-urlencoded\r\n";
+    std::string headers = "X-ATASOFT-CSRF: " + csrf + "\r\n";
     headers += "Origin: " + origin + "\r\n";
     headers += "Referer: " + origin + "/\r\n";
-    HttpResponse response = httpPost(url(L"/flightboard.php"), "payload=" + urlEncode(payload),
+    HttpResponse response = httpPost(url(L"/flightboard.php"), payload,
                                      cookieHeader(), token, 10000, headers);
     result.status = response.status;
     if (!response.ok()) {
@@ -1017,65 +1111,24 @@ Res<FlightOpsRecord> Client::updateFlightBoard(const std::string& key, const std
     return result;
 }
 
-Res<bool> Client::setEmergency(const std::string& callsign, bool active) {
-    Res<bool> result;
-    const std::string clean = trim(callsign);
-    if (clean.empty()) {
-        result.error = "A callsign is required to publish 7700.";
-        return result;
-    }
-    if (csrf.empty()) {
-        Res<std::string> token = fetchCsrf();
-        if (!token.ok) {
-            result.status = token.status;
-            result.error = token.error;
-            return result;
-        }
-        csrf = token.value;
-    }
-    // src/chat.js publishEmergency()/clearEmergency(): JSON, the session CSRF
-    // header and the same-origin headers. The endpoint only accepts 7700.
-    const std::string payload = "{\"callsign\":\"" + jsonEscape(clean) +
-        "\",\"squawk\":\"7700\",\"active\":" + (active ? "true" : "false") + "}";
-    const std::string origin = wideToUtf8(url(L""));
-    std::string headers = "Content-Type: application/json\r\n";
-    headers += "Accept: application/json\r\n";
-    headers += "X-ATASOFT-CSRF: " + csrf + "\r\n";
-    headers += "Origin: " + origin + "\r\n";
-    headers += "Referer: " + origin + "/\r\n";
-    HttpResponse response = httpPost(url(L"/api-emergency.php"), payload, cookieHeader(), token,
-                                     8000, headers);
-    result.status = response.status;
-    if (!response.ok()) {
-        // 400/403 from api-emergency.php carries a human message (for example
-        // position_required); surface that instead of a generic HTTP error.
-        J error = response.json();
-        result.error = str(error, "message", errorFrom(response));
-        if (response.status == 403) csrf.clear();
-        return result;
-    }
-    J data = response.json();
-    if (!data["ok"].flag()) {
-        result.error = str(data, "message", "The server did not confirm the 7700 mark.");
-        return result;
-    }
-    const std::string upperCallsign = upper(clean);
-    emergencies.erase(std::remove_if(emergencies.begin(), emergencies.end(),
-                                     [&](const EmergencyMark& mark) {
-                                         return upper(mark.callsign) == upperCallsign;
-                                     }),
-                      emergencies.end());
-    if (active) {
-        EmergencyMark mark;
-        mark.callsign = clean;
-        mark.squawk = str(data, "squawk", "7700");
-        mark.mine = true;
-        emergencies.push_back(std::move(mark));
-    }
-    result.value = true;
-    result.ok = true;
-    return result;
+namespace {
+// Recent and global replay lists share one row schema; parse it once.
+ReplayFlight parseReplayFlight(const J& item) {
+    ReplayFlight flight;
+    flight.callsign = str(item, "callsign");
+    flight.player = str(item, "player");
+    flight.dep = str(item, "dep");
+    flight.arr = str(item, "arr");
+    flight.aircraft = str(item, "aircraft");
+    flight.lastTs = (long long)(item["last_ts"].isNumber() ? item["last_ts"].number : 0);
+    flight.samples = num(item, "samples");
+    flight.depRunway = str(item, "dep_runway");
+    flight.arrRunway = str(item, "arr_runway");
+    flight.editedCallsign = str(item, "edited_callsign");
+    flight.altitudeOffset = num(item, "altitude_offset");
+    return flight;
 }
+} // namespace
 
 Res<std::vector<ReplayFlight>> Client::fetchReplayRecent() {
     Res<std::vector<ReplayFlight>> result;
@@ -1089,15 +1142,7 @@ Res<std::vector<ReplayFlight>> Client::fetchReplayRecent() {
     const J& recent = data["recent"];
     if (recent.isArray()) {
         for (const J& item : recent.items) {
-            ReplayFlight flight;
-            flight.callsign = str(item, "callsign");
-            flight.player = str(item, "player");
-            flight.dep = str(item, "dep");
-            flight.arr = str(item, "arr");
-            flight.aircraft = str(item, "aircraft");
-            flight.lastTs = (long long)(item["last_ts"].isNumber() ? item["last_ts"].number : 0);
-            flight.samples = num(item, "samples");
-            result.value.push_back(std::move(flight));
+            result.value.push_back(parseReplayFlight(item));
         }
     }
     result.ok = true;
@@ -1122,6 +1167,11 @@ Res<ReplayTrack> Client::fetchReplay(const std::string& callsign) {
     track.aircraft = str(data, "aircraft");
     track.route = str(data, "route");
     track.level = str(data, "level");
+    track.displayCallsign = str(data, "display_callsign");
+    track.editedCallsign = str(data, "edited_callsign");
+    track.depRunway = str(data, "dep_runway");
+    track.arrRunway = str(data, "arr_runway");
+    track.altitudeOffset = num(data, "altitude_offset");
     const J& points = data["points"];
     if (points.isArray()) {
         for (const J& item : points.items) {
@@ -1138,6 +1188,68 @@ Res<ReplayTrack> Client::fetchReplay(const std::string& callsign) {
     }
     result.ok = true;
     result.value = std::move(track);
+    return result;
+}
+
+Res<std::vector<ReplayFlight>> Client::fetchReplayGlobal(const std::string& date, const std::string& hour,
+                                                         const std::string& minute, int windowMinutes,
+                                                         const std::string& tz, std::string* label) {
+    Res<std::vector<ReplayFlight>> result;
+    std::string query = "/api-replay.php?global=1";
+    if (!date.empty()) query += "&date=" + urlEncode(date);
+    if (!hour.empty()) query += "&hour=" + urlEncode(hour);
+    if (!minute.empty()) query += "&minute=" + urlEncode(minute);
+    query += "&window=" + std::to_string(std::max(15, std::min(1440, windowMinutes)));
+    if (!tz.empty()) query += "&tz=" + urlEncode(tz);
+    HttpResponse response = httpGetAuth(url(utf8ToWide(query)), cookieHeader(), token, 15000);
+    result.status = response.status;
+    if (!response.ok()) {
+        result.error = errorFrom(response);
+        return result;
+    }
+    J data = response.json();
+    if (label) {
+        *label = str(data, "window_start_local") + " - " + str(data, "window_end_local");
+    }
+    const J& flights = data["flights"];
+    if (flights.isArray()) {
+        for (const J& item : flights.items) {
+            result.value.push_back(parseReplayFlight(item));
+        }
+    }
+    result.ok = true;
+    return result;
+}
+
+Res<bool> Client::saveReplayEdit(const std::string& callsign, long long from, long long to,
+                                 const std::string& editedCallsign, int altitudeOffset) {
+    Res<bool> result;
+    if (csrf.empty()) {
+        Res<std::string> tokenResult = fetchCsrf();
+        if (!tokenResult.ok) {
+            result.status = tokenResult.status;
+            result.error = tokenResult.error;
+            return result;
+        }
+        csrf = tokenResult.value;
+    }
+    std::string payload = "{\"action\":\"edit\",\"callsign\":\"" + jsonEscape(callsign) +
+        "\",\"from\":" + std::to_string(from) + ",\"to\":" + std::to_string(to) +
+        ",\"edited_callsign\":\"" + jsonEscape(editedCallsign) +
+        "\",\"altitude_offset\":" + std::to_string(altitudeOffset) + "}";
+    const std::string origin = wideToUtf8(url(L""));
+    std::string headers = "X-ATASOFT-CSRF: " + csrf + "\r\n";
+    headers += "Origin: " + origin + "\r\n";
+    headers += "Referer: " + origin + "/\r\n";
+    HttpResponse response = httpPost(url(L"/api-replay.php"), payload, cookieHeader(), token, 12000, headers);
+    result.status = response.status;
+    if (!response.ok()) {
+        result.error = errorFrom(response);
+        if (response.status == 403) csrf.clear();
+        return result;
+    }
+    result.value = true;
+    result.ok = true;
     return result;
 }
 

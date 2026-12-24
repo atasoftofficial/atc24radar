@@ -623,15 +623,15 @@ bool saveShiftReportPng(const ShiftReport& report, const std::wstring& path, std
     }
     HGDIOBJ oldBitmap = SelectObject(memory, bitmap);
     RECT full{0, 0, width, height};
-    HBRUSH background = CreateSolidBrush(RGB(11, 18, 32));
+    HBRUSH background = CreateSolidBrush(RGB(6, 11, 20));
     FillRect(memory, &full, background);
     DeleteObject(background);
     RECT accent{0, 0, width, 6};
-    HBRUSH accentBrush = CreateSolidBrush(RGB(56, 189, 248));
+    HBRUSH accentBrush = CreateSolidBrush(RGB(111, 155, 255));
     FillRect(memory, &accent, accentBrush);
     DeleteObject(accentBrush);
     SetBkMode(memory, TRANSPARENT);
-    SetTextColor(memory, RGB(103, 232, 249));
+    SetTextColor(memory, RGB(143, 178, 255));
     HFONT titleFont = CreateFontW(-24, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                   OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                                   DEFAULT_PITCH | FF_SWISS, L"Segoe UI");

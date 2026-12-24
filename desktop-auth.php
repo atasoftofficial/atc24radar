@@ -61,7 +61,10 @@ if ($error !== '') {
     } elseif (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $sent = (string) ($_POST['csrf'] ?? '');
         $known = (string) ($auth['session']['csrf'] ?? '');
-        if ($known === '' || !hash_equals($known, $sent)) {
+        if (!atasoft_auth_same_origin()) {
+            http_response_code(403);
+            $error = 'This form is only accepted from ATC24 Radar.';
+        } elseif ($known === '' || !hash_equals($known, $sent)) {
             $error = 'Your security token expired. Reload this page and try again.';
         } else {
             $authorizedCode = (string) atasoft_desktop_authorize((int) $user['id'], $state);
@@ -88,76 +91,14 @@ function atc24x(string $value): string
 <!doctype html>
 <html lang="en">
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Authorize ATC24 Radar for Windows</title>
     <link rel="icon" href="public/assets/favicon.svg?v=8.2.0.1" type="image/svg+xml" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Caveat:wght@500;600;700&display=swap">
-    <style>
-        :root {
-            --bg:#0a0803; --panel:#171107; --panel-alt:#20180a; --deep:#0c0903;
-            --border:rgba(212,175,55,.23); --strong:rgba(243,219,144,.40);
-            --text:#f6eddc; --dim:rgba(246,237,220,.64);
-            --accent:#d4af37; --cyan:#f0d78c; --success:#93d9a0; --danger:#ff8877;
-            --ui:"Cormorant Garamond",Georgia,"Times New Roman",serif;
-            --data:"Cormorant Garamond",Georgia,"Times New Roman",serif;
-        }
-        * { box-sizing:border-box; }
-        body { margin:0; min-height:100vh; display:grid; place-items:center; padding:28px;
-            background:radial-gradient(1200px 700px at 50% -10%, #211807 0%, var(--bg) 58%);
-            color:var(--text); font-family:var(--ui); }
-        .shell { width:100%; max-width:820px; display:grid; grid-template-columns:300px 1fr;
-            background:var(--panel); border:1px solid var(--border); border-radius:22px; overflow:hidden;
-            box-shadow:0 30px 90px rgba(0,0,0,.55); }
-        .brand { padding:34px 30px; background:linear-gradient(160deg,#1b1508,#0c0903 70%);
-            border-right:1px solid var(--border); display:flex; flex-direction:column; gap:22px; }
-        .brand .logo { width:100%; max-width:255px; height:auto; display:block; }
-        .eyebrow { font:600 11px/1 var(--data); letter-spacing:.16em; color:var(--cyan); text-transform:uppercase; }
-        .brand h1 { margin:6px 0 0; font:400 34px/1.12 "Caveat","Segoe Print",cursive; letter-spacing:.01em; }
-        .brand p { margin:0; color:var(--dim); font-size:14px; line-height:1.6; }
-        .pill { display:inline-flex; gap:8px; align-items:center; padding:8px 12px; border:1px solid var(--border);
-            border-radius:999px; font:600 11px/1 var(--data); letter-spacing:.08em; color:var(--dim); }
-        .dot { width:8px; height:8px; border-radius:50%; background:var(--success); box-shadow:0 0 0 4px rgba(79,230,179,.12); }
-        .main { padding:34px 38px 32px; }
-        .main h2 { margin:0 0 8px; font-size:25px; letter-spacing:-.02em; }
-        .lead { margin:0 0 24px; color:var(--dim); line-height:1.65; font-size:14.5px; }
-        .card { background:var(--panel-alt); border:1px solid var(--border); border-radius:14px; padding:16px; margin-bottom:16px; }
-        .device { display:flex; gap:14px; align-items:center; }
-        .device .icon { width:44px; height:44px; border-radius:12px; display:grid; place-items:center;
-            background:rgba(79,214,255,.09); border:1px solid rgba(79,214,255,.24); color:var(--cyan); }
-        .device b { display:block; font-size:15px; }
-        .device span { font:12px/1.5 var(--data); color:var(--dim); }
-        .account { display:flex; gap:12px; align-items:center; padding-top:14px; margin-top:14px; border-top:1px solid var(--border); }
-        .account img, .avatar-fallback { width:38px; height:38px; border-radius:50%; object-fit:cover; background:var(--deep); border:1px solid var(--border); }
-        .avatar-fallback { display:grid; place-items:center; color:var(--cyan); font:700 14px var(--data); }
-        .account small { color:var(--dim); display:block; font-size:12px; }
-        .account b { font-size:14px; }
-        .scopes { margin:0 0 22px; padding:0; list-style:none; display:grid; gap:9px; }
-        .scopes li { display:flex; gap:10px; color:var(--dim); font-size:13.5px; line-height:1.55; }
-        .scopes li::before { content:""; width:15px; height:15px; margin-top:2px; border-radius:50%; flex:0 0 auto;
-            background:rgba(79,230,179,.12); border:1px solid rgba(79,230,179,.4);
-            background-image:linear-gradient(135deg,transparent 46%,var(--success) 46%,var(--success) 54%,transparent 54%); }
-        .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:20px; }
-        button, .button { appearance:none; border-radius:9px; padding:12px 18px; font:600 12px/1 var(--data);
-            letter-spacing:.06em; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
-        .approve { background:var(--accent); color:#08091a; border:0; }
-        .approve:hover { background:#a096ff; }
-        .cancel { background:transparent; color:var(--dim); border:1px solid var(--border); }
-        .cancel:hover { color:var(--text); border-color:var(--strong); }
-        .success { border-color:rgba(79,230,179,.4); background:rgba(79,230,179,.06); }
-        .success h3 { margin:0 0 6px; font-size:17px; color:var(--success); }
-        .success p { margin:0 0 12px; color:var(--dim); font-size:13.5px; line-height:1.6; }
-        .open { background:var(--success); color:#04120d; }
-        .error { border-color:rgba(255,95,109,.42); background:rgba(255,95,109,.07); }
-        .error h3 { color:var(--danger); margin:0 0 6px; }
-        .error p { margin:0; color:var(--dim); line-height:1.6; font-size:13.5px; }
-        .fine { margin:18px 0 0; color:rgba(242,242,251,.4); font-size:11.5px; line-height:1.6; }
-        code { font-family:var(--data); color:var(--cyan); }
-        @media (max-width:720px) { .shell { grid-template-columns:1fr; } .brand { border-right:0; border-bottom:1px solid var(--border); } .main { padding:26px 22px; } }
-    </style>
+    <?php require __DIR__ . '/inc/fonts.php'; ?>
+    <link rel="stylesheet" href="public/style-desktop-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-desktop-auth.css') ?: time() ?>">
 </head>
 <body>
 <div class="shell">

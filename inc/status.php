@@ -961,9 +961,25 @@ function atasoft_status_live_stats(): array
 {
     $result = ['aircraft' => null, 'airborne' => null, 'controllers' => null, 'updated_at' => 0];
     $root = dirname(__DIR__);
+    require_once __DIR__ . '/upstream.php';
+
+    // v10.0.0 fix: /status and /api-status.php used to read only the radar's
+    // flat cache files and reject them at 300 s. With no radar tab open the
+    // cache was never refreshed, so the public status page showed "-" for
+    // aircraft and updated_at=0 while the feed itself was healthy. Refresh the
+    // same shared cache on a stale read (short timeout, attempt gap, never
+    // more than once per 20 s), then accept a recent copy. A last-known copy
+    // up to one hour old is still shown with its real updated_at timestamp.
     $acft = $root . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'acft-data.json';
-    if (is_readable($acft) && (time() - (int) @filemtime($acft)) < 300) {
-        $decoded = json_decode((string) @file_get_contents($acft), true);
+    $acftRaw = null;
+    if (is_readable($acft) && (time() - (int) @filemtime($acft)) < 5) {
+        $acftRaw = @file_get_contents($acft);
+    } else {
+        $acftRaw = atasoft_get_cached_curl($acft, 'https://24data.ptfs.app/acft-data', 5, 2, null, 20);
+    }
+    $acftAge = is_readable($acft) ? time() - (int) @filemtime($acft) : PHP_INT_MAX;
+    if (is_string($acftRaw) && $acftRaw !== '' && $acftAge < 3600) {
+        $decoded = json_decode($acftRaw, true);
         if (is_array($decoded)) {
             $total = 0;
             $airborne = 0;
@@ -982,8 +998,18 @@ function atasoft_status_live_stats(): array
         }
     }
     $controllers = $root . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'controllers.json';
-    if (is_readable($controllers) && (time() - (int) @filemtime($controllers)) < 300) {
-        $decoded = json_decode((string) @file_get_contents($controllers), true);
+    $controllersRaw = null;
+    if (is_readable($controllers) && (time() - (int) @filemtime($controllers)) < 6) {
+        $controllersRaw = @file_get_contents($controllers);
+    } else {
+        $controllersRaw = atasoft_get_cached_curl($controllers, 'https://ws.awdevsoftware.org/controllers', 6, 2, null, 20);
+    }
+    $controllersAge = is_readable($controllers) ? time() - (int) @filemtime($controllers) : PHP_INT_MAX;
+    if (is_string($controllersRaw) && $controllersRaw !== '' && $controllersAge < 3600) {
+        $decoded = json_decode($controllersRaw, true);
+        if (isset($decoded['controllers']) && is_array($decoded['controllers'])) {
+            $decoded = $decoded['controllers'];
+        }
         if (is_array($decoded)) {
             // The feed carries every known position, including unstaffed and
             // queued ones. Only a position with a real holder is an online ATC.

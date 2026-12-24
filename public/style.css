@@ -205,7 +205,10 @@ html, body, #svg-container, .ground-svg-container, .charts-container {
 #map-svg .coast-layer polygon {
     fill: var(--map-land);
     stroke: var(--map-land-edge);
-    stroke-width: 1;
+    /* v10.0.0: one step thicker than the old 1 px hairline so the coastline
+       reads at 20 NM and 5 NM alike; still a non-scaling screen stroke, and
+       the same 1.2 px the Windows scope draws (radar.cpp). */
+    stroke-width: 1.2;
     vector-effect: non-scaling-stroke;
     stroke-linejoin: round;
 }
@@ -216,7 +219,10 @@ html, body, #svg-container, .ground-svg-container, .charts-container {
 .range-ring {
     fill: none;
     stroke: var(--map-ring);
-    stroke-width: 1;
+    /* v10.0.0: 1.2 px minor rings; the 10 NM ring below keeps its own heavier
+       weight so the hierarchy (minor < major) stays visible. Both are screen
+       pixels (non-scaling-stroke), matching radar.cpp exactly. */
+    stroke-width: 1.2;
 }
 
 /* The 10 NM ring is the one a controller reads distances against (it is also
@@ -226,6 +232,7 @@ html, body, #svg-container, .ground-svg-container, .charts-container {
    (non-scaling-stroke) and stay a hairline at every zoom. */
 .range-ring-major {
     stroke: var(--map-ring-major);
+    stroke-width: 1.6;
 }
 
 .range-ring-label {
@@ -255,6 +262,11 @@ html, body, #svg-container, .ground-svg-container, .charts-container {
 #boundaries-svg > #layer13 polygon,
 #boundaries-svg > #layer13 ellipse {
     stroke: var(--map-boundary);
+    /* v10.0.0: the published boundary SVG mixes 0.35 and 1.07 widths, so the
+       same sector read thin or heavy depending on which path drew it. One
+       weight for every boundary path, 1.2 px screen space like the Windows
+       scope (radar.cpp), keeps the land > boundary > ring hierarchy. */
+    stroke-width: 1.2px;
     vector-effect: non-scaling-stroke;
 }
 
@@ -769,6 +781,11 @@ a {
 .fp-badge-fl {
     color: var(--accent-2);
     border-color: rgba(79, 214, 255, 0.35);
+}
+.fp-badge-pub {
+    color: #4fe6b3;
+    border-color: rgba(79, 230, 179, 0.45);
+    background: rgba(79, 230, 179, 0.10);
 }
 .fp-route-row {
     display: flex;
@@ -2454,51 +2471,13 @@ button {
 /* ATASOFT: the selected aircraft keeps the yellow airliner silhouette it was
    already drawn in - the selection is said with a solid cyan rim and a heavier
    rim, not with a glow. A halo around a 15 px symbol both blurred its edge and
-   washed out the planform, which is the one thing the drawing exists to show.
-   No !important: the emergency rule below has to be able to override this one
-   when the aircraft the controller selected IS the emergency. */
+   washed out the planform, which is the one thing the drawing exists to show. */
 .aircraft-plane-shape.selected-aircraft,
 .ground-aircraft-plane-shape.selected-aircraft,
 .aircraft-symbol.selected-aircraft path {
     fill: #ffd84d;
     stroke: var(--accent-2);
     stroke-width: 1.6px;
-}
-
-/* ATASOFT: an aircraft in a declared emergency - or one the app's own monitor
-   flagged (rapid descent, sudden turn, low altitude) - flashes between the
-   danger red and white. A hard step flash rather than a pulse of light: the
-   symbol has to be findable at arm's length on a scope full of yellow targets,
-   and it keeps its shape (and its rim) through the whole cycle. */
-.aircraft-plane-shape.is-emergency,
-.ground-aircraft-plane-shape.is-emergency,
-.aircraft-symbol.selected-aircraft .aircraft-plane-shape.is-emergency,
-.aircraft-symbol.selected-aircraft .ground-aircraft-plane-shape.is-emergency {
-    stroke: #ffffff;
-    stroke-width: 1.3px;
-    /* No stroke fade here: a flashing target's rim has to be on the same beat
-       as its fill, not 140 ms behind it. */
-    transition: none;
-    animation: aircraft-emergency-flash 0.7s steps(1, end) infinite;
-}
-
-@keyframes aircraft-emergency-flash {
-    0%, 49.99% { fill: var(--danger); }
-    50%, 100% { fill: #ffffff; }
-}
-
-/* A flashing symbol is exactly what a reduce-motion setting exists to stop, so
-   those users get the same information as a steady state: a red aircraft with
-   a white rim, held still. It stays as findable as the flash, just not as
-   strobed. */
-@media (prefers-reduced-motion: reduce) {
-    .aircraft-plane-shape.is-emergency,
-    .ground-aircraft-plane-shape.is-emergency,
-    .aircraft-symbol.selected-aircraft .aircraft-plane-shape.is-emergency,
-    .aircraft-symbol.selected-aircraft .ground-aircraft-plane-shape.is-emergency {
-        animation: none;
-        fill: var(--danger);
-    }
 }
 
 /* ATASOFT: the turning rotor over a rotary-wing symbol's own drawing. The
@@ -2604,8 +2583,6 @@ button {
 .sound-log__legend-row--exit { border-left-color: #f0a63c; }
 .sound-log__legend-row--traffic { border-left-color: #ffd466; }
 .sound-log__legend-row--claim { border-left-color: #35c8c0; }
-.sound-log__legend-row--emergency,
-.sound-log__legend-row--siren { border-left-color: #ff3b3b; }
 
 .sound-log__legend-name {
     font-weight: 700;
@@ -2638,8 +2615,6 @@ button {
 .sound-log__row--exit { border-left-color: #f0a63c; }
 .sound-log__row--traffic { border-left-color: #ffd466; }
 .sound-log__row--claim { border-left-color: #35c8c0; }
-.sound-log__row--emergency,
-.sound-log__row--siren { border-left-color: #ff3b3b; }
 
 .sound-log__time {
     font-variant-numeric: tabular-nums;
@@ -2743,17 +2718,6 @@ button {
 .scope-toast--traffic { border-left-color: #ffd466; }
 .scope-toast--traffic .scope-toast__title { color: #ffd466; }
 
-.scope-toast--siren {
-    border-left-color: #ff3b3b;
-    border-color: rgba(255, 59, 59, 0.55);
-    background: rgba(46, 8, 10, 0.94);
-}
-
-.scope-toast--siren .scope-toast__title {
-    color: #ff6b6b;
-    letter-spacing: 0.06em;
-}
-
 /* The arrival alerts (src/approachAlerts.js), in the order they happen: an
    aircraft entering the cone, the localizer captured, the Tower handoff, the
    touchdown. Blue -> green -> amber -> soft green reads as a progression down
@@ -2786,26 +2750,6 @@ button {
 .scope-toast--fpl { border-left-color: #b48cff; }
 .scope-toast--fpl .scope-toast__title { color: #c9aaff; }
 
-/* An aircraft in an emergency entering the sector is not an ordinary entry:
-   this card is red, pulses while it lives, and is not controlled by the
-   notification switches (see updateScopeAirspace). */
-.scope-toast--emergency {
-    border-left-color: #ff3b3b;
-    border-color: rgba(255, 59, 59, 0.55);
-    background: rgba(46, 8, 10, 0.94);
-    animation: scope-toast-in 160ms ease-out, scope-toast-emergency 1s ease-in-out infinite;
-}
-
-.scope-toast--emergency .scope-toast__title {
-    color: #ff6b6b;
-    letter-spacing: 0.06em;
-}
-
-@keyframes scope-toast-emergency {
-    0%, 100% { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 0 0 rgba(255, 59, 59, 0.55); }
-    50% { box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5), 0 0 14px 3px rgba(255, 59, 59, 0.5); }
-}
-
 .scope-toast__body { flex: 1 1 auto; min-width: 0; }
 
 .scope-toast__title {
@@ -2816,7 +2760,10 @@ button {
 
 .scope-toast__detail {
     margin-top: 0.15rem;
-    opacity: 0.82;
+    /* ATASOFT: the detail lines are pure white and fully opaque - the old dim
+       blue-grey could not be read on the dark toast background. */
+    color: #ffffff;
+    opacity: 1;
     word-break: break-word;
     /* ATASOFT: an exit card now lists one line per handoff contact ("QFA-2376
        - contact IBTH Control 128.600"), and the cards are built with
@@ -2885,13 +2832,6 @@ button {
     stroke-dasharray: 4 3;
 }
 
-/* Emergency entry: a heavier red ring, labelled EM, so it cannot be read as a
-   routine green entry even by someone who only glances at the scope. */
-.scope-mark--emergency {
-    stroke: #ff3b3b;
-    stroke-width: 2.4px;
-}
-
 /* NOTE: font-size and stroke-width are NOT set here. They are map units in
    SVG, so a fixed 9px label grew with every zoom step until one "IN" covered
    half the scope; renderScopeMarks() converts 9 screen pixels into map units
@@ -2911,10 +2851,6 @@ button {
 
 .scope-mark-label--out {
     fill: #f0a63c;
-}
-
-.scope-mark-label--emergency {
-    fill: #ff5f5f;
 }
 
 .trail-segment {
@@ -3511,165 +3447,6 @@ button {
     max-height: 80vh;
     overflow-y: auto;
 }
-
-/* ATASOFT 9.1.0 B6: full-screen red emergency mode (7700 / 7600 / 7500). */
-body.emergency-mode-active {
-    box-shadow: inset 0 0 0 4px #ff2d2d, inset 0 0 80px rgba(255, 0, 0, 0.55);
-}
-.emergency-mode-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 9998;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 24px;
-    pointer-events: none;
-    background: radial-gradient(circle at 50% 35%, rgba(190, 12, 20, 0.62), rgba(92, 0, 6, 0.82));
-    animation: emergency-mode-pulse 1.6s ease-in-out infinite;
-}
-.emergency-mode-overlay[hidden],
-.emergency-mode-overlay.is-dismissed { display: none !important; }
-@keyframes emergency-mode-pulse {
-    0%, 100% { background-color: rgba(130, 0, 8, 0.28); }
-    50% { background-color: rgba(190, 0, 12, 0.44); }
-}
-.emergency-mode-panel {
-    max-width: 820px;
-    max-height: calc(100vh - 48px);
-    overflow-y: auto;
-    padding: 22px 26px;
-    border: 2px solid #ff5f6d;
-    border-radius: 12px;
-    background: rgba(35, 4, 7, 0.9);
-    color: #fff3f3;
-    box-shadow: 0 0 0 1px rgba(255, 120, 120, 0.25), 0 18px 60px rgba(0, 0, 0, 0.55);
-    font-size: 14px;
-    pointer-events: auto;
-}
-.emergency-mode-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 8px;
-}
-.emergency-mode-head .emergency-mode-kicker { margin-bottom: 0; }
-.emergency-mode-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.emergency-mode-actions button {
-    min-height: 34px;
-    padding: 7px 13px;
-    border-radius: 6px;
-    cursor: pointer;
-    font: inherit;
-    font-weight: 800;
-    letter-spacing: 0.04em;
-}
-.emergency-mode-esc {
-    background: #ffe27a;
-    color: #2a1006;
-    border: 1px solid #fff2b0;
-    font-family: var(--font-mono, ui-monospace, Consolas, monospace);
-    font-size: 12px;
-}
-.emergency-mode-close {
-    background: #ff3b45;
-    color: #fff;
-    border: 1px solid #ffd0d3;
-    font-size: 13px;
-    box-shadow: 0 0 0 2px rgba(255, 59, 69, 0.25);
-}
-.emergency-mode-actions button:hover { filter: brightness(1.12); }
-.emergency-mode-actions button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.emergency-mode-hint {
-    margin-top: 10px;
-    padding-top: 9px;
-    border-top: 1px solid rgba(255, 120, 120, 0.22);
-    color: #ffc9cd;
-    font-size: 11.5px;
-    line-height: 1.45;
-}
-.emergency-mode-banner {
-    position: fixed;
-    top: 8px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 9999;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    max-width: min(760px, calc(100vw - 24px));
-    padding: 6px 10px;
-    border: 1px solid #ff5f6d;
-    border-radius: 8px;
-    background: rgba(70, 4, 10, 0.96);
-    color: #fff1f1;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
-    font-size: 12px;
-    pointer-events: auto;
-}
-.emergency-mode-banner[hidden] { display: none !important; }
-.emergency-mode-banner-kicker {
-    color: #ff9aa1;
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    white-space: nowrap;
-}
-.emergency-mode-banner-text {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 700;
-    color: #fff1f1;
-}
-.emergency-mode-reopen {
-    flex: 0 0 auto;
-    padding: 4px 9px;
-    border: 1px solid #ffd0d3;
-    border-radius: 5px;
-    background: #ff3b45;
-    color: #fff;
-    cursor: pointer;
-    font: inherit;
-    font-weight: 800;
-    font-size: 11px;
-}
-.emergency-mode-reopen:hover { filter: brightness(1.12); }
-.emergency-mode-kicker {
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.22em;
-    color: #ff8a92;
-    margin-bottom: 6px;
-}
-.emergency-mode-frequencies {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 14px;
-    align-items: center;
-    padding: 8px 10px;
-    margin-bottom: 12px;
-    border: 1px solid rgba(255, 120, 120, 0.35);
-    border-radius: 8px;
-    background: rgba(255, 60, 60, 0.1);
-}
-.emergency-mode-freq-title {
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    color: #ff9aa1;
-}
-.emergency-mode-freq { font-variant-numeric: tabular-nums; font-size: 13px; }
-.emergency-mode-freq b { color: #ff9aa1; margin-right: 3px; }
-.emergency-mode-target { padding: 10px 0; border-top: 1px solid rgba(255, 120, 120, 0.22); }
-.emergency-mode-target-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; margin-bottom: 6px; }
-.emergency-mode-callsign { font-size: 22px; font-weight: 800; letter-spacing: 0.04em; }
-.emergency-mode-code { font-weight: 800; color: #ff6b74; font-variant-numeric: tabular-nums; }
-.emergency-mode-label { color: #ffd4d7; font-weight: 600; }
-.emergency-mode-steps { margin: 0; padding-left: 20px; line-height: 1.55; color: #ffe9ea; }
-.emergency-mode-steps li { margin-bottom: 3px; }
 
 /* ATASOFT 9.1.0 B9: handoff panel (sector / from / to). */
 .handoff-panel {
@@ -6087,10 +5864,6 @@ html.intro-skip #intro-sequence {
     overflow: hidden;
 }
 
-.centre-route-shell.is-emergency {
-    border-color: rgba(255, 95, 109, 0.55);
-}
-
 .centre-route-toggle {
     width: 100%;
     display: grid;
@@ -6420,11 +6193,6 @@ body[data-surface-toasts="transparent"] .scope-toast {
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
-body[data-surface-toasts="transparent"] .scope-toast--siren,
-body[data-surface-toasts="transparent"] .scope-toast--emergency {
-    background: rgba(24, 8, 8, 0.02);
-}
-
 body[data-surface-toasts="transparent"] .scope-toast--lost {
     background: rgba(24, 16, 6, 0.02);
 }
@@ -6650,10 +6418,11 @@ body[data-surface-boards="cyan"] #centre-overlay .centre-route-shell {
    control had turned gold. Keep the geometry in JS and the colour here. */
 .scope-airspace-zone {
     fill: var(--accent);
-    fill-opacity: .08;
-    stroke: var(--accent);
-    stroke-opacity: .85;
-    stroke-width: 1.4px;
+    fill-opacity: .14;
+    stroke: var(--accent-2, var(--accent));
+    stroke-opacity: .96;
+    stroke-width: 2px;
+    stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
 }
 .centre-airspace-outline {
@@ -7388,8 +7157,10 @@ body[data-radar-mode="transparent"] #top-bar {
    ===================================================================== */
 body.ground-view-open { overflow: hidden; }
 
-/* 9.1.3: the ground view is a split pane, not a modal. The radar keeps the
-   left half; the shared ground page fills the right half. */
+/* 9.1.3 / 10.0.0: the ground view is a persistent split pane, not a modal.
+   The radar keeps the left pane; the shared ground page fills the right pane.
+   The divider drags the ratio (30-70%), and both widths are set inline by
+   applySplitWidths() in src/groundView.js. */
 #ground-split {
     position: fixed;
     top: 0;
@@ -7408,9 +7179,40 @@ body.ground-view-open { overflow: hidden; }
     border: 0;
     background: var(--bg);
 }
+.ground-split-divider {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 50vw;
+    width: 11px;
+    margin-left: -5px;
+    height: 100vh;
+    z-index: 6;
+    cursor: col-resize;
+    touch-action: none;
+    background: transparent;
+}
+.ground-split-divider::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 4px;
+    width: 3px;
+    background: rgba(140, 168, 226, 0.24);
+    transition: background 120ms ease;
+}
+.ground-split-divider:hover::before,
+.ground-split-divider:focus-visible::before,
+.ground-split-divider.is-dragging::before { background: var(--accent, #6f9bff); }
+.ground-split-divider:focus-visible { outline: 2px solid var(--accent, #6f9bff); outline-offset: -3px; }
+body.ground-split-open .ground-split-divider { display: block; }
 body.ground-split-open #svg-container { width: 50vw; }
 
-@media (max-width: 900px) {
-    #ground-split { width: 100vw; }
+/* Below 640 px the radar would be too narrow to read: ground takes the full
+   width there (rare phone case). Tablets and desktops keep both panes. */
+@media (max-width: 640px) {
+    #ground-split { width: 100vw !important; }
     body.ground-split-open #svg-container { display: none; }
+    body.ground-split-open .ground-split-divider { display: none; }
 }

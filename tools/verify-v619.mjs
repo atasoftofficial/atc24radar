@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 // =============================================================================
 // ATASOFT ATC24 Radar - v6.1.9 feature checks.
 //
@@ -31,7 +32,7 @@ const index = read('index.php');
 const replayPage = read('replay.php');
 const scope = read('src/replayScope.js');
 const extras = read('src/radarExtras.js');
-const main = read('src/main.js');
+const main = radarSourceText();
 const api = read('api-replay.php');
 const db = read('inc/auth/db.php');
 const htaccess = read('.htaccess');
@@ -44,7 +45,7 @@ check('the release notes carry a v6.1.9 entry', updates.includes("'version' => '
 
 check('/replay.php exists and renders the radar with the replay flag',
     replayPage.includes("define('ATASOFT_REPLAY_PAGE', true)") && replayPage.includes("require __DIR__ . '/index.php'"));
-check('the radar exposes the replay-page flag to the module', index.includes('window.ATASOFT_REPLAY_PAGE'));
+check('the radar exposes the replay-page flag to the module', index.includes("'replay_page' => $atasoftReplayPage") && index.includes('id="atasoft-bootstrap"') && read('public/radar-bootstrap.js').includes('window.ATASOFT_REPLAY_PAGE'));
 check('Apache maps /replay to replay.php', /RewriteRule \^replay\/\?\$ replay\.php/.test(htaccess));
 
 check('replay uses the real map', scope.includes("getElementById('map-svg')") && scope.includes("'replay-scope-layer'"));

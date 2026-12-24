@@ -101,7 +101,6 @@ struct ParityState {
     std::vector<parity::ShiftEvent> events;
     std::unordered_set<std::string> seenTraffic;
     std::unordered_map<std::string, bool> prevGround;
-    std::unordered_set<std::string> emergencyLogged;
     int landings = 0;
     int departures = 0;
     std::vector<parity::TrafficLoadSample> loadSamples;

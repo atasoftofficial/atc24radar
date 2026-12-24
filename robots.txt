@@ -47,7 +47,7 @@ Disallow: /api-replay
 Disallow: /api-session
 Disallow: /api-state
 Disallow: /api-chat
-Disallow: /api-emergency
+
 
 # Private directories. The server refuses them; they are listed here so a
 # crawler never spends a request discovering that.

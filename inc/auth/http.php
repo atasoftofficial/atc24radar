@@ -124,6 +124,14 @@ function atasoft_auth_rate_limit(string $bucket, int $limit, int $window, int $c
         }
         if ((int) $row['count'] + $cost > $limit) {
             $pdo->commit();
+            if (function_exists('atasoft_security_log')) {
+                atasoft_security_log('rate_limit', [
+                    'scope' => 'auth_store',
+                    'limit' => $limit,
+                    'window' => $window,
+                    'count' => (int) $row['count'] + $cost,
+                ], null, 5);
+            }
             return false;
         }
         $pdo->prepare('UPDATE rate_limits SET count = count + ? WHERE bucket = ?')->execute([$cost, $bucket]);

@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // =============================================================================
 // ATASOFT ATC24 Radar - v6.1.7 ATIS auto approach selector checks.
 //
@@ -79,7 +80,7 @@ check('an instrument cue wins over a stray visual word',
     atisApproachCue('ILS RWY 25L, VISUAL REPORTED') === 'instrument');
 
 // --- wiring in the app ------------------------------------------------------
-const main = read('src/main.js');
+const main = radarSourceText();
 const index = read('index.php');
 const css = read('public/style.css');
 
@@ -96,6 +97,20 @@ check('the overlay shows what the report selected', index.includes('id="atis-app
 check('the status line has styling', css.includes('.atis-approach-status'));
 check('the settings note explains the automatic selection',
     index.includes('"Follow ATIS" also picks the arrival') && index.includes('a manual tick always wins'));
+// ATASOFT: the ATIS-selected runway must draw its ILS cone with no click. The
+// report can arrive before the map SVG is built, and the boundary artwork used
+// to re-parse the whole SVG (wiping the aid layer); both paths now redraw it.
+check('the stored ATIS report is re-applied once the map/selector exists',
+    main.includes('reapplyAtisApproachSelection(airportSelector.value)'));
+check('the runway-aid layer is redrawn after the map artwork loads',
+    main.includes('if (runwayAidsEnabled.size) redrawAllRunwayAids();'));
+check('the boundary SVG is appended as a node instead of re-parsing innerHTML',
+    main.includes('svg.appendChild(boundaries)') && main.includes('document.importNode(parsed.documentElement, true)')
+    && !main.includes("const svg = document.getElementById('map-svg')\n                    svg.innerHTML += boundariesText"));
+check('a stored report survives the selector reset for its own field',
+    main.includes('if (!lastAtisApproach || lastAtisApproach.field !== icao)'));
+check('an empty aid layer is rebuilt on the next ATIS pass',
+    main.includes('if ((vis.lines || vis.cones) && runwayAidsEnabled.size && (!layer || !layer.children.length))'));
 
 console.log('');
 if (failed) {

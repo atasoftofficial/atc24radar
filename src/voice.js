@@ -23,7 +23,7 @@
 import { buildAtisBroadcast, SAMPLE_ATIS_ENTRY, SAMPLE_ATIS_TEXT, spokenIcao, spokenDigits, naturaliseAirportNames } from './arrivalBriefing.js?v=8';
 import { expandAirlineCallsigns } from './airlineSpeech.js?v=5';
 import { isCallsignLike, spokenCallsign } from './callsignSpeech.js?v=1';
-import { enqueueSpeech, shiftSpeech, clearSpeech, speechPriority } from './speechQueue.js?v=1';
+import { enqueueSpeech, shiftSpeech, clearSpeech, speechPriority, isStaleSpeech } from './speechQueue.js?v=2';
 import { setVoiceDensityCount, voiceRateMultiplier, getVoiceDensitySettings, setVoiceDensitySettings } from './voiceDensity.js?v=1';
 
 const STORAGE_KEY = 'atasoft_voice_auto_read';
@@ -48,7 +48,6 @@ const NOTIFICATION_DEFAULTS = {
     traffic: { enabled: true, volume: 100 },
     fpl: { enabled: true, volume: 90 },
     surface: { enabled: true, volume: 90 },
-    emergency: { enabled: true, volume: 100 },
 };
 const NOTIFICATION_KIND_BY_EVENT = {
     atis: 'atis', claim: 'claim', queue: 'queue', online: 'online',
@@ -56,7 +55,6 @@ const NOTIFICATION_KIND_BY_EVENT = {
     traffic: 'traffic', fpl: 'fpl', goaround: 'traffic',
     approach: 'surface', final: 'surface', handoff: 'surface',
     stop: 'surface', vacate: 'surface', runway: 'surface', surface: 'surface',
-    emergency: 'emergency', siren: 'emergency',
 };
 
 let autoRead = true;
@@ -70,7 +68,13 @@ let speechBusy = false;
 
 function pumpSpeech(synth) {
     if (speechBusy || !synth) return;
-    const item = shiftSpeech(speechQueue);
+    // Item 7: skip notifications that went stale while waiting in the queue.
+    // Queue / queue-order announcements and emergencies are never skipped.
+    let item = null;
+    while ((item = shiftSpeech(speechQueue))) {
+        if (isStaleSpeech(item, Date.now())) continue;
+        break;
+    }
     if (!item) return;
     speechBusy = true;
     const finish = () => {
@@ -435,7 +439,13 @@ export function speak(text, options = {}) {
     const priority = Number.isFinite(options.priority)
         ? options.priority
         : speechPriority(options.kind || (options.trafficAlert ? 'traffic' : 'ordinary'));
-    const queued = enqueueSpeech(speechQueue, { utterance, priority });
+    const queued = enqueueSpeech(speechQueue, {
+        utterance, priority,
+        kind: String(options.kind || (options.trafficAlert ? 'traffic' : '')),
+        queuedAt: Date.now(),
+        exempt: options.exempt === true,
+        maxAgeMs: Number.isFinite(options.maxAgeMs) ? options.maxAgeMs : undefined,
+    });
     if (!queued.accepted) return false;
     pumpSpeech(synth);
     return true;
@@ -446,7 +456,9 @@ function voiceFor(kind, text, options = {}) {
     const category = notificationKindFor(kind);
     const pref = notificationPrefs[category] || NOTIFICATION_DEFAULTS.surface;
     if (!pref.enabled) return false;
-    return speak(text, { ...options, volume: pref.volume / 100 });
+    // Carry the event kind so queue / queue-order announcements stay exempt
+    // from the stale-sentence skip in pumpSpeech().
+    return speak(text, { ...options, kind: options.kind || category, volume: pref.volume / 100 });
 }
 
 export function cancelSpeech() {

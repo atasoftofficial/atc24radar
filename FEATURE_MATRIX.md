@@ -19,8 +19,8 @@ Short version. Every row is in the shipped PHP site and/or the Windows client.
 | Filed plans | Departure/arrival lists from AWDEV's public feed; no invented plan when the feed is down | AWDEV endpoint + ATASOFT |
 | Sky Art Maker | Click-placed temporary route, direct-to-point guidance, turn advice, share link and PNG export | `sky-art-maker.php`, `src/skyArt.js`, `public/style-skyart.css` |
 | Centre mode | Generated routes, arrival briefing and go-around acknowledgement | ATASOFT |
-| Alerts | Traffic/emergency cards, audio, browser toasts and Windows tray notifications | ATASOFT |
-| Chat | Community chat, emergency messages and queue notices | ATASOFT |
+| Alerts | Traffic alert cards, audio, browser toasts and Windows tray notifications | ATASOFT |
+| Chat | Community chat and queue notices | ATASOFT |
 | OPS desk | Conflicts and CPA, arrival/departure ETA sequence, one-click shift handover and training scenarios | ATASOFT |
 | Public pilot board | Read-only DEP/ARR, ATIS and airport status with QR sharing; no sign-in | ATASOFT |
 | Predicted tracks | 1-5 minute dashed projection from current heading and speed; web overlay and Windows Ctrl+P | ATASOFT |

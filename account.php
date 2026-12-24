@@ -116,6 +116,7 @@ $initials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $displayName) ?
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
@@ -123,50 +124,10 @@ $initials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $displayName) ?
     <meta name="theme-color" content="#0a0803" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.1.0" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" />
-    <style>
-        .acct-main { max-width: 1040px; margin: 0 auto; }
-        .acct-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(300px, .92fr); gap: 16px; align-items: start; }
-        .acct-card { padding: 24px; }
-        .acct-profile { display: flex; gap: 16px; align-items: center; margin: 18px 0 20px; }
-        .acct-avatar { width: 62px; height: 62px; border-radius: 18px; object-fit: cover; border: 1px solid var(--auth-line); background: var(--auth-panel-2); }
-        .acct-avatar-fallback { display: grid; place-items: center; color: var(--auth-cyan); font: 700 20px/1 var(--auth-data); }
-        .acct-profile h2 { margin: 0; font-size: 21px; letter-spacing: -.02em; }
-        .acct-profile p { margin: 4px 0 0; color: var(--auth-dim); font-size: 12px; font-family: var(--auth-data); }
-        .acct-badges { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
-        .acct-badge { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--auth-line); border-radius: 999px; padding: 6px 9px; color: var(--auth-dim); font: 600 9px/1 var(--auth-data); letter-spacing: .08em; text-transform: uppercase; }
-        .acct-badge.ok { color: var(--auth-green); border-color: rgba(91,226,161,.3); background: rgba(91,226,161,.06); }
-        .acct-badge.warn { color: var(--auth-amber); border-color: rgba(255,191,91,.3); background: rgba(255,191,91,.06); }
-        .acct-rows { border-top: 1px solid var(--auth-line); }
-        .acct-row { display: flex; justify-content: space-between; gap: 18px; padding: 12px 0; border-bottom: 1px solid var(--auth-line); }
-        .acct-row span { color: var(--auth-dim); font-size: 12px; }
-        .acct-row b { color: var(--auth-text); font-size: 12px; text-align: right; overflow-wrap: anywhere; }
-        .acct-row b.mono { font-family: var(--auth-data); font-weight: 500; }
-        .acct-copy { margin: 0 0 16px; color: var(--auth-dim); font-size: 12.5px; line-height: 1.7; }
-        .acct-actions { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 16px; }
-        .acct-button { border: 1px solid var(--auth-line); border-radius: 9px; padding: 10px 13px; background: var(--auth-panel-2); color: var(--auth-text); font: 600 10px/1 var(--auth-data); letter-spacing: .06em; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-        .acct-button:hover { border-color: var(--auth-purple); }
-        .acct-button.primary { background: var(--auth-purple); color: #08091a; border-color: transparent; }
-        .acct-button.danger { color: var(--auth-red); border-color: rgba(255,90,102,.3); background: rgba(255,90,102,.05); }
-        .acct-button:disabled { opacity: .45; cursor: not-allowed; }
-        .acct-check { display: flex; gap: 9px; align-items: flex-start; color: var(--auth-text); font-size: 12.5px; line-height: 1.6; margin: 8px 0 14px; }
-        .acct-check input { margin-top: 3px; accent-color: var(--auth-green); }
-        .acct-session { border: 1px solid var(--auth-line); border-radius: 11px; padding: 12px 13px; margin-bottom: 8px; background: rgba(8,9,26,.38); }
-        .acct-session-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
-        .acct-session-head b { font-size: 12px; }
-        .acct-session-meta { color: var(--auth-dim); font: 10px/1.7 var(--auth-data); margin-top: 6px; }
-        .acct-current { color: var(--auth-green); border: 1px solid rgba(91,226,161,.25); border-radius: 999px; padding: 4px 7px; font: 700 8px/1 var(--auth-data); letter-spacing: .08em; }
-        .acct-empty { color: var(--auth-dim); font-size: 12px; padding: 14px 0; }
-        .acct-note { margin: 14px 0 0; color: rgba(219,228,255,.45); font-size: 11px; line-height: 1.7; }
-        .acct-alert { margin: 0 0 16px; padding: 12px 14px; border: 1px solid rgba(255,90,102,.35); border-radius: 11px; background: rgba(127,29,29,.28); color: #fecaca; font-size: 12.5px; line-height: 1.6; }
-        .acct-ok { margin: 0 0 16px; padding: 12px 14px; border: 1px solid rgba(91,226,161,.3); border-radius: 11px; background: rgba(13,148,136,.16); color: #99f6e4; font-size: 12.5px; line-height: 1.6; }
-        .acct-links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
-        .acct-links a { color: var(--auth-cyan); font-size: 11.5px; text-decoration: none; }
-        .acct-footer { margin-top: 18px; color: rgba(219,228,255,.38); font: 10px/1.7 var(--auth-data); text-align: center; }
-        @media (max-width: 820px) { .acct-grid { grid-template-columns: 1fr; } }
-        @media (max-width: 540px) { .acct-card { padding: 18px; } .acct-row { gap: 8px; } }
-    </style>
-    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" <?= atasoft_sri('public/style-auth.css') ?>>
+    <link rel="stylesheet" href="public/style-account.css?v=<?= @filemtime(__DIR__ . '/public/style-account.css') ?: time() ?>">
+    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" <?= atasoft_sri('public/style-gold.css') ?>>
+    <link rel="stylesheet" href="public/style-v10-pages.css?v=<?= @filemtime(__DIR__ . '/public/style-v10-pages.css') ?: time() ?>" <?= atasoft_sri('public/style-v10-pages.css') ?>>
 </head>
 
 <body class="auth-body auth-body-verification" data-radar-mode="gold-transparent">
@@ -237,11 +198,13 @@ $initials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $displayName) ?
                     </div>
 
                     <div class="acct-links">
+                        <a class="acct-export" id="account-export-data" href="/api-profile-export.php" download>Download my data (JSON)</a>
                         <a href="/">Open radar</a>
                         <a href="/download">Download the Windows app</a>
                         <a href="/terms">Terms</a>
                         <a href="/privacy">Privacy</a>
                     </div>
+                    <p class="acct-copy" style="margin:12px 0 0;">The download contains the profile, controller positions, notification preference and session expiry this account holds. It is generated on request and never stored on the server.</p>
                 </section>
 
                 <div>
@@ -314,7 +277,7 @@ $initials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $displayName) ?
                         <?php endif; ?>
 
                         <?php if ($otherSessions > 0): ?>
-                            <form method="post" action="/account" onsubmit="return confirm('Sign out every other browser session?');">
+                            <form method="post" action="/account" data-confirm="Sign out every other browser session?">
                                 <input type="hidden" name="csrf" value="<?= acct_e($csrf) ?>" />
                                 <input type="hidden" name="action" value="revoke_others" />
                                 <div class="acct-actions">
@@ -323,7 +286,7 @@ $initials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $displayName) ?
                             </form>
                         <?php endif; ?>
 
-                        <form method="post" action="/account" onsubmit="return confirm('Sign out of every browser, including this one?');">
+                        <form method="post" action="/account" data-confirm="Sign out of every browser, including this one?">
                             <input type="hidden" name="csrf" value="<?= acct_e($csrf) ?>" />
                             <input type="hidden" name="action" value="sign_out_all" />
                             <div class="acct-actions">
@@ -346,7 +309,7 @@ $initials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $displayName) ?
                             undone. Your session lasts 15 days; if you do not sign in again within 15 days after
                             that, the same erasure happens automatically.
                         </p>
-                        <form method="post" action="/account" onsubmit="return confirm('Erase your account and every linked record? This cannot be undone.');">
+                        <form method="post" action="/account" data-confirm="Erase your account and every linked record? This cannot be undone.">
                             <input type="hidden" name="csrf" value="<?= acct_e($csrf) ?>" />
                             <input type="hidden" name="action" value="delete_account" />
                             <label class="acct-check">
@@ -365,6 +328,7 @@ $initials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $displayName) ?
             <p class="acct-footer">ATC24 Radar v<?= acct_e(atasoft_version()) ?> · ATASOFT · Account actions are audited without storing passwords or tokens.</p>
         </main>
     </div>
+    <script src="/public/ui-guard.js" defer<?= atasoft_sri('public/ui-guard.js') ?>></script>
 </body>
 
 </html>

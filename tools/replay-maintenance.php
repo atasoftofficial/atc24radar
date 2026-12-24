@@ -9,7 +9,7 @@ declare(strict_types=1);
  *
  * Policy (see inc/replay-store.php):
  *   last 24 h      every recorded second
- *   24 h .. 30 d   one second in ten
+ *   older than 24 h removed automatically (v10.0.0)
  *   older           removed
  *
  * The web request path already runs the same bounded pass once an hour. This
@@ -49,7 +49,7 @@ for ($i = 0; $i < 50; $i++) {
     // Give writers on the live site a window between batches.
     usleep(200000);
 }
-echo '  removed (>30 d): ' . number_format($deleted) . " rows\n";
+echo '  removed (>24 h): ' . number_format($deleted) . " rows\n";
 echo '  thinned (10 s):  ' . number_format($thinned) . " rows\n";
 
 if ($vacuum) {

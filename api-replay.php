@@ -28,14 +28,15 @@ declare(strict_types=1);
  * newest recording that carried it.
  *
  * Retention (enforced by inc/replay-store.php): the last 24 hours keep every
- * recorded second, 24 hours to 30 days keep one second in ten, and anything
- * older than 30 days is removed. The live/recent window is never thinned or
+ * recorded second, and anything older than 24 hours is removed automatically
+ * (v10.0.0 retention window). The live/recent window is never thinned or
  * deleted. The same policy runs from data.php and from the maintenance tool.
  * A shared replay link still opens for any flight inside that window.
  */
 
 require_once __DIR__ . '/inc/auth/bootstrap.php';
 require_once __DIR__ . '/inc/replay-store.php';
+require_once __DIR__ . '/inc/replay-extras.php';
 
 const ATASOFT_REPLAY_MAX_BATCH = 300;
 const ATASOFT_REPLAY_MAX_POINTS = 7200;
@@ -285,7 +286,10 @@ function atasoft_replay_resolve_callsign(string $requested): string
     $requested = strtoupper(trim($requested));
     $pdo = atasoft_auth_db();
     $cutoff = time() - ATASOFT_REPLAY_RETENTION_SECONDS;
-    $stmt = $pdo->prepare('SELECT callsign FROM flight_tracks WHERE callsign = ? AND ts >= ? LIMIT 1');
+    // Archive keys keep the game's display case ("Striker-8345"), while links
+    // and controller edits are typed in any case. Resolve case-insensitively
+    // and return the stored spelling so every later query matches by equality.
+    $stmt = $pdo->prepare('SELECT callsign FROM flight_tracks WHERE callsign = ? COLLATE NOCASE AND ts >= ? LIMIT 1');
     $stmt->execute([$requested, $cutoff]);
     $found = $stmt->fetchColumn();
     if ($found !== false && $found !== null) {
@@ -344,22 +348,72 @@ if ($method === 'POST') {
         atasoft_auth_json_error('payload_too_large', 'Request body is too large.', 413);
     }
     $payload = $raw !== '' ? json_decode($raw, true) : null;
+    // ATASOFT v10.0.0: controller edit (callsign / altitude correction for a
+    // recorded range). Same POST path, same CSRF + sign-in gate.
+    if (is_array($payload) && (($payload['action'] ?? '') === 'edit' || isset($payload['edit']))) {
+        $editInput = isset($payload['edit']) && is_array($payload['edit']) ? $payload['edit'] : $payload;
+        try {
+            $editResult = atasoft_replay_save_edit(atasoft_auth_db(), $editInput, (int) ($auth['user']['id'] ?? 0));
+        } catch (Throwable $e) {
+            atasoft_auth_json_error('edit_failed', 'The replay edit could not be saved.', 500);
+        }
+        if (empty($editResult['ok'])) {
+            atasoft_auth_json_error(
+                (string) ($editResult['error'] ?? 'invalid_edit'),
+                'That replay edit is not valid for this recording.',
+                (int) ($editResult['status'] ?? 422)
+            );
+        }
+        atasoft_auth_json([
+            'ok' => true,
+            'deleted' => !empty($editResult['deleted']),
+            'edit' => $editResult['edit'] ?? null,
+            'server_time' => time(),
+        ]);
+    }
     if (!is_array($payload) || !isset($payload['samples']) || !is_array($payload['samples'])) {
         atasoft_auth_json_error('invalid_batch', 'Send a samples array.', 422);
     }
     $now = time();
     $rows = [];
+    $number = static function ($value, float $default = 0.0): float {
+        if (is_int($value) || is_float($value) || (is_string($value) && $value !== '' && is_numeric($value))) {
+            $parsed = (float) $value;
+            return is_finite($parsed) ? $parsed : $default;
+        }
+        return $default;
+    };
+    $flag = static function ($value): int {
+        return ($value === true || $value === 1 || $value === '1' || $value === 'true' || $value === 'on') ? 1 : 0;
+    };
     foreach (array_slice($payload['samples'], 0, ATASOFT_REPLAY_MAX_BATCH) as $sample) {
         if (!is_array($sample)) {
             continue;
         }
-        $callsign = strtoupper(trim((string) ($sample['callsign'] ?? '')));
+        $callsignRaw = $sample['callsign'] ?? '';
+        if (!is_string($callsignRaw)) {
+            continue;
+        }
+        $callsign = strtoupper(trim($callsignRaw));
         if (preg_match(ATASOFT_REPLAY_CALLSIGN, $callsign) !== 1) {
             continue;
         }
         $x = $sample['x'] ?? null;
         $y = $sample['y'] ?? null;
+        if (!is_int($x) && !is_float($x) && !is_string($x)) {
+            continue;
+        }
+        if (!is_int($y) && !is_float($y) && !is_string($y)) {
+            continue;
+        }
         if (!is_numeric($x) || !is_numeric($y)) {
+            continue;
+        }
+        $xValue = (float) $x;
+        $yValue = (float) $y;
+        // Reject NaN/INF and map coordinates outside any usable bound: a
+        // non-finite float used to be stored as the text "INF".
+        if (!is_finite($xValue) || !is_finite($yValue) || abs($xValue) > 1.0e9 || abs($yValue) > 1.0e9) {
             continue;
         }
         // ATASOFT v7.0.2.2: the sample is live, so the server stamps it. A
@@ -374,14 +428,13 @@ if ($method === 'POST') {
         // with the next second, so a clean 1 Hz recorder still skipped seconds.
         // A small tolerance keeps the anti-skew guarantee: anything further
         // away than two seconds is still replaced by the server clock.
-        $clientTs = (int) ($sample['ts'] ?? 0);
+        $clientTs = atasoft_replay_parse_timestamp($sample['ts'] ?? null) ?? 0;
         $ts = ($clientTs >= $now - 2 && $clientTs <= $now + 1) ? $clientTs : $now;
         // The plane's filed callsign, not the game's display name. Optional:
         // a sample with no plan (or a junk value) keeps the live callsign and
         // the replay label falls back to it.
-        $fplCallsign = trim((string) ($sample['fpl_callsign'] ?? ''));
+        $fplCallsign = trim((string) preg_replace('/\s+/', ' ', strip_tags(atasoft_replay_text($sample['fpl_callsign'] ?? '', 120))));
         if ($fplCallsign !== '') {
-            $fplCallsign = trim((string) preg_replace('/\s+/', ' ', strip_tags($fplCallsign)));
             if (preg_match(ATASOFT_REPLAY_FPL_CALLSIGN, $fplCallsign) !== 1) {
                 $fplCallsign = '';
             }
@@ -389,31 +442,35 @@ if ($method === 'POST') {
         // v7.0.4: the rest of the filed plan, so the replay panel can show the
         // same card the live radar draws (route, rules, cruise level) and the
         // same instrument grid (airspeed, vertical speed).
-        $route = trim((string) preg_replace('/\s+/', ' ', strip_tags((string) ($sample['route'] ?? ''))));
-        $rules = trim((string) preg_replace('/\s+/', ' ', strip_tags((string) ($sample['rules'] ?? ''))));
-        $level = trim((string) preg_replace('/\s+/', ' ', strip_tags((string) ($sample['level'] ?? ''))));
+        $route = trim((string) preg_replace('/\s+/', ' ', strip_tags(atasoft_replay_text($sample['route'] ?? '', 2048))));
+        $rules = trim((string) preg_replace('/\s+/', ' ', strip_tags(atasoft_replay_text($sample['rules'] ?? '', 120))));
+        $level = trim((string) preg_replace('/\s+/', ' ', strip_tags(atasoft_replay_text($sample['level'] ?? '', 120))));
+        $heading = ((int) round($number($sample['heading'] ?? 0))) % 360;
+        if ($heading < 0) {
+            $heading += 360;
+        }
         $rows[] = [
             $callsign,
-            (float) $x,
-            (float) $y,
-            max(0, min(70000, (int) ($sample['altitude'] ?? 0))),
-            max(0, min(2000, (int) ($sample['groundspeed'] ?? 0))),
-            ((int) ($sample['heading'] ?? 0)) % 360,
-            substr(trim((string) ($sample['aircraft'] ?? '')), 0, 40),
-            substr(trim((string) ($sample['player'] ?? '')), 0, 60),
-            substr(strtoupper(trim((string) ($sample['dep'] ?? ''))), 0, 8),
-            substr(strtoupper(trim((string) ($sample['arr'] ?? ''))), 0, 8),
-            !empty($sample['ground']) ? 1 : 0,
-            !empty($sample['fpl']) ? 1 : 0,
+            $xValue,
+            $yValue,
+            max(0, min(70000, (int) $number($sample['altitude'] ?? 0))),
+            max(0, min(2000, (int) $number($sample['groundspeed'] ?? 0))),
+            $heading,
+            atasoft_replay_text($sample['aircraft'] ?? '', 40),
+            atasoft_replay_text($sample['player'] ?? '', 60),
+            strtoupper(atasoft_replay_text($sample['dep'] ?? '', 8)),
+            strtoupper(atasoft_replay_text($sample['arr'] ?? '', 8)),
+            $flag($sample['ground'] ?? false),
+            $flag($sample['fpl'] ?? false),
             $fplCallsign,
-            substr(trim((string) ($sample['status'] ?? '')), 0, 24),
-            substr(trim((string) ($sample['wind'] ?? '')), 0, 16),
-            !empty($sample['emergency']) ? 1 : 0,
-            substr($route, 0, 240),
-            substr($rules, 0, 24),
-            substr($level, 0, 16),
-            max(0, min(2000, (int) ($sample['speed'] ?? 0))),
-            max(-10000, min(10000, (int) ($sample['fpm'] ?? 0))),
+            atasoft_replay_text($sample['status'] ?? '', 24),
+            atasoft_replay_text($sample['wind'] ?? '', 16),
+            $flag($sample['emergency'] ?? false),
+            atasoft_replay_text($route, 240),
+            atasoft_replay_text($rules, 24),
+            atasoft_replay_text($level, 16),
+            max(0, min(2000, (int) $number($sample['speed'] ?? 0))),
+            max(-10000, min(10000, (int) $number($sample['fpm'] ?? 0))),
             $ts,
         ];
     }
@@ -458,6 +515,25 @@ if ($method === 'POST') {
     atasoft_auth_json(['ok' => true, 'stored' => $stored, 'server_time' => $now]);
 }
 
+// ATASOFT v10.0.0: global replay — a local date + hour + minute window in a
+// chosen timezone, hard-capped at 24 hours and never beyond "now".
+if (isset($_GET['global'])) {
+    if ($auth === null) {
+        atasoft_auth_json_error('auth_required', 'Sign in to browse global replay.', 401);
+    }
+    try {
+        $globalWindow = atasoft_replay_global_window($_GET);
+        $globalReport = atasoft_replay_global_report(atasoft_auth_db(), $globalWindow);
+    } catch (Throwable $e) {
+        atasoft_auth_json_error('read_failed', 'The global replay window could not be read.', 500);
+    }
+    atasoft_auth_json(array_merge([
+        'ok' => true,
+        'global' => true,
+        'server_time' => time(),
+    ], $globalReport));
+}
+
 if (isset($_GET['traffic'])) {
     $target = (int) $_GET['traffic'];
     if ($target <= 0) {
@@ -497,22 +573,24 @@ if (isset($_GET['traffic'])) {
         if (preg_match(ATASOFT_REPLAY_FPL_CALLSIGN, $share) !== 1) {
             atasoft_auth_json_error('share_required', 'Open a shared replay link to view its surrounding traffic.', 403);
         }
+        $requestedFrom = $rangeTo > 0 ? $seriesFrom : $target;
+        $requestedTo = $rangeTo > 0 ? $seriesTo : $target;
+        $shareFrom = max($retentionCutoff, $requestedFrom - ATASOFT_REPLAY_TRAFFIC_SPAN);
+        $shareTo = $requestedTo + ATASOFT_REPLAY_TRAFFIC_SPAN;
         try {
             $shareCallsign = atasoft_replay_resolve_callsign($share);
-            $probe = atasoft_auth_db()->prepare('SELECT MIN(ts) AS first_ts, MAX(ts) AS last_ts
-                FROM flight_tracks WHERE callsign = ? AND ts >= ?');
-            $probe->execute([$shareCallsign, $retentionCutoff]);
-            $bounds = $probe->fetch() ?: [];
+            // The shared callsign must actually be present in the requested
+            // window (with the player's bracket tolerance). Checking only its
+            // oldest/newest sample in the retention window let a callsign that
+            // recurs over many days unlock the whole archive for a guest.
+            $probe = atasoft_auth_db()->prepare('SELECT 1 FROM flight_tracks
+                WHERE callsign = ? AND ts >= ? AND ts <= ? LIMIT 1');
+            $probe->execute([$shareCallsign, $shareFrom, $shareTo]);
+            $sharedInWindow = $probe->fetchColumn() !== false;
         } catch (Throwable $e) {
             atasoft_auth_json_error('read_failed', 'The replay archive could not be read.', 500);
         }
-        $shareFirst = (int) ($bounds['first_ts'] ?? 0);
-        $shareLast = (int) ($bounds['last_ts'] ?? 0);
-        $requestedFrom = $rangeTo > 0 ? $seriesFrom : $target;
-        $requestedTo = $rangeTo > 0 ? $seriesTo : $target;
-        if ($shareFirst <= 0
-            || $requestedTo < $shareFirst - ATASOFT_REPLAY_TRAFFIC_SPAN
-            || $requestedFrom > $shareLast + ATASOFT_REPLAY_TRAFFIC_SPAN) {
+        if (!$sharedInWindow) {
             atasoft_auth_json_error('share_required', 'Open a shared replay link to view its surrounding traffic.', 403);
         }
     }
@@ -772,6 +850,37 @@ if (isset($_GET['call'])) {
     } catch (Throwable $e) {
         atasoft_auth_json_error('read_failed', 'The replay archive could not be read.', 500);
     }
+    // ATASOFT v10.0.0: apply saved callsign/altitude edits to the points and
+    // attach the automatic departure/arrival runway records for this flight.
+    $meta['dep_airport'] = '';
+    $meta['dep_runway'] = '';
+    $meta['arr_airport'] = '';
+    $meta['arr_runway'] = '';
+    $meta['takeoff_ts'] = 0;
+    $meta['landing_ts'] = 0;
+    $meta['runway_records'] = [];
+    try {
+        $extrasPdo = atasoft_auth_db();
+        $rangeFrom = $points !== [] ? (int) $points[0]['ts'] : max(1, $from);
+        $rangeTo = $points !== [] ? (int) $points[count($points) - 1]['ts'] : max($rangeFrom, $to);
+        $edits = atasoft_replay_edits_for($extrasPdo, $callsign, $rangeFrom, $rangeTo);
+        atasoft_replay_apply_edits($points, $edits, $meta);
+        $runway = atasoft_replay_runway_for($extrasPdo, $callsign, $rangeFrom, $rangeTo);
+        if ($runway !== null) {
+            foreach ($runway as $key => $value) {
+                $meta[$key] = $value;
+            }
+        }
+        $meta['runway_records'] = atasoft_replay_runway_records_for($extrasPdo, $callsign, 5);
+        $meta['display_callsign'] = $meta['edited_callsign'] !== ''
+            ? (string) $meta['edited_callsign']
+            : ((string) $meta['fpl_callsign'] !== '' ? (string) $meta['fpl_callsign'] : $callsign);
+    } catch (Throwable $e) {
+        $meta['edited_callsign'] = '';
+        $meta['altitude_offset'] = 0;
+        $meta['edit'] = null;
+        $meta['display_callsign'] = (string) $meta['fpl_callsign'] !== '' ? (string) $meta['fpl_callsign'] : $callsign;
+    }
     atasoft_auth_json(array_merge([
         'ok' => true,
         'callsign' => $callsign,
@@ -810,7 +919,7 @@ if (isset($_GET['recent']) || $query === '') {
             $callsign = (string) $row['callsign'];
             $summary->execute([$recentCutoff, $callsign, $recentCutoff]);
             $stats = $summary->fetch() ?: [];
-            $recent[] = [
+            $recentRow = [
                 'callsign' => $callsign,
                 'last_ts' => (int) $row['last_ts'],
                 'samples' => (int) ($stats['samples'] ?? 0),
@@ -824,6 +933,9 @@ if (isset($_GET['recent']) || $query === '') {
                 'wind' => (string) ($stats['wind'] ?? ''),
                 'emergency' => (int) ($stats['emergency'] ?? 0),
             ];
+            $recentRow['from'] = max($recentCutoff, (int) $row['last_ts'] - 3600);
+            $recentRow['to'] = (int) $row['last_ts'];
+            $recent[] = atasoft_replay_decorate_summary($pdo, $recentRow);
         }
     } catch (Throwable $e) {
         $recent = [];
@@ -842,7 +954,7 @@ try {
     // flight without knowing its callsign. v7.0.3 adds the filed plan callsign:
     // searching "DLH6700" finds a flight the game displays as "Lifthansa-6715".
     // A leading % cannot use a text index; the time bound keeps this scan
-    // inside the retained 30-day window and lets the (ts, callsign) index help.
+    // inside the retained 24-hour window and lets the (ts, callsign) index help.
     $cutoff = time() - ATASOFT_REPLAY_RETENTION_SECONDS;
     $stmt = atasoft_auth_db()->prepare('SELECT DISTINCT callsign FROM flight_tracks
         WHERE ts >= ? AND (
@@ -864,10 +976,20 @@ foreach ($callsigns as $callsign) {
     }
 }
 usort($flights, static fn (array $a, array $b): int => ((int) $b['to']) <=> ((int) $a['to']));
+$flights = array_slice($flights, 0, 24);
+try {
+    $searchPdo = atasoft_auth_db();
+    foreach ($flights as &$searchFlight) {
+        $searchFlight = atasoft_replay_decorate_summary($searchPdo, $searchFlight);
+    }
+    unset($searchFlight);
+} catch (Throwable $e) {
+    // Search still answers without the optional edit/runway decoration.
+}
 
 atasoft_auth_json([
     'ok' => true,
     'query' => $query,
-    'flights' => array_slice($flights, 0, 24),
+    'flights' => $flights,
     'server_time' => time(),
 ]);

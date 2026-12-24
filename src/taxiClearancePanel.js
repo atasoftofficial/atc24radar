@@ -2,7 +2,7 @@
 //
 // Uses the same C13 builder as the tests (src/taxiClearance.js) and the one
 // ground-chart file (public/assets/maps/airport-layouts.json). Shows
-// "CALLSIGN, taxi to runway XX via A, B." with a KOPYALA button. The phrase is
+// "CALLSIGN, taxi to runway XX via A, B." with a COPY button. The phrase is
 // read-only and nothing is transmitted anywhere.
 
 import { assetUrl } from './assetUrl.js?v=1';
@@ -50,7 +50,7 @@ function ensurePanel() {
         </div>
         <textarea id="taxi-clearance-text" class="taxi-clearance-text" rows="2" readonly spellcheck="false" aria-label="Taxi clearance phrase"></textarea>
         <div class="taxi-clearance-actions">
-            <button type="button" id="taxi-clearance-copy" class="taxi-clearance-copy">KOPYALA</button>
+            <button type="button" id="taxi-clearance-copy" class="taxi-clearance-copy">COPY</button>
             <span id="taxi-clearance-note" class="taxi-clearance-note"></span>
         </div>`;
     const scratch = document.getElementById('scratchpad-container');
@@ -109,9 +109,9 @@ export function renderTaxiClearancePanel(id, info, options = {}) {
             const value = textBox.value || '';
             if (!value) return;
             const done = (ok) => {
-                copy.textContent = ok ? 'KOPYALANDI' : 'KOPYALANAMADI';
+                copy.textContent = ok ? 'COPIED' : 'COPY FAILED';
                 copy.classList.toggle('is-copied', ok);
-                setTimeout(() => { copy.textContent = 'KOPYALA'; copy.classList.remove('is-copied'); }, 1600);
+                setTimeout(() => { copy.textContent = 'COPY'; copy.classList.remove('is-copied'); }, 1600);
             };
             if (typeof options.copyText === 'function') {
                 Promise.resolve(options.copyText(value)).then(() => done(true)).catch(() => done(false));

@@ -20,6 +20,7 @@ require_once __DIR__ . '/inc/update-guard.php';
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Follow Flight - ATC24 Radar - ATASOFT</title>
@@ -34,21 +35,22 @@ require_once __DIR__ . '/inc/update-guard.php';
     <?php require_once __DIR__ . '/inc/asset-version.php'; ?>
     <meta name="atasoft-asset-version" content="<?= htmlspecialchars(atasoft_asset_version()) ?>">
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>">
-    <link rel="stylesheet" href="public/style-planner.css?v=<?= @filemtime(__DIR__ . '/public/style-planner.css') ?: time() ?>">
-    <link rel="stylesheet" href="public/style-follow.css?v=<?= @filemtime(__DIR__ . '/public/style-follow.css') ?: time() ?>">
+    <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>" <?= atasoft_sri('public/style.css') ?>>
+    <link rel="stylesheet" href="public/style-v10-redesign.css?v=<?= @filemtime(__DIR__ . '/public/style-v10-redesign.css') ?: time() ?>" <?= atasoft_sri('public/style-v10-redesign.css') ?>>
+    <link rel="stylesheet" href="public/style-planner.css?v=<?= @filemtime(__DIR__ . '/public/style-planner.css') ?: time() ?>" <?= atasoft_sri('public/style-planner.css') ?>>
+    <link rel="stylesheet" href="public/style-follow.css?v=<?= @filemtime(__DIR__ . '/public/style-follow.css') ?: time() ?>" <?= atasoft_sri('public/style-follow.css') ?>>
 
-    <script>
-        // Same-origin backend, exactly like index.php and flight-planner.php.
-        window.ATASOFT_API_HOST = null;
-    </script>
-    <script type="module" src="src/followFlight.js?v=<?= @filemtime(__DIR__ . '/src/followFlight.js') ?: time() ?>"></script>
-    <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" />
+<script src="/public/radar-config.js?v=<?= @filemtime(__DIR__ . '/public/radar-config.js') ?: time() ?>"></script>
+    <script type="module" src="src/followFlight.js?v=<?= @filemtime(__DIR__ . '/src/followFlight.js') ?: time() ?>" <?= atasoft_sri('src/followFlight.js') ?>></script>
 </head>
 
-<body class="fp-body ff-body" data-radar-mode="gold-transparent" data-surface-map="gold">
+<body class="fp-body ff-body">
     <div id="top-bar" class="fp-topbar">
-        <a id="name" class="atasoft-page-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT"><img src="/logo.png?v=8.1.0" alt="ATC24 Radar by ATASOFT" width="2172" height="724" decoding="async" /></a>
+        <a id="name" class="fp-brand" href="index.php" aria-label="ATC24 Radar by ATASOFT">
+            <span class="fp-brand-mark" aria-hidden="true"><i></i></span>
+            <span class="fp-brand-name">ATC24 <b>RADAR</b></span>
+            <span class="fp-brand-by">ATASOFT</span>
+        </a>
         <div class="fp-nav">
             <a class="menu-button fp-navlink" href="index.php">&larr; RADAR</a>
             <a class="menu-button fp-navlink" href="flight-planner.php">FLIGHT PLANNER</a>
@@ -67,12 +69,23 @@ require_once __DIR__ . '/inc/update-guard.php';
 
     <main class="ff-main">
         <div id="ff-empty" class="ff-empty" hidden>
-            <div class="ff-empty-title">No flight session</div>
+            <div class="ff-empty-badge" aria-hidden="true">FF</div>
+            <p class="ff-empty-kicker">Follow Flight &middot; Live Track</p>
+            <div class="ff-empty-title">No flight session yet</div>
             <div class="ff-empty-text">
                 This page follows the flight the planner started. Open the planner,
-                complete the plan and press START FLIGHT.
+                build the route, pick the live aircraft and press <strong>START FLIGHT</strong> &mdash;
+                the HUD, the moving map and the traffic advisory appear here.
             </div>
-            <a class="fp-button fp-button-primary" href="flight-planner.php">OPEN FLIGHT PLANNER</a>
+            <ol class="ff-empty-steps">
+                <li><span>01</span>Open the Flight Planner and set DEP, ARR and the route</li>
+                <li><span>02</span>Select the live aircraft from the feed</li>
+                <li><span>03</span>Press START FLIGHT &mdash; this page follows it live</li>
+            </ol>
+            <div class="ff-empty-actions">
+                <a class="fp-button fp-button-primary" href="flight-planner.php">OPEN FLIGHT PLANNER</a>
+                <a class="fp-button ff-empty-guide" href="/guide">HOW IT WORKS</a>
+            </div>
         </div>
 
         <div id="ff-live" class="ff-live">

@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.0 - D18 traffic load heat map.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -75,7 +76,7 @@ check('heat colours scale from grey to red', () => {
 
 check('web UI has TRAFFIC LOAD button, 24 cells and calmest highlight; main feeds it', () => {
     const mod = src('../src/trafficHeatmap.js');
-    const main = src('../src/main.js');
+    const main = radarSourceText();
     assert.match(mod, /button\.textContent = 'TRAFFIC LOAD'/);
     assert.match(mod, /TRAFFIC LOAD - HOURLY \(UTC\)/);
     assert.match(mod, /const cells = plan\.hours\.map/);

@@ -1,3 +1,4 @@
+import { cppSource } from './cpp-source.mjs';
 // ATASOFT 9.1.0 - B8 steep dive ATC warning.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -71,7 +72,7 @@ check('web emergency loop announces the dive warning', () => {
 });
 
 check('C++ desktop uses the same dive thresholds and wording', () => {
-    const app = readFileSync(new URL('../desktop/src/app.cpp', import.meta.url), 'utf8');
+    const app = cppSource('app');
     assert.match(app, /fpm >= 3200\.0 \|\| angle >= 12\.0/);
     assert.match(app, /nowDive - last->second >= 20000ULL/);
     assert.match(app, /nose down too steep, descending very fast, /);

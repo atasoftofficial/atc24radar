@@ -419,23 +419,6 @@ export function clockPosition(own, other) {
 }
 
 /**
- * Splits one batch of entering aircraft into the ones already in an emergency
- * and the routine ones, so the caller can raise a red urgent card for the first
- * group and the ordinary green one for the second. Kept pure (the predicate is
- * passed in) so "an emergency is never treated as a routine arrival" is a
- * tested rule rather than a detail of the render code.
- */
-export function splitEmergencyEntries(ids, isEmergency) {
-    const emergencies = [];
-    const routine = [];
-    for (const id of Array.isArray(ids) ? ids : []) {
-        if (typeof isEmergency === 'function' && isEmergency(id)) emergencies.push(id);
-        else routine.push(id);
-    }
-    return { emergencies, routine };
-}
-
-/**
  * Tracks which aircraft are inside the airspace circle and reports the
  * crossings, exactly once each.
  *
@@ -563,16 +546,6 @@ const CHIME_SPECS = {
     // soft sine - because it reports good news ("you are on, the scope is
     // ready"), not something to look up and fix.
     claim: { tones: [523.25, 659.25, 783.99], noteSeconds: 0.14, gapSeconds: 0.01, gain: 0.12, type: 'sine' },
-    // An aircraft already in an emergency entering the sector. Not a musical
-    // interval and not a status chime: a fast high/low klaxon that is meant to
-    // be uncomfortable to ignore, and that cannot be confused with 'enter'.
-    emergency: {
-        tones: [1046.5, 784.0, 1046.5, 784.0, 1046.5, 784.0],
-        noteSeconds: 0.075,
-        gapSeconds: 0,
-        gain: 0.13,
-        type: 'square',
-    },
     // An aircraft entered the ILS cone (src/approachAlerts.js). A short low pair
     // that OPENS upward: the arrival is on the localizer, look at the final.
     cone: { tones: [523.25, 698.46], noteSeconds: 0.1, gapSeconds: 0.02, gain: 0.13, type: 'triangle' },

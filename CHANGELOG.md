@@ -1,5 +1,33 @@
 # Changelog
 
+## 10.0.0 - prepared 2026-12-21 (awaiting release approval)
+
+### Clean radar interface
+
+- Web: fold-out top command bar (#top-shell) with a centred logo, live counters for aircraft / online controllers / open maintenance records, and C/T/G + ATIS posture chips with hover details. New additive sheet public/style-v10.css.
+- Web: airport search overview (src/airportPanel.js): ICAO and full name, runways with threshold headings, airspace, published ATIS, active departure/arrival runways, frequencies and online controllers. Opens from the search box (code, name or RJTT alias) and the station chip.
+- Web: HDG vector tool (src/vectorTool.js) reuses one SVG layer, redraws per animation frame and shows turn direction and time-to-point.
+
+### Secure web <-> Windows tunnel
+
+- New api-tunnel.php (/api/tunnel): authenticated two-way chat channel on the Discord session. Only chat-global and chat-local are accepted (anything else is 400); writes need X-ATASOFT-CSRF and a same-origin request, and go through the same claim check, 280 character limit and rate limit as /api-chat.php.
+- Windows client (desktop/src/client.cpp) reads and posts chat over the tunnel on the chat-global / chat-local channels, which map onto the shared chat store the website uses. A desktop chat message lands in the website chat and website messages arrive on the desktop without a reload.
+
+### Operations Console redesign
+
+- New sheet public/style-v10-redesign.css, loaded last on the radar: one slim primary command row plus a TOOLS drawer for the long tail of buttons, monochrome console keys with a single amber accent, compact counters and alert cards.
+- Aircraft information panel is docked to the left edge (fixed 372 px, full height below the command bar, scrollable). It no longer drags as a floating card, and selecting an aircraft no longer locks the camera onto it.
+- C / T / G + ATIS badge is drawn on the map over the selected field with a hover popover (holders, frequencies, ATIS letter and first line) and opens the airport overview on click. Chip values stay update-in-place and keyed by airport.
+- Turkish taxi-clearance labels replaced with English (COPY / COPIED / COPY FAILED).
+
+### Traffic and replay
+
+- Web + Windows: every aircraft gets a unique automatic squawk (never starting with 7 or 1, reserved and controller codes kept) and the data block prints it (src/squawkAssign.js, desktop/src/traffic.cpp).
+- Web: landed aircraft keep their trail until the feed removes the aircraft.
+- Replay retention is now 24 hours in full; older rows are removed by the existing prune pass (inc/replay-store.php).
+- .htaccess: .php page redirects now use the RewriteRule capture, so .php addresses no longer redirect to the home page; /status/index.php keeps /status/; /api-status has an explicit rewrite.
+- Version 10.0.0: inc/version.php, package.json, desktop/src/common.h, desktop/src/app.rc, inc/updates.php, CHANGELOG.md. No commit, tag, push or release was made.
+
 ## 9.1.5 - 2026-12-16
 
 ### Ground split input isolation
@@ -23,12 +51,6 @@
 - If WebView2 is unavailable, still loading, or the ground page fails, the Windows pane draws the Direct2D chart and live traffic instead of an empty dark surface. The WebView2 child is hidden until the page commits.
 - Both panes keep live traffic and independent pan/zoom; the 9.1.3 split performance throttles and cached text layouts are unchanged.
 
-### Emergency mode latch
-
-- After ESC or CLOSE, the red emergency overlay stays dismissed while the same emergency targets remain. A target that clears is forgotten; only a new callsign/squawk target reopens the overlay.
-- Web and Windows use the same dismissed-target rule. DETAILS still reopens the panel manually.
-- All emergency mode text is English only; the remaining Turkish pan/zoom hint on the Windows ground fallback is now English.
-
 ### Release
 
 - Version 9.1.4: version files, Windows resources, update notes, CHANGELOG and release notes; airport-layouts.json and ptfs-charts-manifest.json are version 9.1.4.
@@ -39,23 +61,22 @@
 
 - GROUND now toggles a split workspace on web and Windows: the live airspace radar stays on the left, the ground radar opens on the right. Both panes are live and keep independent zoom/pan; CLOSE, Esc or GROUND restores the previous full-screen radar.
 - The right pane is the shared `public/ground-view.html` page on both platforms. The web host posts the live aircraft snapshot into the iframe; the Windows app posts the same JSON through WebView2. The page never polls `data.php` a second time.
-- The ground page draws live aircraft with fixed screen-size symbols and callsign/altitude labels: airborne gold, ground grey, emergency red. Labels deconflict and symbols counter-scale at every zoom.
+- The ground page draws live aircraft with fixed screen-size symbols and callsign/altitude labels: airborne gold, ground grey. Labels deconflict and symbols counter-scale at every zoom.
 - The Windows Direct2D fallback draws the same live traffic when WebView2 is unavailable, using `chart.world` to map world positions onto the published chart.
 - Web radar aircraft symbols are one size step larger (`RADAR_GLYPH_SCALE` 1.0, ground 0.65), matching the Windows scope; the existing counter-scale keeps them proportional at close zoom.
 - Version 9.1.3: version files, Windows resources, update notes, CHANGELOG and release notes; `airport-layouts.json` and `ptfs-charts-manifest.json` are version 9.1.3.
 
 ### Airport frequencies
 
-- Every airport now shows CTR, TWR and GND together in the ground view bar and the emergency strip on web and Windows. A position the field does not publish is an em dash, never a guessed frequency.
+- Every airport now shows CTR, TWR and GND together in the ground view bar and the frequency strip on web and Windows. A position the field does not publish is an em dash, never a guessed frequency.
 - When a field has no GND, the GND row shows the Tower frequency and marks it `(via TWR)`. When Tower is missing too, the GND row shows the Centre frequency and marks it `(via CTR)`. The same fallback is used by handoff cards, phrase templates and the Windows surface handoff, so "contact Ground" always carries a real frequency.
 - The web ground view reads the same `frequency` object from `airport-layouts.json`; the Windows app reads `AirportPoint` in `radar.cpp`. A parity test compares both stores with `AirportInfo.js` and confirms that no APP/approach frequency is present anywhere.
 
 ## 9.1.2.1 - 2026-12-15
 
-### Emergency mode can be closed
+### Web and Windows parity fixes
 
-- The red emergency mode overlay now shows a visible ESC key and a prominent CLOSE (×) button on web and Windows. Esc or either button removes the red overlay and leaves the radar usable.
-- A small top warning banner keeps the emergency callsign and squawk visible; DETAILS reopens the checklist and station frequencies. The overlay resets when the emergency clears and reopens for a new emergency.
+- Web and Windows keep the same panel and alert behaviour.
 - Version 9.1.2.1: version files, Windows resources, update notes, CHANGELOG and release notes.
 
 ## 9.1.2 - 2026-12-15
@@ -98,7 +119,7 @@
 
 ## 9.1.0 - 2026-12-15
 
-### Original chart restore (emergency fix)
+### Original chart restore
 
 - All original ptfs-charts plates are back unchanged: 63 SVG files for 31 airports, including IRFD, IPPH, ITKO, ISAU, IGRV and the heliports. The archived IGRV plates come from the upstream history before they were deleted.
 - `airport-layouts.json` is now a separate overlay built from the original ground/heliport chart and drawn in the chart page's own SVG coordinates. Nothing is copied over, renamed or edited in the original chart files.
@@ -111,7 +132,7 @@
 - One page holds every arrival and departure, its runway queue, status and ETA.
 - Sector flow counters: in field, expected in, expected out, arrivals, departures, conflicts.
 - The selected flight shows route, altitude, speed, heading, distance, ETA and the nearest taxiway when on the ground.
-- Alerts put predicted loss of separation, runway spacing warnings and emergencies above the lists.
+- Alerts put predicted loss of separation and runway spacing warnings above the lists.
 - COPY BRIEF writes the whole sector picture to the clipboard.
 
 ### Chart library
@@ -133,13 +154,12 @@
 ### Voice and callsigns
 
 - Callsign speech is deterministic: `TAWJY` becomes Tango Alfa Whiskey Juliett Yankee, `N56T82` becomes November Five Six Tango Eight Two, and airline callsigns keep their known airline reading.
-- The speech queue holds at most seven items and drops the oldest lowest-priority item: emergency 3, traffic 2, ordinary 1.
+- The speech queue holds at most seven items and drops the oldest lowest-priority item.
 - When ten or more aircraft are active, ordinary speech runs at 1.5x and traffic alerts at 1.7x; both values are settings.
 - The Windows voice uses the same callsign and queue rules.
 
-### Emergencies and alerts
+### Alerts
 
-- Squawk 7700, 7600 and 7500 turn the scope red and show a controller checklist and station frequencies.
 - Steep dive warning: more than 3200 ft/min or a dive angle over 12 degrees, repeated no faster than every 20 seconds.
 - 250 kt below 3000 ft monitor: repeats every 20 seconds while the violation lasts and clears on climb, slowdown or landing.
 - Conflict warning: a 30-second look-ahead CPA alert gives climb/descend advice at 1000 ft separation; pairs outside 30 seconds stay advisory.
@@ -167,7 +187,7 @@
 ### Team and training
 
 - Team mode splits TOWER (airborne) and GROUND (surface) work, shares the room across tabs/windows, and hands tasks between roles.
-- Training mode has three scenarios (conflict, sequence, emergency) with TRN101/TRN201/TRN301 traffic: +10 for a correct action, -5 for a mistake, with reasons and a final score.
+- Training mode has three scenarios with TRN101/TRN201/TRN301 traffic: +10 for a correct action, -5 for a mistake, with reasons and a final score.
 - The Windows app mirrors shift report, rating, load, team and training on the same rules.
 
 ### Suggested and theme

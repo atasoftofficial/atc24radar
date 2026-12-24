@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.0 - C12 density flow.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -116,7 +117,7 @@ check('ground help gives hold and taxi sentences for GND', () => {
 });
 
 check('main.js exposes the density flow plan for the live feed', () => {
-    const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    const main = radarSourceText();
     assert.match(main, /planDensityFlow/);
     assert.match(main, /__atasoftDensityFlow/);
 });

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-handoff-alerts.mjs - the surface handoff contract.
  *
@@ -47,7 +48,7 @@ const { dutyPositionsFor, staffedPositionsAt } = await import(
     'data:text/javascript;base64,' + Buffer.from(scopeSource, 'utf8').toString('base64')
 );
 
-const mainSrc = read('src/main.js');
+const mainSrc = radarSourceText();
 const cssSrc = read('public/style.css');
 
 const failures = [];

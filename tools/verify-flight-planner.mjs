@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /*
  * verify-flight-planner.mjs - the Flight Planner contract.
  *
@@ -65,7 +66,7 @@ const fpls = JSON.parse(fs.readFileSync('cache/fpls.json', 'utf8'));
 const noLevelFiled = (raw) => !raw || /^(-|n\/?a|null|none|tbd)$/i.test(String(raw).trim());
 
 const coreSrc = fs.readFileSync('src/flightPlanCore.js', 'utf8');
-const mainSrc = fs.readFileSync('src/main.js', 'utf8');
+const mainSrc = radarSourceText();
 const centreSrc = fs.readFileSync('src/centre.js', 'utf8');
 const plannerSrc = fs.readFileSync('src/flightPlanner.js', 'utf8');
 const pageSrc = fs.readFileSync('flight-planner.php', 'utf8');
@@ -342,8 +343,11 @@ eq(Math.round(core.bearingDeg(origin, { x: 0, y: 10 })), 180, 'south (+y) is not
 eq(Math.round(core.bearingDeg(origin, { x: -10, y: 0 })), 270, 'west is not bearing 270');
 // ...and it has to be the SAME formula the radar and Centre mode use, or the
 // two pages disagree about which way a waypoint lies.
-const hdgToolSrc = mainSrc.slice(mainSrc.indexOf('function drawHdgTool()'), mainSrc.indexOf('function drawHdgTool()') + 2200);
-ok(/Math\.atan2\(dx, -dy\)/.test(hdgToolSrc), 'the radar\'s own heading tool no longer computes atan2(dx, -dy)');
+// v10.0.0: the vector maths lives in src/vectorTool.js (imported by main.js);
+// the formula is still the same atan2(dx, -dy) as Centre and the planner.
+const vectorSrc = fs.readFileSync('src/vectorTool.js', 'utf8');
+ok(mainSrc.includes("from './vectorTool.js"), 'the radar no longer imports the vector tool');
+ok(/Math\.atan2\(dx, -dy\)/.test(vectorSrc), 'the radar\'s own heading tool no longer computes atan2(dx, -dy)');
 ok(/function bearingDeg\(fromX, fromY, toX, toY\)[\s\S]{0,200}Math\.atan2\(dx, -dy\)/.test(centreSrc),
     'Centre mode no longer computes bearings as atan2(dx, -dy)');
 ok(/function bearingDeg\(a, b\)[\s\S]{0,400}Math\.atan2\(dx, -dy\)/.test(coreSrc),

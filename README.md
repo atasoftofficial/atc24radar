@@ -20,7 +20,7 @@ The radar reads the public ATC24 feed and shows the traffic on a chart. Controll
 - Aircraft panel: altitude, speeds, heading, wind, route, filed level, altitude sparkline and a reference photo.
 - Reference photo from the type's Wikipedia article when one is available.
 - Ground view, airport charts, approach cones, centrelines, range rings and a measuring/vectoring tool.
-- Traffic and emergency alerts with audio, browser toasts and Windows notifications.
+- Traffic alerts with audio, browser toasts and Windows notifications.
 - Replay: load a recording and read the traffic again.
 
 ### ATC operations
@@ -55,7 +55,7 @@ The radar reads the public ATC24 feed and shows the traffic on a chart. Controll
 
 - Discord sign-in, Bloxlink Roblox matching and email verification.
 - 15-day server session; no password is stored.
-- Chat, emergency messages, queue alerts and operator annotations.
+- Chat, queue alerts and operator annotations.
 - Terms of Service and Privacy Policy in the app and on the site.
 - Turkish and English notice about Roblox OAuth, Discord and the Türkiye block.
 

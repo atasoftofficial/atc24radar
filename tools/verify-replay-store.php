@@ -100,23 +100,24 @@ $check('server recorder derives vertical speed from two reports', $fpm === 6000)
 $insert = $pdo->prepare('INSERT INTO flight_tracks (callsign, x, y, ts) VALUES (?, 1, 1, ?)');
 $oldTs = $now - 40 * 86400;
 $midEven = $now - 2 * 86400;
-$midEven -= $midEven % 10;          // exactly on a kept second
-$midOdd = $midEven + 1;             // removed by thinning
-$recentTs = $now - 3600;            // inside the full-resolution window
+$midEven -= $midEven % 10;          // older than the 24 h window: removed in full
+$midOdd = $midEven + 1;             // older than the 24 h window: removed in full
+$recentTs = $now - 3600;            // inside the 24-hour window
 foreach ([['OLD40', $oldTs], ['MIDE', $midEven], ['MIDO', $midOdd], ['RECENT', $recentTs]] as $row) {
     $insert->execute($row);
 }
 
 $prune = atasoft_replay_prune_tracks($pdo, true, 20, $pruneStamp);
+$check('the retention window is 24 hours', ATASOFT_REPLAY_RETENTION_SECONDS === 86400);
 $check('retention removed the 40-day row', (int) $pdo->query("SELECT COUNT(*) FROM flight_tracks WHERE callsign = 'OLD40'")->fetchColumn() === 0);
-$check('thinning kept the one-in-ten second', (int) $pdo->query("SELECT COUNT(*) FROM flight_tracks WHERE callsign = 'MIDE'")->fetchColumn() === 1);
-$check('thinning removed the other second', (int) $pdo->query("SELECT COUNT(*) FROM flight_tracks WHERE callsign = 'MIDO'")->fetchColumn() === 0);
+$check('retention removed the 2-day even row', (int) $pdo->query("SELECT COUNT(*) FROM flight_tracks WHERE callsign = 'MIDE'")->fetchColumn() === 0);
+$check('retention removed the 2-day odd row', (int) $pdo->query("SELECT COUNT(*) FROM flight_tracks WHERE callsign = 'MIDO'")->fetchColumn() === 0);
 $check('the last 24 hours are untouched', (int) $pdo->query("SELECT COUNT(*) FROM flight_tracks WHERE callsign = 'RECENT'")->fetchColumn() === 1);
 $check('the server-recorded rows survive', (int) $pdo->query("SELECT COUNT(*) FROM flight_tracks WHERE callsign = 'TEST123'")->fetchColumn() === 2);
-$check('the prune reports what it removed', $prune['deleted'] === 1 && $prune['thinned'] === 1);
+$check('the prune reports what it removed', $prune['deleted'] === 3 && $prune['thinned'] === 0);
 
 $stats = atasoft_replay_track_stats($pdo);
-$check('stats expose the retention policy', $stats['rows'] === 4 && $stats['retention_seconds'] === ATASOFT_REPLAY_RETENTION_SECONDS);
+$check('stats expose the retention policy', $stats['rows'] === 3 && $stats['retention_seconds'] === ATASOFT_REPLAY_RETENTION_SECONDS);
 
 @unlink(dirname($stamp) . DIRECTORY_SEPARATOR . 'replay-fpm.json');
 @unlink($stamp);

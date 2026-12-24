@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT: tests for the sound log - the "Sounds" panel in the right-hand side
 // panel.
 //
@@ -24,7 +25,7 @@ const root = join(here, '..');
 
 const logSrc = readFileSync(join(root, 'src', 'soundLog.js'), 'utf8');
 const scopeSrc = readFileSync(join(root, 'src', 'scopeAlerts.js'), 'utf8').replace(/\r/g, '');
-const mainSrc = readFileSync(join(root, 'src', 'main.js'), 'utf8').replace(/\r/g, '');
+const mainSrc = radarSourceText().replace(/\r/g, '');
 const indexSrc = readFileSync(join(root, 'index.php'), 'utf8').replace(/\r/g, '');
 const cssSrc = readFileSync(join(root, 'public', 'style.css'), 'utf8').replace(/\r/g, '');
 
@@ -75,7 +76,7 @@ function ok(condition, message) {
         ok(legendFor(kind) !== null, `the scope plays "${kind}" but the Sounds panel does not explain it`);
     }
     // The emergency siren is not a chime; it has its own entry and its own log.
-    ok(legendFor('siren') !== null, 'the aircraft-emergency siren has no legend entry');
+    ok(legendFor('siren') === null, 'the removed emergency siren still has a legend entry');
 }
 
 // ---------------------------------------------------------------------------
@@ -234,13 +235,12 @@ function ok(condition, message) {
     ok(/function announceEvent\([\s\S]{0,1400}?playScopeChime\(tone, `\$\{title\}: \$\{detail\}`\)/.test(mainSrc),
         'announceEvent() plays a tone without the sentence that explains it');
 
-    // The siren is logged where it is played, and only when it really played.
-    ok(/playEmergencySiren\(\)\)/.test(mainSrc) && /soundLog\.log\('siren'/.test(mainSrc),
-        'the emergency siren is played without writing what it meant');
+    ok(!/playEmergencySiren/.test(mainSrc) && !/soundLog\.log\('siren'/.test(mainSrc),
+        'the removed emergency siren wiring is still present');
 
     cssSrc.split('\n').length; // (keeps the file read, no assertion on length)
     ok(cssSrc.includes('.sound-log'), 'style.css has no .sound-log rule');
-    ok(cssSrc.includes('.sound-log__row--siren'), 'the log has no colour for the emergency siren');
+    ok(!cssSrc.includes('.sound-log__row--siren'), 'the removed emergency siren still has a log colour');
 
     // Text only: nothing from the feed can become markup in the panel.
     ok(!/\.innerHTML\s*=/.test(logSrc), 'soundLog.js assigns innerHTML');
@@ -279,12 +279,10 @@ function ok(condition, message) {
     ok(/if \(!SOUND_KINDS_WITH_OWN_CARD\.has\(kind\)\) showSoundCard\(kind, detail\)/.test(mainSrc),
         'the chime listener only logs - it does not put a card on the screen');
 
-    // The siren does not go through playScopeChime, so it is announced where it
-    // is played.
-    ok(/showSoundCard\('siren'/.test(mainSrc), 'the emergency siren plays with no card');
+    ok(!/showSoundCard\('siren'/.test(mainSrc), 'the removed emergency siren card wiring is still present');
 
     ok(cssSrc.includes('.scope-toast--traffic'), 'style.css has no rule for the traffic card');
-    ok(cssSrc.includes('.scope-toast--siren'), 'style.css has no rule for the siren card');
+    ok(!cssSrc.includes('.scope-toast--siren'), 'style.css still has the removed emergency siren card rule');
 
     // The traffic card names the other aircraft, how far away and WHERE.
     ok(/nudgeTraffic\(key, `\$\{name2\} at \$\{conflict\.clockA\} o'clock of \$\{name1\}/.test(

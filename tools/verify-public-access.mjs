@@ -37,8 +37,9 @@ check('the API header has one owner', read('inc/public-shell.php').includes('fun
 check('the API header uses the radar logo', read('inc/public-shell.php').includes('src="/logo.png"'));
 
 const htaccess = read('.htaccess');
-check('both .php clean redirect blocks exempt the ATIS page',
-    htaccess.split('(admin|replay|atis)\\.php$').length - 1 >= 2);
+check('the .php clean redirect block exempts the ATIS page',
+    /RewriteRule \^\(\.\+\?\)\\\.php\$ \/\$1 \[R=301,L,QSA\]/.test(htaccess)
+    && htaccess.includes('(admin|replay|atis|index)\\.php$'));
 check('the ATIS clean URL maps to the real file', /RewriteRule \^atis\/\?\$ atis\.php/.test(htaccess));
 const router = read('tools/dev-router.php');
 check('the dev router serves the ATIS page directly',
@@ -65,7 +66,7 @@ check('the console header is one owner and carries the radar logo',
 check('the console skin defines the radar palette',
     read('public/style-console.css').includes('--c-accent: #8b7dff') && read('public/style-console.css').includes('--c-bg: #060814'));
 check('about credits AWDEV', read('about.php').includes('AWDEV'));
-check('version is 9.1.5', read('inc/version.php').includes("'9.1.5'"));
+check('version is 10.0.0', read('inc/version.php').includes("'10.0.0'"));
 
 // ATASOFT v8.7.7: the root is the public front page for a visitor without a
 // session. The radar keeps its gate, and the front page carries the SEO tags.

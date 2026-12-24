@@ -174,6 +174,12 @@ function atasoft_auth_session_create(int $userId): array
         atasoft_auth_ip_hash(),
         atasoft_auth_ua_hash(),
     ]);
+    if (function_exists('atasoft_security_log')) {
+        atasoft_security_log('auth_success', [
+            'user_id' => $userId,
+            'expires_at' => $expires,
+        ]);
+    }
 
     // A user may keep a handful of devices, not an unlimited pile of sessions.
     $pdo->prepare('UPDATE sessions SET revoked_at = ?
@@ -184,6 +190,42 @@ function atasoft_auth_session_create(int $userId): array
 
     atasoft_auth_set_cookie($raw, $expires);
     return ['token' => $raw, 'csrf' => $csrf, 'expires_at' => $expires];
+}
+
+/**
+ * Raw session tokens sent with this request: the HttpOnly cookie and/or the
+ * desktop Authorization: Bearer header. Used by both authentication and logout
+ * so a Bearer-authenticated session is revoked exactly like a cookie session.
+ *
+ * @return list<string>
+ */
+function atasoft_auth_request_tokens(): array
+{
+    $config = atasoft_auth_config();
+    $tokens = [];
+    $cookieToken = (string) ($_COOKIE[(string) $config['cookie_name']] ?? '');
+    if (preg_match('/^[a-f0-9]{64}$/', $cookieToken)) {
+        $tokens[] = strtolower($cookieToken);
+    }
+    $authorization = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+    if ($authorization === '' && function_exists('getallheaders')) {
+        foreach (getallheaders() as $name => $value) {
+            if (strcasecmp((string) $name, 'Authorization') === 0) {
+                $authorization = (string) $value;
+                break;
+            }
+        }
+    }
+    if ($authorization === '') {
+        $authorization = (string) ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+    }
+    if (preg_match('/^Bearer\s+([a-f0-9]{64})$/i', trim($authorization), $match)) {
+        $bearerToken = strtolower($match[1]);
+        if (!in_array($bearerToken, $tokens, true)) {
+            $tokens[] = $bearerToken;
+        }
+    }
+    return $tokens;
 }
 
 /** The signed-in pair, or null. Cached for the duration of one request. */
@@ -204,25 +246,7 @@ function atasoft_auth_current(bool $reload = false): ?array
     // older pairing while the desktop holds a fresh token. Collect both and
     // try each: the first valid session wins. POST still requires that
     // session's CSRF token, so this does not weaken the write path.
-    $candidates = [];
-    $cookieToken = (string) ($_COOKIE[(string) $config['cookie_name']] ?? '');
-    if (preg_match('/^[a-f0-9]{64}$/', $cookieToken)) $candidates[] = strtolower($cookieToken);
-    $authorization = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? '');
-    if ($authorization === '' && function_exists('getallheaders')) {
-        foreach (getallheaders() as $name => $value) {
-            if (strcasecmp((string) $name, 'Authorization') === 0) {
-                $authorization = (string) $value;
-                break;
-            }
-        }
-    }
-    if ($authorization === '') {
-        $authorization = (string) ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
-    }
-    if (preg_match('/^Bearer\s+([a-f0-9]{64})$/i', trim($authorization), $match)) {
-        $bearerToken = strtolower($match[1]);
-        if (!in_array($bearerToken, $candidates, true)) $candidates[] = $bearerToken;
-    }
+    $candidates = atasoft_auth_request_tokens();
     if ($candidates === []) {
         return null;
     }
@@ -271,15 +295,17 @@ function atasoft_auth_user(): ?array
     return $auth ? $auth['user'] : null;
 }
 
-/** Revokes the cookie's session (logout). */
+/** Revokes every session token sent with this request (cookie and/or Bearer). */
 function atasoft_auth_session_destroy(): void
 {
-    $config = atasoft_auth_config();
-    $raw = (string) ($_COOKIE[(string) $config['cookie_name']] ?? '');
-    if (preg_match('/^[a-f0-9]{64}$/', $raw)) {
+    $tokens = atasoft_auth_request_tokens();
+    if ($tokens !== []) {
         try {
-            atasoft_auth_db()->prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ?')
-                ->execute([time(), atasoft_auth_token_hash($raw)]);
+            $pdo = atasoft_auth_db();
+            $stmt = $pdo->prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL');
+            foreach ($tokens as $raw) {
+                $stmt->execute([time(), atasoft_auth_token_hash($raw)]);
+            }
         } catch (Throwable $e) {
             // Clearing the cookie is still the important half.
         }
@@ -382,23 +408,42 @@ function atasoft_auth_require_page(bool $allowUnverified = false, bool $allowUnc
 function atasoft_auth_require_api(bool $allowUnverified = false, bool $allowUnconsented = false, bool $allowUnverifiedEmail = false): array
 {
     $auth = atasoft_auth_current();
+    $apiPath = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH) ?? '');
     if (!$auth) {
+        if (function_exists('atasoft_security_log')) {
+            atasoft_security_log('api_auth_failed', ['reason' => 'login_required', 'path' => substr($apiPath, 0, 160)], null, 2);
+        }
         atasoft_auth_json_error('login_required', 'Sign in with Discord to use the radar.', 401);
     }
     if (!$allowUnverified && !atasoft_auth_is_verified($auth['user'])) {
+        if (function_exists('atasoft_security_log')) {
+            atasoft_security_log('api_auth_failed', ['reason' => 'verification_required', 'user_id' => (int) ($auth['user']['id'] ?? 0), 'path' => substr($apiPath, 0, 160)], null, 2);
+        }
         atasoft_auth_json_error('verification_required', 'Join the ATASOFT Discord server and verify with Bloxlink first.', 403, [
             'verify_url' => '/verify',
         ]);
     }
     if (!$allowUnverifiedEmail && atasoft_auth_email_required($auth['user'])) {
+        if (function_exists('atasoft_security_log')) {
+            atasoft_security_log('api_auth_failed', ['reason' => 'email_verification_required', 'user_id' => (int) ($auth['user']['id'] ?? 0), 'path' => substr($apiPath, 0, 160)], null, 2);
+        }
         atasoft_auth_json_error('email_verification_required', 'Verify the email address on your account before using the radar.', 403, [
             'email_verify_url' => '/verify-email',
         ]);
     }
     if (!$allowUnverified && !$allowUnconsented && atasoft_auth_consent_required($auth['user'])) {
+        if (function_exists('atasoft_security_log')) {
+            atasoft_security_log('api_auth_failed', ['reason' => 'consent_required', 'user_id' => (int) ($auth['user']['id'] ?? 0), 'path' => substr($apiPath, 0, 160)], null, 2);
+        }
         atasoft_auth_json_error('consent_required', 'Accept the Terms of Service and Privacy Policy before using the radar.', 403, [
             'consent_url' => '/consent',
         ]);
+    }
+    if (function_exists('atasoft_security_log')) {
+        atasoft_security_log('api_auth_success', [
+            'user_id' => (int) ($auth['user']['id'] ?? 0),
+            'path' => substr($apiPath, 0, 160),
+        ], null, 30);
     }
     return $auth;
 }
@@ -411,12 +456,19 @@ function atasoft_auth_csrf(array $auth): string
 /** POST/PUT/DELETE gate: same origin AND the per-session CSRF token. */
 function atasoft_auth_require_csrf(array $auth, bool $requireOrigin = true): void
 {
+    $path = substr((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH), 0, 160);
     if ($requireOrigin && !atasoft_auth_same_origin()) {
+        if (function_exists('atasoft_security_log')) {
+            atasoft_security_log('forbidden_origin', ['path' => $path, 'method' => (string) ($_SERVER['REQUEST_METHOD'] ?? '')], null, 5);
+        }
         atasoft_auth_json_error('forbidden_origin', 'This action is only accepted from ATC24 Radar.', 403);
     }
     $sent = (string) ($_SERVER['HTTP_X_ATASOFT_CSRF'] ?? ($_POST['csrf'] ?? ''));
     $known = atasoft_auth_csrf($auth);
     if ($known === '' || $sent === '' || !hash_equals($known, $sent)) {
+        if (function_exists('atasoft_security_log')) {
+            atasoft_security_log('csrf_failed', ['path' => $path, 'method' => (string) ($_SERVER['REQUEST_METHOD'] ?? '')], null, 5);
+        }
         atasoft_auth_json_error('csrf_failed', 'Your security token is missing or expired. Reload the page.', 403);
     }
 }

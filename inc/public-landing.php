@@ -130,6 +130,7 @@ $landingSchema = [
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
@@ -158,7 +159,7 @@ $landingSchema = [
     <meta name="twitter:description" content="<?= htmlspecialchars($landingDescription, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <meta name="twitter:image" content="<?= htmlspecialchars($landingImage, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" />
     <meta name="twitter:image:alt" content="ATASOFT ATC24 Radar icon" />
-    <script type="application/ld+json"><?= json_encode($landingSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+    <script type="application/ld+json" nonce="<?= htmlspecialchars(atasoft_csp_nonce(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"><?= json_encode($landingSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=<?= rawurlencode(ATASOFT_VERSION) ?>" />
     <link rel="alternate icon" type="image/png" href="public/assets/icon.png?v=<?= rawurlencode(ATASOFT_VERSION) ?>" />

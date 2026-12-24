@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "manifest_verify.h"
+#include "process_lock.h"
 
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -7,6 +8,7 @@
 #include <shlwapi.h>
 #include <windowsx.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -21,7 +23,6 @@ namespace {
 using namespace atc;
 
 constexpr wchar_t CLASS_NAME[] = L"ATC24RadarSetupWindow";
-constexpr wchar_t APP_CLASS[] = L"ATC24RadarMainWindow";
 constexpr UINT WM_SETUP_STATE = WM_APP + 1;
 constexpr UINT WM_SETUP_PROGRESS = WM_APP + 2;
 constexpr int TIMER_ANIMATE = 1;
@@ -36,18 +37,20 @@ struct ReleaseFile {
 struct Theme {
     std::unordered_map<std::string, std::string> strings;
     std::vector<std::string> features;
-    Color bg = Color::hex("#0a0803");
-    Color panel = Color::hex("#171107");
-    Color panelAlt = Color::hex("#20180a");
-    Color panelDeep = Color::hex("#0c0903");
-    Color border = Color::hex("#4a3a1c");
-    Color text = Color::hex("#f6eddc");
-    Color dim = Color::hex("#b9aa88");
-    Color accent = Color::hex("#d4af37");
-    Color accent2 = Color::hex("#f0d78c");
-    Color success = Color::hex("#93d9a0");
-    Color warning = Color::hex("#f2c66b");
-    Color danger = Color::hex("#ff8877");
+    // v10 tokens (public/style-v10-pages.css): navy plate, slate line, blue
+    // action accent, gold brand accent, Segoe UI at 400/700/800.
+    Color bg = Color::hex("#060b14");
+    Color panel = Color::hex("#0c1523");
+    Color panelAlt = Color::hex("#16243a");
+    Color panelDeep = Color::hex("#08101c");
+    Color border = Color(0.5176f, 0.6275f, 0.7843f, 0.18f);
+    Color text = Color::hex("#eaf1fb");
+    Color dim = Color::hex("#93a5bd");
+    Color accent = Color::hex("#6f9bff");
+    Color accent2 = Color::hex("#f2c66b");
+    Color success = Color::hex("#4fd1a1");
+    Color warning = Color::hex("#e8b154");
+    Color danger = Color::hex("#f26a72");
 
     std::string s(const std::string& key, const std::string& fallback) const {
         auto it = strings.find(key);
@@ -98,6 +101,18 @@ std::wstring tempSetupDir() {
     wchar_t path[MAX_PATH]{};
     DWORD length = GetTempPathW(MAX_PATH, path);
     std::wstring base(path, length);
+    // Random directory name so another local user cannot pre-create the path
+    // (or a junction) before the elevated installer writes its payload there.
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        std::wstring dir = joinPath(base, L"ATC24RadarSetup-" + utf8ToWide(randomHex(8)));
+        if (CreateDirectoryW(dir.c_str(), nullptr)) {
+            const DWORD attrs = GetFileAttributesW(dir.c_str());
+            if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+                return dir;
+            }
+            RemoveDirectoryW(dir.c_str());
+        }
+    }
     wchar_t suffix[64]{};
     swprintf(suffix, 64, L"ATC24RadarSetup-%lu", GetCurrentProcessId());
     std::wstring dir = joinPath(base, suffix);
@@ -125,18 +140,28 @@ void removeTree(const std::wstring& path) {
     RemoveDirectoryW(path.c_str());
 }
 
-bool copyReplace(const std::wstring& from, const std::wstring& to) {
+bool copyReplace(const std::wstring& from, const std::wstring& to, bool& rebootScheduled) {
     std::wstring next = to + L".new";
     DeleteFileW(next.c_str());
-    if (!CopyFileW(from.c_str(), next.c_str(), FALSE)) {
-        // Some installs deny CreateFile on a .new name; copy directly instead.
-        return CopyFileW(from.c_str(), to.c_str(), FALSE) != 0;
-    }
-    if (!MoveFileExW(next.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (CopyFileW(from.c_str(), next.c_str(), FALSE)) {
+        if (MoveFileExW(next.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            return true;
+        }
         DeleteFileW(next.c_str());
-        return false;
     }
-    return true;
+    if (CopyFileW(from.c_str(), to.c_str(), FALSE)) return true;
+    std::wstring previous = to + L".old";
+    DeleteFileW(previous.c_str());
+    if (MoveFileExW(to.c_str(), previous.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        if (CopyFileW(from.c_str(), to.c_str(), FALSE)) {
+            if (!DeleteFileW(previous.c_str()) && atc_lock::scheduleDeleteOnReboot(previous)) {
+                rebootScheduled = true;
+            }
+            return true;
+        }
+        MoveFileExW(previous.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
+    }
+    return false;
 }
 
 bool regDword(HKEY root, const std::wstring& key, const std::wstring& name, DWORD value) {
@@ -218,6 +243,23 @@ std::wstring errorText(const Theme& theme, const std::string& key) {
     return utf8ToWide(theme.s(key, "Setup could not continue. Please try again."));
 }
 
+std::wstring setupLogPath() {
+    std::wstring base = dataDir();
+    CreateDirectoryW(base.c_str(), nullptr);
+    std::wstring logs = joinPath(base, L"logs");
+    CreateDirectoryW(logs.c_str(), nullptr);
+    return joinPath(logs, L"setup.log");
+}
+
+std::string describeLockers(const std::wstring& file) {
+    auto lockers = atc_lock::fileLockers(file);
+    if (!lockers.empty()) {
+        return "The file is in use by " + wideToUtf8(atc_lock::joinLabels(lockers)) +
+            ". Close that program, then click TRY AGAIN. If it does not close, restart Windows and run setup again.";
+    }
+    return "Windows refused to replace the file because another program is using it or it is write-protected. Close ATC24 Radar and the updater in Task Manager, then click TRY AGAIN, or restart Windows and run setup again.";
+}
+
 struct Installer {
     HWND hwnd = nullptr;
     Ui ui;
@@ -234,6 +276,10 @@ struct Installer {
     std::wstring detail;
     std::string errorKey = "network_error";
     std::string errorDetail;
+    std::atomic<bool> rebootPending{false};
+    bool qaSilent = false;
+    bool qaDone = false;
+    std::wstring logPath;
     std::wstring installDir;
     std::wstring bootstrapUrl = L"https://atc24radar.atasoft.xyz/api/v24/installer.php?action=bootstrap";
     std::thread fetcher;
@@ -245,11 +291,12 @@ struct Installer {
 
     void create(HWND window) {
         hwnd = window;
+        if (logPath.empty()) logPath = setupLogPath();
         if (!ui.init(window)) {
             MessageBoxW(window, L"Direct2D could not be initialized.", L"ATC24 Radar Setup", MB_ICONERROR);
             return;
         }
-        palette::apply((int)palette::Theme::Transparent);
+        palette::apply((int)palette::Theme::Full);
         SetTimer(window, TIMER_ANIMATE, 60, nullptr);
         startFetch();
     }
@@ -269,6 +316,10 @@ struct Installer {
         if (hwnd) PostMessageW(hwnd, WM_SETUP_STATE, 0, 0);
     }
 
+    void log(const std::string& line) {
+        atc_lock::appendLogLine(logPath, line);
+    }
+
     void fail(const std::string& key, const std::string& detailText = {}) {
         {
             std::lock_guard<std::mutex> lock(mutex);
@@ -285,6 +336,70 @@ struct Installer {
 
     void joinInstall() {
         if (installer.joinable()) installer.join();
+    }
+
+    bool stopTargetProcesses(const std::wstring& target) {
+        auto running = atc_lock::processesInDir(target, L"ATC24RadarInstaller.exe");
+        if (running.empty()) return true;
+        std::wstring names = atc_lock::joinLabels(running);
+        log("target processes running: " + wideToUtf8(names));
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            detail = L"Closing " + names;
+        }
+        post();
+        atc_lock::requestClose(running);
+        std::vector<atc_lock::ProcessEntry> left = atc_lock::waitForExit(running, 8000);
+        if (left.empty()) {
+            log("closed gracefully: " + wideToUtf8(names));
+            return true;
+        }
+        std::wstring still = atc_lock::joinLabels(left);
+        if (!qaSilent) {
+            std::wstring question = L"These programs are still running from:\n\n" + target +
+                L"\n\n" + still +
+                L"\n\nSetup must close them before it can replace the program files. Unsaved work in these programs is lost.\n\nClose them now and continue?";
+            if (MessageBoxW(hwnd, question.c_str(), L"ATC24 Radar Setup",
+                            MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON1) != IDYES) {
+                log("user declined to close: " + wideToUtf8(still));
+                fail("already_running", wideToUtf8(still) +
+                    " Close these programs, then click TRY AGAIN. If they do not close, restart Windows and run setup again.");
+                return false;
+            }
+        }
+        auto ended = atc_lock::terminateProcesses(left);
+        if (!ended.empty()) log("force-closed: " + wideToUtf8(atc_lock::joinLabels(ended)));
+        left = atc_lock::waitForExit(left, 5000);
+        if (!left.empty()) {
+            std::wstring remaining = atc_lock::joinLabels(left);
+            log("still running after close: " + wideToUtf8(remaining));
+            fail("already_running", wideToUtf8(remaining) +
+                " Setup could not close these programs. Close them in Task Manager, then click TRY AGAIN, or restart Windows and run setup again.");
+            return false;
+        }
+        return true;
+    }
+
+    int runQaInstall(const std::wstring& target, const std::wstring& logFile) {
+        qaSilent = true;
+        logPath = logFile.empty() ? setupLogPath() : logFile;
+        log("qa-install start target=" + wideToUtf8(target));
+        Bootstrap local;
+        std::string error;
+        if (!loadLocalBootstrap(local, error)) {
+            log("qa-install failed: " + (error.empty() ? std::string("no local payload") : error));
+            return 3;
+        }
+        boot = std::move(local);
+        installDir = target;
+        installNow();
+        if (!qaDone) {
+            log("qa-install result=error key=" + errorKey + " detail=" + errorDetail);
+            return 2;
+        }
+        log("qa-install result=ok version=" + boot.version + " target=" + wideToUtf8(target) +
+            (rebootPending.load() ? " reboot=1" : ""));
+        return 0;
     }
 
     // A release zip carries manifest.json and every signed file beside the
@@ -403,7 +518,13 @@ struct Installer {
                 fail("network_error", "The release manifest has an invalid version.");
                 return;
             }
-            next.origin = meta["website"].str("https://atc24radar.atasoft.xyz");
+            // installer.website is not covered by the signature; accept only the
+            // canonical site or a real loopback development server.
+            std::string website = meta["website"].str("https://atc24radar.atasoft.xyz");
+            std::wstring websiteWide = utf8ToWide(website);
+            while (!websiteWide.empty() && websiteWide.back() == L'/') websiteWide.pop_back();
+            next.origin = isTrustedOrigin(websiteWide)
+                ? wideToUtf8(websiteWide) : "https://atc24radar.atasoft.xyz";
             next.downloadUrl = meta["download_url"].str();
             next.logoUrl = meta["logo_url"].str();
             next.discordClientId = meta["discord_client_id"].str();
@@ -446,6 +567,12 @@ struct Installer {
                 if (!safeFilename(entry.path) || entry.url.empty() || entry.sha256.size() != 64 || entry.size == 0) {
                     continue;
                 }
+                // files[].url is unsigned: only the trusted release origin may be
+                // downloaded from.
+                if (!isTrustedUpdateUrl(utf8ToWide(entry.url), utf8ToWide(next.origin))) {
+                    fail("network_error", "The release manifest names an untrusted download address.");
+                    return;
+                }
                 next.files.push_back(entry);
             }
             if (next.files.empty()) {
@@ -467,10 +594,6 @@ struct Installer {
         if (phase != WELCOME && phase != ERROR_PHASE) return;
         joinFetch();
         joinInstall();
-        if (FindWindowW(APP_CLASS, nullptr)) {
-            fail("already_running");
-            return;
-        }
         std::wstring target;
         {
             std::lock_guard<std::mutex> lock(mutex);
@@ -519,7 +642,8 @@ struct Installer {
                     fail("network_error", "Local SHA-256 verification failed for " + file.path);
                     return;
                 }
-                if (!copyReplace(source, destination)) {
+                bool stagedReboot = false;
+                if (!copyReplace(source, destination, stagedReboot)) {
                     fail("writing", "Could not stage " + file.path);
                     return;
                 }
@@ -535,7 +659,7 @@ struct Installer {
                     int pct = total ? (int)(((baseDone + received) * 100) / total) : 0;
                     if (pct > progress.load()) progress = std::min(pct, 99);
                     if (hwnd) PostMessageW(hwnd, WM_SETUP_PROGRESS, 0, 0);
-                }, error, 120000);
+                }, error, 120000, file.size);
             if (!ok) {
                 fail("network_error", wideToUtf8(error));
                 return;
@@ -562,6 +686,8 @@ struct Installer {
         }
         if (target.empty()) target = defaultInstallDir();
         CreateDirectoryW(target.c_str(), nullptr);
+        if (!stopTargetProcesses(target)) return;
+        log("install target=" + wideToUtf8(target) + " version=" + local.version);
         wchar_t selfPath[MAX_PATH]{};
         GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
         for (const auto& file : local.files) {
@@ -570,14 +696,24 @@ struct Installer {
             // A setup copy launched from the install folder cannot overwrite
             // its own running image; the updater refreshes it on the next poll.
             if (_wcsicmp(destination.c_str(), selfPath) == 0) continue;
-            if (!copyReplace(source, destination)) {
-                fail("writing", "Could not write " + file.path);
+            bool scheduledReboot = false;
+            if (!copyReplace(source, destination, scheduledReboot)) {
+                std::string lockers = describeLockers(destination);
+                log("replace failed: " + wideToUtf8(destination) + " " + lockers);
+                fail("files_locked", "Could not replace " + file.path + " in " + wideToUtf8(target) + ". " + lockers);
                 return;
             }
+            if (scheduledReboot) rebootPending = true;
         }
 
         if (!writeInstallManifest(target, local, utf8ToWide(local.origin))) {
             fail("writing", "Could not write install.json");
+            return;
+        }
+        if (rebootPending.load()) log("old files scheduled for deletion after restart");
+        if (qaSilent) {
+            removeTree(staging);
+            qaDone = true;
             return;
         }
 
@@ -664,6 +800,56 @@ struct Installer {
         DestroyWindow(hwnd);
     }
 
+    // ---- 10.0.0 visual kit: one calm operations-console language ----------
+    void drawSpinner(float cx, float cy, float radius, Color color) {
+        double angle = (double)(GetTickCount64() % 1200) / 1200.0 * 6.2831853;
+        for (int i = 0; i < 10; ++i) {
+            double a = angle + i * 0.6283185;
+            float alpha = 0.16f + 0.84f * ((float)i / 9.0f);
+            ui.circle(cx + (float)cos(a) * radius, cy + (float)sin(a) * radius,
+                      2.4f + (float)i * 0.12f, color.withAlpha(alpha), true);
+        }
+    }
+
+    // Three-stage rail in the header: WELCOME -> INSTALL -> FINISH.
+    void drawStepper(int active) {
+        const Theme& t = theme();
+        const wchar_t* labels[3] = {L"WELCOME", L"INSTALL", L"FINISH"};
+        // WELCOME has the version card on the right (width 308 + 24 gap), so
+        // the rail sits to its left; the other phases have the full header.
+        float startX = (float)ui.width() - 44 - 282 - (active == 0 ? 308.0f : 0.0f);
+        float y = 54;
+        for (int i = 0; i < 3; ++i) {
+            float x = startX + i * 100.0f;
+            bool done = i < active;
+            bool now = i == active;
+            float pulse = now ? 0.62f + 0.38f * (float)((GetTickCount64() % 900) / 900.0) : 1.0f;
+            Color tone = done ? t.success : (now ? t.accent2 : t.dim);
+            Rect dot{x, y, 22, 22};
+            ui.fill(dot, tone.withAlpha(now ? 0.16f * pulse + 0.08f : 0.10f), 11);
+            ui.stroke(dot, tone.withAlpha(now ? pulse : 0.5f), 1, 11);
+            ui.text(dot, done ? L"\u2713" : utf8ToWide(std::to_string(i + 1)), tone, 8.5f, true,
+                    Align::Center, false, false, Align::Center);
+            ui.text({x + 28, y, 68, 22}, labels[i], now ? t.text : t.dim.withAlpha(done ? 0.85f : 0.55f),
+                    8.0f, true, Align::Leading, true, false, Align::Center);
+            if (i < 2) ui.line(x + 78, y + 11, x + 96, y + 11, t.border.withAlpha(0.7f), 1);
+        }
+    }
+
+    void drawProgressBar(Rect bar, int pct, Color track, Color fill) {
+        const Theme& t = theme();
+        ui.fill(bar, track, bar.h * 0.5f);
+        ui.stroke(bar, t.border.withAlpha(0.8f), 1, bar.h * 0.5f);
+        float fillW = std::max(3.0f, bar.w * std::clamp(pct / 100.0f, 0.0f, 1.0f));
+        ui.fill({bar.x, bar.y, fillW, bar.h}, fill, bar.h * 0.5f);
+        if (fillW > 18.0f) {
+            float span = std::min(46.0f, fillW - 8.0f);
+            float shine = (float)((GetTickCount64() % 1400) / 1400.0) * (fillW + span) - span;
+            float sx = bar.x + std::clamp(shine, 0.0f, std::max(0.0f, fillW - span));
+            ui.fill({sx, bar.y + 1, span, bar.h - 2}, t.text.withAlpha(0.26f), bar.h * 0.5f);
+        }
+    }
+
     void drawButton(Rect rect, const std::string& label, const std::string& id,
                     bool primary, bool disabled = false) {
         const Theme& t = theme();
@@ -671,32 +857,46 @@ struct Installer {
         Color fill = primary ? t.accent : t.panelAlt;
         if (disabled) fill = t.panelAlt.withAlpha(0.55f);
         else if (hot) fill = primary ? t.accent.withAlpha(0.88f) : t.panelAlt.withAlpha(0.96f);
-        ui.fill(rect, fill, 9);
-        if (!primary) ui.stroke(rect, hot ? t.border.withAlpha(0.55f) : t.border, 1, 9);
-        ui.text(rect, utf8ToWide(label), disabled ? t.dim.withAlpha(0.55f) : t.text,
+        if (primary && !disabled) {
+            ui.gradient(rect, fill.withAlpha(1.0f), fill.withAlpha(0.88f), 10);
+        } else {
+            ui.fill(rect, fill, 10);
+        }
+        if (hot) ui.stroke(rect, primary ? t.accent2.withAlpha(0.65f) : t.border.withAlpha(0.65f), 1, 10);
+        else if (!primary) ui.stroke(rect, t.border, 1, 10);
+        ui.text(rect, utf8ToWide(label), disabled ? t.dim.withAlpha(0.55f) : (primary ? Color(0.0235f, 0.0627f, 0.1216f) : t.text),
                 11.5f, true, Align::Center, true, false, Align::Center);
         if (!disabled) hits.push_back({rect, id});
     }
 
     void drawBackdrop() {
         const Theme& t = theme();
+        const float w = (float)ui.width();
+        const float h = (float)ui.height();
         ui.clear(t.bg);
-        // Soft top glow and a faint grid keep the setup visually connected to
-        // the scope without shipping a skin file.
-        ui.gradient({0, 0, (float)ui.width(), 300}, t.accent.withAlpha(0.055f), t.bg.withAlpha(0.0f));
+        // Top glow, faint grid, left accent rail, one slow sweep band and a
+        // drifting corner orb: connected to the scope without a skin file.
+        ui.gradient({0, 0, w, 300}, t.accent.withAlpha(0.055f), t.bg.withAlpha(0.0f));
         for (int x = 0; x < (int)ui.width(); x += 64) {
             ui.line((float)x, 0, (float)x, (float)ui.height(), t.border.withAlpha(0.09f), 1);
         }
         for (int y = 0; y < (int)ui.height(); y += 64) {
             ui.line(0, (float)y, (float)ui.width(), (float)y, t.border.withAlpha(0.09f), 1);
         }
+        ui.fill({0, 0, 3, h}, t.accent.withAlpha(0.5f));
+        float sweep = (float)((GetTickCount64() % 5200) / 5200.0);
+        float sweepY = sweep * (h + 140.0f) - 140.0f;
+        ui.gradient({0, sweepY, w, 140}, t.accent.withAlpha(0.0f), t.accent.withAlpha(0.04f));
+        float orbit = (float)((GetTickCount64() % 8000) / 8000.0) * 6.2831853f;
+        ui.circle(w * 0.78f + cosf(orbit) * 40.0f, 96.0f + sinf(orbit) * 18.0f, 150.0f,
+                  t.accent.withAlpha(0.025f), true);
     }
 
     void drawBrand(float x, float y) {
         const Theme& t = theme();
         // The original radar + wordmark, embedded as RCDATA by build.ps1.
         ui.drawLogo({x, y, 214, 71});
-        ui.text({x, y + 82, 300, 16}, L"ATASOFT  /  WINDOWS DESKTOP", t.dim.withAlpha(0.7f), 9.5f,
+        ui.text({x, y + 82, 300, 16}, L"ATASOFT  /  WINDOWS DESKTOP", t.dim, 9.5f,
                 true, Align::Leading, true);
     }
 
@@ -704,11 +904,8 @@ struct Installer {
         const Theme& t = theme();
         float cx = (float)ui.width() * 0.5f;
         float cy = (float)ui.height() * 0.48f;
-        float angle = (float)((GetTickCount64() / 3) % 360);
-        for (int i = 0; i < 4; ++i) {
-            float a = (angle + i * 90.0f) * 3.14159265f / 180.0f;
-            ui.circle(cx + cosf(a) * 20, cy + sinf(a) * 20, 3.2f, t.accent2.withAlpha(0.35f + i * 0.15f), true);
-        }
+        drawSpinner(cx, cy, 22.0f, t.accent2);
+        ui.circle(cx, cy, 4.6f, t.accent2.withAlpha(0.9f), true);
         ui.text({0, cy + 40, (float)ui.width(), 24}, utf8ToWide(t.s("preparing", "Preparing the installer...")),
                 t.text, 15, true, Align::Center);
         ui.text({0, cy + 68, (float)ui.width(), 20},
@@ -726,7 +923,7 @@ struct Installer {
                 t.accent2, 10, true, Align::Leading, true);
         ui.text({left, top + 22, contentWidth, 90},
                 utf8ToWide(t.s("welcome_title", "ATC24 Radar for Windows")), t.text, 33, true,
-                Align::Leading, false, true);
+                Align::Leading, false, true, Align::Leading, nullptr, 800);
         ui.text({left, top + 112, contentWidth, 70},
                 utf8ToWide(t.s("welcome_body", "")), t.dim, 12.5f, false, Align::Leading, false, true);
 
@@ -734,14 +931,14 @@ struct Installer {
         for (const auto& feature : t.features) {
             if (featureY > (float)ui.height() - 160) break;
             ui.circle(left + 6, featureY + 8, 4, t.success, true);
-            ui.text({left + 20, featureY, contentWidth - 20, 22}, utf8ToWide(feature), t.text.withAlpha(0.9f),
+            ui.text({left + 20, featureY, contentWidth - 20, 22}, utf8ToWide(feature), t.text,
                     11, false, Align::Leading);
             featureY += 25;
         }
 
         Rect card{(float)ui.width() - 308, 46, 260, (float)ui.height() - 146};
-        ui.fill(card, t.panel.withAlpha(0.92f), 14);
-        ui.stroke(card, t.border, 1, 14);
+        ui.fill(card, t.panel.withAlpha(0.97f), 16);
+        ui.stroke(card, t.border, 1, 16);
         ui.text({card.x + 18, card.y + 20, card.w - 36, 16}, utf8ToWide(t.s("version_label", "VERSION")),
                 t.dim, 9.5f, true, Align::Leading, true);
         ui.text({card.x + 18, card.y + 36, card.w - 36, 34}, utf8ToWide(boot.version), t.text, 22, true);
@@ -759,8 +956,8 @@ struct Installer {
         ui.text({card.x + 18, card.y + 180, card.w - 36, 40}, installDir, t.text.withAlpha(0.86f), 10.5f,
                 false, Align::Leading, false, true);
         Rect tosBox{card.x + 18, card.y + 232, 16, 16};
-        ui.fill(tosBox, tosAccepted ? t.accent.withAlpha(0.20f) : t.panelDeep, 4);
-        ui.stroke(tosBox, tosAccepted ? t.accent : t.border, tosAccepted ? 1.5f : 1, 4);
+        ui.fill(tosBox, tosAccepted ? t.accent.withAlpha(0.20f) : t.panelDeep, 6);
+        ui.stroke(tosBox, tosAccepted ? t.accent : t.border, tosAccepted ? 1.5f : 1, 6);
         if (tosAccepted) {
             ui.line(tosBox.x + 3, tosBox.y + 8, tosBox.x + 7, tosBox.y + 12, t.accent, 2);
             ui.line(tosBox.x + 7, tosBox.y + 12, tosBox.x + 13, tosBox.y + 4, t.accent, 2);
@@ -776,7 +973,7 @@ struct Installer {
                 Align::Leading, true);
         hits.push_back({Rect{card.x + 136, card.y + 254, 108, 20}, "tos:privacy"});
         ui.text({card.x + 18, card.y + 280, card.w - 36, 52},
-                utf8ToWide(t.s("legal", "")), t.dim.withAlpha(0.62f), 9.0f, false, Align::Leading, false, true);
+                utf8ToWide(t.s("legal", "")), t.dim, 9.0f, false, Align::Leading, false, true);
         if (!boot.discordClientId.empty()) {
             ui.text({card.x + 18, card.bottom() - 40, card.w - 36, 20}, L"Discord Rich Presence ready",
                     t.success.withAlpha(0.85f), 9.5f, false, Align::Leading);
@@ -789,7 +986,7 @@ struct Installer {
         ui.text({left + 362, (float)ui.height() - 64, contentWidth - 340, 22},
                 tosAccepted ? utf8ToWide(t.s("sign_in_hint", ""))
                             : L"Accept the Terms of Service and Privacy Policy to continue.",
-                tosAccepted ? t.dim.withAlpha(0.65f) : t.warning.withAlpha(0.85f), 9.5f, false,
+                tosAccepted ? t.dim : t.warning.withAlpha(0.85f), 9.5f, false,
                 Align::Leading, false, true);
     }
 
@@ -799,23 +996,29 @@ struct Installer {
         float left = 48;
         float top = 170;
         float width = (float)ui.width() - 96;
-        ui.text({left, top, width, 38}, utf8ToWide(t.s("installing", "INSTALLING")), t.text, 29, true);
+        drawSpinner(left + 16, top + 20, 15.0f, t.accent2);
+        ui.text({left + 44, top, width - 44, 38}, utf8ToWide(t.s("installing", "INSTALLING")), t.text, 29, true,
+                Align::Leading, false, false, Align::Leading, nullptr, 800);
         int pct = progress.load();
-        Rect bar{left, top + 76, width, 8};
-        ui.fill(bar, t.panelDeep, 4);
-        ui.fill({bar.x, bar.y, std::max(2.0f, bar.w * (float)pct / 100.0f), bar.h}, t.accent, 4);
-        ui.text({left, top + 96, 90, 22}, std::to_wstring(pct) + L"%", t.accent2, 13, true, Align::Leading, true);
+        Rect bar{left, top + 80, width - 100, 10};
+        drawProgressBar(bar, pct, t.panelDeep, Color::hex("#d4af37"));
+        ui.text({left + width - 86, top + 62, 86, 42}, std::to_wstring(pct) + L"%", t.accent2, 26, true, Align::Trailing, true);
         std::wstring stage;
         {
             std::lock_guard<std::mutex> lock(mutex);
             stage = detail;
         }
         if (stage.empty()) stage = utf8ToWide(t.s("downloading", "Downloading application files"));
-        ui.text({left, top + 122, width, 24}, stage, t.dim, 12, false, Align::Leading);
-        ui.text({left, top + 156, width, 24},
+        ui.text({left, top + 104, width, 24}, stage, t.dim, 12, false, Align::Leading);
+        ui.text({left, top + 138, width, 24},
                 utf8ToWide(t.s("verifying", "Verifying SHA-256 for every file")),
-                t.dim.withAlpha(0.48f), 10,
+                t.dim, 10,
                 false, Align::Leading);
+        Rect chip{left, top + 176, 214, 26};
+        ui.fill(chip, Color::hex("#d4af37").withAlpha(0.10f), 13);
+        ui.stroke(chip, Color::hex("#d4af37").withAlpha(0.45f), 1, 13);
+        ui.text(chip, L"SIGNED MANIFEST  \u00b7  SHA-256  \u00b7  ATOMIC COPY", t.accent2, 8.0f, true,
+                Align::Center, true, false, Align::Center);
     }
 
     void drawShortcut() {
@@ -825,10 +1028,11 @@ struct Installer {
         float top = 170;
         float width = (float)ui.width() - 96;
         ui.circle(left + 18, top + 16, 16, t.success.withAlpha(0.15f), true);
-        ui.text({left, top, 28, 34}, L"+", t.success, 24, true, Align::Center);
+        ui.circle(left + 18, top + 16, 16, t.success.withAlpha(0.55f), false, 1.2f);
+        ui.text({left, top, 36, 34}, L"\u2713", t.success, 18, true, Align::Center);
         ui.text({left + 46, top - 4, width - 46, 42},
                 utf8ToWide(t.s("complete_title", "ATC24 Radar is installed")), t.text, 28, true,
-                Align::Leading, false, true);
+                Align::Leading, false, true, Align::Leading, nullptr, 800);
         ui.text({left + 46, top + 44, width - 46, 48},
                 utf8ToWide(t.s("complete_body", "")), t.dim, 12.5f, false, Align::Leading, false, true);
         ui.text({left, top + 118, width, 28},
@@ -838,7 +1042,12 @@ struct Installer {
         drawButton({left + 236, top + 170, 130, 44}, t.s("no", "NO THANKS"), "shortcut:no", false);
         ui.text({left, top + 238, width, 22},
                 utf8ToWide(t.s("installed_at", "Installed in")) + L"  " + installDir,
-                t.dim.withAlpha(0.7f), 10, false, Align::Leading);
+                t.dim, 10, false, Align::Leading);
+        if (rebootPending.load()) {
+            ui.text({left, top + 262, width, 22},
+                    L"Restart Windows to finish removing the replaced old files.",
+                    t.warning, 10, false, Align::Leading);
+        }
     }
 
     void drawDone() {
@@ -848,10 +1057,11 @@ struct Installer {
         float top = 180;
         float width = (float)ui.width() - 96;
         ui.circle(left + 18, top + 16, 16, t.success.withAlpha(0.15f), true);
-        ui.text({left, top, 28, 34}, L"+", t.success, 24, true, Align::Center);
+        ui.circle(left + 18, top + 16, 16, t.success.withAlpha(0.55f), false, 1.2f);
+        ui.text({left, top, 36, 34}, L"\u2713", t.success, 18, true, Align::Center);
         ui.text({left + 46, top - 4, width - 46, 42},
                 utf8ToWide(t.s("complete_title", "ATC24 Radar is installed")), t.text, 28, true,
-                Align::Leading, false, true);
+                Align::Leading, false, true, Align::Leading, nullptr, 800);
         ui.text({left + 46, top + 44, width - 46, 48},
                 utf8ToWide(t.s("complete_body", "")), t.dim, 12.5f, false, Align::Leading, false, true);
         Rect check{left, top + 116, 20, 20};
@@ -864,6 +1074,11 @@ struct Installer {
                 utf8ToWide(t.s("launch", "Launch ATC24 Radar after closing setup")), t.text,
                 11.5f, false, Align::Leading);
         hits.push_back({check.inset(10), "toggle:launch"});
+        if (rebootPending.load()) {
+            ui.text({left, top + 150, width, 22},
+                    L"Restart Windows to finish removing the replaced old files.",
+                    t.warning, 10, false, Align::Leading);
+        }
         drawButton({left, (float)ui.height() - 80, 160, 44}, t.s("finish", "FINISH"), "finish", true);
     }
 
@@ -874,7 +1089,7 @@ struct Installer {
         float top = 170;
         float width = (float)ui.width() - 96;
         ui.text({left, top, width, 42}, utf8ToWide(t.s("error_title", "Setup could not continue")),
-                t.text, 27, true);
+                t.text, 27, true, Align::Leading, false, false, Align::Leading, nullptr, 800);
         std::string key;
         std::string detailText;
         {
@@ -882,12 +1097,15 @@ struct Installer {
             key = errorKey;
             detailText = errorDetail;
         }
-        std::string message = t.s(key, "Setup could not continue. Please try again.");
+        std::string fallback = key == "files_locked"
+            ? "Setup could not replace the program files."
+            : "Setup could not continue. Please try again.";
+        std::string message = t.s(key, fallback);
         if (key == "admin_error") message = t.s("admin_error", message);
         ui.text({left, top + 56, width, 64}, utf8ToWide(message), t.danger, 12.5f, false,
                 Align::Leading, false, true);
         if (!detailText.empty()) {
-            ui.text({left, top + 122, width, 48}, utf8ToWide(detailText), t.dim.withAlpha(0.7f),
+            ui.text({left, top + 122, width, 128}, utf8ToWide(detailText), t.dim,
                     10, false, Align::Leading, false, true);
         }
         drawButton({left, (float)ui.height() - 80, 150, 44}, t.s("retry", "TRY AGAIN"), "retry", true);
@@ -899,6 +1117,7 @@ struct Installer {
         hits.clear();
         drawBackdrop();
         int page = phase.load();
+        drawStepper(page == WELCOME ? 0 : ((page == INSTALLING || page == SHORTCUT) ? 1 : (page == DONE ? 2 : 0)));
         if (page == FETCHING) {
             drawFetching();
         } else if (page == WELCOME) {
@@ -1057,6 +1276,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     Installer state;
     std::wstring bootstrap;
     std::string verifyLocalPath;
+#ifdef ATC24_QA_BUILD
+    std::string renderPreviewPath;
+    std::string previewPhase;
+    std::wstring qaInstallTarget;
+    std::wstring qaInstallLog;
+#endif
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argv) {
@@ -1065,9 +1290,98 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             else if (wcscmp(argv[i], L"--verify-local") == 0 && i + 1 < argc) {
                 verifyLocalPath = wideToUtf8(argv[++i]);
             }
+#ifdef ATC24_QA_BUILD
+            else if (wcscmp(argv[i], L"--render-preview") == 0 && i + 1 < argc) {
+                renderPreviewPath = wideToUtf8(argv[++i]);
+            }
+            else if (wcscmp(argv[i], L"--phase") == 0 && i + 1 < argc) {
+                previewPhase = wideToUtf8(argv[++i]);
+            }
+            else if (wcscmp(argv[i], L"--qa-install") == 0 && i + 1 < argc) {
+                qaInstallTarget = argv[++i];
+            }
+            else if (wcscmp(argv[i], L"--qa-log") == 0 && i + 1 < argc) {
+                qaInstallLog = argv[++i];
+            }
+#endif
         }
         LocalFree(argv);
     }
+#ifdef ATC24_QA_BUILD
+    if (!qaInstallTarget.empty()) {
+        int code = state.runQaInstall(qaInstallTarget, qaInstallLog);
+        CoUninitialize();
+        return code;
+    }
+#endif
+#ifdef ATC24_QA_BUILD
+    // QA offscreen capture: ATC24_CAPTURE_DIR plus ATC24_CAPTURE_VIEW/NAME
+    // writes the same real-draw() PNG as --render-preview without arguments.
+    if (renderPreviewPath.empty()) {
+        const char* capDir = std::getenv("ATC24_CAPTURE_DIR");
+        if (capDir && *capDir) {
+            const char* view = std::getenv("ATC24_CAPTURE_VIEW");
+            const char* capName = std::getenv("ATC24_CAPTURE_NAME");
+            renderPreviewPath = std::string(capDir) + "/" + (capName && *capName ? capName : "installer.png");
+            if (view && *view) previewPhase = view;
+        }
+    }
+    if (!renderPreviewPath.empty()) {
+        // 10.0.0: paint the redesigned setup window offscreen with the real
+        // draw() path and save a PNG, so every phase can be reviewed as an image.
+        Installer preview;
+        Bootstrap& b = preview.boot;
+        b.valid = true;
+        b.version = "10.0.0";
+        b.theme = preview.fallbackTheme;
+        b.theme.strings["welcome_eyebrow"] = "ATASOFT DESKTOP";
+        b.theme.strings["welcome_title"] = "ATC24 Radar for Windows";
+        b.theme.strings["welcome_body"] = "The full ATC24 Radar scope with live traffic, ground view, replay and chat. Installs for this Windows account and keeps itself up to date.";
+        b.theme.features = {
+            "Live radar scope with STARS-style data blocks",
+            "Shared ground view with camera controls",
+            "Replay, flight strips and ATC chat",
+            "Signed delta updates in the background"};
+        b.files = {ReleaseFile{"ATC24Radar.exe", "", "", 8678912},
+                   ReleaseFile{"WebView2Loader.dll", "", "", 165968},
+                   ReleaseFile{"ATC24RadarUpdater.exe", "", "", 1437696}};
+        b.theme.strings["preparing"] = "Preparing the installer...";
+        b.theme.strings["downloading"] = "Downloading application files";
+        b.theme.strings["installing"] = "INSTALLING";
+        b.theme.strings["verifying"] = "Verifying SHA-256 for every file";
+        b.theme.strings["complete_title"] = "ATC24 Radar is installed";
+        b.theme.strings["complete_body"] = "The app is ready. Create a desktop shortcut or launch it from the Start menu.";
+        b.theme.strings["shortcut_question"] = "Create a shortcut on your Desktop?";
+        b.theme.strings["installed_at"] = "Installed in";
+        b.theme.strings["launch"] = "Launch ATC24 Radar after closing setup";
+        preview.installDir = L"C:\\Users\\ataso\\AppData\\Local\\Programs\\ATC24 Radar";
+        preview.tosAccepted = true;
+        preview.detail = L"Copying ATC24Radar.exe  \u00b7  3 of 4 files";
+        preview.progress = 64;
+        const std::string want = previewPhase.empty() ? "welcome" : previewPhase;
+        if (want == "fetching") preview.phase = FETCHING;
+        else if (want == "progress") preview.phase = INSTALLING;
+        else if (want == "shortcut") preview.phase = SHORTCUT;
+        else if (want == "done") preview.phase = DONE;
+        else if (want == "error") {
+            preview.phase = ERROR_PHASE;
+            preview.errorKey = "network_error";
+            preview.errorDetail = "Could not reach the release service. Check the connection and try again.";
+        } else if (want == "files_locked") {
+            preview.phase = ERROR_PHASE;
+            preview.errorKey = "files_locked";
+            preview.errorDetail = "Could not replace ATC24Radar.exe in C:\\Program Files (x86)\\ATC24 Radar. The file is in use by ATC24Radar.exe (PID 4216). Close that program, then click TRY AGAIN. If it does not close, restart Windows and run setup again.";
+            preview.rebootPending = true;
+        } else preview.phase = WELCOME;
+        bool ok = preview.ui.initOffscreen(900, 590);
+        atc::palette::apply((int)atc::palette::Theme::Full);
+        if (ok) preview.draw();
+        if (ok) ok = preview.ui.savePng(atc::utf8ToWide(renderPreviewPath));
+        preview.ui.shutdown();
+        CoUninitialize();
+        return ok ? 0 : 2;
+    }
+#endif
     if (!verifyLocalPath.empty()) {
         Bootstrap local;
         std::string error;
@@ -1086,7 +1400,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     wc.hIconSm = wc.hIcon;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = CreateSolidBrush(RGB(6, 8, 20));
+    wc.hbrBackground = CreateSolidBrush(RGB(6, 11, 20));
     wc.lpszClassName = CLASS_NAME;
     if (!RegisterClassExW(&wc)) return 1;
 

@@ -3,210 +3,118 @@
 #include <objbase.h>
 #include <cstring>
 #include <cmath>
+#include <cstdlib>
+#include <cstdio>
 #include <d2d1helper.h>
 
 namespace atc {
 
+// Render diagnostics land in %TEMP%\atc24-render.log when a target cannot be
+// created or EndDraw fails. The file stays local and never blocks startup.
+static void renderDiag(const char* line) {
+    const char* temp = std::getenv("TEMP");
+    if (!temp || !*temp) temp = ".";
+    std::string path = std::string(temp) + "\\atc24-render.log";
+    FILE* file = nullptr;
+    if (fopen_s(&file, path.c_str(), "a") == 0 && file) {
+        std::fprintf(file, "%s\n", line);
+        std::fclose(file);
+    }
+}
+
 namespace palette {
-Color BG(0.024f, 0.031f, 0.078f);
-Color ELEVATED(0.043f, 0.055f, 0.118f);
-Color PANEL(0.067f, 0.078f, 0.165f);
-Color PANEL_ALT(0.090f, 0.106f, 0.212f);
-Color PANEL_SOFT(0.055f, 0.065f, 0.150f);
-Color HOVER(0.125f, 0.145f, 0.267f);
-Color DEEP(0.031f, 0.035f, 0.102f);
-Color TOPBAR(0.035f, 0.043f, 0.100f);
-Color TOOLBAR(0.027f, 0.034f, 0.082f);
-Color CONTROL(0.090f, 0.100f, 0.200f);
-Color FIELD(0.035f, 0.045f, 0.100f);
-Color CARD(0.055f, 0.065f, 0.150f);
-Color AVATAR(0.140f, 0.160f, 0.320f);
-Color TEXT_COLOR(0.949f, 0.949f, 0.984f);
-Color DIM(0.949f, 0.949f, 0.984f, 0.60f);
-Color FAINT(0.949f, 0.949f, 0.984f, 0.36f);
-Color BORDER(0.588f, 0.627f, 1.0f, 0.14f);
-Color BORDER_STRONG(0.706f, 0.737f, 1.0f, 0.24f);
-Color ACCENT(0.545f, 0.490f, 1.0f);
-Color ACCENT_HOVER(0.660f, 0.610f, 1.0f);
-Color CYAN(0.310f, 0.839f, 1.0f);
-Color SUCCESS(0.310f, 0.902f, 0.702f);
-Color WARNING(1.0f, 0.706f, 0.329f);
-Color DANGER(1.0f, 0.373f, 0.427f);
-Color MAP(0.0f, 0.0f, 0.0f);
-Color LAND(0.231f, 0.247f, 0.271f);
-Color LAND_EDGE(0.545f, 0.569f, 0.600f);
-Color COAST(0.545f, 0.569f, 0.600f);
-Color RING(0.470f, 0.745f, 1.0f, 0.13f);
-Color RING_MAJOR(0.510f, 0.784f, 1.0f, 0.26f);
-Color RING_LABEL(0.588f, 0.784f, 1.0f, 0.44f);
-Color BOUNDARY(0.184f, 0.290f, 0.502f);
-Color BOUNDARY_LABEL(0.518f, 0.651f, 0.878f, 0.74f);
-Color MINIMUM(0.945f, 0.965f, 1.0f, 0.90f);
-Color HALO(0.012f, 0.024f, 0.055f, 0.92f);
+Color BG(0.0235f, 0.0314f, 0.0784f);
+Color ELEVATED(0.0392f, 0.0627f, 0.0902f);
+Color PANEL(0.0392f, 0.0627f, 0.0902f);
+Color PANEL_ALT(0.0549f, 0.0863f, 0.1255f);
+Color PANEL_SOFT(0.0392f, 0.0627f, 0.0902f, 0.90f);
+Color HOVER(0.0745f, 0.1137f, 0.1569f);
+Color DEEP(0.0275f, 0.0471f, 0.0706f);
+Color TOPBAR(0.0235f, 0.0392f, 0.0627f);
+Color TOOLBAR(0.0235f, 0.0392f, 0.0627f);
+Color CONTROL(0.0431f, 0.0745f, 0.1098f);
+Color FIELD(0.0314f, 0.0510f, 0.0784f);
+Color CARD(0.0392f, 0.0627f, 0.0902f);
+Color AVATAR(0.0745f, 0.1137f, 0.1569f);
+Color TEXT_COLOR(0.910f, 0.933f, 0.961f);
+Color BODY(0.765f, 0.808f, 0.859f);
+Color DIM(0.545f, 0.608f, 0.678f);
+Color FAINT(0.357f, 0.416f, 0.482f);
+Color BORDER(0.110f, 0.153f, 0.200f, 1.0f);
+Color BORDER_STRONG(0.169f, 0.227f, 0.290f, 1.0f);
+Color ACCENT(0.898f, 0.663f, 0.235f);
+Color ACCENT_HOVER(1.0f, 0.824f, 0.478f);
+Color ON_ACCENT(0.039f, 0.031f, 0.012f);
+Color GOLD(0.898f, 0.663f, 0.235f);
+Color GOLD_SOFT(1.0f, 0.824f, 0.478f);
+Color CYAN(0.345f, 0.780f, 0.910f);
+Color SUCCESS(0.310f, 0.820f, 0.631f);
+Color WARNING(0.949f, 0.776f, 0.420f);
+Color DANGER(1.0f, 0.420f, 0.420f);
+Color MAP(0.0235f, 0.0314f, 0.0784f);
+Color LAND(0.039f, 0.082f, 0.063f);
+Color LAND_EDGE(0.310f, 0.478f, 0.388f);
+Color COAST(0.310f, 0.478f, 0.388f);
+Color RING(0.486f, 1.0f, 0.698f, 0.10f);
+Color RING_MAJOR(0.486f, 1.0f, 0.698f, 0.20f);
+Color RING_LABEL(0.486f, 1.0f, 0.698f, 0.55f);
+Color BOUNDARY(0.176f, 0.290f, 0.239f);
+Color BOUNDARY_LABEL(0.615f, 0.839f, 0.710f, 0.72f);
+Color MINIMUM(0.9490f, 0.9647f, 1.0f, 0.92f);
+Color HALO(0.0235f, 0.0431f, 0.0784f, 0.92f);
 
 namespace {
-int g_mode = (int)Theme::Full; // app calls apply(); installer/updater keep their original face
+int g_mode = (int)Theme::Full;
 }
 
 void apply(int value) {
     g_mode = std::clamp(value, 0, 4);
-    const Theme theme = (Theme)g_mode;
-    const bool transparent = theme == Theme::Transparent || theme == Theme::GoldTransparent;
-    const bool cyan = theme == Theme::Cyan;
-    const bool isGold = theme == Theme::Gold || theme == Theme::GoldTransparent;
-
-    if (cyan) {
-        BG = Color(0.004f, 0.031f, 0.043f);
-        ELEVATED = Color(0.008f, 0.055f, 0.074f);
-        PANEL = Color(0.012f, 0.082f, 0.106f);
-        PANEL_ALT = Color(0.020f, 0.118f, 0.145f);
-        PANEL_SOFT = Color(0.008f, 0.066f, 0.086f);
-        HOVER = Color(0.028f, 0.153f, 0.184f);
-        DEEP = Color(0.004f, 0.038f, 0.052f);
-        TOPBAR = Color(0.006f, 0.047f, 0.062f);
-        TOOLBAR = Color(0.004f, 0.036f, 0.049f);
-        CONTROL = Color(0.016f, 0.096f, 0.118f);
-        FIELD = Color(0.006f, 0.055f, 0.070f);
-        CARD = Color(0.012f, 0.076f, 0.096f);
-        AVATAR = Color(0.020f, 0.130f, 0.158f);
-        TEXT_COLOR = Color(0.858f, 0.976f, 0.984f);
-        DIM = Color(0.720f, 0.910f, 0.930f, 0.66f);
-        FAINT = Color(0.620f, 0.840f, 0.870f, 0.40f);
-        BORDER = Color(0.310f, 0.850f, 0.940f, 0.18f);
-        BORDER_STRONG = Color(0.400f, 0.900f, 0.970f, 0.34f);
-        ACCENT = Color(0.310f, 0.840f, 1.000f);
-        ACCENT_HOVER = Color(0.450f, 0.900f, 1.000f);
-        CYAN = Color(0.500f, 0.930f, 1.000f);
-        SUCCESS = Color(0.310f, 0.902f, 0.702f);
-        WARNING = Color(1.000f, 0.760f, 0.400f);
-        DANGER = Color(1.000f, 0.400f, 0.450f);
-        MAP = Color(0.004f, 0.031f, 0.043f);
-        LAND = Color(0.024f, 0.137f, 0.164f);
-        LAND_EDGE = Color(0.086f, 0.540f, 0.620f);
-        COAST = LAND_EDGE;
-        RING = Color(0.320f, 0.880f, 0.950f, 0.14f);
-        RING_MAJOR = Color(0.360f, 0.900f, 0.970f, 0.28f);
-        RING_LABEL = Color(0.500f, 0.740f, 1.0f, 0.44f);
-        BOUNDARY = Color(0.184f, 0.290f, 0.502f);
-        BOUNDARY_LABEL = Color(0.518f, 0.651f, 0.878f, 0.74f);
-        MINIMUM = Color(0.945f, 0.965f, 1.0f, 0.90f);
-        HALO = Color(0.012f, 0.024f, 0.055f, 0.92f);
-    } else if (isGold) {
-        BG = theme == Theme::Gold ? Color(0.043f, 0.033f, 0.016f) : Color(0.028f, 0.023f, 0.012f);
-        ELEVATED = Color(0.070f, 0.055f, 0.027f, transparent ? 0.90f : 1.0f);
-        PANEL = Color(0.094f, 0.074f, 0.034f, transparent ? 0.78f : 1.0f);
-        PANEL_ALT = Color(0.128f, 0.101f, 0.046f, transparent ? 0.76f : 1.0f);
-        PANEL_SOFT = Color(0.074f, 0.059f, 0.028f, transparent ? 0.72f : 1.0f);
-        HOVER = Color(0.172f, 0.139f, 0.064f, transparent ? 0.80f : 1.0f);
-        DEEP = Color(0.033f, 0.026f, 0.013f, transparent ? 0.86f : 1.0f);
-        TOPBAR = Color(0.062f, 0.049f, 0.022f, transparent ? 0.92f : 1.0f);
-        TOOLBAR = Color(0.047f, 0.037f, 0.017f, transparent ? 0.90f : 1.0f);
-        CONTROL = Color(0.118f, 0.094f, 0.045f, transparent ? 0.82f : 1.0f);
-        FIELD = Color(0.056f, 0.045f, 0.021f, transparent ? 0.80f : 1.0f);
-        CARD = Color(0.082f, 0.064f, 0.029f, transparent ? 0.80f : 1.0f);
-        AVATAR = Color(0.196f, 0.157f, 0.073f, transparent ? 0.88f : 1.0f);
-        TEXT_COLOR = Color(0.972f, 0.937f, 0.835f);
-        DIM = Color(0.941f, 0.890f, 0.750f, 0.68f);
-        FAINT = Color(0.910f, 0.840f, 0.660f, 0.42f);
-        BORDER = Color(0.831f, 0.686f, 0.216f, 0.22f);
-        BORDER_STRONG = Color(0.950f, 0.820f, 0.420f, 0.40f);
-        ACCENT = theme == Theme::Gold ? Color(0.831f, 0.686f, 0.216f) : Color(0.898f, 0.765f, 0.357f);
-        ACCENT_HOVER = Color(0.976f, 0.890f, 0.600f);
-        CYAN = Color(0.949f, 0.835f, 0.518f);
-        SUCCESS = Color(0.596f, 0.890f, 0.620f);
-        WARNING = Color(0.976f, 0.780f, 0.380f);
-        DANGER = Color(0.976f, 0.427f, 0.400f);
-        // Gold + gold-transparent map values exactly as public/style-gold.css.
-        MAP = Color(0.0f, 0.0f, 0.0f);
-        LAND = theme == Theme::Gold ? Color(0.165f, 0.129f, 0.078f) : Color(0.200f, 0.161f, 0.090f);
-        LAND_EDGE = theme == Theme::Gold ? Color(0.722f, 0.604f, 0.325f) : Color(0.816f, 0.690f, 0.392f);
-        COAST = LAND_EDGE;
-        RING = theme == Theme::Gold ? Color(0.886f, 0.757f, 0.384f, 0.12f) : Color(0.953f, 0.859f, 0.529f, 0.11f);
-        RING_MAJOR = theme == Theme::Gold ? Color(0.953f, 0.859f, 0.565f, 0.24f) : Color(0.953f, 0.859f, 0.565f, 0.23f);
-        RING_LABEL = theme == Theme::Gold ? Color(0.953f, 0.859f, 0.565f, 0.50f) : Color(0.953f, 0.859f, 0.565f, 0.48f);
-        BOUNDARY = theme == Theme::Gold ? Color(0.478f, 0.396f, 0.220f) : Color(0.502f, 0.416f, 0.224f);
-        BOUNDARY_LABEL = theme == Theme::Gold ? Color(0.929f, 0.827f, 0.549f, 0.64f) : Color(0.953f, 0.859f, 0.565f, 0.68f);
-        MINIMUM = Color(1.0f, 0.957f, 0.839f, 0.92f);
-        HALO = theme == Theme::Gold ? Color(0.035f, 0.027f, 0.012f, 0.92f) : Color(0.031f, 0.024f, 0.012f, 0.86f);
-    } else if (transparent) {
-        // Transparent = true radar black. The sea is black, the land is a dark
-        // green plate, the coast and rings are phosphor, and the panels are 1%
-        // glass. This is the desktop twin of the website's transparent scope.
-        BG = Color(0.0f, 0.0f, 0.0f);
-        ELEVATED = Color(0.008f, 0.020f, 0.013f, 0.94f);
-        PANEL = Color(0.008f, 0.035f, 0.020f, 0.72f);
-        PANEL_ALT = Color(0.012f, 0.055f, 0.032f, 0.66f);
-        PANEL_SOFT = Color(0.006f, 0.028f, 0.017f, 0.70f);
-        HOVER = Color(0.020f, 0.080f, 0.044f, 0.66f);
-        DEEP = Color(0.004f, 0.016f, 0.010f, 0.92f);
-        TOPBAR = Color(0.004f, 0.018f, 0.011f, 0.88f);
-        TOOLBAR = Color(0.003f, 0.014f, 0.009f, 0.88f);
-        CONTROL = Color(0.012f, 0.050f, 0.028f, 0.82f);
-        FIELD = Color(0.006f, 0.026f, 0.016f, 0.82f);
-        CARD = Color(0.010f, 0.040f, 0.024f, 0.78f);
-        AVATAR = Color(0.020f, 0.080f, 0.046f);
-        TEXT_COLOR = Color(0.860f, 0.980f, 0.900f);
-        DIM = Color(0.720f, 0.920f, 0.780f, 0.66f);
-        FAINT = Color(0.620f, 0.820f, 0.680f, 0.40f);
-        BORDER = Color(0.486f, 1.0f, 0.698f, 0.18f);
-        BORDER_STRONG = Color(0.486f, 1.0f, 0.698f, 0.32f);
-        ACCENT = Color(0.486f, 1.0f, 0.698f);
-        ACCENT_HOVER = Color(0.600f, 1.0f, 0.780f);
-        CYAN = Color(0.600f, 1.0f, 0.820f);
-        SUCCESS = Color(0.490f, 0.950f, 0.660f);
-        WARNING = Color(1.0f, 0.780f, 0.380f);
-        DANGER = Color(1.0f, 0.420f, 0.420f);
-        MAP = Color(0.0f, 0.0f, 0.0f);
-        LAND = Color(0.039f, 0.082f, 0.063f);
-        LAND_EDGE = Color(0.310f, 0.478f, 0.388f);
-        COAST = LAND_EDGE;
-        RING = Color(0.486f, 1.0f, 0.698f, 0.10f);
-        RING_MAJOR = Color(0.486f, 1.0f, 0.698f, 0.20f);
-        RING_LABEL = Color(0.486f, 1.0f, 0.698f, 0.55f);
-        BOUNDARY = Color(0.176f, 0.290f, 0.239f);
-        BOUNDARY_LABEL = Color(0.615f, 0.839f, 0.710f, 0.72f);
-        MINIMUM = Color(0.900f, 1.0f, 0.940f, 0.92f);
-        HALO = Color(0.0f, 0.031f, 0.020f, 0.90f);
-    } else {
-        BG = Color(0.024f, 0.031f, 0.078f);
-        ELEVATED = Color(0.043f, 0.055f, 0.118f);
-        PANEL = Color(0.067f, 0.078f, 0.165f, transparent ? 0.72f : 1.0f);
-        PANEL_ALT = Color(0.090f, 0.106f, 0.212f, transparent ? 0.66f : 1.0f);
-        PANEL_SOFT = Color(0.055f, 0.065f, 0.150f, transparent ? 0.70f : 1.0f);
-        HOVER = Color(0.125f, 0.145f, 0.267f, transparent ? 0.66f : 1.0f);
-        DEEP = Color(0.031f, 0.035f, 0.102f);
-        TOPBAR = Color(0.035f, 0.043f, 0.100f);
-        TOOLBAR = Color(0.027f, 0.034f, 0.082f);
-        CONTROL = Color(0.090f, 0.100f, 0.200f);
-        FIELD = Color(0.035f, 0.045f, 0.100f);
-        CARD = Color(0.055f, 0.065f, 0.150f);
-        AVATAR = Color(0.140f, 0.160f, 0.320f);
-        TEXT_COLOR = Color(0.949f, 0.949f, 0.984f);
-        DIM = Color(0.949f, 0.949f, 0.984f, 0.60f);
-        FAINT = Color(0.949f, 0.949f, 0.984f, 0.36f);
-        BORDER = Color(0.588f, 0.627f, 1.0f, 0.14f);
-        BORDER_STRONG = Color(0.706f, 0.737f, 1.0f, 0.24f);
-        ACCENT = Color(0.545f, 0.490f, 1.0f);
-        ACCENT_HOVER = Color(0.660f, 0.610f, 1.0f);
-        CYAN = Color(0.310f, 0.839f, 1.0f);
-        SUCCESS = Color(0.310f, 0.902f, 0.702f);
-        WARNING = Color(1.0f, 0.706f, 0.329f);
-        DANGER = Color(1.0f, 0.373f, 0.427f);
-        MAP = Color(0.0f, 0.0f, 0.0f);
-        LAND = Color(0.231f, 0.247f, 0.271f);
-        LAND_EDGE = Color(0.545f, 0.569f, 0.600f);
-        COAST = LAND_EDGE;
-        RING = Color(0.470f, 0.745f, 1.0f, 0.13f);
-        RING_MAJOR = Color(0.510f, 0.784f, 1.0f, 0.26f);
-        RING_LABEL = Color(0.588f, 0.784f, 1.0f, 0.44f);
-        BOUNDARY = Color(0.184f, 0.290f, 0.502f);
-        BOUNDARY_LABEL = Color(0.518f, 0.651f, 0.878f, 0.74f);
-        MINIMUM = Color(0.945f, 0.965f, 1.0f, 0.90f);
-        HALO = Color(0.012f, 0.024f, 0.055f, 0.92f);
-    }
+    // v10 removes the old gold/brown and black/green chrome themes. Settings ->
+    // Appearance still records the user's choice, but every surface resolves
+    // to the single shared v10 navy + gold + Segoe UI language so the desktop
+    // matches the website in every mode.
+    BG = Color(0.0235f, 0.0314f, 0.0784f);
+    ELEVATED = Color(0.0392f, 0.0627f, 0.0902f);
+    PANEL = Color(0.0392f, 0.0627f, 0.0902f);
+    PANEL_ALT = Color(0.0549f, 0.0863f, 0.1255f);
+    PANEL_SOFT = Color(0.0392f, 0.0627f, 0.0902f, 0.90f);
+    HOVER = Color(0.0745f, 0.1137f, 0.1569f);
+    DEEP = Color(0.0275f, 0.0471f, 0.0706f);
+    TOPBAR = Color(0.0235f, 0.0392f, 0.0627f);
+    TOOLBAR = Color(0.0235f, 0.0392f, 0.0627f);
+    CONTROL = Color(0.0431f, 0.0745f, 0.1098f);
+    FIELD = Color(0.0314f, 0.0510f, 0.0784f);
+    CARD = Color(0.0392f, 0.0627f, 0.0902f);
+    AVATAR = Color(0.0745f, 0.1137f, 0.1569f);
+    TEXT_COLOR = Color(0.910f, 0.933f, 0.961f);
+    BODY = Color(0.765f, 0.808f, 0.859f);
+    DIM = Color(0.545f, 0.608f, 0.678f);
+    FAINT = Color(0.357f, 0.416f, 0.482f);
+    BORDER = Color(0.110f, 0.153f, 0.200f, 1.0f);
+    BORDER_STRONG = Color(0.169f, 0.227f, 0.290f, 1.0f);
+    ACCENT = Color(0.898f, 0.663f, 0.235f);
+    ACCENT_HOVER = Color(1.0f, 0.824f, 0.478f);
+    ON_ACCENT = Color(0.039f, 0.031f, 0.012f);
+    GOLD = Color(0.898f, 0.663f, 0.235f);
+    GOLD_SOFT = Color(1.0f, 0.824f, 0.478f);
+    CYAN = Color(0.345f, 0.780f, 0.910f);
+    SUCCESS = Color(0.310f, 0.820f, 0.631f);
+    WARNING = Color(0.949f, 0.776f, 0.420f);
+    DANGER = Color(1.0f, 0.420f, 0.420f);
+    MAP = Color(0.0235f, 0.0431f, 0.0784f);
+    LAND = Color(0.039f, 0.082f, 0.063f);
+    LAND_EDGE = Color(0.310f, 0.478f, 0.388f);
+    COAST = LAND_EDGE;
+    RING = Color(0.486f, 1.0f, 0.698f, 0.10f);
+    RING_MAJOR = Color(0.486f, 1.0f, 0.698f, 0.20f);
+    RING_LABEL = Color(0.486f, 1.0f, 0.698f, 0.55f);
+    BOUNDARY = Color(0.176f, 0.290f, 0.239f);
+    BOUNDARY_LABEL = Color(0.615f, 0.839f, 0.710f, 0.72f);
+    MINIMUM = Color(0.9490f, 0.9647f, 1.0f, 0.92f);
+    HALO = Color(0.0235f, 0.0314f, 0.0784f, 0.92f);
 }
 
-void applySurface(int value, Surface surface) {
+void applySurfaceLegacy(int value, Surface surface) {
     // Text, accents and type come from the global theme; this call only
     // repaints the surface plate, exactly like a data-surface-* attribute.
     const Theme theme = (Theme)std::clamp(value, 0, 4);
@@ -304,11 +212,27 @@ void applySurface(int value, Surface surface) {
     }
 }
 
+void applySurface(int value, Surface surface) {
+    apply(value);
+    if (surface == Surface::Chat) {
+        PANEL = Color(0.0392f, 0.0627f, 0.0902f, 0.96f);
+        PANEL_ALT = Color(0.0549f, 0.0863f, 0.1255f, 0.96f);
+        FIELD = Color(0.0314f, 0.0510f, 0.0784f);
+        HOVER = Color(0.0745f, 0.1137f, 0.1569f);
+    } else if (surface == Surface::Boards) {
+        PANEL = Color(0.0392f, 0.0627f, 0.0902f);
+        CARD = Color(0.0392f, 0.0627f, 0.0902f);
+    } else if (surface == Surface::Toasts) {
+        CARD = Color(0.0392f, 0.0627f, 0.0902f, 0.94f);
+    }
+}
+
 int mode() { return g_mode; }
-bool gold() { return g_mode == (int)Theme::Gold || g_mode == (int)Theme::GoldTransparent; }
-const wchar_t* uiFont() { return gold() ? L"Georgia" : L"Segoe UI"; }
-const wchar_t* headingFont() { return gold() ? L"Georgia" : L"Segoe UI"; }
-const wchar_t* brandFont() { return gold() ? L"Segoe Print" : L"Segoe UI"; }
+bool gold() { return false; }
+// Web --v10-font-ui: "Segoe UI", system-ui, ...; one family, three weights.
+const wchar_t* uiFont() { return L"Segoe UI"; }
+const wchar_t* headingFont() { return L"Segoe UI"; }
+const wchar_t* brandFont() { return L"Segoe UI"; }
 } // namespace palette
 
 Color Color::hex(const char* value, float alpha) {
@@ -350,7 +274,67 @@ bool Ui::init(HWND hwnd) {
     return m_target != nullptr;
 }
 
+#ifdef ATC24_QA_BUILD
+bool Ui::initOffscreen(UINT width, UINT height) {
+    m_hwnd = nullptr;
+    m_pixelWidth = width ? width : 1;
+    m_pixelHeight = height ? height : 1;
+    m_scale = 1.0f;
+    m_width = m_pixelWidth;
+    m_height = m_pixelHeight;
+    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &m_factory))) return false;
+    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                   reinterpret_cast<IUnknown**>(&m_dwrite)))) {
+        return false;
+    }
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                     IID_IWICImagingFactory, reinterpret_cast<void**>(&m_wic));
+    if (!m_wic || !m_factory) return false;
+    if (FAILED(m_wic->CreateBitmap(m_pixelWidth, m_pixelHeight, GUID_WICPixelFormat32bppPBGRA,
+                                   WICBitmapCacheOnLoad, &m_offscreen)) || !m_offscreen) {
+        return false;
+    }
+    D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+        D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        96.0f, 96.0f);
+    if (FAILED(m_factory->CreateWicBitmapRenderTarget(
+            m_offscreen, props, reinterpret_cast<ID2D1RenderTarget**>(&m_target)))) {
+        m_target = nullptr;
+        return false;
+    }
+    loadLogoResource(2);
+    return m_target != nullptr;
+}
+
+bool Ui::savePng(const std::wstring& file) {
+    if (!m_wic || !m_offscreen) return false;
+    IWICStream* stream = nullptr;
+    IWICBitmapEncoder* encoder = nullptr;
+    IWICBitmapFrameEncode* frame = nullptr;
+    bool ok = false;
+    if (SUCCEEDED(m_wic->CreateStream(&stream)) && stream &&
+        SUCCEEDED(stream->InitializeFromFilename(file.c_str(), GENERIC_WRITE)) &&
+        SUCCEEDED(m_wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) && encoder &&
+        SUCCEEDED(encoder->Initialize(stream, WICBitmapEncoderNoCache)) &&
+        SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) && frame &&
+        SUCCEEDED(frame->Initialize(nullptr)) &&
+        SUCCEEDED(frame->SetSize(m_pixelWidth, m_pixelHeight))) {
+        WICPixelFormatGUID format = GUID_WICPixelFormat32bppPBGRA;
+        if (SUCCEEDED(frame->SetPixelFormat(&format)) &&
+            SUCCEEDED(frame->WriteSource(m_offscreen, nullptr))) {
+            ok = SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
+        }
+    }
+    if (frame) frame->Release();
+    if (encoder) encoder->Release();
+    if (stream) stream->Release();
+    return ok;
+}
+
+#endif
 void Ui::shutdown() {
+    clearOutlineCache();
     for (auto& [key, brush] : m_brushes) if (brush) brush->Release();
     m_brushes.clear();
     for (auto& [key, layout] : m_layouts) if (layout) layout->Release();
@@ -371,12 +355,17 @@ void Ui::shutdown() {
     if (m_map) { m_map->Release(); m_map = nullptr; }
     if (m_brush) { m_brush->Release(); m_brush = nullptr; }
     if (m_target) { m_target->Release(); m_target = nullptr; }
+    m_hwndTarget = nullptr;
+    if (m_offscreen) { m_offscreen->Release(); m_offscreen = nullptr; }
     if (m_wic) { m_wic->Release(); m_wic = nullptr; }
     if (m_dwrite) { m_dwrite->Release(); m_dwrite = nullptr; }
     if (m_factory) { m_factory->Release(); m_factory = nullptr; }
 }
 
 void Ui::resize(UINT width, UINT height) {
+    // Compatible bitmaps belong to the render target; drop them when the
+    // window size (and possibly the target) changes.
+    clearOutlineCache();
     m_pixelWidth = width ? width : 1;
     m_pixelHeight = height ? height : 1;
     float scale = 1.0f;
@@ -393,17 +382,65 @@ void Ui::resize(UINT width, UINT height) {
     m_width = (UINT)std::max(1.0f, std::round((float)m_pixelWidth / m_scale));
     m_height = (UINT)std::max(1.0f, std::round((float)m_pixelHeight / m_scale));
     if (!m_factory) return;
-    if (!m_target) {
+    // Offscreen / WIC targets keep their fixed pixel size.
+    if (m_offscreen) return;
+    {
+        static int resizeLogs = 0;
+        if (resizeLogs < 4) {
+            resizeLogs++;
+#ifdef ATC24_QA_BUILD
+            const char* sw = std::getenv("ATC24_D2D_SOFTWARE");
+#else
+            const char* sw = nullptr;
+#endif
+            char line[160] = {};
+            std::snprintf(line, sizeof(line), "resize %ux%u scale=%.2f sw=%s", m_pixelWidth, m_pixelHeight,
+                          m_scale, sw ? sw : "unset");
+            renderDiag(line);
+        }
+    }
+    if (!m_hwndTarget) {
         D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties();
         props.dpiX = 96.0f * m_scale;
         props.dpiY = 96.0f * m_scale;
+#ifdef ATC24_QA_BUILD
+        const char* forceSoftware = std::getenv("ATC24_D2D_SOFTWARE");
+        const bool software = forceSoftware && *forceSoftware && std::strcmp(forceSoftware, "0") != 0;
+#else
+        const bool software = false;
+#endif
+        if (software) {
+            props.type = D2D1_RENDER_TARGET_TYPE_SOFTWARE;
+            props.usage = D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE;
+        }
         D2D1_HWND_RENDER_TARGET_PROPERTIES hwndProps =
             D2D1::HwndRenderTargetProperties(m_hwnd, D2D1::SizeU(m_pixelWidth, m_pixelHeight),
-                                             D2D1_PRESENT_OPTIONS_IMMEDIATELY);
-        m_factory->CreateHwndRenderTarget(props, hwndProps, &m_target);
+                                             software ? D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS
+                                                      : D2D1_PRESENT_OPTIONS_IMMEDIATELY);
+        HRESULT hr = m_factory->CreateHwndRenderTarget(props, hwndProps, &m_hwndTarget);
+        if (FAILED(hr) || !m_hwndTarget) {
+            // Hardware target creation can fail on a disconnected desktop, a
+            // locked session or after a driver reset. Fall back to the WARP
+            // software target so the window still paints instead of staying
+            // white forever.
+            char line[160] = {};
+            std::snprintf(line, sizeof(line), "hwnd target failed hr=0x%08lx; retry software", (unsigned long)hr);
+            renderDiag(line);
+            props.type = D2D1_RENDER_TARGET_TYPE_SOFTWARE;
+            props.usage = D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE;
+            hwndProps.presentOptions = D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS;
+            hr = m_factory->CreateHwndRenderTarget(props, hwndProps, &m_hwndTarget);
+            if (FAILED(hr) || !m_hwndTarget) {
+                std::snprintf(line, sizeof(line), "software target failed hr=0x%08lx", (unsigned long)hr);
+                renderDiag(line);
+                m_hwndTarget = nullptr;
+            }
+        }
+        m_target = m_hwndTarget;
     } else {
-        m_target->SetDpi(96.0f * m_scale, 96.0f * m_scale);
-        m_target->Resize(D2D1::SizeU(m_pixelWidth, m_pixelHeight));
+        m_hwndTarget->SetDpi(96.0f * m_scale, 96.0f * m_scale);
+        m_hwndTarget->Resize(D2D1::SizeU(m_pixelWidth, m_pixelHeight));
+        m_target = m_hwndTarget;
     }
 }
 
@@ -416,8 +453,27 @@ bool Ui::begin() {
 
 void Ui::end() {
     if (!m_target) return;
+    if (!m_clips.empty()) {
+        char line[96] = {};
+        std::snprintf(line, sizeof(line), "clips left at end: %zu hwnd=%d", m_clips.size(), m_hwndTarget ? 1 : 0);
+        renderDiag(line);
+    }
     HRESULT hr = m_target->EndDraw();
-    if (hr == D2DERR_RECREATE_TARGET) {
+    {
+        static int drawLogs = 0;
+        if (drawLogs < 3) {
+            drawLogs++;
+            char line[120] = {};
+            std::snprintf(line, sizeof(line), "EndDraw hr=0x%08lx hwnd=%d", (unsigned long)hr, m_hwndTarget ? 1 : 0);
+            renderDiag(line);
+        }
+    }
+    if (FAILED(hr)) {
+        char line[160] = {};
+        std::snprintf(line, sizeof(line), "EndDraw hr=0x%08lx sw=%d", (unsigned long)hr, m_hwndTarget ? 1 : 0);
+        renderDiag(line);
+    }
+    if (hr == D2DERR_RECREATE_TARGET && m_hwndTarget) {
         // A lost device invalidates every brush and bitmap created against it.
         // Releasing only the render target left dangling cached resources in
         // the maps, so the first draw after a remote-desktop switch or driver
@@ -433,6 +489,7 @@ void Ui::end() {
         if (m_brush) { m_brush->Release(); m_brush = nullptr; }
         m_target->Release();
         m_target = nullptr;
+        m_hwndTarget = nullptr;
         resize(m_pixelWidth, m_pixelHeight);
         if (!m_logoPath.empty()) preloadLogo(m_logoPath);
         else loadLogoResource(2);
@@ -537,28 +594,58 @@ void Ui::gradient(Rect rect, Color top, Color bottom, float radius) {
     collection->Release();
 }
 
+// Turn 26: the web mono stack resolves to Cascadia Mono in Chromium
+// (advance 0.5859 em, measured 2026-12; Consolas is 0.5498 em). Every C++
+// mono readout uses the same installed family so glyph widths match the web;
+// Consolas stays as the fallback on machines without Cascadia Mono.
+static const wchar_t* monoFamily() {
+    static const wchar_t* cached = []() -> const wchar_t* {
+        IDWriteFactory* dw = nullptr;
+        if (SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                          reinterpret_cast<IUnknown**>(&dw))) && dw) {
+            IDWriteFontCollection* coll = nullptr;
+            const wchar_t* pick = L"Consolas";
+            if (SUCCEEDED(dw->GetSystemFontCollection(&coll, FALSE)) && coll) {
+                UINT32 index = 0;
+                BOOL exists = FALSE;
+                if (SUCCEEDED(coll->FindFamilyName(L"Cascadia Mono", &index, &exists)) && exists)
+                    pick = L"Cascadia Mono";
+                coll->Release();
+            }
+            dw->Release();
+            return pick;
+        }
+        return L"Consolas";
+    }();
+    return cached;
+}
+
 std::wstring Ui::formatKey(float size, bool bold, bool mono, Align align, Align vertical, bool wrap,
-                           const wchar_t* family) const {
+                           const wchar_t* family, int weight) const {
     const wchar_t* chosen = family && *family ? family : palette::uiFont();
     // mono is a contract, not a theme suggestion: every scope data block and
-    // readout asks for it. The gold theme used to leave those in Georgia,
-    // which is what made aircraft tags and the HDG line hard to read.
-    if (mono) chosen = L"Consolas";
-    return std::to_wstring((int)(size * 10)) + L"|" + (bold ? L"1" : L"0") +
+    // readout asks for it.
+    if (mono) chosen = monoFamily();
+    const int resolved = weight > 0 ? weight : (bold ? 700 : 400);
+    return std::to_wstring((int)(size * 10)) + L"|" + std::to_wstring(resolved) +
         (mono ? L"1" : L"0") + std::to_wstring((int)align) + L"|" + std::to_wstring((int)vertical) +
         (wrap ? L"1" : L"0") + L"|" + chosen;
 }
 
 IDWriteTextFormat* Ui::format(float size, bool bold, bool mono, Align align, Align vertical, bool wrap,
-                              const wchar_t* family) {
+                              const wchar_t* family, int weight) {
     const wchar_t* chosen = family && *family ? family : palette::uiFont();
-    if (mono) chosen = L"Consolas";
-    const std::wstring key = formatKey(size, bold, mono, align, vertical, wrap, family);
+    if (mono) chosen = monoFamily();
+    const std::wstring key = formatKey(size, bold, mono, align, vertical, wrap, family, weight);
     auto found = m_formats.find(key);
     if (found != m_formats.end()) return found->second;
     IDWriteTextFormat* created = nullptr;
-    if (FAILED(m_dwrite->CreateTextFormat(chosen, nullptr,
-                                          bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+    const int resolved = weight > 0 ? weight : (bold ? 700 : 400);
+    const DWRITE_FONT_WEIGHT dwWeight = resolved >= 800 ? DWRITE_FONT_WEIGHT_EXTRA_BOLD
+                                      : (resolved >= 700 ? DWRITE_FONT_WEIGHT_BOLD
+                                      : (resolved >= 600 ? DWRITE_FONT_WEIGHT_SEMI_BOLD
+                                                         : DWRITE_FONT_WEIGHT_NORMAL));
+    if (FAILED(m_dwrite->CreateTextFormat(chosen, nullptr, dwWeight,
                                           DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                           size, L"en-us", &created))) {
         return nullptr;
@@ -576,15 +663,15 @@ IDWriteTextFormat* Ui::format(float size, bool bold, bool mono, Align align, Ali
 
 IDWriteTextLayout* Ui::layoutFor(const std::wstring& value, float size, bool bold, bool mono, Align align,
                                  Align vertical, bool wrap, const wchar_t* family,
-                                 float maxWidth, float maxHeight) {
+                                 float maxWidth, float maxHeight, int weight) {
     if (!m_dwrite || value.empty()) return nullptr;
     const int w10 = std::max(1, (int)std::lround(maxWidth * 10.0f));
     const int h10 = std::max(1, (int)std::lround(maxHeight * 10.0f));
-    std::wstring key = formatKey(size, bold, mono, align, vertical, wrap, family) + L"|" +
+    std::wstring key = formatKey(size, bold, mono, align, vertical, wrap, family, weight) + L"|" +
         std::to_wstring(w10) + L"x" + std::to_wstring(h10) + L"|" + value;
     auto found = m_layouts.find(key);
     if (found != m_layouts.end()) return found->second;
-    IDWriteTextFormat* fmt = format(size, bold, mono, align, vertical, wrap, family);
+    IDWriteTextFormat* fmt = format(size, bold, mono, align, vertical, wrap, family, weight);
     if (!fmt) return nullptr;
     if (m_layouts.size() >= 6000) {
         for (auto& [oldKey, layout] : m_layouts) if (layout) layout->Release();
@@ -600,21 +687,22 @@ IDWriteTextLayout* Ui::layoutFor(const std::wstring& value, float size, bool bol
 }
 
 void Ui::text(Rect rect, const std::wstring& value, Color color, float size, bool bold,
-              Align align, bool mono, bool wrap, Align vertical, const wchar_t* family) {
+              Align align, bool mono, bool wrap, Align vertical, const wchar_t* family, int weight) {
     if (!m_target || value.empty() || !rect.valid()) return;
-    auto layout = layoutFor(value, size, bold, mono, align, vertical, wrap, family, rect.w, rect.h);
+    auto layout = layoutFor(value, size, bold, mono, align, vertical, wrap, family, rect.w, rect.h, weight);
     if (!layout) return;
     auto b = brush(color);
     if (!b) return;
     m_target->DrawTextLayout(D2D1::Point2F(rect.x, rect.y), layout, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
-float Ui::textWidth(const std::wstring& value, float size, bool bold, bool mono) {
+float Ui::textWidth(const std::wstring& value, float size, bool bold, bool mono,
+                    const wchar_t* family, int weight) {
     if (!m_dwrite || value.empty()) return 0;
-    const std::wstring key = formatKey(size, bold, mono, Align::Leading, Align::Leading, false, nullptr) + L"|" + value;
+    const std::wstring key = formatKey(size, bold, mono, Align::Leading, Align::Leading, false, family, weight) + L"|" + value;
     auto cached = m_textWidths.find(key);
     if (cached != m_textWidths.end()) return cached->second;
-    IDWriteTextFormat* fmt = format(size, bold, mono, Align::Leading, Align::Leading, false, nullptr);
+    IDWriteTextFormat* fmt = format(size, bold, mono, Align::Leading, Align::Leading, false, family, weight);
     IDWriteTextLayout* layout = nullptr;
     float width = 0.0f;
     if (fmt && SUCCEEDED(m_dwrite->CreateTextLayout(value.c_str(), (UINT32)value.size(), fmt, 4096, 80, &layout)) && layout) {
@@ -814,6 +902,61 @@ void Ui::worldEnd() {
     if (m_target) m_target->SetTransform(D2D1::Matrix3x2F::Identity());
 }
 
+void Ui::forgetShapes(int minKey, int maxKey) {
+    for (auto it = m_shapes.begin(); it != m_shapes.end();) {
+        if (it->first >= minKey && it->first <= maxKey) {
+            if (it->second) it->second->Release();
+            it = m_shapes.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void Ui::batchBegin() {
+    if (m_batchSink) { m_batchSink->Release(); m_batchSink = nullptr; }
+    if (m_batchGeometry) { m_batchGeometry->Release(); m_batchGeometry = nullptr; }
+    if (!m_target || !m_factory) return;
+    if (FAILED(m_factory->CreatePathGeometry(&m_batchGeometry)) || !m_batchGeometry) {
+        m_batchGeometry = nullptr;
+        return;
+    }
+    if (FAILED(m_batchGeometry->Open(&m_batchSink)) || !m_batchSink) {
+        m_batchGeometry->Release();
+        m_batchGeometry = nullptr;
+        return;
+    }
+    m_batchSink->SetFillMode(D2D1_FILL_MODE_WINDING);
+}
+
+void Ui::batchFigure(const void* points, int count, bool closed) {
+    if (!m_batchSink || !points || count < 2) return;
+    const float* xy = static_cast<const float*>(points);
+    m_batchSink->BeginFigure(D2D1::Point2F(xy[0], xy[1]), D2D1_FIGURE_BEGIN_FILLED);
+    for (int i = 1; i < count; ++i) m_batchSink->AddLine(D2D1::Point2F(xy[i * 2], xy[i * 2 + 1]));
+    m_batchSink->EndFigure(closed ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
+}
+
+void Ui::batchDraw(int key, Color fill, Color stroke, float strokePx) {
+    if (!m_batchSink || !m_batchGeometry) return;
+    m_batchSink->Close();
+    m_batchSink->Release();
+    m_batchSink = nullptr;
+    auto found = m_shapes.find(key);
+    if (found != m_shapes.end() && found->second) found->second->Release();
+    m_shapes[key] = m_batchGeometry;
+    m_batchGeometry = nullptr;
+    if (!m_target) return;
+    if (fill.a > 0.0f) {
+        auto b = brush(fill);
+        if (b) m_target->FillGeometry(m_shapes[key], b);
+    }
+    if (stroke.a > 0.0f && strokePx > 0.0f) {
+        auto b = brush(stroke);
+        if (b) m_target->DrawGeometry(m_shapes[key], b, strokePx / std::max(0.0001f, m_worldScale));
+    }
+}
+
 void Ui::worldShape(int key, const void* points, int count, bool closed,
                     Color fill, Color stroke, float strokePx) {
     if (!m_target || !m_factory || !points || count < 2) return;
@@ -894,17 +1037,106 @@ void Ui::textRotated(float x, float y, const std::wstring& value, Color color, f
     m_target->SetTransform(D2D1::Matrix3x2F::Identity());
 }
 
+namespace {
+std::wstring outlineColorKey(Color c) {
+    auto q = [](float v) { return (int)std::lround(v * 255.0f); };
+    return std::to_wstring(q(c.r)) + L"," + std::to_wstring(q(c.g)) + L"," + std::to_wstring(q(c.b)) + L"," + std::to_wstring(q(c.a));
+}
+} // namespace
+
+void Ui::clearOutlineCache() {
+    for (auto& [key, entry] : m_outlines) if (entry.bitmap) entry.bitmap->Release();
+    m_outlines.clear();
+}
+
+ID2D1Bitmap* Ui::outlineCacheGet(const std::wstring& key, UINT w, UINT h) {
+    auto found = m_outlines.find(key);
+    if (found == m_outlines.end()) return nullptr;
+    if (!found->second.bitmap || found->second.w != w || found->second.h != h) return nullptr;
+    return found->second.bitmap;
+}
+
+void Ui::outlineCachePut(const std::wstring& key, ID2D1Bitmap* bitmap, UINT w, UINT h) {
+    if (!bitmap) return;
+    if (m_outlines.size() >= 3000) clearOutlineCache();
+    auto old = m_outlines.find(key);
+    if (old != m_outlines.end() && old->second.bitmap) old->second.bitmap->Release();
+    m_outlines[key] = {bitmap, w, h};
+}
+
+// Render one outlined label (8 halo copies + ink) into a compatible bitmap.
+// The layout is drawn at the same offsets and with the same CLIP option as the
+// direct path, so the pixels equal the old nine-pass draw.
+static ID2D1Bitmap* renderOutlineBitmap(ID2D1RenderTarget* target, IDWriteTextLayout* layout,
+                                        float originX, float originY, float haloRadius,
+                                        Color halo, Color ink, UINT w, UINT h) {
+    ID2D1BitmapRenderTarget* rt = nullptr;
+    // DIPs only: the compatible target inherits the parent DPI (96 * scale),
+    // so its pixel size must be derived from the DIP size, not passed as
+    // (w, h) pixels (that mismatched at 120/144 DPI).
+    const D2D1_SIZE_F sizeDip = D2D1::SizeF((float)w, (float)h);
+    if (FAILED(target->CreateCompatibleRenderTarget(&sizeDip, nullptr, nullptr,
+                                                    D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE, &rt)) || !rt) {
+        return nullptr;
+    }
+    ID2D1Bitmap* bitmap = nullptr;
+    rt->BeginDraw();
+    rt->Clear(D2D1::ColorF(0, 0, 0, 0));
+    ID2D1SolidColorBrush* haloBrush = nullptr;
+    ID2D1SolidColorBrush* inkBrush = nullptr;
+    rt->CreateSolidColorBrush(halo.d2d(), &haloBrush);
+    rt->CreateSolidColorBrush(ink.d2d(), &inkBrush);
+    if (haloBrush) {
+        for (int i = 0; i < 8; ++i) {
+            static const float ox[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
+            static const float oy[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+            rt->DrawTextLayout(D2D1::Point2F(originX + ox[i] * haloRadius, originY + oy[i] * haloRadius),
+                               layout, haloBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    }
+    if (inkBrush) rt->DrawTextLayout(D2D1::Point2F(originX, originY), layout, inkBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    const HRESULT hr = rt->EndDraw();
+    if (SUCCEEDED(hr)) rt->GetBitmap(&bitmap);
+    if (haloBrush) haloBrush->Release();
+    if (inkBrush) inkBrush->Release();
+    rt->Release();
+    return bitmap;
+}
+
 void Ui::textOutlined(Rect rect, const std::wstring& value, Color color, float size,
-                      Color halo, bool bold, bool mono, Align align) {
+                      Color halo, bool bold, bool mono, Align align, int weight) {
     if (!m_target || value.empty() || !rect.valid()) return;
     // .aircraft-label has paint-order: stroke fill and stroke-width: 0.15em.
     // SVG centres that stroke on the glyph, so the visible outside halo is
     // half of it; eight offset copies reproduce exactly that outer half.
-    // Look the layout up once for all nine draws.
-    auto layout = layoutFor(value, size, bold, mono, align, Align::Leading, false, nullptr, rect.w, rect.h);
+    // Turn 24: the nine passes are rendered once into a cached bitmap; each
+    // later frame costs one DrawBitmap instead of nine text layouts.
+    auto layout = layoutFor(value, size, bold, mono, align, Align::Leading, false, nullptr, rect.w, rect.h, weight);
     if (!layout) return;
     constexpr float kHaloEm = 0.15f;
     const float o = std::max(0.9f, size * kHaloEm * 0.5f);
+    const float pad = o + 1.0f;
+    const UINT bw = (UINT)std::ceil(rect.w + pad * 2.0f);
+    const UINT bh = (UINT)std::ceil(rect.h + pad * 2.0f);
+    if (bw > 0 && bh > 0 && bw <= 2048 && bh <= 512) {
+        const std::wstring key = L"O|" + outlineColorKey(color) + L"|" + outlineColorKey(halo) + L"|" +
+            std::to_wstring((int)std::lround(size * 10.0f)) + (bold ? L"b" : L"n") + (mono ? L"m" : L"u") +
+            (weight > 0 ? std::to_wstring(weight) : std::wstring(L"-")) + L"|" +
+            std::to_wstring((int)align) + L"|" +
+            std::to_wstring((int)std::lround(rect.w * 10.0f)) + L"x" + std::to_wstring((int)std::lround(rect.h * 10.0f)) +
+            L"|" + value;
+        ID2D1Bitmap* bitmap = outlineCacheGet(key, bw, bh);
+        if (!bitmap) {
+            bitmap = renderOutlineBitmap(m_target, layout, pad, pad, o, halo, color, bw, bh);
+            if (bitmap) outlineCachePut(key, bitmap, bw, bh);
+        }
+        if (bitmap) {
+            m_target->DrawBitmap(bitmap, D2D1::RectF(rect.x - pad, rect.y - pad,
+                                                     rect.x - pad + (float)bw, rect.y - pad + (float)bh),
+                                 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            return;
+        }
+    }
     auto haloBrush = brush(halo);
     if (haloBrush) {
         for (int i = 0; i < 8; ++i) {
@@ -927,14 +1159,40 @@ void Ui::textOutlinedRotated(float x, float y, const std::wstring& value, Color 
     auto layout = layoutFor(value, size, bold, mono, Align::Leading, Align::Leading, false, nullptr,
                             420.0f, size * 2.22f);
     if (!layout) return;
+    constexpr float kHaloEm = 0.15f;
+    const float o = std::max(0.8f, size * kHaloEm * 0.5f);
+    const float pad = o + 1.0f;
+    const float boxH = size * 2.22f;
+    DWRITE_TEXT_METRICS metrics{};
+    layout->GetMetrics(&metrics);
+    const float textW = std::clamp(metrics.widthIncludingTrailingWhitespace, 1.0f, 420.0f);
+    const UINT bw = (UINT)std::ceil(textW + pad * 2.0f);
+    const UINT bh = (UINT)std::ceil(boxH + pad * 2.0f);
     D2D1_MATRIX_3X2_F previous{};
     m_target->GetTransform(&previous);
     m_target->SetTransform(D2D1::Matrix3x2F::Rotation(angleDegrees) *
                            D2D1::Matrix3x2F::Translation(x, y));
+    if (bw > 0 && bh > 0 && bw <= 2048 && bh <= 512) {
+        // Rotated labels always use Align::Leading (fixed in layoutFor above),
+        // so the key needs no align field.
+        const std::wstring key = L"R|" + outlineColorKey(color) + L"|" + outlineColorKey(halo) + L"|" +
+            std::to_wstring((int)std::lround(size * 10.0f)) + (bold ? L"b" : L"n") + (mono ? L"m" : L"u") +
+            L"|" + value;
+        ID2D1Bitmap* bitmap = outlineCacheGet(key, bw, bh);
+        if (!bitmap) {
+            bitmap = renderOutlineBitmap(m_target, layout, pad, pad - size * 0.82f, o, halo, color, bw, bh);
+            if (bitmap) outlineCachePut(key, bitmap, bw, bh);
+        }
+        if (bitmap) {
+            const float top = -size * 0.82f - pad;
+            m_target->DrawBitmap(bitmap, D2D1::RectF(-pad, top, -pad + (float)bw, top + (float)bh),
+                                 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            m_target->SetTransform(previous);
+            return;
+        }
+    }
     auto haloTone = brush(halo);
     auto ink = brush(color);
-    constexpr float kHaloEm = 0.15f;
-    const float o = std::max(0.8f, size * kHaloEm * 0.5f);
     static const float dx[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
     static const float dy[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
     if (haloTone) {

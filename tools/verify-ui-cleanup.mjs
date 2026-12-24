@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT: verification for the 2026-11 scope-cleanup pass. These are the
 // behaviours that are easy to regress without a browser:
 //   * AUTO SQK never starts with 1/7 and never emits 7500/7600/7700;
@@ -102,7 +103,7 @@ ok('closing the panel clears the route layer', /export function hideCentreRouteP
 ok('workshop airways are hidden while the Centre panel is closed', /routeDraft\.active \|\| \(centrePanel && centrePanel\.classList\.contains\('show'\)\)/.test(centre));
 ok('quick runway scores are retained on the route', /scores: chosen\.scores/.test(centre));
 
-const main = fs.readFileSync(path.join(root, 'src/main.js'), 'utf8');
+const main = radarSourceText();
 ok('the fixes layer is painted after it is appended', /if \(settingsDrawFixes\) drawFixes\(\);/.test(main));
 ok('closing the aircraft panel hides the Centre route', /hideCentreRoutePanel\(\);/.test(main));
 ok('AUTO SQK is wired to the board buttons', /initAutoSquawkButtons\(\)/.test(main) && /assignAutoSquawks/.test(main));
@@ -136,8 +137,12 @@ ok('gold and gold-transparent surfaces are implemented',
     ['map', 'panel', 'chat', 'boards', 'toasts'].every((s) => goldCss.includes(`data-surface-${s}="gold"`)));
 ok('the gold brand uses the original logo image',
     /#top-logo img/.test(goldCss) && !/#top-logo img\s*\{\s*display:\s*none/.test(goldCss) && /<img src="\/logo\.png(\?v=[^"]+)?"/.test(html));
+// v10.0.0: the brand stays the wordmark image; the single plain glyphs in
+// #top-counters (aircraft / controller / maintenance) are live counters, not
+// brand marks, so only the brand area is checked here.
+const brandArea = (html.match(/<div id="top-brand">[\s\S]*?<div id="top-counters"/) || [''])[0];
 ok('no emoji/star brand glyph remains in the radar markup',
-    !/✈︎/.test(html) && !/atasoft-mono-mark/.test(html) && !/brand-word/.test(html));
+    !/✈︎/.test(brandArea) && !/atasoft-mono-mark/.test(html) && !/brand-word/.test(html));
 const logoPath = path.join(root, 'logo.png');
 const logoBytes = fs.existsSync(logoPath) ? fs.readFileSync(logoPath) : null;
 ok('the web logo asset exists and is the full wordmark',

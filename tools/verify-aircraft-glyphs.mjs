@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { radarSourceText } from './radarSource.mjs';
 /**
  * ATASOFT - verifies the scope's aircraft symbols: the real top-view drawings
  * in public/assets/aircraft-shapes, the generated module that carries them
@@ -39,7 +40,7 @@ const warnings = [];
 const fail = (msg) => failures.push(msg);
 const warn = (msg) => warnings.push(msg);
 
-const mainSrc = read('src/main.js');
+const mainSrc = radarSourceText();
 const plannerSrc = read('src/plannerScope.js');
 const cssSrc = read('public/style.css');
 const iconMapSrc = read('src/data/AircraftIconMap.js');

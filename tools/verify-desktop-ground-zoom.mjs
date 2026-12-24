@@ -1,3 +1,5 @@
+import { cppSource } from './cpp-source.mjs';
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT desktop ground zoom check.
 //
 // The Windows scope is the native C++ radar. The web scope has its own 0.1-NM
@@ -15,12 +17,12 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const common = read('desktop/src/common.h');
-const app = read('desktop/src/app.cpp');
-const radar = read('desktop/src/radar.cpp');
-const pages = read('desktop/src/pages.cpp');
-const mainJs = read('src/main.js');
+const app = cppSource('app');
+const radar = cppSource('radar');
+const pages = cppSource('pages');
+const mainJs = radarSourceText();
 const groundView = read('src/groundView.js');
-const groundHtml = read('public/ground-view.html');
+const groundHtml = read('public/ground-view.html') + '\n' + read('public/assets/ground-view-page.js');
 
 let checks = 0;
 let failed = 0;
@@ -41,11 +43,14 @@ check('the shared scale helper clamps at the floor',
     common.includes('inline float scopePixelsPerUnit(float radiusPx, float rangeNm)') &&
     common.includes('return radiusPx / (std::max(MIN_SCOPE_RANGE_NM, rangeNm) * SCOPE_NM_UNITS);'));
 check('the projection uses the shared scale helper',
-    radar.includes('p.scale = scopePixelsPerUnit(radius, app.range);'));
-check('the zoom anchor and heading tool use the shared scale helper',
-    app.includes('const float oldScale = scopePixelsPerUnit(radius, range);') &&
-    app.includes('const float newScale = scopePixelsPerUnit(radius, next);') &&
-    (app.match(/scopePixelsPerUnit\(radius, range\)/g) || []).length >= 3);
+    radar.includes('p.scale = scopePixelsPerUnit(scopeRadiusPx(app), app.range);') &&
+    radar.includes('return 0.5f * (float)std::min(app.ui.width(), app.ui.height());'));
+check('the zoom anchor and heading tool use the shared scope projection',
+    radar.includes('scale = scopePixelsPerUnit(radius, rangeNm > 0.0f ? rangeNm : range);') &&
+    radar.includes('Projection projection = makeProjection(const_cast<App&>(*this), radarScopeRect);') &&
+    app.includes('scopeFrame(baseCx, baseCy, oldScale)') &&
+    app.includes('scopeFrame(baseCx, baseCy, newScale, next)') &&
+    app.includes('if (scopeToWorld(mouseX, mouseY, wx, wy)) {'));
 check('the old one-NM scale clamp is gone',
     !/std::max\(1\.0f, (?:app\.)?range\)/.test(app + radar) &&
     !/std::max\(1\.0f, next\)/.test(app));

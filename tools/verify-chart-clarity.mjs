@@ -1,3 +1,4 @@
+import { radarSourceText } from './radarSource.mjs';
 // ATASOFT 9.1.0 - E20 chart clarity.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -82,7 +83,7 @@ check('labels that cannot fit are hidden instead of printed over each other', ()
 });
 
 check('web chart styling is high-DPI, haloed and zoom-proof; labels run through the declutter pass', () => {
-    const main = src('../src/main.js');
+    const main = radarSourceText();
     const css = src('../public/style.css');
     assert.match(main, /declutterSvgLabels\(root\)/);
     assert.match(main, /vector-effect', 'non-scaling-stroke'/);

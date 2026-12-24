@@ -23,6 +23,9 @@ DirectoryIndex index.php
 
 # A missing address answers the public 404 page with a real 404 status.
 ErrorDocument 404 /404.html
+# 10.0.0: forbidden and rate-limited requests get the same public error design.
+ErrorDocument 403 /403.html
+ErrorDocument 429 /429.html
 
 # Don't let people browse folders that don't have an index file.
 Options -Indexes
@@ -51,6 +54,18 @@ Options -Indexes
 
     RewriteRule ^\.well-known(/|$) - [L]
     RewriteRule (^|/)\. - [F,L]
+    RewriteRule ^dev-login(/|$) - [F,L,NC]
+
+    # ATASOFT security: repository evidence, internal Markdown notes and text
+    # dumps are not site content. The public /docs page is docs.php; direct
+    # files under /docs/ are refused. /robots.txt is rewritten above, so the
+    # extension rule never touches it.
+    # /docs and /docs/ are the public docs page (docs.php). The docs/ folder
+    # itself has no index, so without this rewrite Apache sends /docs/ to a
+    # directory listing that Options -Indexes turns into a 403.
+    RewriteRule ^docs/?$ docs.php [L,QSA]
+    RewriteRule ^docs/.+$ - [F,L,NC]
+    RewriteRule \.(?:md|markdown|txt)$ - [F,L,NC]
 
     # ATASOFT WAF: GET/HEAD/POST everywhere; OPTIONS only as an API CORS
     # preflight. The PHP gate in inc/waf.php returns the exact 405 for a host
@@ -68,7 +83,12 @@ Options -Indexes
     RewriteCond %{HTTP_USER_AGENT} (sqlmap|nikto|nmap|masscan|dirbuster|gobuster|ffuf|feroxbuster|nuclei|wpscan|acunetix|nessus|openvas|zgrab|w3af|arachni|skipfish|semrush|ahrefs|mj12bot) [NC]
     RewriteRule ^ - [F,L]
     # HTTP libraries are API clients, not page visitors. The API exemption is
-    # deliberate; the PHP gate makes the same exception.
+    # deliberate; the PHP gate makes the same exception. A Mozilla/ token mixed
+    # with one of these libraries is a spoofed browser UA and is refused
+    # everywhere, including the API.
+    RewriteCond %{HTTP_USER_AGENT} Mozilla/ [NC]
+    RewriteCond %{HTTP_USER_AGENT} (curl|wget|python-requests|python-urllib|go-http-client|java/|okhttp|libwww-perl|headlesschrome|phantomjs|puppeteer|playwright|selenium|scrapy|axios|node-fetch|powershell|winhttp) [NC]
+    RewriteRule ^ - [F,L]
     RewriteCond %{HTTP_USER_AGENT} (curl|wget|python-requests|python-urllib|go-http-client|java/|okhttp|libwww-perl|headlesschrome|phantomjs|puppeteer|playwright|selenium) [NC]
     RewriteCond %{REQUEST_URI} !^/api/ [NC]
     RewriteCond %{REQUEST_URI} !^/download/latest-version/?$ [NC]
@@ -105,6 +125,12 @@ Options -Indexes
     # CLI tools (including the admin credential writer and the release signing
     # helpers) are for the shell, never for a browser.
     RewriteRule ^tools(/|$) - [F,L,NC]
+    # Turn 21 security round: the Windows desktop source tree (app.cpp,
+    # build.ps1, build output, WebView2 SDK), the repository screenshots and
+    # the server-side cache are not site content. Before this rule
+    # /desktop/src/app.cpp and /desktop/build/ATC24Radar.exe were downloadable
+    # (200) because only inc/storage/tools/... were denied.
+    RewriteRule ^(desktop|screenshots|cache)(/|$) - [F,L,NC]
 </IfModule>
 
 # Serve everything as UTF-8.
@@ -167,7 +193,7 @@ AddType application/json .json
         Allow from all
     </IfModule>
     <IfModule mod_headers.c>
-        Header set Access-Control-Allow-Origin "*"
+        Header set Access-Control-Allow-Origin "https://atc24radar.atasoft.xyz"
         Header set Cache-Control "no-cache, no-store, must-revalidate"
     </IfModule>
 </Files>
@@ -183,7 +209,7 @@ AddType application/json .json
         Allow from all
     </IfModule>
     <IfModule mod_headers.c>
-        Header set Access-Control-Allow-Origin "*"
+        Header set Access-Control-Allow-Origin "https://atc24radar.atasoft.xyz"
         Header set Cache-Control "no-cache, no-store, must-revalidate"
     </IfModule>
 </Files>
@@ -225,19 +251,18 @@ AddType application/json .json
     </FilesMatch>
 </IfModule>
 
-# Content Security Policy: allow self, tailwindcss and Cloudflare Insights beacon.
-# style-src/font-src name the two font hosts explicitly (inc/fonts.php loads
-# IBM Plex Sans + Mono from Google Fonts). 'unsafe-inline' stays in style-src
-# because the radar sets a number of SVG/text styles inline in JS; it is the
-# same allowance the page has always needed, just written down.
+# Content Security Policy.
 #
-# connect-src also carries en.wikipedia.org: the aircraft panel's reference
-# photo (src/main.js, loadAircraftReferencePhoto) calls Wikipedia's public
-# REST API (page/summary) client-side for a real photo of the aircraft TYPE,
-# not this specific tail - that endpoint sends Access-Control-Allow-Origin: *
-# by design, for exactly this kind of third-party use. The images themselves
-# (upload.wikimedia.org) need no entry here: no img-src/default-src is set in
-# this policy, so plain <img> loads are already unrestricted.
+# PHP pages get their policy from inc/waf.php (atasoft_waf_security_headers):
+# script-src is 'self' + a per-request nonce (no 'unsafe-inline', no
+# 'unsafe-eval', no external script host), style-src is 'self' + the same nonce
+# (fonts are self-hosted in public/fonts.css), and the same policy is also
+# printed as a <meta http-equiv> tag in the page head. A static Apache header
+# must NOT be set for PHP here: it would override the nonce header PHP sends.
+#
+# The two static HTML files do not run PHP, so their exact hash policy lives in
+# this file: ground-view.html keeps its inline script/style via sha256 hashes
+# and is frameable by the same origin only; 404.html has no inline script.
 <IfModule mod_headers.c>
     # The edge already sends these; the origin repeats them so a direct request
     # or a removed proxy rule cannot downgrade a browser that has seen HTTPS.
@@ -248,7 +273,6 @@ AddType application/json .json
     Header always set Permissions-Policy "geolocation=(), microphone=(), camera=(), payment=(), usb=()"
     # Do not advertise the PHP build on any response, including errors.
     Header always unset X-Powered-By
-    Header set Content-Security-Policy "script-src 'self' https://cdn.tailwindcss.com https://static.cloudflareinsights.com 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https://cloudflareinsights.com https://en.wikipedia.org https://ws.awdevsoftware.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
     # The web split embeds this one page in a same-origin iframe. Keep every
     # other response unframeable, but let the radar page frame its own ground
     # view; without this the browser refuses the iframe and the right pane is
@@ -257,7 +281,16 @@ AddType application/json .json
         Header always unset X-Frame-Options
         Header always set X-Frame-Options "SAMEORIGIN"
         Header unset Content-Security-Policy
-        Header set Content-Security-Policy "script-src 'self' https://cdn.tailwindcss.com https://static.cloudflareinsights.com 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https://cloudflareinsights.com https://en.wikipedia.org https://ws.awdevsoftware.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+        Header set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+    </Files>
+    <Files "404.html">
+        Header set Content-Security-Policy "default-src 'self'; script-src 'none'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    </Files>
+    <Files "403.html">
+        Header set Content-Security-Policy "default-src 'self'; script-src 'none'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    </Files>
+    <Files "429.html">
+        Header set Content-Security-Policy "default-src 'self'; script-src 'none'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     </Files>
 </IfModule>
 
@@ -297,49 +330,38 @@ AddType application/json .json
     # direct PHP request should not fall into the generic no-.php rule below.
     RewriteCond %{THE_REQUEST} \s/+api/index\.php[?\s/] [NC]
     RewriteRule ^api/index\.php/?$ /api [R=301,L,QSA]
-    # ATASOFT v8.7.2: a page requested by its .php file gets one 301 to the
-    # clean URL. JSON endpoints, the admin fallback, replay, ATIS, status and
-    # the OAuth callback keep their real file.
-    RewriteCond %{THE_REQUEST} \s/+(.+?)\.php[\s?] [NC]
+    # ATASOFT v10.0.0: a page requested by its .php file gets one 301 to its
+    # clean URL. The target comes from the RewriteRule pattern ($1 against the
+    # real request path), NOT from %1: on the production host the last
+    # RewriteCond (Accept: text/html) had no capture group, so %1 became empty
+    # and every .php address was redirected to "/" (index.php). That was the
+    # reported ".php pages redirect to index" bug.
+    # JSON endpoints, admin/replay/atis, the status site, index.php and the
+    # OAuth callback keep their real file or their own dedicated rule.
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{HTTP_ACCEPT} text/html [NC]
+    # Only the original request line counts: an internal rewrite of a clean
+    # URL (/about -> about.php) keeps THE_REQUEST as "GET /about ...", so the
+    # second pass can never redirect /about.php back to /about (no 301 loop).
+    RewriteCond %{THE_REQUEST} \s/+[^?\s]+\.php[\s?] [NC]
     RewriteCond %{REQUEST_URI} !^/api/ [NC]
-    RewriteCond %{REQUEST_URI} !^/(admin|replay|atis)\.php$ [NC]
+    RewriteCond %{REQUEST_URI} !^/(admin|replay|atis|index)\.php$ [NC]
     RewriteCond %{REQUEST_URI} !^/status/ [NC]
     RewriteCond %{QUERY_STRING} !(^|&)code= [NC]
-    RewriteCond %{HTTP_ACCEPT} text/html [NC]
-    RewriteRule ^ /%1 [R=301,L,QSA]
+    RewriteRule ^(.+?)\.php$ /$1 [R=301,L,QSA]
 
-    # --- ATASOFT v6.1.8: no .php in the address bar ---------------------
-    # A page request (a browser asking for HTML) that still names a .php file
-    # is answered with a permanent redirect to the clean URL; the internal
-    # rules below then map that clean URL back to the real file. JSON/XHR
-    # requests are deliberately NOT redirected: the radar fetches data.php,
-    # controllers.php and friends by their real name every few seconds, and a
-    # 301 per poll would only add latency.
+    # /index.php and /status/index.php have their own canonical clean URLs.
     RewriteCond %{THE_REQUEST} \s/+index\.php[\s?] [NC]
     RewriteCond %{HTTP_ACCEPT} text/html [NC]
     RewriteRule ^ / [R=301,L,QSA]
     RewriteCond %{THE_REQUEST} \s/+status/index\.php[\s?] [NC]
     RewriteCond %{HTTP_ACCEPT} text/html [NC]
     RewriteRule ^ /status/ [R=301,L,QSA]
-    RewriteCond %{THE_REQUEST} \s/+(.+?)\.php[\s?] [NC]
-    RewriteCond %{REQUEST_METHOD} =GET
-    RewriteCond %{HTTP_ACCEPT} text/html [NC]
-    # API files are endpoints, not pages: /api/v24/auth.php answers JSON and
-    # must never be turned into /api/v24/auth (which does not exist). A browser
-    # or a link preview that sends Accept: text/html would otherwise get a 301
-    # to a 404 instead of the endpoint's real status code.
-    RewriteCond %{REQUEST_URI} !^/api/ [NC]
-    # ATASOFT v6.1.8: admin.php is deliberately left at its real address. It is
-    # the operator's fallback when a clean-URL rule misbehaves, so hiding it is
-    # the one redirect that must never get in the way of signing in.
-    # ATASOFT v6.1.9: replay.php is kept at its real address too - the operator
-    # asked for that page by name, and /replay is offered as its clean twin.
-    RewriteCond %{REQUEST_URI} !^/(admin|replay|atis)\.php$
-    RewriteRule ^ /%1 [R=301,L,QSA]
 
-    # Credentials, the SQLite store, tooling and the legacy backend are never
-    # fetchable. src/ and public/ stay fetchable: they are the radar itself.
-    RewriteRule ^(inc|storage|tools|legacy-node-backend|security)(/|$) - [F,L]
+    # Credentials, the SQLite store, tooling, security event logs and the legacy
+    # backend are never fetchable. src/ and public/ stay fetchable: they are the
+    # radar itself.
+    RewriteRule ^(inc|storage|tools|legacy-node-backend|security|logs|desktop|screenshots|cache)(/|$) - [F,L]
 
     RewriteRule ^login/?$ login.php [L,QSA]
     RewriteRule ^logout/?$ logout.php [L,QSA]
@@ -369,6 +391,7 @@ AddType application/json .json
     # maintenance screen.
     RewriteRule ^status/?$ status/index.php [L,QSA]
     RewriteRule ^status/(ATC24RDR-[A-Za-z0-9]{8}-[A-Za-z0-9]{7})/?$ status/incident.php?id=$1 [L,QSA]
+    RewriteRule ^api-status/?$ api-status.php [L,QSA]
     RewriteRule ^api/status/?$ api-status.php [L,QSA]
     RewriteRule ^api/track/?$ api-track.php [L,QSA]
     RewriteRule ^api/replay/?$ api-replay.php [L,QSA]
@@ -379,6 +402,7 @@ AddType application/json .json
     RewriteRule ^api/session/?$ api-session.php [L,QSA]
     RewriteRule ^api/state/?$ api-state.php [L,QSA]
     RewriteRule ^api/chat/?$ api-chat.php [L,QSA]
+    RewriteRule ^api/tunnel/?$ api-tunnel.php [L,QSA]
     RewriteRule ^api/emergency/?$ api-emergency.php [L,QSA]
     RewriteRule ^about(\.html)?/?$ about.php [L,QSA]
     # ATASOFT v8.7.6: the ATIS board is public and must never bounce through

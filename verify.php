@@ -40,6 +40,10 @@ if ((int) ($user['last_verify_at'] ?? 0) > 0) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!atasoft_auth_same_origin()) {
+        http_response_code(403);
+        exit('Forbidden');
+    }
     if (time() < (int) ($user['last_verify_at'] ?? 0) + 25) {
         atasoft_auth_redirect('/verify?error=cooldown&next=' . rawurlencode($next));
     }
@@ -122,6 +126,7 @@ $statusLabel = $statusKind === 'warn' ? 'Action required' : ($statusKind === 'er
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
@@ -129,7 +134,7 @@ $statusLabel = $statusKind === 'warn' ? 'Action required' : ($statusKind === 'er
     <meta name="theme-color" content="#0a0803" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.2.0.1" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-auth.css?v=<?= @filemtime(__DIR__ . '/public/style-auth.css') ?: time() ?>" <?= atasoft_sri('public/style-auth.css') ?>>
 </head>
 
 <body class="auth-body auth-body-verification">
@@ -317,44 +322,7 @@ $statusLabel = $statusKind === 'warn' ? 'Action required' : ($statusKind === 'er
         </footer>
     </div>
 
-    <script>
-        (function () {
-            var button = document.querySelector('.auth-discord-verify[data-remaining]');
-            if (!button) return;
-            var label = button.querySelector('.auth-button-label');
-            var icon = button.querySelector('.auth-button-icon');
-            var base = button.getAttribute('data-label') || 'Check again';
-            var form = button.closest('form');
-            if (form) {
-                form.addEventListener('submit', function () {
-                    if (button.disabled) return;
-                    button.disabled = true;
-                    button.classList.add('is-checking');
-                    button.setAttribute('aria-busy', 'true');
-                    if (label) label.textContent = 'Checking several Roblox APIs…';
-                    if (icon) icon.textContent = '◷';
-                    var note = document.querySelector('.auth-rate-text');
-                    if (note) note.textContent = 'This can take longer than usual — we poll several Roblox APIs in the background. Stay on this page.';
-                });
-            }
-            var remaining = parseInt(button.getAttribute('data-remaining'), 10) || 0;
-            if (remaining <= 0) return;
-            button.disabled = true;
-
-            function tick() {
-                if (remaining <= 0) {
-                    button.disabled = false;
-                    if (label) label.textContent = base;
-                    if (icon) icon.textContent = '↻';
-                    return;
-                }
-                if (label) label.textContent = base + ' in ' + remaining + 's';
-                remaining -= 1;
-                window.setTimeout(tick, 1000);
-            }
-            tick();
-        }());
-    </script>
+<script src="public/verify-countdown.js?v=<?= @filemtime(__DIR__ . '/public/verify-countdown.js') ?: time() ?>" defer></script>
 </body>
 
 </html>

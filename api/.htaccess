@@ -22,7 +22,7 @@ AddDefaultCharset UTF-8
 
     # Private code and data. The /api/controllers endpoint itself is a route,
     # so only its directory is refused.
-    RewriteRule ^(config|storage|cache|logs)(/|$) - [F,L,NC]
+    RewriteRule ^(config|storage|cache|logs|views|data|sse)(/|$) - [F,L,NC]
     RewriteRule ^controllers/.+ - [F,L,NC]
     RewriteRule ^controllers/?$ index.php [L,QSA]
 

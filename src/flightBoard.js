@@ -33,16 +33,23 @@
 // =====================================================================
 
 const BOARD_URL = 'flightboard.php';
-const REFRESH_MS = 4000;          // board poll, independent of the 3 s feed poll
+const REFRESH_MS = 1500;          // board poll, independent of the 3 s feed poll
 const PUSH_DEBOUNCE_MS = 450;     // coalesce a burst of edits into one write
 const FAILURES_BEFORE_LOCAL = 3;  // GET failures before declaring the board local-only
 const LOCAL_KEY = 'atasoft_flightboard_local_v1';
 const LOCAL_MAX_AGE_MS = 6 * 60 * 60 * 1000; // stale browser copies are not restored
 const MAX_FIELD_LENGTH = 40;
+const FIELD_LIMITS = { callsign: 16, route: 64, climb: 8, dep: 4, arr: 4, squawk: 4 };
 
 // The field names flightboard.php accepts. Kept in one place so the client and
-// the endpoint cannot drift apart silently.
-const FLIGHT_BOARD_FIELDS = ['fl', 'squawk', 'rwy', 'sid', 'stand', 'rmk', 'cleared', 'dep', 'arr', 'type'];
+// the endpoint cannot drift apart silently. The last three are the flight
+// plan's own fields, so the board record is the single stored flight plan.
+const FLIGHT_BOARD_FIELDS = ['fl', 'squawk', 'rwy', 'sid', 'stand', 'rmk', 'cleared', 'dep', 'arr', 'type', 'callsign', 'route', 'climb'];
+// The fields the FPL window publishes / seeds from. planToBoardFields() emits
+// exactly these names (level -> fl).
+const FPL_FIELDS = ['type', 'callsign', 'route', 'climb', 'fl', 'dep', 'arr', 'squawk'];
+// Server-managed PUBLISHED metadata (never sent as ordinary fields).
+const BOARD_META_FIELDS = ['published', 'publishedBy', 'publishedAt', 'fplRev'];
 
 // --- who may amend a flight plan -----------------------------------------
 // THE RULE (see the header note above and the README): every controller-entered
@@ -55,7 +62,7 @@ const FLIGHT_BOARD_FIELDS = ['fl', 'squawk', 'rwy', 'sid', 'stand', 'rmk', 'clea
 // guess: main.js knows the online-controller feed, so it supplies the check
 // through setFlightBoardClaimProvider(). With no provider (or no identity) the
 // answer is NO - the strict side of the rule.
-const AMENDMENT_FIELDS = ['fl', 'squawk', 'rwy', 'sid', 'stand', 'rmk', 'cleared'];
+const AMENDMENT_FIELDS = ['fl', 'squawk', 'rwy', 'sid', 'stand', 'rmk', 'cleared', 'callsign', 'route', 'climb'];
 // Context the feed/flight plan supplies (departure, destination, type). These
 // are not typed by anyone, so they are never gated.
 const CONTEXT_FIELDS = ['dep', 'arr', 'type'];
@@ -163,12 +170,21 @@ function claimFromPositions(positions, airports, name) {
 const FIELD_LABELS = {
     fl: 'FL', squawk: 'SQK', rwy: 'RWY', sid: 'SID', stand: 'STAND',
     rmk: 'RMK', cleared: 'CLR', dep: 'DEP', arr: 'ARR', type: 'TYPE',
+    callsign: 'C/S', route: 'ROUTE', climb: 'CLB',
 };
 
 // key -> record ({ fl, squawk, ..., updatedAt, by })
 const flights = new Map();
 // key -> record with an edit not yet accepted by the server
 const pending = new Map();
+// key -> Set of field names that still have an unsent local value. Only these
+// fields travel in a POST, so a partial write can never blank a field it did
+// not carry (the old full-record push deleted squawk on the second save).
+const pendingFields = new Map();
+// key -> true when the pending write should stamp PUBLISHED on the server.
+const pendingPublish = new Map();
+// key -> { dep, arr } context airports for the server-side amendment gate.
+const pendingGate = new Map();
 const listeners = new Set();
 
 let shared = true;
@@ -202,7 +218,12 @@ function flightKeyFor(callsign) {
 function normalizeFieldValue(field, value) {
     if (Array.isArray(value) || (value && typeof value === 'object')) return '';
     let text = String(value == null ? '' : value).replace(/[\u0000-\u001F\u007F]+/g, ' ').trim().replace(/\s+/g, ' ');
-    if (text.length > MAX_FIELD_LENGTH) text = text.slice(0, MAX_FIELD_LENGTH);
+    if (field === 'route') text = text.toUpperCase().replace(new RegExp('[^A-Z0-9 ./_-]', 'g'), '').trim();
+    else if (field === 'callsign') text = text.toUpperCase().replace(new RegExp('[^A-Z0-9 _-]', 'g'), '').trim();
+    else if (field === 'climb') text = text.toUpperCase().replace(new RegExp('[^A-Z0-9]', 'g'), '');
+    else if (field === 'dep' || field === 'arr') text = text.toUpperCase().replace(new RegExp('[^A-Z]', 'g'), '');
+    const limit = FIELD_LIMITS[field] || MAX_FIELD_LENGTH;
+    if (text.length > limit) text = text.slice(0, limit);
     if (field === 'squawk') {
         // Same rule as flightboard.php: digits only, stored exactly as typed -
         // never padded (inventing digits would fabricate a squawk) and never
@@ -213,6 +234,86 @@ function normalizeFieldValue(field, value) {
     }
     if (field === 'cleared') return text === '' || text === '0' || text.toLowerCase() === 'false' ? '' : '1';
     return text.toUpperCase();
+}
+
+const BOARD_TO_PLAN = [['dep', 'departing'], ['arr', 'arriving'], ['fl', 'flightlevel']];
+
+/** Item 13: copies flight-board edits (squawk, FL, DEP, ARR) onto the live
+ *  aircraft map, so the datablock, the aircraft panel and the flight-plan
+ *  card show a controller's edit at once - before the next data.php poll.
+ *  Records are looked up by the feed id, the callsign and the filed plan's
+ *  callsigns; the first non-empty value wins. Returns the number of fields
+ *  that changed. */
+function applyFlightBoardToAircraft(aircraftMap) {
+    if (!aircraftMap || typeof aircraftMap !== 'object') return 0;
+    let changed = 0;
+    for (const [id, ac] of Object.entries(aircraftMap)) {
+        if (!ac || typeof ac !== 'object') continue;
+        const fp = ac.flightPlan && typeof ac.flightPlan === 'object' ? ac.flightPlan : null;
+        // ONE canonical record per live aircraft: the feed id (the key every
+        // board write uses now). Older aliases are only a fallback for records
+        // that predate the key migration.
+        const candidates = [id, ac.key, ac.filedCallsign, fp && fp.callsign, fp && fp.realcallsign];
+        let rec = null;
+        let recKey = '';
+        for (const candidate of candidates) {
+            const key = flightKeyFor(candidate);
+            if (!key) continue;
+            const found = getFlightRecord(key);
+            if (found) { rec = found; recKey = key; break; }
+        }
+        if (!rec) continue;
+        const sq = normalizeFieldValue('squawk', rec.squawk || '');
+        if (sq.length === 4 && ac.squawk !== sq) { ac.squawk = sq; changed++; }
+        const planFields = ['callsign', 'route', 'climb', 'fl', 'dep', 'arr', 'type'];
+        const hasPlanData = planFields.some(f => normalizeFieldValue(f, rec[f] || ''));
+        if (!hasPlanData && rec.published !== '1') continue;
+        let target = fp;
+        if (!target) {
+            if (ac.flightPlan != null) continue;
+            target = {
+                callsign: ac.filedCallsign || ac.callsign || ac.key || id,
+                realcallsign: ac.filedCallsign || '', departing: '', arriving: '', flightlevel: '',
+                flightrules: '', route: '', climb: '', aircraft: ac.type || '', robloxName: ac.playerName || '',
+            };
+            ac.flightPlan = target;
+            target = ac.flightPlan;
+            changed++;
+        }
+        const publishedPlan = rec.published === '1';
+        const put = (planField, field) => {
+            const value = normalizeFieldValue(field, rec[field] || '');
+            if (!value) {
+                // A PUBLISHED record is authoritative for every FPL field: a
+                // value cleared on the board clears the live overlay too
+                // (last write wins), instead of falling back to the feed plan.
+                if (!publishedPlan || field === 'type') return;
+                const old = target[planField] == null ? '' : String(target[planField]);
+                if (old !== '') { target[planField] = ''; changed++; }
+                return;
+            }
+            if (field === 'type' && !['IFR', 'VFR', 'SVFR'].includes(value)) return;
+            const old = target[planField] == null ? '' : String(target[planField]);
+            if (old.toUpperCase() !== value) { target[planField] = value; changed++; }
+        };
+        put('callsign', 'callsign');
+        put('route', 'route');
+        put('climb', 'climb');
+        put('flightlevel', 'fl');
+        put('departing', 'dep');
+        put('arriving', 'arr');
+        put('flightrules', 'type');
+        const published = rec.published === '1';
+        if (target.published !== published) { target.published = published; changed++; }
+        const pubBy = rec.publishedBy || '';
+        if (published && target.publishedBy !== pubBy) { target.publishedBy = pubBy; changed++; }
+        const pubAt = rec.publishedAt == null ? 0 : (Number(rec.publishedAt) || 0);
+        if (published && target.publishedAt !== pubAt) { target.publishedAt = pubAt; changed++; }
+        const rev = rec.fplRev == null ? 0 : (Number(rec.fplRev) || 0);
+        if (target.fplRev !== rev) { target.fplRev = rev; changed++; }
+        if (target.fplKey !== recKey) { target.fplKey = recKey; changed++; }
+    }
+    return changed;
 }
 
 function notify() {
@@ -249,34 +350,65 @@ function formatFlightMeta(rec) {
         if (rec[field]) parts.push(`${FIELD_LABELS[field]} ${rec[field]}`);
     }
     if (rec['cleared'] === '1') parts.push('CLEARED');
+    if (rec.published === '1') parts.push('PUBLISHED');
     const when = rec.updatedAt ? new Date(Number(rec.updatedAt)).toISOString().slice(11, 16) + 'z' : '';
     const who = rec.by ? `set by ${rec.by}` : 'set by another controller';
     return parts.length ? `${parts.join(' · ')}\n${who}${when ? ` ${when}` : ''}` : '';
 }
 
 /**
- * Stores one field for a flight. Updates the local record at once and pushes
- * it to the shared board (debounced). Pass an empty value to clear a field
- * (e.g. clearing a wrongly typed squawk) - that is pushed as an explicit
- * empty value so the other controllers see it gone too.
+ * Applies a PARTIAL patch to one flight's board record: only the fields in
+ * `patch` are touched, so another field (squawk in particular) can never be
+ * blanked by a save that did not mention it. Updates the local record at once
+ * and pushes the changed fields to flightboard.php (debounced).
+ *
+ * options:
+ *   force   - skip the local claim gate (the FPL window publishes its own plan)
+ *   publish - stamp PUBLISHED on the server with this write
+ *   by      - controller label
+ *   dep/arr - context airports for the claim gate (never written as fields)
+ * Returns false only when the amendment gate refuses the write.
  */
-function setFlightField(key, field, value, options) {
-    if (!key || !FLIGHT_BOARD_FIELDS.includes(field)) return false;
-    const normalized = normalizeFieldValue(field, value);
+function applyFlightPatch(key, patch, options) {
+    if (!key || !patch || typeof patch !== 'object') return false;
+    const opts = options || {};
     const current = flights.get(key) || {};
-    if ((current[field] || '') === normalized) return true; // nothing changed
+    const clean = {};
+    const changedFields = [];
+    for (const field of FLIGHT_BOARD_FIELDS) {
+        if (!(field in patch)) continue;
+        const value = normalizeFieldValue(field, patch[field]);
+        if ((current[field] || '') === value) continue;
+        clean[field] = value;
+        changedFields.push(field);
+    }
+    if (opts.dep || opts.arr) {
+        pendingGate.set(key, {
+            dep: normalizeFieldValue('dep', opts.dep || current.dep || ''),
+            arr: normalizeFieldValue('arr', opts.arr || current.arr || ''),
+        });
+    }
+    const wantsPublish = opts.publish === true;
+    const alreadyPublished = current.published === '1';
+    // Idempotent: a second SAVE with identical values writes nothing, so
+    // nothing can be lost and PUBLISHED is not re-stamped needlessly.
+    if (!changedFields.length && !(wantsPublish && !alreadyPublished)) {
+        return true;
+    }
 
-    // AMENDMENT GATE: every field a controller types needs a held position.
-    // The plan's own context fields (dep/arr/type) are not typed, so they are
-    // not gated; the squawk is gated with the rest.
-    if (AMENDMENT_FIELDS.includes(field)) {
+    // AMENDMENT GATE: every flight-plan/ops field a controller edits needs a
+    // held position. The plan's own context fields (dep/arr/type) are not
+    // amendments. Turn 27: the Flight Plan window passes force: true.
+    const gated = changedFields.filter(f => AMENDMENT_FIELDS.includes(f));
+    if (gated.length && opts.force !== true) {
+        const gate = pendingGate.get(key) || {};
         const permission = getFlightAmendmentPermission({
-            dep: (options && options.dep) || current.dep || '',
-            arr: (options && options.arr) || current.arr || '',
+            dep: opts.dep || current.dep || gate.dep || '',
+            arr: opts.arr || current.arr || gate.arr || '',
         });
         if (!permission.held) {
             lastAmendmentBlock = {
-                key, field, label: FIELD_LABELS[field] || field,
+                key, field: gated[0], label: FIELD_LABELS[gated[0]] || gated[0],
                 reason: permission.reason, at: Date.now(),
             };
             notify();
@@ -286,20 +418,37 @@ function setFlightField(key, field, value, options) {
     }
 
     const rec = { ...current };
-    if (normalized === '') delete rec[field];
-    else rec[field] = normalized;
-    rec.updatedAt = Date.now();
-    const by = options && options.by ? normalizeFlightKey(options.by).slice(0, 12) : (current.by || '');
+    for (const field of changedFields) {
+        const value = clean[field];
+        if (value === '') delete rec[field];
+        else rec[field] = value;
+    }
+    const now = Date.now();
+    rec.updatedAt = now;
+    const by = opts.by ? normalizeFlightKey(opts.by).slice(0, 12) : (current.by || '');
     if (by) rec.by = by;
-    if (options && options.dep) rec.dep = normalizeFieldValue('dep', options.dep);
-    if (options && options.arr) rec.arr = normalizeFieldValue('arr', options.arr);
-
+    if (wantsPublish) {
+        rec.published = '1';
+        rec.publishedAt = now;
+        rec.publishedBy = by || 'FPL';
+        rec.fplRev = (Number(rec.fplRev) || 0) + 1;
+    }
     flights.set(key, rec);
     pending.set(key, rec);
+    const dirty = pendingFields.get(key) || new Set();
+    for (const field of changedFields) dirty.add(field);
+    if (dirty.size) pendingFields.set(key, dirty);
+    if (wantsPublish) pendingPublish.set(key, true);
     persistLocal();
     schedulePush();
     notify();
     return true;
+}
+
+/** Stores one field for a flight (thin wrapper over applyFlightPatch). */
+function setFlightField(key, field, value, options) {
+    if (!key || !FLIGHT_BOARD_FIELDS.includes(field)) return false;
+    return applyFlightPatch(key, { [field]: value }, options);
 }
 
 /** Removes a flight's whole record from the shared board. The caller supplies
@@ -309,6 +458,9 @@ function clearFlightRecord(key, by) {
     if (!key) return;
     flights.delete(key);
     pending.delete(key);
+    pendingFields.delete(key);
+    pendingPublish.delete(key);
+    pendingGate.delete(key);
     persistLocal();
     notify();
     postBoard({ action: 'delete', key, by: by || '' }).catch(() => {});
@@ -333,27 +485,47 @@ function schedulePush() {
     pushTimer = setTimeout(() => { pushTimer = null; pushPending(); }, PUSH_DEBOUNCE_MS);
 }
 
+/** The POST body for one pending record. ONLY its dirty fields travel, so a
+ *  partial write can never delete a field another controller set. */
+function buildPushPayload(key, rec) {
+    const dirty = pendingFields.get(key) || new Set();
+    const publish = pendingPublish.get(key) === true;
+    const fields = {};
+    const list = dirty.size ? [...dirty] : (publish ? FPL_FIELDS : []);
+    for (const field of list) fields[field] = rec[field] || '';
+    if (!Object.keys(fields).length) return null;
+    const gate = pendingGate.get(key) || {};
+    return {
+        action: 'set', key, fields, by: rec.by || '', publish,
+        airports: { dep: rec.dep || gate.dep || '', arr: rec.arr || gate.arr || '' },
+    };
+}
+
 /** Sends every locally-changed record. Fire-and-forget: a failure leaves the
  *  record in `pending`, so the next cycle tries again with what the
  *  controller has typed by then. */
 function pushPending() {
     for (const [key, rec] of [...pending.entries()]) {
         const pushedAt = rec.updatedAt;
-        const fields = {};
-        for (const field of FLIGHT_BOARD_FIELDS) fields[field] = rec[field] || '';
-        postBoard({ action: 'set', key, fields, by: rec.by || '' })
+        const payload = buildPushPayload(key, rec);
+        if (!payload) {
+            pending.delete(key);
+            pendingFields.delete(key);
+            pendingPublish.delete(key);
+            continue;
+        }
+        postBoard(payload)
             .then(data => {
                 // Only clear the pending flag if nothing was typed while the
                 // write was in flight - otherwise this would drop that edit.
                 const now = pending.get(key);
                 if (now && now.updatedAt !== pushedAt) return;
                 pending.delete(key);
+                pendingFields.delete(key);
+                pendingPublish.delete(key);
+                pendingGate.delete(key);
                 if (data && data.record && typeof data.record === 'object') {
-                    const merged = { ...(flights.get(key) || {}), ...data.record };
-                    for (const field of FLIGHT_BOARD_FIELDS) {
-                        if (!data.record[field]) delete merged[field];
-                    }
-                    flights.set(key, merged);
+                    flights.set(key, normalizeRemoteRecord(data.record));
                     persistLocal();
                     notify();
                 }
@@ -368,16 +540,21 @@ function pushPending() {
                 if (err && err.status === 403) {
                     const blocked = (err.blocked && err.blocked.length) ? err.blocked : AMENDMENT_FIELDS;
                     const now = pending.get(key);
-                    if (!now || now.updatedAt === pushedAt) pending.delete(key);
-                    // The refused values are rolled back out of the local copy
-                    // too: showing a level nobody accepted would be worse than
-                    // showing the old one.
-                    // The local copy is dropped rather than patched: anything
-                    // the endpoint DID accept (the squawk, the plan's own
-                    // context) is still on the server, and the next board poll
-                    // (4 s) brings the accepted version back. Patching it here
-                    // would blank fields the other controllers can still see.
-                    if (flights.delete(key)) persistLocal();
+                    if (now && now.updatedAt === pushedAt) {
+                        pending.delete(key);
+                        pendingFields.delete(key);
+                        pendingPublish.delete(key);
+                        pendingGate.delete(key);
+                    }
+                    // Roll back to the server's own copy of the record when
+                    // the endpoint sent it; otherwise drop the local copy and
+                    // let the next poll restore the accepted version.
+                    if (err.record && typeof err.record === 'object') {
+                        flights.set(key, normalizeRemoteRecord(err.record));
+                        persistLocal();
+                    } else if (flights.delete(key)) {
+                        persistLocal();
+                    }
                     const blockedField = blocked[0] || '';
                     lastAmendmentBlock = {
                         key,
@@ -392,10 +569,14 @@ function pushPending() {
     }
 }
 
+function boardCsrf() {
+    return String((window && (window.ATASOFT_CSRF || (window.ATASOFT_SESSION && window.ATASOFT_SESSION.csrf))) || '');
+}
+
 async function postBoard(payload) {
     const res = await fetch(BOARD_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-ATASOFT-CSRF': boardCsrf() },
         body: JSON.stringify(payload),
         cache: 'no-store',
     });
@@ -408,6 +589,7 @@ async function postBoard(payload) {
             if (body && typeof body === 'object') {
                 if (Array.isArray(body.blocked)) err.blocked = body.blocked;
                 if (typeof body.error === 'string' && body.error) err.message = body.error;
+                if (body.record && typeof body.record === 'object') err.record = body.record;
             }
         } catch (_) { /* not JSON - the status alone is enough */ }
         throw err;
@@ -420,12 +602,18 @@ async function postBoard(payload) {
 function flushFlightBoard() {
     if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; }
     for (const [key, rec] of pending.entries()) {
-        const fields = {};
-        for (const field of FLIGHT_BOARD_FIELDS) fields[field] = rec[field] || '';
-        const body = JSON.stringify({ action: 'set', key, fields, by: rec.by || '' });
+        const payload = buildPushPayload(key, rec);
+        if (!payload) continue;
+        const body = JSON.stringify(payload);
         try {
-            if (navigator.sendBeacon) {
-                navigator.sendBeacon(BOARD_URL, new Blob([body], { type: 'application/json' }));
+            if (typeof fetch === 'function') {
+                fetch(BOARD_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-ATASOFT-CSRF': boardCsrf() },
+                    body,
+                    keepalive: true,
+                    cache: 'no-store',
+                }).catch(() => {});
             } else {
                 pushPending();
             }
@@ -460,20 +648,61 @@ async function loadBoard() {
     }
 }
 
+/** Turns any server/JSON record into the in-memory shape (strings only). */
+function normalizeRemoteRecord(rec) {
+    const out = {};
+    if (!rec || typeof rec !== 'object') return out;
+    for (const field of FLIGHT_BOARD_FIELDS) {
+        if (typeof rec[field] === 'string' && rec[field] !== '') out[field] = rec[field];
+    }
+    out.updatedAt = Number(rec.updatedAt) || 0;
+    if (typeof rec.by === 'string' && rec.by) out.by = rec.by;
+    if (rec.published === '1' || rec.published === 1 || rec.published === true) out.published = '1';
+    if (typeof rec.publishedBy === 'string' && rec.publishedBy) out.publishedBy = rec.publishedBy;
+    if (rec.publishedAt != null && rec.publishedAt !== '') out.publishedAt = Number(rec.publishedAt) || String(rec.publishedAt);
+    if (rec.fplRev != null && rec.fplRev !== '') out.fplRev = Number(rec.fplRev) || 0;
+    return out;
+}
+
+/**
+ * Merge the server's board into memory. LAST-WRITE-WINS PER FIELD:
+ * - fields we still have queued locally (pendingFields) keep our value, so a
+ *   poll in the middle of a save cannot undo the controller's edit;
+ * - every other field takes the server value, so a change made by another
+ *   controller (web or C++) lands here without wiping our pending field.
+ * A record deleted on the server (landing cleanup) is removed locally too,
+ * unless we still hold an unsent edit for that key.
+ */
 function mergeRemote(remoteFlights) {
     let changed = false;
-    for (const [key, rec] of Object.entries(remoteFlights)) {
-        if (!rec || typeof rec !== 'object') continue;
-        const remoteAt = Number(rec.updatedAt) || 0;
+    for (const [key, raw] of Object.entries(remoteFlights)) {
+        if (!flightKeyFor(key)) continue;
+        const rec = normalizeRemoteRecord(raw);
         const local = flights.get(key);
-        const waiting = pending.get(key);
-        if (waiting && (Number(waiting.updatedAt) || 0) > remoteAt) continue; // our edit is newer
-        if (local && (Number(local.updatedAt) || 0) > remoteAt) continue;     // keep the newer local copy
+        const dirty = pendingFields.get(key);
+        if (pending.has(key) && dirty && dirty.size) {
+            const merged = { ...rec };
+            for (const field of dirty) {
+                if (local && typeof local[field] === 'string') merged[field] = local[field];
+                else delete merged[field];
+            }
+            if (pendingPublish.get(key) && local) {
+                merged.published = '1';
+                if (local.publishedAt != null) merged.publishedAt = local.publishedAt;
+                merged.publishedBy = local.publishedBy || rec.publishedBy || 'FPL';
+                merged.fplRev = local.fplRev != null ? local.fplRev : (rec.fplRev || 0);
+            }
+            merged.updatedAt = rec.updatedAt;
+            if (local && recordsEqual(local, merged)) continue;
+            flights.set(key, merged);
+            changed = true;
+            continue;
+        }
         if (local && recordsEqual(local, rec)) continue;
         flights.set(key, { ...rec });
         changed = true;
     }
-    // A record the server no longer has (aged out, or cleared elsewhere) goes
+    // A record the server no longer has (aged out, or cleared on landing) goes
     // away here too - unless we still hold an unsent edit for it.
     for (const key of [...flights.keys()]) {
         if (!(key in remoteFlights) && !pending.has(key)) {
@@ -486,9 +715,14 @@ function mergeRemote(remoteFlights) {
 
 function recordsEqual(a, b) {
     for (const field of FLIGHT_BOARD_FIELDS) {
-        if ((a[field] || '') !== (b[field] || '')) return false;
+        if (String(a[field] || '') !== String(b[field] || '')) return false;
     }
-    return (Number(a.updatedAt) || 0) === (Number(b.updatedAt) || 0) && (a.by || '') === (b.by || '');
+    return (Number(a.updatedAt) || 0) === (Number(b.updatedAt) || 0)
+        && String(a.by || '') === String(b.by || '')
+        && String(a.published || '') === String(b.published || '')
+        && String(a.publishedBy || '') === String(b.publishedBy || '')
+        && String(a.publishedAt == null ? '' : a.publishedAt) === String(b.publishedAt == null ? '' : b.publishedAt)
+        && String(a.fplRev == null ? '' : a.fplRev) === String(b.fplRev == null ? '' : b.fplRev);
 }
 
 function persistLocal() {
@@ -516,6 +750,12 @@ function restoreLocal() {
             }
             clean.updatedAt = Number(rec.updatedAt) || savedAt;
             if (typeof rec.by === 'string') clean.by = rec.by;
+            if (rec.published === '1') {
+                clean.published = '1';
+                if (typeof rec.publishedBy === 'string') clean.publishedBy = rec.publishedBy;
+                if (rec.publishedAt != null) clean.publishedAt = rec.publishedAt;
+                if (rec.fplRev != null) clean.fplRev = rec.fplRev;
+            }
             flights.set(key.toUpperCase(), clean);
         }
     } catch (_) {
@@ -555,6 +795,9 @@ export {
     getFlightField,
     formatFlightMeta,
     setFlightField,
+    applyFlightPatch,
+    normalizeRemoteRecord,
+    applyFlightBoardToAircraft,
     clearFlightRecord,
     onFlightBoardChange,
     isFlightBoardShared,
@@ -569,4 +812,6 @@ export {
     AMENDMENT_FIELDS,
     CONTEXT_FIELDS,
     FIELD_LABELS,
+    FPL_FIELDS,
+    BOARD_META_FIELDS,
 };

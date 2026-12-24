@@ -183,23 +183,21 @@ void trayMenu(HWND hwnd) {
     DestroyMenu(menu);
 }
 
-std::wstring tempScriptPath() {
+bool scheduleUninstall(const std::wstring& target) {
+    // Turn 29: random 128-bit script name, CREATE_NEW (a pre-created path is
+    // never reused) and a self-deleting script, so the helper cannot be
+    // planted before the run or executed again afterwards.
     wchar_t path[MAX_PATH]{};
     DWORD length = GetTempPathW(MAX_PATH, path);
-    std::wstring dir(path, length);
-    wchar_t name[64]{};
-    swprintf(name, 64, L"atc24-uninstall-%lu.cmd", GetCurrentProcessId());
-    return joinPath(dir, name);
-}
-
-bool scheduleUninstall(const std::wstring& target) {
-    std::wstring scriptPath = tempScriptPath();
+    if (length == 0 || length >= MAX_PATH) return false;
+    const std::wstring dir(path, length);
+    std::wstring scriptPath;
     std::string script;
     script += "@echo off\r\n";
     script += "timeout /t 3 /nobreak >nul\r\n";
     script += "rmdir /s /q \"" + wideToUtf8(target) + "\" 2>nul\r\n";
     script += "del \"%~f0\" 2>nul\r\n";
-    if (!writeFileAtomic(scriptPath, script)) return false;
+    if (!writePrivateTempScript(dir, L"atc24-uninstall-", L".cmd", script, scriptPath)) return false;
     std::wstring command = L"cmd.exe /c \"" + scriptPath + L"\"";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
@@ -352,9 +350,11 @@ struct Updater {
     void checkFlow() {
         std::wstring version;
         std::wstring endpoint;
+        std::wstring originCopy;
         {
             std::lock_guard<std::mutex> lock(mutex);
             version = currentVersion;
+            originCopy = origin;
             endpoint = updaterUrl(origin, version);
         }
         HttpResponse response = httpGet(endpoint, {}, 25000);
@@ -402,6 +402,12 @@ struct Updater {
             entry.sha256 = lower(file["sha256"].str());
             entry.size = (uint64_t)file["size"].num();
             if (!safeFilename(entry.path) || entry.url.empty() || entry.sha256.size() != 64) continue;
+            // files[].url is not covered by the Ed25519 signature; never let a
+            // tampered feed point the downloader at another host.
+            if (!isTrustedUpdateUrl(utf8ToWide(entry.url), originCopy)) {
+                fail("The update manifest names an untrusted download address.");
+                return;
+            }
             next.files.push_back(entry);
             if (entry.path == "install.json" || entry.path == "uninstall.cmd") continue;
             std::wstring localPath = joinPath(appDir(), utf8ToWide(entry.path));
@@ -697,6 +703,10 @@ struct Updater {
                 detail = L"Downloading " + utf8ToWide(file.path);
             }
             post();
+            if (!isTrustedUpdateUrl(utf8ToWide(file.url), origin)) {
+                fail("The update manifest names an untrusted download address.");
+                return;
+            }
             std::wstring destination = joinPath(staging, utf8ToWide(file.path));
             std::wstring errorText;
             uint64_t baseDone = done;
@@ -705,12 +715,13 @@ struct Updater {
                     int pct = total ? (int)(((baseDone + received) * 100) / total) : 0;
                     progress = std::min(pct, 79);
                     if (hwnd) PostMessageW(hwnd, WM_UPDATER_PROGRESS, 0, 0);
-                }, errorText, 180000);
+                }, errorText, 180000, file.size);
             if (!ok) {
                 fail(wideToUtf8(errorText));
                 return;
             }
-            if (lower(sha256FileHex(destination)) != file.sha256) {
+            if (fileSize(destination) != file.size || lower(sha256FileHex(destination)) != file.sha256) {
+                DeleteFileW(destination.c_str());
                 fail("SHA-256 verification failed for " + file.path);
                 return;
             }
@@ -767,15 +778,90 @@ struct Updater {
         hideWindow();
     }
 
+    // ---- 10.0.0 visual kit: one calm operations-console language ----------
+    void drawBackdrop() {
+        const float w = (float)ui.width();
+        const float h = (float)ui.height();
+        ui.clear(palette::BG);
+        // Cool top wash, faint 48 px grid, a thin accent rail on the left edge
+        // and one slow sweep line keep the window alive without any noise.
+        ui.gradient({0, 0, w, 240}, palette::ACCENT.withAlpha(0.085f), palette::BG.withAlpha(0.0f));
+        for (float x = 0; x < w; x += 48) ui.line(x, 0, x, h, palette::BORDER.withAlpha(0.07f), 1);
+        for (float y = 0; y < h; y += 48) ui.line(0, y, w, y, palette::BORDER.withAlpha(0.07f), 1);
+        ui.fill({0, 0, 3, h}, palette::GOLD.withAlpha(0.75f));
+        float sweep = (float)((GetTickCount64() % 6000) / 6000.0);
+        float sweepY = sweep * (h + 120.0f) - 120.0f;
+        ui.gradient({0, sweepY, w, 120}, palette::ACCENT.withAlpha(0.0f), palette::ACCENT.withAlpha(0.035f));
+    }
+
+    void drawSpinner(float cx, float cy, float radius, Color color) {
+        double angle = (double)(GetTickCount64() % 1200) / 1200.0 * 6.2831853;
+        for (int i = 0; i < 10; ++i) {
+            double a = angle + i * 0.6283185;
+            float alpha = 0.16f + 0.84f * ((float)i / 9.0f);
+            ui.circle(cx + (float)cos(a) * radius, cy + (float)sin(a) * radius,
+                      2.4f + (float)i * 0.12f, color.withAlpha(alpha), true);
+        }
+    }
+
+    // state: 0 pending, 1 active, 2 done.
+    void drawStep(Rect row, int number, const wchar_t* label, int state) {
+        Color tone = state == 2 ? palette::SUCCESS : (state == 1 ? palette::ACCENT : palette::DIM);
+        float pulse = state == 1 ? 0.62f + 0.38f * (float)((GetTickCount64() % 900) / 900.0) : 1.0f;
+        Rect badge{row.x, row.y + 2, 24, 24};
+        ui.fill(badge, tone.withAlpha(state == 1 ? 0.16f * pulse + 0.08f : 0.10f), 6);
+        ui.stroke(badge, tone.withAlpha(state == 1 ? pulse : 0.55f), 1, 6);
+        ui.text(badge, state == 2 ? L"\u2713" : utf8ToWide(std::to_string(number)), tone,
+                9.5f, true, Align::Center, false, false, Align::Center);
+        ui.text({row.x + 34, row.y + 4, row.w - 34, 20}, label,
+                state == 0 ? palette::DIM.withAlpha(0.7f) : palette::TEXT_COLOR,
+                10.0f, state != 0, Align::Leading, true);
+        if (state == 1) {
+            float barW = (float)((GetTickCount64() % 1100) / 1100.0) * (float)(row.w - 34);
+            ui.fill({row.x + 34, row.y + 26, (float)(row.w - 34), 2}, palette::BORDER.withAlpha(0.5f), 1);
+            ui.fill({row.x + 34, row.y + 26, std::max(14.0f, barW), 2}, palette::ACCENT, 1);
+        }
+    }
+
+    void drawBar(Rect bar, int pct, bool indeterminate) {
+        ui.fill(bar, palette::DEEP, bar.h * 0.5f);
+        ui.stroke(bar, palette::BORDER.withAlpha(0.7f), 1, bar.h * 0.5f);
+        if (indeterminate) {
+            float span = bar.w * 0.30f;
+            float t = (float)((GetTickCount64() % 1300) / 1300.0);
+            float x = bar.x - span + t * (bar.w + span);
+            float x0 = std::max(bar.x, x);
+            float x1 = std::min(bar.right(), x + span);
+            if (x1 > x0 + 1.0f) ui.fill({x0, bar.y, x1 - x0, bar.h}, palette::ACCENT.withAlpha(0.85f), bar.h * 0.5f);
+            return;
+        }
+        float fillW = std::max(3.0f, bar.w * std::clamp(pct / 100.0f, 0.0f, 1.0f));
+        ui.fill({bar.x, bar.y, fillW, bar.h}, palette::ACCENT, bar.h * 0.5f);
+        if (fillW > 18.0f) {
+            float shine = (float)((GetTickCount64() % 1400) / 1400.0) * (fillW + 40.0f) - 40.0f;
+            float sx = bar.x + std::clamp(shine, 0.0f, fillW - 24.0f);
+            ui.fill({sx, bar.y + 1, 24, bar.h - 2}, palette::TEXT_COLOR.withAlpha(0.28f), bar.h * 0.5f);
+        }
+    }
+
+    float drawChip(float x, float y, const std::wstring& text, Color tone) {
+        float cw = std::max(56.0f, ui.textWidth(text, 8.0f, true, true) + 22.0f);
+        Rect r{x, y, cw, 22};
+        ui.fill(r, tone.withAlpha(0.12f), 11);
+        ui.stroke(r, tone.withAlpha(0.45f), 1, 11);
+        ui.text(r, ui.ellipsis(text, cw - 8, 8.0f, true, true), tone, 8.0f, true, Align::Center, true, false, Align::Center);
+        return x + cw + 7.0f;
+    }
+
     void drawButton(Rect rect, const std::wstring& label, const std::string& id,
                     bool primary, bool disabled = false) {
         bool hot = !disabled && rect.contains(mouseX, mouseY);
         Color fill = primary ? palette::ACCENT : palette::PANEL_ALT;
         if (disabled) fill = palette::PANEL_ALT.withAlpha(0.6f);
         else if (hot) fill = primary ? palette::ACCENT.withAlpha(0.88f) : palette::PANEL_ALT.withAlpha(0.98f);
-        ui.fill(rect, fill, 8);
-        if (!primary) ui.stroke(rect, hot ? palette::BORDER_STRONG : palette::BORDER, 1, 8);
-        ui.text(rect, label, disabled ? palette::DIM.withAlpha(0.5f) : palette::TEXT_COLOR,
+        ui.fill(rect, fill, 10);
+        if (!primary) ui.stroke(rect, hot ? palette::BORDER_STRONG : palette::BORDER, 1, 10);
+        ui.text(rect, label, disabled ? palette::DIM : (primary ? palette::ON_ACCENT : palette::TEXT_COLOR),
                 11, true, Align::Center, true, false, Align::Center);
         if (!disabled) hits.push_back({rect, id});
     }
@@ -783,20 +869,26 @@ struct Updater {
     void draw() {
         if (!ui.begin()) return;
         hits.clear();
-        ui.clear(palette::BG);
-        ui.gradient({0, 0, (float)ui.width(), 220}, palette::ACCENT.withAlpha(0.06f), palette::BG.withAlpha(0.0f));
+        drawBackdrop();
+        const float w = (float)ui.width();
+        const float h = (float)ui.height();
 
-        // Original logo, embedded in this executable.
-        ui.drawLogo({24, 24, 108, 36});
-        ui.text({146, 35, 360, 16}, L"DESKTOP UPDATER  /  ATASOFT", palette::DIM.withAlpha(0.65f),
+        // Header: logo, product line, version pill.
+        ui.drawLogo({24, 18, 108, 36});
+        ui.text({142, 25, 300, 16}, L"DESKTOP UPDATER  /  ATASOFT", palette::GOLD_SOFT,
                 8.5f, true, Align::Leading, true);
-        ui.text({(float)ui.width() - 180, 30, 140, 18}, L"v" + currentVersion, palette::DIM,
-                10, true, Align::Trailing, true);
+        ui.text({142, 40, 300, 14}, L"SIGNED MANIFEST  \u00b7  DELTA UPDATES", palette::DIM,
+                7.5f, true, Align::Leading, true);
+        Rect versionPill{w - 146, 22, 122, 26};
+        ui.fill(versionPill, palette::PANEL.withAlpha(0.9f), 13);
+        ui.stroke(versionPill, palette::BORDER, 1, 13);
+        ui.text(versionPill, L"v" + currentVersion, palette::DIM, 10, true, Align::Center, true, false, Align::Center);
+        ui.line(24, 68, w - 24, 68, palette::BORDER.withAlpha(0.8f), 1);
 
         Phase page = (Phase)phase.load();
-        float left = 34;
-        float width = (float)ui.width() - 68;
-        float top = 100;
+        const float left = 188;
+        const float contentW = w - left - 24;
+        const float top = 92;
         int pct = progress.load();
         std::wstring detailCopy;
         std::string errorCopy;
@@ -809,84 +901,163 @@ struct Updater {
             updateCopy = update;
             last = lastCheck;
         }
+        const uint64_t tick = GetTickCount64();
+
+        // Left rail: a three-step pipeline. It gives the window structure in
+        // every phase, so the updater never shows an empty panel.
+        int step = 0;
+        if (page == DOWNLOADING) step = 1;
+        else if (page == APPLYING || page == DONE) step = 2;
+        int checkState = 1;
+        if (page == IDLE || page == AVAILABLE) checkState = 2;
+        else if (page == FAILED) checkState = 0;
+        int downloadState = step == 1 ? 1 : ((step > 1 || page == DONE) ? 2 : 0);
+        int applyState = step == 2 ? (page == DONE ? 2 : 1) : 0;
+        ui.text({28, top - 18, 132, 14}, L"UPDATE PIPELINE", palette::DIM, 8, true,
+                Align::Leading, true);
+        drawStep({28, top, 132, 34}, 1, L"CHECK MANIFEST", checkState);
+        drawStep({28, top + 48, 132, 34}, 2, L"DOWNLOAD FILES", downloadState);
+        drawStep({28, top + 96, 132, 34}, 3, L"VERIFY + APPLY", applyState);
+        Rect livePill{28, h - 96, 132, 28};
+        ui.fill(livePill, palette::PANEL.withAlpha(0.75f), 7);
+        ui.stroke(livePill, palette::BORDER, 1, 7);
+        float dotPulse = 0.45f + 0.55f * (float)((tick % 1000) / 1000.0);
+        Color dotTone = page == FAILED ? palette::DANGER : (page == DONE ? palette::SUCCESS : palette::CYAN);
+        ui.circle(livePill.x + 14, livePill.y + 14, 3.4f, dotTone.withAlpha(dotPulse), true);
+        const wchar_t* liveText = page == FAILED ? L"ACTION NEEDED"
+            : (page == DONE ? L"COMPLETE"
+            : ((page == CHECKING || page == DOWNLOADING || page == APPLYING) ? L"WORKING" : L"READY"));
+        ui.text({livePill.x + 26, livePill.y, 100, 28}, liveText, palette::DIM, 8.5f, true,
+                Align::Leading, true, false, Align::Center);
+
+        // Content card on the right.
+        Rect card{164, 80, w - 164 - 24, h - 80 - 76};
+        ui.fill(card, palette::PANEL.withAlpha(0.97f), 16);
+        ui.stroke(card, palette::BORDER.withAlpha(0.9f), 1, 16);
+        ui.fill({card.x, card.y + 18, 3, 36}, palette::GOLD.withAlpha(0.90f), 2);
 
         if (page == IDLE || page == CHECKING) {
-            ui.text({left, top, width, 34}, page == CHECKING ? L"Checking for updates" : L"You're up to date",
-                    palette::TEXT_COLOR, 26, true);
-            ui.text({left, top + 44, width, 22},
-                    page == CHECKING ? L"Comparing this installation with the published manifest."
-                                     : L"ATC24 Radar is ready. The updater checks again automatically.",
-                    palette::DIM, 11.5f);
-            if (page == CHECKING) {
-                float cx = (float)ui.width() * 0.5f;
-                float cy = top + 128;
-                float angle = (float)((GetTickCount64() / 3) % 360);
-                for (int i = 0; i < 4; ++i) {
-                    float a = (angle + i * 90.0f) * 3.14159265f / 180.0f;
-                    ui.circle(cx + cosf(a) * 18, cy + sinf(a) * 18, 3.2f,
-                              palette::CYAN.withAlpha(0.4f + i * 0.14f), true);
-                }
-            }
-            ui.text({left, top + 150, width, 18}, L"Last check: " + shortTimeLabel(last),
-                    palette::DIM.withAlpha(0.65f), 10, false, Align::Leading);
-            drawButton({left, (float)ui.height() - 70, 150, 40}, L"CHECK NOW", "check", true);
-            drawButton({left + 166, (float)ui.height() - 70, 150, 40}, L"OPEN ATC24 RADAR", "open", false);
+            const bool working = page == CHECKING;
+            drawSpinner(card.right() - 30, card.y + 28, 9.0f, palette::CYAN);
+            ui.circle(card.right() - 30, card.y + 28, 2.4f, palette::CYAN.withAlpha(working ? 0.95f : 0.55f), true);
+            ui.text({left, top, contentW, 34}, working ? L"Checking for updates" : L"You're up to date",
+                    palette::TEXT_COLOR, 24, true, Align::Leading, false, false, Align::Leading, nullptr, 800);
+            ui.text({left, top + 40, contentW, 22},
+                    working ? L"Comparing this installation with the published manifest."
+                            : L"ATC24 Radar is ready. The updater checks again automatically.",
+                    palette::DIM, 11.0f);
+            float chipX = left;
+            chipX = drawChip(chipX, top + 72, L"INSTALLED v" + currentVersion, palette::ACCENT);
+            chipX = drawChip(chipX, top + 72, L"CHANNEL STABLE", palette::CYAN);
+            drawChip(chipX, top + 72, last > 0 ? L"LAST CHECK " + shortTimeLabel(last) : L"NOT CHECKED YET", palette::DIM);
+            Rect bar{left, top + 110, contentW, 8};
+            drawBar(bar, pct, true);
+            ui.text({left, top + 128, contentW, 18},
+                    working ? L"Manifest signature and file hashes are verified before anything is downloaded."
+                            : L"Automatic checks run every 30 seconds in the background.",
+                    palette::DIM, 9.5f);
+            drawButton({left, h - 62, 150, 40}, working ? L"CHECKING..." : L"CHECK NOW", "check", true, working);
+            drawButton({left + 166, h - 62, 166, 40}, L"OPEN ATC24 RADAR", "open", false);
         } else if (page == AVAILABLE) {
-            ui.text({left, top - 8, width, 20}, L"UPDATE AVAILABLE", palette::CYAN, 9.5f, true,
+            ui.text({left, top - 4, contentW, 16}, L"UPDATE AVAILABLE", palette::CYAN, 9.0f, true,
                     Align::Leading, true);
-            ui.text({left, top + 12, width, 36}, L"ATC24 Radar v" + utf8ToWide(updateCopy.version),
-                    palette::TEXT_COLOR, 25, true);
-            ui.text({left, top + 56, width, 20},
+            ui.text({left, top + 14, contentW, 34}, L"ATC24 Radar v" + utf8ToWide(updateCopy.version),
+                    palette::TEXT_COLOR, 24, true, Align::Leading, false, false, Align::Leading, nullptr, 800);
+            ui.text({left, top + 52, contentW, 18},
                     L"Only changed files are downloaded (" + formatBytes(updateCopy.changedBytes) + L").",
-                    palette::DIM, 11);
-            float noteY = top + 88;
+                    palette::DIM, 10.5f);
+            float chipX = left;
+            chipX = drawChip(chipX, top + 76, std::to_wstring(updateCopy.changed.size()) + L" FILES", palette::ACCENT);
+            chipX = drawChip(chipX, top + 76, L"SIGNED", palette::SUCCESS);
+            drawChip(chipX, top + 76, L"RESTART REQUIRED", palette::WARNING);
+            float noteY = top + 108;
             int shown = 0;
+            if (updateCopy.notes.empty()) {
+                ui.circle(left + 5, noteY + 10, 2.2f, palette::ACCENT.withAlpha(0.85f), true);
+                ui.text({left + 16, noteY, contentW - 16, 20}, L"Bug fixes and performance improvements.",
+                        palette::TEXT_COLOR.withAlpha(0.86f), 10.5f);
+            }
             for (const auto& note : updateCopy.notes) {
                 if (shown >= 3) break;
-                ui.text({left, noteY, width, 20}, L"- " + utf8ToWide(note), palette::TEXT_COLOR.withAlpha(0.84f),
-                        10.5f, false, Align::Leading);
-                noteY += 22;
+                ui.circle(left + 5, noteY + 10, 2.2f, palette::ACCENT.withAlpha(0.85f), true);
+                std::wstring lineCopy = ui.ellipsis(utf8ToWide(note), contentW - 16, 10.5f);
+                ui.text({left + 16, noteY, contentW - 16, 20}, lineCopy, palette::TEXT_COLOR.withAlpha(0.86f), 10.5f);
+                noteY += 21;
                 ++shown;
             }
-            drawButton({left, (float)ui.height() - 116, 190, 38}, L"UPDATE NOW", "update", true);
-            drawButton({left + 206, (float)ui.height() - 116, 230, 38}, L"CLOSE APP AND UPDATE", "update-close", true);
-            drawButton({left + 452, (float)ui.height() - 116, 110, 38}, L"LATER", "later", false);
-            ui.text({left, (float)ui.height() - 68, width, 18},
+            drawButton({left, h - 112, 132, 34}, L"UPDATE NOW", "update", true);
+            drawButton({left + 140, h - 112, 190, 34}, L"CLOSE APP AND UPDATE", "update-close", true);
+            drawButton({left + 338, h - 112, 86, 34}, L"LATER", "later", false);
+            ui.text({left, h - 64, contentW, 16},
                     L"The app restarts after the update. Discord Rich Presence reconnects automatically.",
-                    palette::DIM.withAlpha(0.6f), 9.5f);
+                    palette::DIM, 9.0f);
         } else if (page == DOWNLOADING || page == APPLYING) {
-            ui.text({left, top, width, 34}, page == DOWNLOADING ? L"Downloading update" : L"Installing update",
-                    palette::TEXT_COLOR, 26, true);
-            ui.text({left, top + 38, width, 18},
-                    page == DOWNLOADING ? L"STEP 1 OF 2  /  DOWNLOAD AND VERIFY"
-                                        : L"STEP 2 OF 2  /  VERIFY AND REPLACE",
-                    palette::CYAN.withAlpha(0.8f), 9.5f, true, Align::Leading, true);
-            Rect bar{left, top + 96, width - 104, 10};
-            ui.fill(bar, palette::DEEP, 5);
-            ui.fill({bar.x, bar.y, std::max(3.0f, bar.w * (float)pct / 100.0f), bar.h}, palette::ACCENT, 5);
-            ui.text({bar.right() + 10, top + 76, 94, 40}, std::to_wstring(pct) + L"%", palette::ACCENT,
+            const bool applying = page == APPLYING;
+            drawSpinner(card.right() - 30, card.y + 28, 9.0f, palette::ACCENT);
+            ui.text({left, top, contentW, 34}, applying ? L"Installing update" : L"Downloading update",
+                    palette::TEXT_COLOR, 24, true, Align::Leading, false, false, Align::Leading, nullptr, 800);
+            ui.text({left, top + 38, contentW, 18},
+                    applying ? L"STEP 2 OF 2  /  VERIFY AND REPLACE"
+                             : L"STEP 1 OF 2  /  DOWNLOAD AND VERIFY",
+                    palette::CYAN.withAlpha(0.8f), 9.0f, true, Align::Leading, true);
+            Rect bar{left, top + 94, contentW - 74, 12};
+            drawBar(bar, pct, false);
+            ui.text({bar.right() + 8, top + 72, 66, 46}, std::to_wstring(pct) + L"%", palette::ACCENT,
                     24, true, Align::Trailing, true);
-            ui.text({left, top + 124, width, 22}, detailCopy, palette::DIM, 11.5f);
-            ui.text({left, top + 156, width, 20},
+            std::wstring detailLine = detailCopy.empty()
+                ? (applying ? L"Replacing application files and checking every signature..."
+                            : L"Fetching changed files from the release manifest...")
+                : detailCopy;
+            ui.text({left, top + 122, contentW, 22}, ui.ellipsis(detailLine, contentW, 11.0f), palette::DIM, 11.0f);
+            float chipX = left;
+            chipX = drawChip(chipX, top + 154, L"SHA-256 VERIFIED", palette::SUCCESS);
+            chipX = drawChip(chipX, top + 154, applying ? L"ATOMIC REPLACE" : L"SIGNED MANIFEST", palette::ACCENT);
+            drawChip(chipX, top + 154, L"NO USER ACTION NEEDED", palette::DIM);
+            ui.text({left, top + 186, contentW, 18},
                     L"Every file is checked against the signed manifest. The app restarts when the copy is done.",
-                    palette::DIM.withAlpha(0.55f), 9.5f);
+                    palette::DIM, 9.0f);
+            ui.text({left, h - 62, contentW, 18}, L"Keep this window open. Direct2D and WebView2 surfaces stay untouched while files are replaced.",
+                    palette::DIM, 9.0f);
         } else if (page == DONE) {
-            ui.text({left, top, width, 34}, L"Update complete", palette::TEXT_COLOR, 26, true);
-            ui.text({left, top + 46, width, 52}, detailCopy, palette::SUCCESS, 12, false,
+            Rect mark{left, top - 4, 38, 38};
+            ui.fill(mark, palette::SUCCESS.withAlpha(0.14f), 19);
+            ui.stroke(mark, palette::SUCCESS.withAlpha(0.7f), 1.2f, 19);
+            ui.text(mark, L"\u2713", palette::SUCCESS, 17, true, Align::Center, false, false, Align::Center);
+            ui.text({left + 52, top - 2, contentW - 52, 34}, L"Update complete", palette::TEXT_COLOR, 24, true, Align::Leading, false, false, Align::Leading, nullptr, 800);
+            std::wstring doneLine = detailCopy.empty() ? L"ATC24 Radar is now running the latest published build." : detailCopy;
+            ui.text({left + 52, top + 38, contentW - 52, 52}, doneLine, palette::SUCCESS, 11.5f, false,
                     Align::Leading, false, true);
-            drawButton({left, (float)ui.height() - 70, 120, 40}, L"CLOSE", "later", true);
-            drawButton({left + 136, (float)ui.height() - 70, 170, 40}, L"OPEN ATC24 RADAR", "open", false);
+            float chipX = left;
+            chipX = drawChip(chipX, top + 100, L"VERSION " + currentVersion, palette::ACCENT);
+            chipX = drawChip(chipX, top + 100, L"SIGNATURES OK", palette::SUCCESS);
+            drawChip(chipX, top + 100, pendingReboot.load() ? L"RESTART PENDING" : L"READY TO RUN", palette::WARNING);
+            ui.text({left, top + 136, contentW, 40},
+                    pendingReboot.load() ? L"Windows will finish the update when you restart the computer."
+                                         : L"Discord Rich Presence reconnects automatically on the next launch.",
+                    palette::DIM, 10.0f, false, Align::Leading, false, true);
+            drawButton({left, h - 62, 120, 40}, L"CLOSE", "later", true);
+            drawButton({left + 136, h - 62, 166, 40}, L"OPEN ATC24 RADAR", "open", false);
         } else {
-            ui.text({left, top, width, 34}, L"Update check failed", palette::TEXT_COLOR, 25, true);
-            ui.text({left, top + 48, width, 60},
-                    errorCopy.empty() ? L"The update service could not be reached." : utf8ToWide(errorCopy),
-                    palette::DANGER, 12, false, Align::Leading, false, true);
-            drawButton({left, (float)ui.height() - 70, 150, 40}, L"TRY AGAIN", "check", true);
-            drawButton({left + 166, (float)ui.height() - 70, 120, 40}, L"CLOSE", "later", false);
+            Rect mark{left, top - 4, 38, 38};
+            ui.fill(mark, palette::DANGER.withAlpha(0.14f), 19);
+            ui.stroke(mark, palette::DANGER.withAlpha(0.7f), 1.2f, 19);
+            ui.text(mark, L"!", palette::DANGER, 17, true, Align::Center, false, false, Align::Center);
+            ui.text({left + 52, top - 2, contentW - 52, 34}, L"Update check failed", palette::TEXT_COLOR, 24, true, Align::Leading, false, false, Align::Leading, nullptr, 800);
+            std::wstring failLine = errorCopy.empty() ? L"The update service could not be reached." : utf8ToWide(errorCopy);
+            ui.text({left + 52, top + 38, contentW - 52, 60}, failLine, palette::DANGER, 11.5f, false,
+                    Align::Leading, false, true);
+            float chipX = left;
+            chipX = drawChip(chipX, top + 110, L"NO FILES CHANGED", palette::DIM);
+            chipX = drawChip(chipX, top + 110, L"SAFE TO RETRY", palette::CYAN);
+            drawChip(chipX, top + 110, L"OFFLINE OR SERVER ERROR", palette::WARNING);
+            ui.text({left, top + 146, contentW, 40},
+                    L"Your installation stays untouched. The next automatic check runs in 30 seconds.",
+                    palette::DIM, 10.0f, false, Align::Leading, false, true);
+            drawButton({left, h - 62, 150, 40}, L"TRY AGAIN", "check", true);
+            drawButton({left + 166, h - 62, 120, 40}, L"CLOSE", "later", false);
         }
 
-        ui.line(0, (float)ui.height() - 1, (float)ui.width(), (float)ui.height() - 1,
-                palette::BORDER, 1);
+        ui.line(0, h - 1, w, h - 1, palette::BORDER, 1);
         ui.end();
     }
 
@@ -1053,8 +1224,9 @@ int downloadOnlyImpl() {
     std::string raw;
     if (!readFile(joinPath(appDir(), L"install.json"), raw)) return 1;
     J meta = J::parse(raw);
+    const std::wstring origin = originFromManifest(meta);
     HttpResponse response = httpGet(
-        updaterUrl(originFromManifest(meta), currentVersionFromManifest(meta)), {}, 25000);
+        updaterUrl(origin, currentVersionFromManifest(meta)), {}, 25000);
     if (!response.ok()) return 1;
     bool parsed = false;
     J root = J::parse(response.body, &parsed);
@@ -1091,6 +1263,7 @@ int downloadOnlyImpl() {
         entry.sha256 = lower(file["sha256"].str());
         entry.size = (uint64_t)file["size"].num(0);
         if (!safeFilename(entry.path) || entry.url.empty() || entry.sha256.size() != 64) continue;
+        if (!isTrustedUpdateUrl(utf8ToWide(entry.url), origin)) continue;
         if (entry.path == "install.json" || entry.path == "uninstall.cmd") continue;
         if (lower(sha256FileHex(joinPath(appDir(), utf8ToWide(entry.path)))) != entry.sha256) {
             changed.push_back(entry);
@@ -1102,8 +1275,8 @@ int downloadOnlyImpl() {
     for (const auto& file : changed) {
         std::wstring destination = joinPath(staging, utf8ToWide(file.path));
         std::wstring errorText;
-        if (!httpDownload(utf8ToWide(file.url), destination, {}, errorText, 180000)) return 1;
-        if (lower(sha256FileHex(destination)) != file.sha256) {
+        if (!httpDownload(utf8ToWide(file.url), destination, {}, errorText, 180000, file.size)) return 1;
+        if (fileSize(destination) != file.size || lower(sha256FileHex(destination)) != file.sha256) {
             DeleteFileW(destination.c_str());
             return 1;
         }
@@ -1141,6 +1314,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     bool background = false;
     bool show = false;
     bool downloadOnly = false;
+#ifdef ATC24_QA_BUILD
+    std::string renderPreviewPath;
+    std::string previewPhase;
+#endif
     std::string installVersion;
     std::string verifyManifestPath;
     std::string verifyResultPath;
@@ -1152,6 +1329,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             if (arg == L"--background") background = true;
             else if (arg == L"--show") show = true;
             else if (arg == L"--download") downloadOnly = true;
+#ifdef ATC24_QA_BUILD
+            else if (arg == L"--render-preview") {
+                if (i + 1 < argc) renderPreviewPath = wideToUtf8(argv[++i]);
+            }
+            else if (arg == L"--phase") {
+                if (i + 1 < argc) previewPhase = wideToUtf8(argv[++i]);
+            }
+#endif
             else if (arg == L"--verify-manifest") {
                 if (i + 1 < argc) verifyManifestPath = wideToUtf8(argv[++i]);
             }
@@ -1182,6 +1367,64 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         LocalFree(argv);
     }
 
+#ifdef ATC24_QA_BUILD
+    // QA offscreen capture: ATC24_CAPTURE_DIR plus ATC24_CAPTURE_VIEW/NAME
+    // writes the same real-draw() PNG as --render-preview without arguments.
+    if (renderPreviewPath.empty()) {
+        const char* capDir = std::getenv("ATC24_CAPTURE_DIR");
+        if (capDir && *capDir) {
+            const char* view = std::getenv("ATC24_CAPTURE_VIEW");
+            const char* capName = std::getenv("ATC24_CAPTURE_NAME");
+            renderPreviewPath = std::string(capDir) + "/" + (capName && *capName ? capName : "updater.png");
+            if (view && *view) previewPhase = view;
+        }
+    }
+
+    if (!renderPreviewPath.empty()) {
+        // 10.0.0: render the redesigned window with the real draw() code into
+        // an offscreen WIC bitmap and save it as a PNG, then exit.
+        Updater preview;
+        preview.currentVersion = APP_VERSION;
+        preview.lastCheck = (long long)time(nullptr) - 45;
+        const std::string want = previewPhase.empty() ? "idle" : previewPhase;
+        if (want == "checking") {
+            preview.phase = CHECKING;
+        } else if (want == "available") {
+            preview.phase = AVAILABLE;
+            preview.update.version = "10.0.1";
+            preview.update.changedBytes = 2458624;
+            preview.update.changed = {RemoteFile{}, RemoteFile{}, RemoteFile{}};
+            preview.update.notes = {
+                "Faster replay scrubbing and a clearer ground camera toolbar.",
+                "Ground pane retries after a network drop instead of falling back.",
+                "Status, profile and replay pages follow the v10 design language."};
+        } else if (want == "downloading") {
+            preview.phase = DOWNLOADING;
+            preview.progress = 62;
+            preview.detail = L"ATC24Radar.exe  \u00b7  3.1 MB / 5.0 MB";
+        } else if (want == "applying") {
+            preview.phase = APPLYING;
+            preview.progress = 88;
+            preview.detail = L"Replacing 4 files after SHA-256 verification";
+        } else if (want == "done") {
+            preview.phase = DONE;
+            preview.detail = L"Updated to v10.0.1. The app will restart when you close the updater.";
+        } else if (want == "failed") {
+            preview.phase = FAILED;
+            preview.error = "The update service could not be reached (network timeout).";
+        } else {
+            preview.phase = IDLE;
+        }
+        bool ok = preview.ui.initOffscreen(660, 430);
+        atc::palette::apply((int)atc::palette::Theme::Full);
+        if (ok) preview.draw();
+        if (ok) ok = preview.ui.savePng(atc::utf8ToWide(renderPreviewPath));
+        preview.ui.shutdown();
+        CoUninitialize();
+        return ok ? 0 : 2;
+    }
+
+#endif
     if (!verifyManifestPath.empty()) {
         std::string raw;
         std::string result;
@@ -1251,7 +1494,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     wc.hIcon = state.icon;
     wc.hIconSm = state.icon;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = CreateSolidBrush(RGB(0, 8, 5));
+    wc.hbrBackground = CreateSolidBrush(RGB(6, 11, 20));
     wc.lpszClassName = CLASS_NAME;
     if (!RegisterClassExW(&wc)) return 1;
 
@@ -1264,7 +1507,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!hwnd) return 1;
     state.hwnd = hwnd;
     state.ui.init(hwnd);
-    palette::apply((int)palette::Theme::Transparent);
+    palette::apply((int)palette::Theme::Full);
     state.ui.resize(660, 430);
     BOOL dark = TRUE;
     DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));

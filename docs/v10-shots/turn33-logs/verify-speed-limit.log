@@ -1,0 +1,7 @@
+  ok  first violation speaks the exact sentence
+  ok  persisting violation repeats every 20 s, not every tick
+  ok  leaving the violation clears state and re-entry speaks at once
+  ok  ground, exactly 250 kt, exactly 3000 ft and slow targets are not violations
+  ok  custom repeat settings are honoured
+
+5 checks passed, exit=0

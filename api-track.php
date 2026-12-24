@@ -66,6 +66,9 @@ function atasoft_watch_total(): int
 
 if (atasoft_auth_require_method_get_or_post() === 'POST') {
     atasoft_auth_require_csrf($auth);
+    if (!atasoft_auth_rate_limit('watch:' . $userId, 120, 60)) {
+        atasoft_auth_json_error('rate_limited', 'Too many tracking heartbeats. Wait a minute.', 429, ['retry_after' => 60]);
+    }
 
     $raw = (string) file_get_contents('php://input', false, null, 0, 262145);
     if (strlen($raw) > 262144) {
@@ -75,8 +78,13 @@ if (atasoft_auth_require_method_get_or_post() === 'POST') {
     if (!is_array($payload)) {
         $payload = $_POST;
     }
-    $callsign = strtoupper(trim((string) ($payload['callsign'] ?? '')));
-    $cleared = isset($payload['clear']) && (string) $payload['clear'] !== '';
+    $callsignRaw = $payload['callsign'] ?? '';
+    if (!is_string($callsignRaw)) {
+        atasoft_auth_json_error('invalid_callsign', 'That is not a callsign the radar can track.', 422);
+    }
+    $callsign = strtoupper(trim($callsignRaw));
+    $clearRaw = $payload['clear'] ?? null;
+    $cleared = (is_string($clearRaw) || is_int($clearRaw) || is_float($clearRaw) || is_bool($clearRaw)) && (string) $clearRaw !== '';
 
     try {
         $pdo = atasoft_auth_db();
@@ -90,7 +98,7 @@ if (atasoft_auth_require_method_get_or_post() === 'POST') {
             $stmt->execute([$userId, $callsign, time()]);
             // Drop this account's other rows that were not re-posted in the
             // same selection window; the radar posts its full pinned set.
-            if (!empty($payload['replace'])) {
+            if (!empty($payload['replace']) && !is_array($payload['replace'])) {
                 $pdo->prepare('DELETE FROM watch_presence WHERE user_id = ? AND callsign <> ? AND seen_at < ?')
                     ->execute([$userId, $callsign, time() - 15]);
             }

@@ -18,6 +18,7 @@ function atasoft_terms_e(string $value): string
 <html lang="en">
 
 <head>
+<?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="ATC24 Radar terms: eligibility, acceptable use, Discord and Roblox accounts, chat moderation, simulator-only limits, replay and the developer API." />
@@ -26,8 +27,8 @@ function atasoft_terms_e(string $value): string
     <meta name="theme-color" content="#0a0803" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.2.0.1" />
     <?php require __DIR__ . '/inc/fonts.php'; ?>
-    <link rel="stylesheet" href="public/style-status.css?v=<?= @filemtime(__DIR__ . '/public/style-status.css') ?: time() ?>" />
-    <link rel="stylesheet" href="public/style-legal-notice.css?v=<?= @filemtime(__DIR__ . '/public/style-legal-notice.css') ?: time() ?>" />
+    <link rel="stylesheet" href="public/style-status.css?v=<?= @filemtime(__DIR__ . '/public/style-status.css') ?: time() ?>" <?= atasoft_sri('public/style-status.css') ?>>
+    <link rel="stylesheet" href="public/style-legal-notice.css?v=<?= @filemtime(__DIR__ . '/public/style-legal-notice.css') ?: time() ?>" <?= atasoft_sri('public/style-legal-notice.css') ?>>
 </head>
 
 <body class="doc-body">
@@ -96,7 +97,7 @@ function atasoft_terms_e(string $value): string
             <strong>The short version</strong>
             <p>
                 ATC24 Radar is a free community radar for a Roblox flight simulator. Fly and control fairly, do not
-                abuse other people, the 7700 mark or the API, and remember that nothing here is real aviation. You
+                abuse other people or the API, and remember that nothing here is real aviation. You
                 need Discord and a linked Roblox account, and you accept these Terms and the Privacy Policy before
                 the radar opens. The Service is provided as-is, may change or go offline, and is not an air
                 traffic control system. A session lasts 15 days. If you do not sign in again, your account and the
@@ -122,7 +123,7 @@ function atasoft_terms_e(string $value): string
                 <li><a href="#use">Acceptable use</a></li>
                 <li><a href="#moderation">Chat and moderation</a></li>
                 <li><a href="#positions">Positions and queues</a></li>
-                <li><a href="#emergency">Emergencies, replay and presence</a></li>
+                <li><a href="#emergency">Replay, presence and status</a></li>
                 <li><a href="#api">Developer API</a></li>
                 <li><a href="#ip">Content and intellectual property</a></li>
                 <li><a href="#privacy">Privacy</a></li>
@@ -160,7 +161,7 @@ function atasoft_terms_e(string $value): string
             <ul>
                 <li><strong>"Service"</strong> means ATC24 Radar at <strong>atc24radar.atasoft.xyz</strong>, including the radar, chat, queues, replay, Most Tracked, status pages, legal pages, consent gate and developer API.</li>
                 <li><strong>"Account"</strong> means the record created when you sign in with Discord and link a Roblox account.</li>
-                <li><strong>"User Content"</strong> means messages, callsigns, queue observations, flight-board annotations, emergency marks and any other material you submit.</li>
+                <li><strong>"User Content"</strong> means messages, callsigns, queue observations, flight-board annotations and any other material you submit.</li>
                 <li><strong>"API"</strong> means the public data API under <code>/api</code>, granted per approved website domain.</li>
                 <li><strong>"Simulator"</strong> means Roblox PTFS / ATC24 and any related community server.</li>
                 <li><strong>"ATASOFT Discord"</strong> means the Discord server linked from this site and the consent page.</li>
@@ -185,7 +186,7 @@ function atasoft_terms_e(string $value): string
             <p>
                 ATC24 Radar is a free, non-commercial browser radar for the Simulator. It shows simulated traffic,
                 lets signed-in members claim virtual controller seats through the public roster, chat, queue for
-                seats, publish simulated emergency marks, review recorded flights and use a public data API. It is
+                seats, review recorded flights and use a public data API. It is
                 not a real air traffic control system, not a flight-planning service, not a navigation aid and not
                 a safety-critical tool. Never use it for real flights, real dispatch, real emergencies or any
                 decision affecting real aircraft or people.
@@ -213,7 +214,6 @@ function atasoft_terms_e(string $value): string
                 <li>Bypass or attempt to bypass sign-in, the Bloxlink check, CSRF protection, same-origin checks, rate limits, API domain approval or any other access control.</li>
                 <li>Scrape, crawl, mirror, overload or automate the Service in a way that degrades it for others, or run load tests without our written permission.</li>
                 <li>Probe, scan, exploit or interfere with the server, its database, other users' sessions or the hosting infrastructure.</li>
-                <li>Use the 7700 mark as a joke, a threat or a fake emergency, or publish a mark you are not entitled to declare.</li>
                 <li>Use radar, replay or API data to follow, identify or profile a person outside the Simulator, or to combine datasets in order to re-identify someone.</li>
                 <li>Use the Service for real-world aviation, dispatch, navigation, emergency response or any safety-critical purpose.</li>
                 <li>Evade a suspension, ban, rate limit or moderation decision, including through another account, domain, proxy or Origin header.</li>
@@ -234,8 +234,7 @@ function atasoft_terms_e(string $value): string
                 it, and the operator may review it when handling a report.
             </p>
             <p>
-                The ATASOFT Discord rules apply on every community surface. We may remove a message, clear an
-                emergency mark, reset a seat, end a session or suspend an Account to protect members or the
+                The ATASOFT Discord rules apply on every community surface. We may remove a message, reset a seat, end a session or suspend an Account to protect members or the
                 Service. We are not obliged to monitor every message, but we may act when a report or a signal
                 reaches us. If you disagree with a moderation decision, raise it in the ATASOFT Discord; do not
                 evade it with another account or a new domain. Reports should include the channel, the time and,
@@ -243,7 +242,7 @@ function atasoft_terms_e(string $value): string
             </p>
             <p>
                 Safety records may be kept for a limited time after a message is removed: the audit log holds
-                sign-in, verification, consent, chat and emergency events for up to 30 days. The
+                sign-in, verification, consent and chat events for up to 30 days. The
                 <a href="/privacy#retention">Privacy Policy</a> lists every retention period.
             </p>
         </section>
@@ -270,12 +269,11 @@ function atasoft_terms_e(string $value): string
         </section>
 
         <section class="doc-section">
-            <h2 id="emergency">8. Emergency marks, replay, Most Tracked and status</h2>
+            <h2 id="emergency">8. Replay, Most Tracked and status</h2>
             <p>
                 Replay, Most Tracked and the status register are simulator features with their own limits:
             </p>
             <ul>
-                <li><strong>7700 marks</strong> are a simulator coordination signal, not a real emergency. Only 7700 is published. A mark expires after 15 minutes and is visible to signed-in members. Declaring one posts a notice to the operator's Discord channel with the callsign, your display name and your held position. Misuse is a serious violation and may lead to immediate suspension.</li>
                 <li><strong>Replay</strong> records compact position samples while a radar tab is open. The archive is shared with signed-in members and kept for seven days. Use it to review simulated flights, not to follow a person, reconstruct their schedule or publish their flight history.</li>
                 <li><strong>Most Tracked</strong> shows how many signed-in accounts have a callsign selected in the last 90 seconds. It is an aggregate count, not a viewer list, and no viewing history is kept.</li>
                 <li><strong>The status page</strong> is a public service register. It describes maintenance, incidents and degraded periods, contains no account data, and is not a warranty of uptime or a service-level agreement.</li>

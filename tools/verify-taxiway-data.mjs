@@ -1,3 +1,4 @@
+import { cppSource } from './cpp-source.mjs';
 // ATASOFT 9.1.2 ground layout overlay check.
 //
 // ONE file feeds the overlay in the website and the Windows app:
@@ -179,13 +180,13 @@ check('heliport originals are included',
     airports.IOCG?.chart?.file === 'IOCG Heliport Chart.svg');
 
 const groundView = read('src/groundView.js');
-const desktopView = read('public/ground-view.html');
-const app = read('desktop/src/app.cpp');
+const desktopView = [read('public/ground-view.html'), read('public/assets/ground-view-page.js'), read('public/assets/ground-view-page.css')].join('\n');
+const app = cppSource('app');
 const layoutData = read('desktop/src/layout_data.cpp');
 const build = read('desktop/build.ps1');
-const radar = read('desktop/src/radar.cpp');
+const radar = cppSource('radar');
 const extras = read('desktop/src/extras.cpp');
-const pages = read('desktop/src/pages.cpp');
+const pages = cppSource('pages');
 check('the website reads the shared JSON', desktopView.includes('assets/maps/airport-layouts.json') && groundView.includes('public/ground-view.html'));
 check('the Windows app reads the shared JSON', app.includes('loadAirportLayouts') &&
     app.includes('airport-layouts.json') && layoutData.includes('findAirportLayout'));

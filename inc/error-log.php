@@ -106,4 +106,13 @@ function atasoft_log_error(string $source, string $event, array $context = [], i
     // "\n", not PHP_EOL: a log written on Windows must stay line-oriented
     // when it is read on the Linux host (and vice versa).
     @file_put_contents($file, $json . "\n", FILE_APPEND | LOCK_EX);
+
+    // Mirror every error into the per-IP /logs folder as well. The security
+    // logger masks credentials and never throws.
+    if (function_exists('atasoft_security_log')) {
+        $details = $context;
+        $details['error_source'] = $source;
+        $details['error_event'] = $event;
+        atasoft_security_log('error_' . $source, $details, null, $throttleSeconds > 0 ? max(5, $throttleSeconds) : 5);
+    }
 }

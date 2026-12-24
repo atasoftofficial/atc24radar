@@ -1,6 +1,9 @@
 param(
-    [ValidateSet('app', 'installer', 'updater', 'uninstaller', 'all')]
+    [ValidateSet('app', 'installer', 'updater', 'uninstaller', 'all', 'all-qa')]
     [string]$Target = 'all',
+    # QA capture build: same sources compiled with ATC24_QA_BUILD=1. All QA
+    # capture/preview hooks live only in this separate output folder.
+    [switch]$QaCapture,
     [switch]$Clean,
     # Optional Authenticode signing. Import a trusted code-signing certificate
     # into Cert:\CurrentUser\My, then pass its thumbprint or set
@@ -19,7 +22,10 @@ $project = Split-Path -Parent $root
 $src = Join-Path $root 'src'
 $vendor = Join-Path $root 'vendor\discord-rpc-3.4.0'
 $webview = Join-Path $root 'vendor\webview2'
-$out = if ($OutDir) { if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $root $OutDir } } else { Join-Path $root 'build' }
+$isQa = $Target -eq 'all-qa' -or $QaCapture
+$effectiveTarget = if ($Target -eq 'all-qa') { 'all' } else { $Target }
+$defaultOut = if ($isQa) { 'build-qa' } else { 'build' }
+$out = if ($OutDir) { if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $root $OutDir } } else { Join-Path $root $defaultOut }
 $obj = Join-Path $out 'obj'
 
 $versionLine = Select-String -Path (Join-Path $src 'common.h') -Pattern 'APP_VERSION_A = "([^"]+)"' | Select-Object -First 1
@@ -45,6 +51,13 @@ if (-not (Test-Path $webviewLoader)) {
     throw "WebView2Loader.dll was not found at $webviewLoader"
 }
 Copy-Item -Force $webviewLoader (Join-Path $out 'WebView2Loader.dll')
+# 10.0.0: seasonal art ships beside the exe (same WebP files as the website).
+$seasonalDir = Join-Path $root 'assets\seasonal'
+if (Test-Path $seasonalDir) {
+    $seasonalOut = Join-Path $out 'assets\seasonal'
+    New-Item -ItemType Directory -Force -Path $seasonalOut | Out-Null
+    Copy-Item -Force (Join-Path $seasonalDir '*') $seasonalOut
+}
 if ($Clean) {
     Remove-Item -Recurse -Force (Join-Path $obj '*') -ErrorAction SilentlyContinue
 }
@@ -55,10 +68,11 @@ $commonFlags = @(
     "-I$src", "-I$vendor\include", "-I$vendor\thirdparty\rapidjson", "-I$vendor\tweetnacl",
     "-I$webview\include"
 )
+if ($isQa) { $commonFlags += '-DATC24_QA_BUILD=1' }
 $libs = @(
     '-ld2d1', '-ldwrite', '-lwindowscodecs', '-ldwmapi', '-lwinhttp', '-lcrypt32', '-lbcrypt',
     '-lole32', '-loleaut32', '-luuid', '-lshell32', '-lshlwapi', '-luser32', '-lgdi32',
-    '-ladvapi32', '-lpsapi', '-lcomdlg32', '-lws2_32', '-lsapi', '-lwinmm', '-static-libgcc', '-static-libstdc++'
+    '-ladvapi32', '-lpsapi', '-lcomdlg32', '-lws2_32', '-lsapi', '-lwinmm', '-lrstrtmgr', '-static-libgcc', '-static-libstdc++'
 )
 
 function Compile([string]$source, [string]$name) {
@@ -166,7 +180,7 @@ $baseObjects += Compile (Join-Path $src 'common.cpp') 'common'
 $baseObjects += Compile (Join-Path $src 'ui.cpp') 'ui'
 $baseObjects += Compile (Join-Path $src 'manifest_verify.cpp') 'manifest_verify'
 
-if ($Target -eq 'app' -or $Target -eq 'all') {
+if ($effectiveTarget -eq 'app' -or $effectiveTarget -eq 'all') {
     $objects = @($baseObjects)
     $objects += Compile (Join-Path $src 'browser_url.cpp') 'browser_url'
     $objects += Compile (Join-Path $src 'browser.cpp') 'browser'
@@ -177,14 +191,25 @@ if ($Target -eq 'app' -or $Target -eq 'all') {
     $objects += Compile (Join-Path $src 'layout_data.cpp') 'layout_data'
     $objects += Compile (Join-Path $src 'flightplan.cpp') 'flightplan'
     $objects += Compile (Join-Path $src 'radar.cpp') 'radar'
+    foreach ($name in @('radar_data', 'radar_geo', 'radar_scope', 'radar_traffic', 'radar_flightplan', 'radar_panel')) {
+        $objects += Compile (Join-Path $src "$name.cpp") $name
+    }
     $objects += Compile (Join-Path $src 'traffic.cpp') 'traffic'
     $objects += Compile (Join-Path $src 'runway_queue.cpp') 'runway_queue'
     $objects += Compile (Join-Path $src 'pages.cpp') 'pages'
+    foreach ($name in @('pages_helpers', 'pages_panels', 'pages_overlays', 'pages_settings', 'pages_pane_board', 'pages_pane_planner', 'pages_pane_desk', 'pages_pane_tools', 'pages_ground')) {
+        $objects += Compile (Join-Path $src "$name.cpp") $name
+    }
     $objects += Compile (Join-Path $src 'extras.cpp') 'extras'
     $objects += Compile (Join-Path $src 'parity_features.cpp') 'parity_features'
     $objects += Compile (Join-Path $src 'shift_desk.cpp') 'shift_desk'
     $objects += Compile (Join-Path $src 'shell.cpp') 'shell'
+    $objects += Compile (Join-Path $src 'app_prefs.cpp') 'app_prefs'
+    $objects += Compile (Join-Path $src 'app_selftest.cpp') 'app_selftest'
     $objects += Compile (Join-Path $src 'app.cpp') 'app'
+    foreach ($name in @('app_helpers', 'app_state', 'app_net', 'app_frame', 'app_audio', 'app_alerts', 'app_notifications', 'app_actions', 'app_input', 'app_panels')) {
+        $objects += Compile (Join-Path $src "$name.cpp") $name
+    }
     $objects += Compile (Join-Path $src 'main.cpp') 'main'
     foreach ($name in @('discord_rpc', 'rpc_connection', 'serialization', 'connection_win', 'discord_register_win')) {
         $objects += Compile (Join-Path $vendor "src\$name.cpp") "discord_$name"
@@ -198,17 +223,18 @@ if ($Target -eq 'app' -or $Target -eq 'all') {
     Copy-Item -Force (Join-Path $project 'public/assets/maps/airport-layouts.json') (Join-Path $out 'airport-layouts.json')
 }
 
-if ($Target -eq 'installer' -or $Target -eq 'all') {
+if ($effectiveTarget -eq 'installer' -or $effectiveTarget -eq 'all') {
     $objects = @($baseObjects)
     $objects += Compile (Join-Path $src 'installer.cpp') 'installer'
-    $res = Resource 'atc24installer' 'installer.manifest' $icon $logo
+    $installerManifest = if ($isQa) { 'installer.qa.manifest' } else { 'installer.manifest' }
+    $res = Resource 'atc24installer' $installerManifest $icon $logo
     $exe = Join-Path $out 'ATC24RadarInstaller.exe'
     Write-Host '  LINK ATC24RadarInstaller.exe'
     & $cxx @objects $res @linkFlags '-o' $exe @libs
     if ($LASTEXITCODE -ne 0) { throw 'Link failed: ATC24RadarInstaller.exe' }
 }
 
-if ($Target -eq 'updater' -or $Target -eq 'all') {
+if ($effectiveTarget -eq 'updater' -or $effectiveTarget -eq 'all') {
     $objects = @($baseObjects)
     $objects += Compile (Join-Path $src 'updater.cpp') 'updater'
     $res = Resource 'atc24updater' 'updater.manifest' $icon $logo
@@ -218,10 +244,11 @@ if ($Target -eq 'updater' -or $Target -eq 'all') {
     if ($LASTEXITCODE -ne 0) { throw 'Link failed: ATC24RadarUpdater.exe' }
 }
 
-if ($Target -eq 'uninstaller' -or $Target -eq 'all') {
+if ($effectiveTarget -eq 'uninstaller' -or $effectiveTarget -eq 'all') {
     $objects = @($baseObjects)
     $objects += Compile (Join-Path $src 'uninstaller.cpp') 'uninstaller'
-    $res = Resource 'atc24uninstaller' 'uninstaller.manifest' $icon $logo
+    $uninstallerManifest = if ($isQa) { 'uninstaller.qa.manifest' } else { 'uninstaller.manifest' }
+    $res = Resource 'atc24uninstaller' $uninstallerManifest $icon $logo
     $exe = Join-Path $out 'ATC24Uninstaller.exe'
     Write-Host '  LINK ATC24Uninstaller.exe'
     & $cxx @objects $res @linkFlags '-o' $exe @libs
