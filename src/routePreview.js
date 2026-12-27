@@ -34,7 +34,7 @@ import {
     aircraftToWorld,
     distanceNm,
     WAYPOINT_RADIUS_NM,
-} from './flightPlanCore.js';
+} from './flightPlanCore.js?v=804894396';
 
 const NM_TO_UNITS = 3307.14286 / 100;
 

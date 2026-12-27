@@ -10,6 +10,7 @@
 #include "traffic.h"
 #include "media.h"
 #include "ui.h"
+#include "v101_features.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -88,6 +89,10 @@ struct Snapshot {
     // The archive read is a normal signed-in request; a failure is shown on
     // the Replay page instead of an empty list that looks like "no flights".
     std::string replayError;
+    // Request key (callsign|from|to) of the last load and the key that finished
+    // successfully. The card binds SAVE/CLEAR only when both match the selection.
+    std::string replayRequestKey;
+    std::string replayReadyKey;
     // v10.0.0 global replay: true while `replays` holds the flights of a
     // date/hour/minute window instead of the recent archive list.
     std::string replayGlobalLabel;
@@ -103,15 +108,16 @@ struct Snapshot {
     long long statusAt = 0;
     // The dedicated live feed writes these. The scope draws them on top of the
     // published snapshot, so a slow board or status call can never delay
-    // aircraft again. feedStream is true while the SSE connection is open.
-    bool feedStream = false;
-    int feedReconnects = 0;
+    // aircraft again. feedError is the last feed failure and its reason; the
+    // next good frame clears it.
+    std::string feedError;
     // Last successful /controllers.php frame. The website refuses to infer
     // "Tower is offline" from an empty/stale roster (20 s), so native duty
     // absorption and AUTO SQK have to know the same age.
     long long controllersAt = 0;
     int dataStatus = 0;
     int atisStatus = 0;
+    std::string atisError;
     std::string error;
     bool rpcEnabled = true;
 };
@@ -121,10 +127,10 @@ struct SharedState {
     std::shared_ptr<Snapshot> snap = std::make_shared<Snapshot>();
 };
 
-// The 1 Hz live half of the app. Four dedicated workers own it (aircraft,
-// controllers+ATIS, SSE, visible trail history) so the main worker's chat,
-// board, status and update calls can never hold the scope back. The UI thread
-// merges this into the snapshot it draws; no other thread touches
+// The 1 Hz live half of the app. Three dedicated workers own it (aircraft,
+// controllers+ATIS, visible trail history) so the main worker's chat, board,
+// status and update calls can never hold the scope back. The UI thread merges
+// this into the snapshot it draws; no other thread touches
 // App::renderSnapshot.
 struct LiveFeed {
     std::mutex mutex;
@@ -138,10 +144,12 @@ struct LiveFeed {
     long long controllersAt = 0;
     int dataStatus = 0;
     int atisStatus = 0;
-    bool sseConnected = false;
-    long long sseAt = 0;
-    int sseReconnects = 0;
+    std::string dataError;
+    std::string atisError;
 };
+
+std::wstring liveFeedErrorLabel(int status);
+std::wstring liveFeedErrorLine(const Snapshot& snap);
 
 struct Hit {
     Rect rect;
@@ -192,7 +200,6 @@ struct App {
     LiveFeed liveFeed;
     std::thread feedAircraftThread;
     std::thread feedMetaThread;
-    std::thread feedStreamThread;
     // Visible/selected history reader. It never sits in front of the 1 Hz
     // aircraft poll: one slow 24 h query cannot hold the scope still.
     std::thread feedTrailThread;
@@ -200,14 +207,11 @@ struct App {
     // a join from racing a new thread assignment.
     std::mutex liveThreadMutex;
     std::atomic<bool> liveRunning{false};
-    std::atomic<bool> liveAuthLost{false};
-    // 10.0.0: interruptible feed waits. stopLiveFeed() wakes every worker and
-    // cancels the SSE request, so logout / sign-in swap / session expiry never
-    // freeze behind a 30 s backoff sleep or a blocked network read.
+    // 10.0.0: interruptible feed waits. stopLiveFeed() wakes every worker, so
+    // logout / sign-in swap / session expiry never freeze behind a backoff
+    // sleep or a blocked network read.
     std::condition_variable liveStopCv;
     std::mutex liveStopMutex;
-    std::mutex liveStreamMutex;
-    std::shared_ptr<SseStream> liveStream;
     std::atomic<bool> running{true};
     std::mutex commandMutex;
     std::deque<std::string> commands;
@@ -748,6 +752,11 @@ struct App {
     float airportContentH = 0.0f;
     float airportViewH = 0.0f;
     bool draggingAirportScroll = false;
+    float scrollOps = 0;
+    Rect opsScrollTrack{};
+    float opsContentH = 0.0f;
+    float opsViewH = 0.0f;
+    bool draggingOpsScroll = false;
     float scrollBoard = 0;
     float scrollBoardX = 0;
     float scrollStatus = 0;
@@ -784,6 +793,8 @@ struct App {
 
     std::string boardType = "dep";
     std::string replaySelected;
+    long long replaySelFrom = 0;
+    long long replaySelTo = 0;
     DWORD replayListAt = 0;
     // v10.0.0 replay parity: global window selector and controller edit form.
     bool replayGlobalMode = false;
@@ -798,6 +809,7 @@ struct App {
     // Pilot board, Follow Flight, Sky Art, replay window and chart viewer.
     ExtraState extras;
     ParityState parity;
+    v101::V101State v101;
     // --team opens a second window on the same PC. It skips the single-instance
     // mutex and joins the shared TEAM-<station> room file.
     bool teamWindow = false;
@@ -1017,11 +1029,6 @@ struct App {
     DWORD rpcUpdatedAt = 0;
     bool rpcEverLive = false;
     bool signingOut = false;
-    NOTIFYICONDATAW trayIcon{};
-    bool trayReady = false;
-    // Explorer broadcasts TaskbarCreated after a restart; the tray icon has to
-    // be added again or every balloon silently disappears for the session.
-    UINT taskbarCreatedMessage = 0;
     std::string rpcLastDetails;
     std::string rpcLastState;
     Rect replayScrubRect;
@@ -1064,6 +1071,8 @@ struct App {
     void drawOnlineAtcs(Rect rect);
     void drawCentre(Rect rect);
     void drawOps(Rect rect);
+    void drawV101(Rect rect);
+    bool handleV101Action(const std::string& id);
     void drawShiftDesk(Rect rect);
     void drawSectorDesk(Rect rect);
     // 9.1.0: dedicated airport layout page. Reads the same JSON file as the
@@ -1136,12 +1145,8 @@ struct App {
     void publish(const Snapshot& snapshot);
     std::shared_ptr<Snapshot> snapshot();
     void toastMessage(const std::string& message);
-    // A queue move or ATC claim is raised as a Windows notification whenever
-    // ATC24 is in the background or minimised, because the in-app card is not
-    // on screen then. The taskbar also flashes as a fallback.
-    void initNotifications();
-    void shutdownNotifications();
-    void ensureTrayIcon();
+    // A queue move or ATC claim flashes the taskbar whenever ATC24 is in the
+    // background or minimised, because the in-app card is not on screen then.
     bool windowInForeground() const;
     void notifyDesktop(const std::string& title, const std::string& body, bool warning = false);
     std::string selectedAirportName() const;

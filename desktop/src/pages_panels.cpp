@@ -177,7 +177,9 @@ void App::drawTracked(Rect body) {
             row.distanceNm = std::sqrt(dx * dx + dy * dy) / (double)SCOPE_NM_UNITS;
         }
         const bool approach = !ac.ground && !ac.arr.empty() && upper(ac.arr) == upper(airport) && row.distanceNm <= 40.0;
-        if (conflict) {
+        if (ac.emergency || ac.emergencyFeed) {
+            row.rank = 0; row.priority = L"EMERGENCY"; row.tone = palette::DANGER;
+        } else if (conflict) {
             row.rank = 1; row.priority = L"CONFLICT"; row.tone = palette::WARNING;
         } else if (approach) {
             row.rank = 2; row.priority = L"APPROACH"; row.tone = palette::CYAN;
@@ -242,7 +244,7 @@ void App::drawTracked(Rect body) {
             Align::Leading, true);
     const std::string ageText = snap->dataAt > 0 ? wideToUtf8(ageLabel(snap->dataAt)) : std::string("waiting");
     ui.text(Rect(body.right() - 320, y, 320, 14),
-            utf8ToWide(fmtInt((int)rows.size()) + " aircraft  ·  " + ageText + (snap->feedStream ? "  ·  SSE" : "  ·  POLL")),
+            utf8ToWide(fmtInt((int)rows.size()) + " aircraft  ·  " + ageText + "  ·  POLL"),
             snap->dataAt > 0 ? palette::SUCCESS : palette::WARNING, 8.0f, true, Align::Trailing, true);
     y += 18;
     ui.text(Rect(body.x, y, body.w, 16),

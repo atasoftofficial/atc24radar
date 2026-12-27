@@ -193,21 +193,27 @@ export function createTeamSession(options = {}) {
 let teamSession = null;
 let teamOptions = {};
 
+function escapeTeamHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[ch]));
+}
+
 function renderTeam(root, snap) {
     if (!root) return;
-    const role = snap.role || 'NOT JOINED';
+    const role = escapeTeamHtml(snap.role || 'NOT JOINED');
     const memberRows = snap.members.length
-        ? snap.members.map(m => `<div class="team-member${snap.me && m.id === snap.me.id ? ' is-me' : ''}"><span class="team-member-name">${m.name}</span><span class="team-role team-role-${m.role.toLowerCase()}">${m.role}</span></div>`).join('')
+        ? snap.members.map(m => `<div class="team-member${snap.me && m.id === snap.me.id ? ' is-me' : ''}"><span class="team-member-name">${escapeTeamHtml(m.name)}</span><span class="team-role team-role-${escapeTeamHtml(String(m.role || '').toLowerCase())}">${escapeTeamHtml(m.role)}</span></div>`).join('')
         : '<div class="team-empty">No controllers in this room yet.</div>';
     const taskRows = snap.tasks.length
-        ? snap.tasks.slice(0, 12).map(t => `<div class="team-task"><span class="team-task-text">${t.text}</span><button type="button" data-handoff="${t.id}">HANDOFF</button></div>`).join('')
+        ? snap.tasks.slice(0, 12).map(t => `<div class="team-task"><span class="team-task-text">${escapeTeamHtml(t.text)}</span><button type="button" data-handoff="${escapeTeamHtml(t.id)}">HANDOFF</button></div>`).join('')
         : '<div class="team-empty">No tasks for this role right now.</div>';
     root.innerHTML = `
-        <div class="team-session-line"><span class="team-room">${snap.room}</span><strong class="team-my-role">ROLE: ${role}</strong></div>
+        <div class="team-session-line"><span class="team-room">${escapeTeamHtml(snap.room)}</span><strong class="team-my-role">ROLE: ${role}</strong></div>
         <div class="team-members">${memberRows}</div>
         <div class="team-tasks">${snap.joined ? taskRows : '<div class="team-empty">Join the room to share TOWER and GROUND work with another ATC.</div>'}</div>
         <div class="team-join-row">
-            <input class="team-name" type="text" maxlength="24" placeholder="Your ATC name" value="${snap.me ? snap.me.name : ''}">
+            <input class="team-name" type="text" maxlength="24" placeholder="Your ATC name" value="${escapeTeamHtml(snap.me ? snap.me.name : '')}">
             <button type="button" class="team-join">${snap.joined ? 'LEAVE' : 'JOIN TEAM'}</button>
         </div>`;
     const joinBtn = root.querySelector('.team-join');

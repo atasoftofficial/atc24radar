@@ -28,7 +28,7 @@
 // data it parsed itself and check the geometry the app really uses.
 //
 // Usage:
-//   import { createApproachLines, APPROACH_LINE_NM } from './approachLine.js';
+//   import { createApproachLines, APPROACH_LINE_NM } from './approachLine.js?v=804894396';
 //   const lines = createApproachLines({
 //       thresholds: RunwayThresholds,     // src/data/RunwayThresholds.js
 //       airports:   airportBounds,        // [{ code, cx, cy }] - GroundOffsets

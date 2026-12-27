@@ -47,6 +47,8 @@ Color labelTone(const Aircraft& ac, const std::string& airport);
 Color glyphFill(const aircraft::Shape& shape);
 
 Color altitudeTrailColor(double altitude);
+int trailColorSampleCount(double altA, double altB, double lengthPx);
+int trailHistorySampleCount(double altA, double altB);
 
 bool pointOverAirport(double worldX, double worldY);
 

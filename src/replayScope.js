@@ -18,15 +18,17 @@
  * position.y). The live map divides them by 100, so does this module.
  */
 
-import { sampleAtTime, formatReplayClock, formatReplayStamp } from './replay.js?v=7041';
-import { resolvePlacements } from './labelDeconflict.js?v=1';
-import AircraftWikiMap from './data/AircraftWikiMap.js';
-import AcftTypeMap from './data/AcftTypeMap.js';
-import AircraftIconMap from './data/AircraftIconMap.js';
-import { shapeForModel } from './data/AircraftShapes.js?v=1';
-import AirportInfo from './data/AirportInfo.js';
-import GroundOffsets from './data/GroundOffsets.js';
-import AirlineMap from './data/AirlineMap.js';
+import { sampleAtTime, formatReplayClock, formatReplayStamp } from './replay.js?v=804894396';
+import { resolvePlacements } from './labelDeconflict.js?v=804894396';
+import { replayTimelineEvents, replayEventPercent } from './v101Tools.js?v=804894396';
+import { trailColorForAltitude, trailHistorySampleCount } from './radarCore.js?v=804894396';
+import AircraftWikiMap from './data/AircraftWikiMap.js?v=804894396';
+import AcftTypeMap from './data/AcftTypeMap.js?v=804894396';
+import AircraftIconMap from './data/AircraftIconMap.js?v=804894396';
+import { shapeForModel } from './data/AircraftShapes.js?v=804894396';
+import AirportInfo from './data/AirportInfo.js?v=804894396';
+import GroundOffsets from './data/GroundOffsets.js?v=804894396';
+import AirlineMap from './data/AirlineMap.js?v=804894396';
 
 const MAP_SCALE = 100;
 const NM_TO_UNITS = 3307.14286 / 100;
@@ -1369,6 +1371,7 @@ export async function startReplayScope(flight) {
     let depPoint = airportPoint(depCode);
     let arrPoint = airportPoint(arrCode);
     let progressHeadKey = '';
+    let progressEventKey = '';
     let activePlanKey = '';
     let activePlan = initialPlan;
 
@@ -1421,6 +1424,24 @@ export async function startReplayScope(flight) {
             return;
         }
         progressEl.hidden = false;
+        const firstTs = Number(points[0].ts) || 0;
+        const lastTs = Number(points[points.length - 1].ts) || 0;
+        const eventKey = `${flight.callsign || ''}|${firstTs}|${lastTs}|${(flight.events || []).length}`;
+        if (eventKey !== progressEventKey) {
+            progressEventKey = eventKey;
+            const trackEl = progressEl.querySelector('.route-progress-track');
+            if (trackEl) {
+                trackEl.querySelectorAll('.rs-v101-event').forEach((node) => node.remove());
+                const colors = { emergency: '#ff6b6b', conflict: '#f5a623', landing: '#64d38a', 'go-around': '#6fd6e8' };
+                for (const event of replayTimelineEvents(points, flight.events || [])) {
+                    const dot = document.createElement('span');
+                    dot.className = 'rs-v101-event';
+                    dot.style.cssText = `position:absolute;top:50%;left:${replayEventPercent(event, firstTs, lastTs)}%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:${colors[event.type] || '#f7d36a'};pointer-events:none;`;
+                    dot.title = event.label;
+                    trackEl.appendChild(dot);
+                }
+            }
+        }
         const flownNm = Math.hypot(at.x - depPoint.x, at.y - depPoint.y) / NM_TO_UNITS;
         const remainNm = Math.hypot(arrPoint.x - at.x, arrPoint.y - at.y) / NM_TO_UNITS;
         const pct = Math.max(0, Math.min(100, (flownNm / totalNm) * 100));
@@ -1477,18 +1498,28 @@ export async function startReplayScope(flight) {
         const width = 100;
         const height = 26;
         const step = slice.length > 1 ? width / (slice.length - 1) : width;
-        const coords = slice.map((point, i) => {
-            const x = i * step;
-            const y = height - ((point.alt - min) / span) * (height - 4) - 2;
-            return `${x.toFixed(2)},${y.toFixed(2)}`;
-        }).join(' ');
+        const lines = [];
+        for (let i = 1; i < slice.length; i += 1) {
+            const ax = (i - 1) * step;
+            const ay = height - ((slice[i - 1].alt - min) / span) * (height - 4) - 2;
+            const bx = i * step;
+            const by = height - ((slice[i].alt - min) / span) * (height - 4) - 2;
+            const parts = trailHistorySampleCount(slice[i - 1].alt, slice[i].alt);
+            for (let k = 0; k < parts; k += 1) {
+                const t0 = k / parts;
+                const t1 = (k + 1) / parts;
+                const sampleAlt = slice[i - 1].alt + (slice[i].alt - slice[i - 1].alt) * ((k + 0.5) / parts);
+                const tone = parts === 1 ? trailColorForAltitude((slice[i - 1].alt + slice[i].alt) / 2) : trailColorForAltitude(sampleAlt);
+                lines.push(`<line x1="${(ax + (bx - ax) * t0).toFixed(2)}" y1="${(ay + (by - ay) * t0).toFixed(2)}" x2="${(ax + (bx - ax) * t1).toFixed(2)}" y2="${(ay + (by - ay) * t1).toFixed(2)}" stroke="${tone}" vector-effect="non-scaling-stroke" />`);
+            }
+        }
         altHistoryEl.innerHTML = `
             <div class="rs-alt-history-head">
                 <span>ALTITUDE HISTORY</span>
                 <small>${Math.round(min).toLocaleString()}–${Math.round(max).toLocaleString()} ft</small>
             </div>
             <svg class="rs-alt-spark" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Altitude history">
-                <polyline points="${coords}" fill="none" vector-effect="non-scaling-stroke"></polyline>
+                ${lines.join('')}
             </svg>`;
     }
 

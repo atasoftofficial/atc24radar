@@ -3,6 +3,21 @@
 namespace atc {
 namespace radar_detail {
 
+static void drawAltitudeTrail(Ui& ui, D2D1_POINT_2F a, D2D1_POINT_2F b, double altA, double altB, Color baseColor, float width) {
+    const int parts = trailColorSampleCount(altA, altB, std::hypot(b.x - a.x, b.y - a.y));
+    for (int part = 0; part < parts; ++part) {
+        const float t0 = (float)part / (float)parts;
+        const float t1 = (float)(part + 1) / (float)parts;
+        Color sampleColor = parts == 1
+            ? baseColor
+            : altitudeTrailColor(altA + (altB - altA) * (((double)part + 0.5) / (double)parts));
+        if (parts > 1) sampleColor.a = baseColor.a;
+        ui.line(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0,
+                a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1,
+                sampleColor, width);
+    }
+}
+
 // Keep the history request bounded to what the controller can actually see.
 // "Only selected trail" still means the selected aircraft plus everything on
 // screen; off-screen fleet history is never requested or drawn. The cached
@@ -133,8 +148,11 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
                     ? Color(0.604f, 0.639f, 0.788f, 0.45f * life)
                     : altitudeTrailColor((a4[2] + b4[2]) * 0.5f);
                 if (!ground) trailColor.a = 0.55f * life;
-                if (ground) dashedScreenLine(ui, a.x, a.y, b.x, b.y, trailColor, 1.4f);
-                else ui.line(a.x, a.y, b.x, b.y, trailColor, 1.4f);
+                if (ground) {
+                    dashedScreenLine(ui, a.x, a.y, b.x, b.y, trailColor, 1.4f);
+                } else {
+                    drawAltitudeTrail(ui, a, b, a4[2], b4[2], trailColor, 1.4f);
+                }
             }
             app.animationUntil = now + 80;
             ++it;
@@ -249,8 +267,11 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
                 // still thickens for the selected target, matching the web's
                 // 1.4 * u trail (telemetry.js).
                 const float width = selected ? 1.8f : 1.4f;
-                if (ground) dashedScreenLine(ui, a.x, a.y, b.x, b.y, trailColor, width);
-                else ui.line(a.x, a.y, b.x, b.y, trailColor, width);
+                if (ground) {
+                    dashedScreenLine(ui, a.x, a.y, b.x, b.y, trailColor, width);
+                } else {
+                    drawAltitudeTrail(ui, a, b, a4[2], b4[2], trailColor, width);
+                }
             }
         }
 

@@ -1,4 +1,4 @@
-import { stationPosture, atisState, formatFrequency } from './topbar.js';
+import { stationPosture, atisState, formatFrequency } from './topbar.js?v=804894396';
 
 const POSITION_TITLES = { CTR: 'CTR', TWR: 'Tower', GND: 'Ground' };
 

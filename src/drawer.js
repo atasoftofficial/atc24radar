@@ -1,12 +1,12 @@
 // Drawer feature module: panel drawers, overlays, settings toggle and selection wiring extracted from src/main.js.
-import { ctx } from './radarContext.js?v=1';
-import airportInfo from '../src/data/AirportInfo.js';
-import { claimsForName, claimKeys, newClaims, sameClaimKeys, lostClaims, claimRadarPlan, describeClaim, airspaceFieldFor } from './positionClaim.js?v=5';
-import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=30';
-import { setupAircraftPanelDock } from './panelDock.js?v=2';
-import { clearTrailsExceptSelected } from './telemetry.js?v=1';
-import { updateOverlay } from './panel.js?v=1';
-import { updateLabel } from './hover.js?v=1';
+import { ctx } from './radarContext.js?v=804894396';
+import airportInfo from '../src/data/AirportInfo.js?v=804894396';
+import { claimsForName, claimKeys, newClaims, sameClaimKeys, lostClaims, claimRadarPlan, describeClaim, airspaceFieldFor } from './positionClaim.js?v=804894396';
+import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=804894396';
+import { setupAircraftPanelDock } from './panelDock.js?v=804894396';
+import { clearTrailsExceptSelected } from './telemetry.js?v=804894396';
+import { updateOverlay } from './panel.js?v=804894396';
+import { updateLabel } from './hover.js?v=804894396';
 
 export function getHighestZIndex() {
     const overlays = document.querySelectorAll('.overlay');

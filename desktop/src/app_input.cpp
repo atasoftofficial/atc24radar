@@ -504,6 +504,13 @@ void App::wheel(float delta, float x, float y) {
         invalidate();
         return;
     }
+    // Page 17 OPS TRAFFIC scrolls its own list; 20 rows must all be reachable.
+    if (page == 17 && extras.opsTab == 4 && ((split && x > splitterRect.x) || pageOnly)
+        && contentRect.contains(x, y) && opsContentH > opsViewH) {
+        scrollOps = wheelScroll(scrollOps, opsContentH, opsViewH, delta);
+        invalidate();
+        return;
+    }
     // Page 24 (Airport overview) scrolls its own content in split or page mode.
     if (page == 24 && ((split && x > splitterRect.x) || pageOnly) && contentRect.contains(x, y)) {
         scrollAirport = wheelScroll(scrollAirport, airportContentH, airportViewH, delta);

@@ -1,23 +1,23 @@
 // Toast feature module: station alerts, handoff cards, announcements and sound card extracted from src/main.js.
-import { ctx } from './radarContext.js?v=1';
-import airportInfo from '../src/data/AirportInfo.js';
-import RunwayThresholds from '../src/data/RunwayThresholds.js?v=4';
-import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=32';
-import { SCOPE_ALERT_DEFAULT_RADIUS_NM, SCOPE_ASSUMED_POSITION, SCOPE_MANUAL_POSITIONS, createAirspaceWatcher, loadScopeAlertSettings, saveScopeAlertSettings, pickOutboundField, positionsHeldForField, staffedPositionsAt, dutyPositionsFor, resolveScopePositions, playScopeChime, unlockScopeAudio, setChimeListener, centreCodeForField } from './scopeAlerts.js?v=15';
-import { createSoundLog, renderSoundLogPanel, describeSound } from './soundLog.js?v=2';
-import { createApproachWatcher, arrivalsForFields } from './approachAlerts.js?v=5';
-import { buildHandoffRows, handoffRowKey, isHandoffRowActive } from './handoffPanel.js?v=3';
-import { spokenCallsign } from './callsignSpeech.js?v=1';
-import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=30';
-import { refreshAirportFlights, filedPlansFor, filedListFor } from './airportFlights.js?v=2';
-import { createFplWatcher, summariseFiledArrivals, summariseFiledDepartures, entryMatchesField, FPL_ALERT_POSITIONS } from './fplAlerts.js?v=2';
-import { initAtisPanel, parsePublishedAtis, getPublishedAtisFor } from './atisPanel.js?v=4';
-import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, cancelSpeech, ordinal } from './voice.js?v=16';
-import { planDensityFlow } from './densityFlow.js?v=1';
-import { localAtcName, scopeAtcName, scopeCallsignsFor, scopeDutyAt, scopeRosterKnown } from './badge.js?v=1';
-import { approachCardTitle, approachLinesForStation, describeApproachGroup, fplWatchFields, frequencyFor, getWorldUnitsPerPixel, postGoAround, routePreviewDeps } from './radarCore.js?v=1';
-import { aircraftPointInMyAirspace, filedAirportCode, getAirportWind } from './panel.js?v=1';
-import { atcFieldFor, atcText } from './drawer.js?v=1';
+import { ctx } from './radarContext.js?v=804894396';
+import airportInfo from '../src/data/AirportInfo.js?v=804894396';
+import RunwayThresholds from '../src/data/RunwayThresholds.js?v=804894396';
+import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=804894396';
+import { SCOPE_ALERT_DEFAULT_RADIUS_NM, SCOPE_ASSUMED_POSITION, SCOPE_MANUAL_POSITIONS, createAirspaceWatcher, loadScopeAlertSettings, saveScopeAlertSettings, pickOutboundField, positionsHeldForField, staffedPositionsAt, dutyPositionsFor, resolveScopePositions, playScopeChime, unlockScopeAudio, setChimeListener, centreCodeForField } from './scopeAlerts.js?v=804894396';
+import { createSoundLog, renderSoundLogPanel, describeSound } from './soundLog.js?v=804894396';
+import { createApproachWatcher, arrivalsForFields } from './approachAlerts.js?v=804894396';
+import { buildHandoffRows, handoffRowKey, isHandoffRowActive } from './handoffPanel.js?v=804894396';
+import { spokenCallsign } from './callsignSpeech.js?v=804894396';
+import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=804894396';
+import { refreshAirportFlights, filedPlansFor, filedListFor } from './airportFlights.js?v=804894396';
+import { createFplWatcher, summariseFiledArrivals, summariseFiledDepartures, entryMatchesField, FPL_ALERT_POSITIONS } from './fplAlerts.js?v=804894396';
+import { initAtisPanel, parsePublishedAtis, getPublishedAtisFor } from './atisPanel.js?v=804894396';
+import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, cancelSpeech, ordinal } from './voice.js?v=804894396';
+import { planDensityFlow } from './densityFlow.js?v=804894396';
+import { localAtcName, scopeAtcName, scopeCallsignsFor, scopeDutyAt, scopeRosterKnown } from './badge.js?v=804894396';
+import { approachCardTitle, approachLinesForStation, describeApproachGroup, fplWatchFields, frequencyFor, getWorldUnitsPerPixel, postGoAround, routePreviewDeps } from './radarCore.js?v=804894396';
+import { aircraftPointInMyAirspace, filedAirportCode, getAirportWind } from './panel.js?v=804894396';
+import { atcFieldFor, atcText } from './drawer.js?v=804894396';
 
 export function showSoundCard(kind, detail) {
     const title = ctx.SOUND_CARD_TITLES[kind];

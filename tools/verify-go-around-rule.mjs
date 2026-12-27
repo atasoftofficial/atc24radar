@@ -97,7 +97,7 @@ ok(appCpp.includes('#include "goaround_rule.h"') &&
     'C++ approach watcher does not use the shared tracker/independent altitude rate');
 ok(!/minAltitude >= 300\.0/.test(appCpp) && !/\+300 ft rise/.test(appCpp),
     'C++ still carries the old +300 ft go-around rule');
-ok(/from '\.\/goAroundRule\.js\?v=1'/.test(emergencySource) &&
+ok(/from '\.\/goAroundRule\.js\?v=[0-9]+'/.test(emergencySource) &&
    /observeGoAround\(/.test(emergencySource) && /resetGoAround\(/.test(emergencySource) &&
    !/fpm < -400/.test(emergencySource) && !/fpm > 400/.test(emergencySource) &&
    !/hist\.length - 5/.test(emergencySource.slice(emergencySource.indexOf('goAroundState'), emergencySource.indexOf('// 2. TRAFFIC CONFLICT'))),

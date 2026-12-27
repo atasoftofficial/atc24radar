@@ -9,11 +9,22 @@
 
 DirectoryIndex index.php
 
+# ATASOFT: second path for LiteSpeed's PHP-FPM integration, which can drop
+# the Authorization header before mod_rewrite sees it.
+<IfModule mod_setenvif.c>
+    SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+</IfModule>
+
 # One public origin: HTTPS and the non-www host. These redirects run before any
 # page rule, so a crawler sees one canonical URL and never a protocol or host
 # duplicate. The query string is preserved by both rules.
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    # ATASOFT: PHP-FPM/LiteSpeed drops the Authorization header before PHP
+    # runs. Preserve it so Bearer desktop sessions reach the session layer and
+    # the public API instead of answering 401.
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
     RewriteCond %{HTTP_HOST} ^www\.atc24radar\.atasoft\.xyz(?::\d+)?$ [NC]
     RewriteRule ^ https://atc24radar.atasoft.xyz%{REQUEST_URI} [R=301,L]
     RewriteCond %{HTTPS} !=on
@@ -150,7 +161,7 @@ AddDefaultCharset UTF-8
 # ATASOFT: error.log (and any other runtime log/lock) is for the site owner,
 # not the public. It carries upstream URLs and response snippets, never
 # credentials - but it is still diagnostics, so it stays unreachable over HTTP.
-<FilesMatch "\.(log|lock|trailmark)$">
+<FilesMatch "\.(log|lock|trailmark|jsonl)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -161,7 +172,7 @@ AddDefaultCharset UTF-8
 
 # ATASOFT security: release archives and their checksums are build artefacts,
 # not site content. Nothing in the app fetches them, so they are refused.
-<FilesMatch "\.(zip|sha256|7z|rar|tar|tgz|gz|sql|sqlite|db|dump|bak|old|orig|rej|swp|swo|env|php~)$">
+<FilesMatch "\.(zip|sha256|7z|rar|tar|tgz|gz|sql|sqlite|db|dump|bak|old|orig|rej|swp|swo|env|jsonl|php~)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -361,7 +372,7 @@ AddType application/json .json
     # Credentials, the SQLite store, tooling, security event logs and the legacy
     # backend are never fetchable. src/ and public/ stay fetchable: they are the
     # radar itself.
-    RewriteRule ^(inc|storage|tools|legacy-node-backend|security|logs|desktop|screenshots|cache)(/|$) - [F,L]
+    RewriteRule ^(inc|storage|tools|legacy-node-backend|security|logs|desktop|screenshots|cache)(/|$) - [F,L,NC]
 
     RewriteRule ^login/?$ login.php [L,QSA]
     RewriteRule ^logout/?$ logout.php [L,QSA]

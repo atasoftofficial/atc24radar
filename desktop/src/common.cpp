@@ -561,7 +561,12 @@ static HttpResponse httpRequestOnce(const std::wstring& method, const std::wstri
     headers += L"X-ATC24-Client: desktop/" + std::wstring(APP_VERSION) + L"\r\n";
     headers += L"Cache-Control: no-cache\r\n";
     if (!cookie.empty()) headers += L"Cookie: " + utf8ToWide(cookie) + L"\r\n";
-    if (!bearer.empty()) headers += L"Authorization: Bearer " + utf8ToWide(bearer) + L"\r\n";
+    if (!bearer.empty()) {
+        headers += L"Authorization: Bearer " + utf8ToWide(bearer) + L"\r\n";
+        // ATASOFT: hosts that strip Authorization still expose this header to
+        // PHP; the public API and the session layer accept the same token here.
+        headers += L"X-ATASOFT-KEY: " + utf8ToWide(bearer) + L"\r\n";
+    }
     if (!body.empty()) headers += L"Content-Type: application/json\r\n";
     // Callers that need a state-changing request (chat) supply the website's
     // CSRF and same-origin headers. They are kept out of the ordinary reads.
@@ -719,7 +724,10 @@ bool SseStream::open(const std::wstring& url, const std::string& cookie, const s
         headers += L"Cache-Control: no-cache\r\n";
         headers += L"X-ATC24-Client: desktop/" + std::wstring(APP_VERSION) + L"\r\n";
         if (!cookie.empty()) headers += L"Cookie: " + utf8ToWide(cookie) + L"\r\n";
-        if (!bearer.empty()) headers += L"Authorization: Bearer " + utf8ToWide(bearer) + L"\r\n";
+        if (!bearer.empty()) {
+            headers += L"Authorization: Bearer " + utf8ToWide(bearer) + L"\r\n";
+            headers += L"X-ATASOFT-KEY: " + utf8ToWide(bearer) + L"\r\n";
+        }
         if (!WinHttpSendRequest(request, headers.c_str(), (DWORD)-1L,
                                 WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
             !WinHttpReceiveResponse(request, nullptr)) {

@@ -230,6 +230,43 @@ std::vector<ReplayPoint> replayWindow(const ReplayTrack& track, int minutes) {
     return out;
 }
 
+ReplayPoint replayPointAt(const std::vector<ReplayPoint>& points, float progress) {
+    if (points.empty()) return ReplayPoint{};
+    if (points.size() == 1) return points.front();
+    const long long firstTs = points.front().ts;
+    const long long lastTs = points.back().ts;
+    const double span = (double)(lastTs - firstTs);
+    const double t = std::clamp((double)progress, 0.0, 1.0);
+    if (span <= 0.0) {
+        const size_t index = std::min(points.size() - 1,
+            (size_t)std::llround(t * (double)(points.size() - 1)));
+        return points[index];
+    }
+    const double target = (double)firstTs + span * t;
+    size_t low = 0;
+    size_t high = points.size() - 1;
+    while (low + 1 < high) {
+        const size_t mid = (low + high) / 2;
+        if ((double)points[mid].ts <= target) low = mid;
+        else high = mid;
+    }
+    const ReplayPoint& a = points[low];
+    const ReplayPoint& b = points[high];
+    const double segment = (double)(b.ts - a.ts);
+    const double ratio = segment > 0.0 ? std::clamp((target - (double)a.ts) / segment, 0.0, 1.0) : 0.0;
+    auto mix = [ratio](double x, double y) { return x + (y - x) * ratio; };
+    const double hdgDelta = std::fmod((double)b.hdg - (double)a.hdg + 540.0, 360.0) - 180.0;
+    ReplayPoint out;
+    out.x = mix(a.x, b.x);
+    out.y = mix(a.y, b.y);
+    out.alt = (int)std::lround(mix((double)a.alt, (double)b.alt));
+    out.gs = (int)std::lround(mix((double)a.gs, (double)b.gs));
+    out.hdg = (((int)std::lround((double)a.hdg + hdgDelta * ratio) % 360) + 360) % 360;
+    out.ground = a.ground;
+    out.ts = (long long)std::llround(target);
+    return out;
+}
+
 std::vector<Aircraft> trainingTraffic(const std::string& airport, int scenario) {
     std::vector<Aircraft> out;
     const auto* field = findAirport(airport);
@@ -284,7 +321,7 @@ std::vector<OpsConflict> opsConflicts(const std::vector<Aircraft>& aircraft) {
             const double distance = std::hypot(dx, dy) / NM_UNITS;
             if (distance > 80.0) continue;
             const int vertical = std::abs(a.altitude - b.altitude);
-            if (vertical > 1000) continue;
+            if (vertical >= 1000) continue;
             const double aSpeed = a.groundspeed > 0 ? a.groundspeed : a.speed;
             const double bSpeed = b.groundspeed > 0 ? b.groundspeed : b.speed;
             const double va = aSpeed / 3600.0, vb = bSpeed / 3600.0;
@@ -295,11 +332,10 @@ std::vector<OpsConflict> opsConflicts(const std::vector<Aircraft>& aircraft) {
             const double rx = dx / NM_UNITS, ry = dy / NM_UNITS;
             const double vx = bx - ax, vy = by - ay;
             const double vv = vx * vx + vy * vy;
-            if (vv < 0.000001) continue;
-            const double t = -(rx * vx + ry * vy) / vv;
-            if (t < 0.0 || t > 120.0) continue;
+            double t = vv > 0.000001 ? -(rx * vx + ry * vy) / vv : 0.0;
+            t = std::clamp(t, 0.0, 90.0);
             const double cpa = std::hypot(rx + vx * t, ry + vy * t);
-            if (cpa > 3.0) continue;
+            if (cpa >= 3.0) continue;
             OpsConflict row;
             row.first = a.callsign.empty() ? a.key : a.callsign;
             row.second = b.callsign.empty() ? b.key : b.callsign;
@@ -634,13 +670,16 @@ struct OpsTrafficRow {
     double conflictCpa = 0.0;
     bool hasDistance = false;
     bool ground = false;
+    bool emergency = false;
     bool conflict = false;
     bool approach = false;
     bool descending = false;
     bool runwayConflict = false;
+    double conflictTime = 1e9;
 };
 
 int opsTrafficRank(const OpsTrafficRow& row) {
+    if (row.emergency) return 0;
     if (row.conflict) return 1;
     if (row.approach) return 2;
     if (row.descending) return 3;
@@ -657,7 +696,7 @@ std::string altitudeBandId(const OpsTrafficRow& row) {
 }
 
 // src/trafficList.js asks findConflicts() for a 90 s / 40 NM horizon. The
-// OPS CONFLICTS tab keeps its own 120 s / 80 NM view; the live list uses this
+// OPS CONFLICTS tab shares the 90 s / 80 NM view; the live list uses this
 // closer copy so a row's CONFLICT badge means the same pair the website shows.
 std::vector<OpsConflict> trafficListConflicts(const std::vector<Aircraft>& traffic) {
     std::vector<OpsConflict> out;
@@ -671,7 +710,7 @@ std::vector<OpsConflict> trafficListConflicts(const std::vector<Aircraft>& traff
             const double current = std::hypot(dx, dy) / NM_UNITS;
             if (current > 40.0) continue;
             const int vertical = std::abs(a.altitude - b.altitude);
-            if (vertical > 1000) continue;
+            if (vertical >= 1000) continue;
             const double aSpeed = a.groundspeed > 0 ? a.groundspeed : a.speed;
             const double bSpeed = b.groundspeed > 0 ? b.groundspeed : b.speed;
             const double va = aSpeed / 3600.0, vb = bSpeed / 3600.0;
@@ -682,11 +721,10 @@ std::vector<OpsConflict> trafficListConflicts(const std::vector<Aircraft>& traff
             const double rx = dx / NM_UNITS, ry = dy / NM_UNITS;
             const double vx = bx - ax, vy = by - ay;
             const double vv = vx * vx + vy * vy;
-            if (vv < 0.000001) continue;
-            const double t = -(rx * vx + ry * vy) / vv;
-            if (t < 0.0 || t > 90.0) continue;
+            double t = vv > 0.000001 ? -(rx * vx + ry * vy) / vv : 0.0;
+            t = std::clamp(t, 0.0, 90.0);
             const double cpa = std::hypot(rx + vx * t, ry + vy * t);
-            if (cpa > 3.0) continue;
+            if (cpa >= 3.0) continue;
             OpsConflict row;
             row.first = a.callsign.empty() ? a.key : a.callsign;
             row.second = b.callsign.empty() ? b.key : b.callsign;
@@ -776,6 +814,7 @@ runwayqueue::Result updateOpsQueue(App& app, const Snapshot& snap,
         row.altitude = ac.altitude;
         row.speed = ac.groundspeed > 0 ? ac.groundspeed : ac.speed;
         row.ground = ac.ground;
+        row.emergency = ac.emergency || ac.emergencyFeed;
         row.descending = trailFpm(ac) <= -300;
         auto conflict = conflictByCallsign.find(row.callsign);
         row.priorityConflict = conflict != conflictByCallsign.end();
@@ -797,10 +836,18 @@ std::vector<OpsTrafficRow> buildOpsTrafficRows(App& app, const Snapshot& snap,
                                                 const std::vector<Aircraft>& traffic) {
     updateOpsQueue(app, snap, traffic);
     const auto pairs = trafficListConflicts(traffic);
-    std::unordered_map<std::string, double> conflicts;
+    std::unordered_map<std::string, OpsConflict> conflicts;
+    auto consider = [&](const std::string& callsign, const OpsConflict& pair) {
+        auto found = conflicts.find(callsign);
+        if (found == conflicts.end()
+            || pair.secondsToCpa < found->second.secondsToCpa
+            || (pair.secondsToCpa == found->second.secondsToCpa && pair.cpaNm < found->second.cpaNm)) {
+            conflicts[callsign] = pair;
+        }
+    };
     for (const auto& pair : pairs) {
-        conflicts[pair.first] = std::max(conflicts[pair.first], pair.cpaNm);
-        conflicts[pair.second] = std::max(conflicts[pair.second], pair.cpaNm);
+        consider(pair.first, pair);
+        consider(pair.second, pair);
     }
     const AirportPoint* field = findAirport(app.airport);
     const std::string station = upper(app.airport);
@@ -815,9 +862,7 @@ std::vector<OpsTrafficRow> buildOpsTrafficRows(App& app, const Snapshot& snap,
         row.dep = upper(ac.dep);
         row.arr = upper(ac.arr);
         row.kind = trafficKind(ac, station);
-        // The native list is the selected field's list, so apply the same
-        // airport predicate filterTraffic() applies when its airport is set.
-        if (!station.empty() && row.dep != station && row.arr != station) continue;
+        row.emergency = ac.emergency || ac.emergencyFeed;
         row.altitude = ac.altitude;
         row.speed = ac.groundspeed > 0 ? ac.groundspeed : ac.speed;
         row.heading = ac.heading;
@@ -837,7 +882,8 @@ std::vector<OpsTrafficRow> buildOpsTrafficRows(App& app, const Snapshot& snap,
         auto conflict = conflicts.find(row.callsign);
         if (conflict != conflicts.end()) {
             row.conflict = true;
-            row.conflictCpa = conflict->second;
+            row.conflictCpa = conflict->second.cpaNm;
+            row.conflictTime = conflict->second.secondsToCpa;
         }
         row.descending = row.fpm <= -300 && !row.ground;
         row.rank = opsTrafficRank(row);
@@ -853,6 +899,7 @@ std::vector<OpsTrafficRow> buildOpsTrafficRows(App& app, const Snapshot& snap,
     }
     std::sort(rows.begin(), rows.end(), [](const OpsTrafficRow& a, const OpsTrafficRow& b) {
         if (a.rank != b.rank) return a.rank < b.rank;
+        if (a.conflictTime != b.conflictTime) return a.conflictTime < b.conflictTime;
         if (a.conflictCpa != b.conflictCpa) return a.conflictCpa < b.conflictCpa;
         if (a.hasDistance != b.hasDistance) return a.hasDistance;
         if (a.distanceNm != b.distanceNm) return a.distanceNm < b.distanceNm;
@@ -1208,7 +1255,9 @@ void App::drawOps(Rect body) {
         const bool stale = age > 15;
         const char* kindLabels[] = {"ALL", "ARR", "DEP", "OVER"};
         const char* altLabels[] = {"ALL ALT", "GND", "LOW", "MID", "HIGH", "ULTRA"};
-        int shown = 0;
+        const std::string station = upper(airport);
+        std::vector<const OpsTrafficRow*> visible;
+        visible.reserve(rows.size());
         for (const auto& row : rows) {
             if (extras.trafficKind == 1 && row.kind != "ARR") continue;
             if (extras.trafficKind == 2 && row.kind != "DEP") continue;
@@ -1220,8 +1269,9 @@ void App::drawOps(Rect body) {
                 : extras.trafficAltitude == 4 ? "high"
                 : extras.trafficAltitude == 5 ? "ultra" : "";
             if (*wanted && band != wanted) continue;
-            ++shown;
+            visible.push_back(&row);
         }
+        const int shown = (int)visible.size();
 
         ui.text(Rect(body.x, y, body.w * 0.48f, 20),
                 utf8ToWide("LIVE TRAFFIC - " + airport), palette::ACCENT, 10.0f, true,
@@ -1232,72 +1282,88 @@ void App::drawOps(Rect body) {
                 stale ? palette::WARNING : palette::FAINT, 8.0f, true, Align::Trailing, true);
         y += 25;
 
-        // Flight-type filter.
         float chipX = body.x;
+        float chipY = y;
+        auto placeChip = [&](float width, float& outX, float& outY) {
+            if (chipX > body.x && chipX + width > body.right()) {
+                chipX = body.x;
+                chipY += 26.0f;
+            }
+            outX = chipX;
+            outY = chipY;
+            chipX += width + 4.0f;
+        };
         for (int i = 0; i < 4; ++i) {
+            float cx0 = 0, cy0 = 0;
+            placeChip(64.0f, cx0, cy0);
             const bool active = extras.trafficKind == i;
-            Rect chip(chipX, y, 64, 22);
+            Rect chip(cx0, cy0, 64, 22);
             ui.fill(chip, active ? palette::ACCENT.withAlpha(0.20f) : palette::CONTROL, 4.0f);
             ui.stroke(chip, active ? palette::ACCENT.withAlpha(0.55f) : palette::BORDER, 1.0f, 4.0f);
             ui.text(chip, utf8ToWide(kindLabels[i]), active ? palette::TEXT_COLOR : palette::DIM,
                     7.6f, true, Align::Center, false, false, Align::Center);
             hit(chip, "opsw:traffic:kind:" + std::to_string(i));
-            chipX += 68;
         }
-        chipX += 8;
+        chipX += 4.0f;
         for (int i = 0; i < 6; ++i) {
+            const float width = i == 0 ? 68.0f : 58.0f;
+            float cx0 = 0, cy0 = 0;
+            placeChip(width, cx0, cy0);
             const bool active = extras.trafficAltitude == i;
-            Rect chip(chipX, y, i == 0 ? 68 : 58, 22);
+            Rect chip(cx0, cy0, width, 22);
             ui.fill(chip, active ? palette::CYAN.withAlpha(0.18f) : palette::CONTROL, 4.0f);
             ui.stroke(chip, active ? palette::CYAN.withAlpha(0.52f) : palette::BORDER, 1.0f, 4.0f);
             ui.text(chip, utf8ToWide(altLabels[i]), active ? palette::TEXT_COLOR : palette::DIM,
                     7.6f, true, Align::Center, false, false, Align::Center);
             hit(chip, "opsw:traffic:alt:" + std::to_string(i));
-            chipX += (i == 0 ? 72 : 62);
         }
-        y += 30;
+        y = chipY + 30.0f;
 
         if (rows.empty() || shown == 0) {
-            Rect card(body.x, y, body.w, 70);
+            Rect card(body.x, y, body.w, 92);
             ui.fill(card, palette::PANEL, 8.0f);
             ui.stroke(card, palette::BORDER, 1.0f, 8.0f);
-            ui.text(Rect(card.x + 16, card.y + 14, card.w - 32, 20),
-                    rows.empty() ? (snap->aircraft.empty() ? L"NO LIVE TRAFFIC IN THE CURRENT FEED."
-                                                           : L"NO TRAFFIC FOR THIS FIELD IN THE CURRENT FEED.")
-                                 : L"NO ROWS MATCH THE CURRENT FILTERS.",
-                    palette::DIM, 10.0f, true, Align::Leading, true);
-            ui.text(Rect(card.x + 16, card.y + 38, card.w - 32, 18),
-                    stale ? L"The last feed update is older than 15 seconds; the list is the last good frame."
-                          : L"The list shares the radar poll; opening it sends no extra request.",
-                    stale ? palette::WARNING : palette::FAINT, 8.2f, false, Align::Leading, true);
+            const std::string kindText = kindLabels[std::clamp(extras.trafficKind, 0, 3)];
+            const std::string altText = altLabels[std::clamp(extras.trafficAltitude, 0, 5)];
+            const std::string title = rows.empty()
+                ? std::string("NO LIVE TRAFFIC IN THE CURRENT FEED.")
+                : ("NO ROWS MATCH THE CURRENT FILTERS: TYPE " + kindText + "  ·  ALT " + altText + "  ·  REF " + station);
+            ui.text(Rect(card.x + 16, card.y + 14, card.w - 32, 20), utf8ToWide(title),
+                    palette::DIM, 9.4f, true, Align::Leading, true);
+            const std::string hint = rows.empty()
+                ? (stale ? std::string("The last feed update is older than 15 seconds; the list is the last good frame.")
+                         : std::string("The list shares the radar poll; opening it sends no extra request."))
+                : ("Reference field " + station + " decides ARR/DEP/OVER; overflights that do not touch it stay listed under OVER. Clear a filter to widen the list.");
+            ui.text(Rect(card.x + 16, card.y + 38, card.w - 32, 44), utf8ToWide(hint),
+                    stale && rows.empty() ? palette::WARNING : palette::FAINT, 8.2f, false, Align::Leading, true, true);
             return;
         }
 
-        ui.clip(Rect(body.x, y, body.w, body.bottom() - y - 8));
-        for (const auto& row : rows) {
-            if (extras.trafficKind == 1 && row.kind != "ARR") continue;
-            if (extras.trafficKind == 2 && row.kind != "DEP") continue;
-            if (extras.trafficKind == 3 && row.kind != "OVER") continue;
-            const std::string band = altitudeBandId(row);
-            const char* wanted = extras.trafficAltitude == 1 ? "ground"
-                : extras.trafficAltitude == 2 ? "low"
-                : extras.trafficAltitude == 3 ? "mid"
-                : extras.trafficAltitude == 4 ? "high"
-                : extras.trafficAltitude == 5 ? "ultra" : "";
-            if (*wanted && band != wanted) continue;
-
-            Rect card(body.x, y, body.w, 54);
-            if (card.y + card.h < body.y || card.y > body.bottom()) { y += 58; continue; }
-            const bool critical = row.conflict || row.runwayConflict;
-            ui.fill(card, critical ? palette::WARNING.withAlpha(0.09f) : palette::PANEL_SOFT, 6.0f);
+        const float listTop = y;
+        const float viewH = std::max(40.0f, body.bottom() - listTop - 8.0f);
+        opsViewH = viewH;
+        opsContentH = (float)visible.size() * 58.0f + 8.0f;
+        scrollOps = std::clamp(scrollOps, 0.0f, std::max(0.0f, opsContentH - opsViewH));
+        ui.clip(Rect(body.x, listTop, body.w, viewH));
+        float rowY = listTop - scrollOps;
+        for (const OpsTrafficRow* item : visible) {
+            const OpsTrafficRow& row = *item;
+            Rect card(body.x, rowY, body.w, 54);
+            if (card.y + card.h <= listTop || card.y >= listTop + viewH) { rowY += 58; continue; }
+            const bool critical = row.emergency || row.conflict || row.runwayConflict;
+            ui.fill(card, row.emergency ? palette::DANGER.withAlpha(0.12f)
+                                        : (critical ? palette::WARNING.withAlpha(0.09f) : palette::PANEL_SOFT), 6.0f);
             ui.stroke(card, critical ? palette::DANGER.withAlpha(0.45f) : palette::BORDER, 1.0f, 6.0f);
-            ui.fill({card.x, card.y, 3, card.h}, row.conflict ? palette::WARNING : palette::CYAN, 1.5f);
+            ui.fill({card.x, card.y, 3, card.h},
+                    row.emergency ? palette::DANGER : (row.conflict ? palette::WARNING : palette::CYAN), 1.5f);
 
-            const char* label = row.conflict ? "CONFLICT"
+            const char* label = row.emergency ? "EMERGENCY"
+                : row.conflict ? "CONFLICT"
                 : row.approach ? "APPROACH"
                 : row.descending ? "DESCENDING"
                 : row.ground ? "ON GROUND" : "EN ROUTE";
-            const Color labelColor = row.conflict ? palette::WARNING
+            const Color labelColor = row.emergency ? palette::DANGER
+                : row.conflict ? palette::WARNING
                 : row.approach ? palette::CYAN
                 : row.descending ? palette::SUCCESS : palette::DIM;
 
@@ -1336,9 +1402,10 @@ void App::drawOps(Rect body) {
                         palette::WARNING, 8.0f, true, Align::Trailing, true);
             }
             hit(card, "ac:" + row.key);
-            y += 58;
+            rowY += 58;
         }
         ui.clipPop();
+        opsScrollTrack = pageScrollbar(Rect(body.x, listTop, body.w, viewH), opsContentH, opsViewH, scrollOps, "ops:scroll");
     }
 }
 
@@ -1839,6 +1906,7 @@ void App::drawCharts(Rect body) {
 // ---------------------------------------------------------------------------
 
 bool App::handleExtraAction(const std::string& id) {
+    if (handleV101Action(id)) return true;
     if (id.rfind("shift:tab:", 0) == 0) {
         try { parity.shiftTab = std::clamp(std::stoi(id.substr(10)), 0, 3); } catch (...) {}
         invalidate();
@@ -1905,16 +1973,19 @@ bool App::handleExtraAction(const std::string& id) {
     }
     if (id.rfind("opsw:tab:", 0) == 0) {
         try { extras.opsTab = std::clamp(std::stoi(id.substr(9)), 0, 6); } catch (...) {}
+        scrollOps = 0.0f;
         invalidate();
         return true;
     }
     if (id.rfind("opsw:traffic:kind:", 0) == 0) {
         try { extras.trafficKind = std::clamp(std::stoi(id.substr(18)), 0, 3); } catch (...) {}
+        scrollOps = 0.0f;
         invalidate();
         return true;
     }
     if (id.rfind("opsw:traffic:alt:", 0) == 0) {
         try { extras.trafficAltitude = std::clamp(std::stoi(id.substr(17)), 0, 5); } catch (...) {}
+        scrollOps = 0.0f;
         invalidate();
         return true;
     }

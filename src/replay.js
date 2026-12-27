@@ -144,13 +144,16 @@ export function sampleAtTime(points, ts) {
     const span = Number(b.ts) - Number(a.ts);
     const ratio = span > 0 ? (target - Number(a.ts)) / span : 0;
     const mix = (key) => Number(a[key] || 0) + (Number(b[key] || 0) - Number(a[key] || 0)) * ratio;
+    const hdgFrom = Number(a.hdg || 0);
+    const hdgTo = Number(b.hdg || 0);
+    const hdgDelta = ((hdgTo - hdgFrom + 540) % 360) - 180;
     return {
         ts: target,
         x: mix('x'),
         y: mix('y'),
         alt: Math.round(mix('alt')),
         gs: Math.round(mix('gs')),
-        hdg: Math.round(mix('hdg')),
+        hdg: ((Math.round(hdgFrom + hdgDelta * ratio) % 360) + 360) % 360,
         // v7.0.4: the panel's SPD and V/S cells read the same interpolated
         // sample as the map, so both figures have to survive the mix.
         spd: Math.round(mix('spd')),

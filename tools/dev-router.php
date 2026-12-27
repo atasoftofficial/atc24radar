@@ -15,6 +15,7 @@ $path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
 $rawPath = (string) ($path ?? '/');
 $decodedPath = str_replace('\\', '/', rawurldecode(rawurldecode($rawPath)));
 $clean = trim($decodedPath, '/');
+$lower = strtolower($clean);
 
 $deny = static function (): bool {
     http_response_code(403);
@@ -34,7 +35,7 @@ if (str_contains($rawPath, "\0") || str_contains($decodedPath, "\0")
 }
 
 $private = ['inc', 'storage', 'tools', 'legacy-node-backend', 'security', 'logs', 'desktop', 'screenshots', 'cache'];
-$first = explode('/', $clean)[0] ?? '';
+$first = explode('/', $lower)[0] ?? '';
 if (in_array($first, $private, true)) {
     return $deny();
 }
@@ -44,17 +45,17 @@ if ($first !== '.well-known') {
             return $deny();
         }
     }
-    if (preg_match('#\.(?:md|markdown|txt|zip|sha256|7z|rar|tar|tgz|gz|sql|sqlite|db|dump|bak|old|orig|rej|swp|swo|env|log|lock|php~)$#i', $clean) === 1) {
-        if ($clean !== 'robots.txt') {
+    if (preg_match('#\.(?:md|markdown|txt|zip|sha256|7z|rar|tar|tgz|gz|sql|sqlite|db|dump|bak|old|orig|rej|swp|swo|env|log|lock|jsonl|php~)$#i', $lower) === 1) {
+        if ($lower !== 'robots.txt') {
             return $deny();
         }
     }
-    if (preg_match('#\.json$#i', $clean) === 1
-        && !in_array(basename($clean), ['airline-logos.json', 'airport-layouts.json'], true)) {
+    if (preg_match('#\.json$#i', $lower) === 1
+        && !in_array(basename($lower), ['airline-logos.json', 'airport-layouts.json'], true)) {
         return $deny();
     }
-    if (preg_match('#^docs/.+#', $clean) === 1
-        || preg_match('#^(backups?|vendor|composer\.(?:json|lock)|server-status|server-info|cgi-bin)(/|$)#i', $clean) === 1) {
+    if (preg_match('#^docs/.+#', $lower) === 1
+        || preg_match('#^(backups?|vendor|composer\.(?:json|lock)|server-status|server-info|cgi-bin)(/|$)#', $lower) === 1) {
         return $deny();
     }
 }
@@ -77,7 +78,7 @@ if ($clean === 'dev-login') {
 
 // The public API's own private directories are never reachable, matching
 // api/.htaccess on the live host.
-if (preg_match('#^api/(config|storage|cache|logs)(/|$)|^api/controllers/#', $clean) === 1) {
+if (preg_match('#^api/(config|storage|cache|logs)(/|$)|^api/controllers/#', $lower) === 1) {
     http_response_code(403);
     header('Content-Type: text/plain; charset=utf-8');
     echo "Forbidden\n";

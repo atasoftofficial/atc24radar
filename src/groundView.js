@@ -11,7 +11,7 @@
 // snapshot into the iframe; the Windows app posts the same shape through
 // WebView2. The page never polls data.php itself, so the split adds no second
 // feed request.
-import { assetUrl } from './assetUrl.js';
+import { assetUrl } from './assetUrl.js?v=804894396';
 
 const PANE_ID = 'ground-split';
 const FRAME_ID = 'ground-split-frame';

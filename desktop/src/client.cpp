@@ -210,6 +210,15 @@ std::string Client::errorFrom(const HttpResponse& response) {
     if (ok && data.isObject()) {
         std::string message = str(data, "message");
         if (!message.empty()) return message;
+        // The /api/* error shape is {"error":{"code","message","retry_after"}};
+        // read its message so the app can show the real reason.
+        const J& nested = data["error"];
+        if (nested.isObject()) {
+            message = str(nested, "message");
+            if (!message.empty()) return message;
+            std::string code = str(nested, "code");
+            if (!code.empty()) return code;
+        }
         std::string error = str(data, "error");
         if (!error.empty()) return error;
     }
@@ -325,34 +334,50 @@ Res<User> Client::exchangeCode(const std::string& code, const std::string& verif
     return result;
 }
 
-Res<User> Client::restore() {
-    Res<User> result;
+int Client::verifySession(std::string* error) {
     if (token.empty()) {
-        result.status = 401;
-        result.error = "Not signed in.";
-        return result;
+        if (error) *error = "Not signed in.";
+        return 401;
     }
-    HttpResponse response = httpPost(url(L"/api/v24/auth.php?action=session"), "{}", {}, token);
-    result.status = response.status;
+    HttpResponse response = httpPost(url(L"/api/v24/auth.php?action=session"), "{}", cookieHeader(), token);
     if (response.status == 401) {
-        securityLog("api_auth_failed", "action=session status=401");
-        clearSession();
-        result.error = "Your session has expired. Sign in again.";
-        return result;
+        J data = response.json();
+        const std::string code = str(data, "error");
+        if (code == "login_required" || code == "session_expired") {
+            securityLog("api_auth_failed", "action=session status=401");
+            clearSession();
+            if (error) *error = "Your session has expired. Sign in again.";
+            return 401;
+        }
+        securityLog("api_auth_failed", "action=session transient status=401");
+        if (error) *error = errorFrom(response);
+        return 0;
     }
     if (!response.ok()) {
-        result.error = errorFrom(response);
         securityLog("api_auth_failed", "action=session status=" + std::to_string(response.status));
-        return result;
+        if (error) *error = errorFrom(response);
+        return response.status;
     }
     J data = response.json();
     user = parseUser(data["user"]);
     signedIn = true;
     saveSession();
     securityLog("api_auth_success", "action=session");
-    fetchPosition();
-    result.ok = true;
-    result.value = user;
+    return 200;
+}
+
+Res<User> Client::restore() {
+    Res<User> result;
+    std::string error;
+    const int status = verifySession(&error);
+    result.status = status;
+    if (status == 200) {
+        fetchPosition();
+        result.ok = true;
+        result.value = user;
+        return result;
+    }
+    result.error = error.empty() ? "The server could not be reached." : error;
     return result;
 }
 
@@ -364,13 +389,14 @@ void Client::logout() {
     clearSession();
 }
 
-void Client::fetchPosition() {
+bool Client::fetchPosition() {
     HttpResponse response = httpGetAuth(url(L"/api-state.php"), cookieHeader(), token, 8000);
     if (response.status == 401) {
-        clearSession();
-        return;
+        if (verifySession(nullptr) != 200) return false;
+        response = httpGetAuth(url(L"/api-state.php"), cookieHeader(), token, 8000);
+        if (response.status == 401) return false;
     }
-    if (!response.ok()) return;
+    if (!response.ok()) return false;
     J data = response.json();
     position = {};
     const J& primary = data["primary_position"];
@@ -398,6 +424,7 @@ void Client::fetchPosition() {
             position.queueAirport = position.queueLabel.substr(0, position.queueLabel.find('_'));
         }
     }
+    return true;
 }
 
 std::vector<Aircraft> Client::parseAircraft(const J& data) {
@@ -439,6 +466,8 @@ std::vector<Aircraft> Client::parseAircraft(const J& data) {
         ac.heading = num(value, "heading");
         ac.wind = str(value, "wind");
         ac.ground = flag(value, "isOnGround") || flag(value, "isTaxiing");
+        ac.emergencyFeed = flag(value, "isEmergencyOccuring") || flag(value, "emergency");
+        ac.emergency = ac.emergencyFeed;
         ac.squawk = str(value, "squawk");
         ac.status = str(value, "flightStatus");
         if (ac.status.empty()) {
@@ -468,22 +497,25 @@ std::vector<Aircraft> Client::parseAircraft(const J& data) {
 Res<std::vector<Aircraft>> Client::fetchAircraft() {
     Res<std::vector<Aircraft>> result;
     // 8.7.5 live path: the public API's prepared snapshot is one file read per
-    // second and adds flightPlan + trail. data.php remains the fallback for a
-    // host that has not deployed /api/acft-data yet.
+    // second and adds flightPlan + trail. data.php remains the fallback only
+    // for a host that has not deployed /api/acft-data yet.
     HttpResponse response = httpGetAuth(url(L"/api/acft-data"), cookieHeader(), token, 6000);
-    // A host that has not deployed the desktop API path yet answers 401/404
-    // here even though the session is valid. data.php is the truthful answer
-    // in that case; a real expired session fails there with the same 401 and
-    // the feed worker signs out once. A rate-limited or overloaded API also
-    // falls back: data.php keeps its own rendered snapshot on the same host.
-    if (response.status == 401 || response.status == 403 ||
-        response.status == 404 || response.status == 405 ||
-        response.status == 429 || response.status >= 500) {
+    // 10.0.0: a rate limit, an expired session, a refused origin or an overloaded
+    // host is reported as that error. Falling back to data.php on those answers
+    // doubled the heavy render per second, hid the reason, and helped starve the
+    // PHP pool the website shares. Only a missing route (404/405) falls back.
+    if (response.status == 404 || response.status == 405) {
         return fetchAircraftLive();
     }
     result.status = response.status;
     if (!response.ok()) {
         result.error = errorFrom(response);
+        if (response.status == 429) {
+            const J body = J::parse(response.body);
+            const J& nested = body["error"];
+            const int retry = num(nested.isObject() ? nested : body, "retry_after");
+            result.retryAfter = retry < 0 ? 0 : (retry > 60 ? 60 : retry);
+        }
         return result;
     }
     J data = J::parse(response.body);
@@ -549,9 +581,7 @@ std::vector<AtisReport> Client::parseAtis(const J& data) {
 Res<std::vector<AtisReport>> Client::fetchAtis() {
     Res<std::vector<AtisReport>> result;
     HttpResponse response = httpGetAuth(url(L"/api/atis"), cookieHeader(), token, 6000);
-    if (response.status == 401 || response.status == 403 ||
-        response.status == 404 || response.status == 405 ||
-        response.status == 429 || response.status >= 500) {
+    if (response.status == 404 || response.status == 405) {
         return fetchAtisLive();
     }
     result.status = response.status;
@@ -854,9 +884,7 @@ std::vector<Controller> Client::parseControllers(const J& data) {
 Res<std::vector<Controller>> Client::fetchControllers() {
     Res<std::vector<Controller>> result;
     HttpResponse response = httpGetAuth(url(L"/api/controllers"), cookieHeader(), token, 6000);
-    if (response.status == 401 || response.status == 403 ||
-        response.status == 404 || response.status == 405 ||
-        response.status == 429 || response.status >= 500) {
+    if (response.status == 404 || response.status == 405) {
         return fetchControllersLive();
     }
     result.status = response.status;
@@ -1122,6 +1150,8 @@ ReplayFlight parseReplayFlight(const J& item) {
     flight.aircraft = str(item, "aircraft");
     flight.lastTs = (long long)(item["last_ts"].isNumber() ? item["last_ts"].number : 0);
     flight.samples = num(item, "samples");
+    flight.from = (long long)(item["from"].isNumber() ? item["from"].number : 0);
+    flight.to = (long long)(item["to"].isNumber() ? item["to"].number : 0);
     flight.depRunway = str(item, "dep_runway");
     flight.arrRunway = str(item, "arr_runway");
     flight.editedCallsign = str(item, "edited_callsign");
@@ -1142,16 +1172,21 @@ Res<std::vector<ReplayFlight>> Client::fetchReplayRecent() {
     const J& recent = data["recent"];
     if (recent.isArray()) {
         for (const J& item : recent.items) {
-            result.value.push_back(parseReplayFlight(item));
+            ReplayFlight flight = parseReplayFlight(item);
+            flight.from = 0;
+            flight.to = 0;
+            result.value.push_back(std::move(flight));
         }
     }
     result.ok = true;
     return result;
 }
 
-Res<ReplayTrack> Client::fetchReplay(const std::string& callsign) {
+Res<ReplayTrack> Client::fetchReplay(const std::string& callsign, long long from, long long to) {
     Res<ReplayTrack> result;
     std::wstring endpoint = L"/api-replay.php?call=" + utf8ToWide(urlEncode(callsign));
+    if (from > 0) endpoint += L"&from=" + std::to_wstring(from);
+    if (to > 0) endpoint += L"&to=" + std::to_wstring(to);
     HttpResponse response = httpGetAuth(url(endpoint), cookieHeader(), token, 20000);
     result.status = response.status;
     if (!response.ok()) {
@@ -1182,9 +1217,25 @@ Res<ReplayTrack> Client::fetchReplay(const std::string& callsign) {
             point.gs = num(item, "gs");
             point.hdg = num(item, "hdg");
             point.ground = num(item, "ground") == 1;
+            point.emergency = num(item, "emergency") != 0;
             point.ts = (long long)(item["ts"].isNumber() ? item["ts"].number : 0);
             track.points.push_back(point);
         }
+    }
+    const J& events = data["events"];
+    if (events.isArray()) {
+        for (const J& item : events.items) {
+            ReplayEvent event;
+            event.ts = (long long)(item["ts"].isNumber() ? item["ts"].number : 0);
+            event.type = str(item, "type");
+            event.label = str(item, "label");
+            if (event.label.empty()) event.label = event.type;
+            track.events.push_back(event);
+        }
+    }
+    if (!track.points.empty()) {
+        track.rangeFrom = track.points.front().ts;
+        track.rangeTo = track.points.back().ts;
     }
     result.ok = true;
     result.value = std::move(track);

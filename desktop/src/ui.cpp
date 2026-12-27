@@ -359,6 +359,7 @@ void Ui::shutdown() {
     if (m_offscreen) { m_offscreen->Release(); m_offscreen = nullptr; }
     if (m_wic) { m_wic->Release(); m_wic = nullptr; }
     if (m_dwrite) { m_dwrite->Release(); m_dwrite = nullptr; }
+    if (m_roundStroke) { m_roundStroke->Release(); m_roundStroke = nullptr; }
     if (m_factory) { m_factory->Release(); m_factory = nullptr; }
 }
 
@@ -447,6 +448,7 @@ void Ui::resize(UINT width, UINT height) {
 bool Ui::begin() {
     if (!m_target) return false;
     m_target->BeginDraw();
+    m_target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     m_target->SetTransform(D2D1::Matrix3x2F::Identity());
     return true;
 }
@@ -946,14 +948,36 @@ void Ui::batchDraw(int key, Color fill, Color stroke, float strokePx) {
     if (found != m_shapes.end() && found->second) found->second->Release();
     m_shapes[key] = m_batchGeometry;
     m_batchGeometry = nullptr;
+    shapeDraw(key, fill, stroke, strokePx);
+}
+
+bool Ui::hasShape(int key) const {
+    auto found = m_shapes.find(key);
+    return found != m_shapes.end() && found->second != nullptr;
+}
+
+ID2D1StrokeStyle* Ui::roundStroke() {
+    if (!m_roundStroke && m_factory) {
+        const D2D1_STROKE_STYLE_PROPERTIES props = D2D1::StrokeStyleProperties(
+            D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+            D2D1_LINE_JOIN_ROUND, 10.0f, D2D1_DASH_STYLE_SOLID, 0.0f);
+        if (FAILED(m_factory->CreateStrokeStyle(props, nullptr, 0, &m_roundStroke))) m_roundStroke = nullptr;
+    }
+    return m_roundStroke;
+}
+
+void Ui::shapeDraw(int key, Color fill, Color stroke, float strokePx) {
     if (!m_target) return;
+    auto found = m_shapes.find(key);
+    if (found == m_shapes.end() || !found->second) return;
+    ID2D1PathGeometry* geometry = found->second;
     if (fill.a > 0.0f) {
         auto b = brush(fill);
-        if (b) m_target->FillGeometry(m_shapes[key], b);
+        if (b) m_target->FillGeometry(geometry, b);
     }
     if (stroke.a > 0.0f && strokePx > 0.0f) {
         auto b = brush(stroke);
-        if (b) m_target->DrawGeometry(m_shapes[key], b, strokePx / std::max(0.0001f, m_worldScale));
+        if (b) m_target->DrawGeometry(geometry, b, strokePx / std::max(0.0001f, m_worldScale), roundStroke());
     }
 }
 
@@ -985,7 +1009,7 @@ void Ui::worldShape(int key, const void* points, int count, bool closed,
     }
     if (stroke.a > 0.0f && strokePx > 0.0f) {
         auto b = brush(stroke);
-        if (b) m_target->DrawGeometry(geometry, b, strokePx / std::max(0.0001f, m_worldScale));
+        if (b) m_target->DrawGeometry(geometry, b, strokePx / std::max(0.0001f, m_worldScale), roundStroke());
     }
 }
 

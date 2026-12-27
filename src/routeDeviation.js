@@ -7,7 +7,7 @@
 //
 // Pure data in, state out; tools/verify-route-deviation.mjs drives it.
 
-import { NM_TO_UNITS } from './routePreview.js';
+import { NM_TO_UNITS } from './routePreview.js?v=804894396';
 
 export const ROUTE_DEVIATION_DEFAULTS = Object.freeze({
     thresholdNm: 2,

@@ -112,10 +112,7 @@ void removeRegistration() {
 
 struct RemovalReport {
     int blocking = 0;
-    bool reboot = false;
     std::vector<std::wstring> closed;
-    std::vector<std::wstring> forced;
-    std::vector<std::wstring> scheduled;
     std::vector<std::wstring> lockers;
 };
 
@@ -133,30 +130,10 @@ std::wstring defaultUninstallLog() {
     return joinPath(logs, L"uninstall.log");
 }
 
-void stopTargetProcesses(const std::wstring& target, RemovalReport& report) {
-    for (int pass = 0; pass < 2; ++pass) {
-        auto running = atc_lock::processesInDir(target, L"ATC24Uninstaller.exe");
-        if (running.empty()) break;
-        if (pass == 0) {
-            uninstallLog("running from target: " + wideToUtf8(atc_lock::joinLabels(running)));
-            atc_lock::requestClose(running);
-            auto left = atc_lock::waitForExit(running, 7000);
-            for (const auto& entry : running) {
-                bool alive = false;
-                for (const auto& other : left) if (other.pid == entry.pid) alive = true;
-                if (!alive) report.closed.push_back(atc_lock::label(entry));
-            }
-            running = left;
-        }
-        if (running.empty()) break;
-        auto ended = atc_lock::terminateProcesses(running);
-        auto left = atc_lock::waitForExit(running, 5000);
-        for (const auto& entry : ended) report.forced.push_back(atc_lock::label(entry));
-        if (left.empty()) break;
-        std::wstring remaining = atc_lock::joinLabels(left);
-        uninstallLog("still running: " + wideToUtf8(remaining));
-        report.lockers.push_back(L"Process still running: " + remaining);
-    }
+void closeRunningWindows(RemovalReport& report) {
+    const int closed = atc_lock::closeOwnWindows();
+    if (closed & 1) report.closed.push_back(L"ATC24 Radar");
+    if (closed & 2) report.closed.push_back(L"ATC24 Radar Updater");
 }
 
 void removePath(const std::wstring& path, const std::wstring& runningExe, RemovalReport& report) {
@@ -180,11 +157,6 @@ void removePath(const std::wstring& path, const std::wstring& runningExe, Remova
             Sleep(120);
         }
         if (looksLikeInstall(path)) return;
-        if (atc_lock::scheduleDeleteOnReboot(path)) {
-            report.reboot = true;
-            report.scheduled.push_back(path);
-            return;
-        }
         bool onlySelf = true;
         WIN32_FIND_DATAW remaining{};
         HANDLE scan = FindFirstFileW(joinPath(path, L"*").c_str(), &remaining);
@@ -199,7 +171,7 @@ void removePath(const std::wstring& path, const std::wstring& runningExe, Remova
         }
         if (onlySelf) return;
         report.blocking++;
-        report.lockers.push_back(path + L"  <-  could not be removed");
+        report.lockers.push_back(path + L"  <-  folder is in use");
         return;
     }
     SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
@@ -207,28 +179,8 @@ void removePath(const std::wstring& path, const std::wstring& runningExe, Remova
         if (DeleteFileW(path.c_str())) return;
         Sleep(120);
     }
-    std::wstring aside = path + L".old";
-    DeleteFileW(aside.c_str());
-    if (MoveFileExW(path.c_str(), aside.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        if (DeleteFileW(aside.c_str())) return;
-        if (atc_lock::scheduleDeleteOnReboot(aside)) {
-            report.reboot = true;
-            report.scheduled.push_back(baseName(path));
-            return;
-        }
-        report.blocking++;
-        report.lockers.push_back(aside + L"  <-  could not be deleted");
-        return;
-    }
-    auto lockers = atc_lock::fileLockers(path);
     report.blocking++;
-    if (lockers.empty()) {
-        report.lockers.push_back(path + L"  <-  in use or write-protected");
-    } else {
-        for (const auto& locker : lockers) {
-            report.lockers.push_back(path + L"  <-  " + atc_lock::label(locker));
-        }
-    }
+    report.lockers.push_back(path + L"  <-  in use or write-protected");
 }
 
 std::wstring buildFailureDetail(const RemovalReport& report) {
@@ -244,7 +196,7 @@ std::wstring buildFailureDetail(const RemovalReport& report) {
         text += L"\n+ " + std::to_wstring(report.lockers.size() - shown) + L" more";
     }
     if (!text.empty()) text += L"\n\n";
-    text += L"Close the program listed above, then click TRY AGAIN. If it does not close, restart Windows and run the uninstaller again; the remaining files are deleted automatically.";
+    text += L"Close ATC24 Radar and the programs using these files, then click TRY AGAIN.";
     return text;
 }
 
@@ -329,10 +281,9 @@ int removeInstallation(const std::wstring& target,
                        const std::function<void(int, const std::wstring&)>& status,
                        RemovalReport& report) {
     uninstallLog("uninstall start target=" + wideToUtf8(target));
-    status(6, L"Closing ATC24 Radar, the background updater and other running copies");
-    stopTargetProcesses(target, report);
+    status(6, L"Closing ATC24 Radar and the background updater");
+    closeRunningWindows(report);
     for (const auto& entry : report.closed) uninstallLog("closed gracefully: " + wideToUtf8(entry));
-    for (const auto& entry : report.forced) uninstallLog("terminated: " + wideToUtf8(entry));
 
     status(30, L"Removing shortcuts and Windows registration");
 #ifndef ATC24_QA_BUILD
@@ -343,14 +294,12 @@ int removeInstallation(const std::wstring& target,
 
     status(54, L"Removing program files");
     removePath(target, exePath(), report);
-    for (const auto& entry : report.scheduled) uninstallLog("scheduled for deletion after restart: " + wideToUtf8(entry));
     for (const auto& entry : report.lockers) uninstallLog("leftover: " + wideToUtf8(entry));
-    scheduleCleanup(target);
+    if (report.blocking == 0) scheduleCleanup(target);
 
     status(94, L"Finishing");
     uninstallLog("result=" + std::string(report.blocking > 0 ? "blocked" : "ok") +
-                 " blocking=" + std::to_string(report.blocking) +
-                 " scheduled=" + std::to_string(report.scheduled.size()));
+                 " blocking=" + std::to_string(report.blocking));
     return report.blocking > 0 ? 2 : 0;
 }
 
@@ -370,7 +319,6 @@ struct Uninstaller {
     std::wstring detail;
     std::wstring error;
     std::wstring errorDetail;
-    bool rebootPending = false;
     std::wstring target;
     std::thread worker;
     std::vector<Hit> hits;
@@ -442,7 +390,6 @@ struct Uninstaller {
                     error.clear();
                     errorDetail.clear();
                 }
-                rebootPending = report.reboot || !report.scheduled.empty();
                 page = DONE;
             } else {
                 {
@@ -450,7 +397,6 @@ struct Uninstaller {
                     error = L"Some files are still in use, so ATC24 Radar could not be fully removed.";
                     errorDetail = buildFailureDetail(report);
                 }
-                rebootPending = report.reboot;
                 page = FAILED;
             }
             post();
@@ -542,11 +488,6 @@ struct Uninstaller {
         ui.text({left + 46, top + 74, width - 46, 44},
                 L"Your settings and saved session stay in %LOCALAPPDATA%\\ATC24 Radar.",
                 palette::DIM.withAlpha(0.75f), 10.5f, false, Align::Leading, false, true);
-        if (rebootPending) {
-            ui.text({left + 46, top + 112, width - 46, 22},
-                    L"Restart Windows to finish removing the old program files.",
-                    palette::WARNING, 10.5f, false, Align::Leading);
-        }
         drawButton({left, (float)ui.height() - 76, 120, 42}, L"CLOSE", "close", ButtonKind::Primary);
     }
 
@@ -722,7 +663,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const std::string want = previewPage.empty() ? "failed" : previewPage;
         if (want == "done") {
             preview.page = DONE;
-            preview.rebootPending = true;
         } else if (want == "working") {
             preview.page = WORKING;
             preview.progress = 54;

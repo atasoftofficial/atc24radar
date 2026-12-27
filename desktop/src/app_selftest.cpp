@@ -256,9 +256,30 @@ std::vector<QaSelfStep> qaSelfScenario() {
     // here (that would toggle the panel closed).
     add("click", "airport:IBTH"); add("wait", {}, 650.0f);
     add("state", "19-ground-IBTH"); add("shot", "ground-IBTH");
+    tools(); add("click", "nav:radar"); add("wait", {}, 550.0f);
+    add("state", "19a-radar-IBTH"); add("shot", "radar-IBTH-20nm");
+    for (int i = 0; i < 17; ++i) { add("wheelcenter", {}, 120.0f); add("wait", {}, 180.0f); }
+    add("wait", {}, 900.0f);
+    add("state", "19b-radar-IBTH-zoom"); add("shot", "radar-IBTH-zoom");
+    for (int i = 0; i < 16; ++i) { add("wheelcenter", {}, 120.0f); add("wait", {}, 180.0f); }
+    add("wait", {}, 900.0f);
+    add("state", "19c-radar-IBTH-close"); add("shot", "radar-IBTH-close");
+    for (int i = 0; i < 10; ++i) { add("key", {}, 189.0f); add("wait", {}, 120.0f); }
+    add("key", {}, 189.0f); add("wait", {}, 950.0f);
+    tools(); add("click", "nav:page:22"); add("wait", {}, 650.0f);
     add("click", "airport:menu"); add("wait", {}, 450.0f);
     add("click", "airport:IPPH"); add("wait", {}, 650.0f);
     add("state", "20-ground-IPPH"); add("shot", "ground-IPPH");
+    add("click", "airport:menu"); add("wait", {}, 450.0f);
+    add("click", "airport:IHEN"); add("wait", {}, 600.0f);
+    tools(); add("click", "nav:radar"); add("wait", {}, 450.0f);
+    for (int i = 0; i < 10; ++i) { add("key", {}, 187.0f); add("wait", {}, 120.0f); }
+    add("key", {}, 187.0f); add("wait", {}, 950.0f);
+    add("state", "20a-radar-IHEN-close"); add("shot", "radar-IHEN-close");
+    for (int i = 0; i < 10; ++i) { add("key", {}, 189.0f); add("wait", {}, 120.0f); }
+    add("key", {}, 189.0f); add("wait", {}, 950.0f);
+    add("state", "20b-radar-IHEN-back");
+    tools(); add("click", "nav:page:22"); add("wait", {}, 650.0f);
     add("click", "airport:menu"); add("wait", {}, 450.0f);
     add("click", "airport:IRFD"); add("wait", {}, 500.0f);
     tools(); add("click", "nav:radar"); add("wait", {}, 500.0f);

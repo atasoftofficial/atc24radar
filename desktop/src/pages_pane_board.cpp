@@ -292,11 +292,13 @@ void App::drawAtisBoardPage(const std::shared_ptr<Snapshot>& snap, Rect body) {
     }
     if (snap->atis.empty() || shown == 0) {
         const bool filtered = !snap->atis.empty();
+        const bool atisFailed = !filtered && !snap->atisError.empty();
         const std::wstring emptyText = filtered
             ? utf8ToWide("No published ATIS for an airport code starting with " + atisQuery + ".")
-            : L"No ATIS published at the moment.";
+            : atisFailed ? ui.ellipsis(utf8ToWide("ATIS unavailable · " + snap->atisError), body.w - 32.0f, 10.5f)
+                         : L"No ATIS published at the moment.";
         ui.text(Rect(body.x, listTop + 26, body.w, 24), emptyText,
-                palette::DIM, 10.5f, false, Align::Center, false);
+                atisFailed ? palette::WARNING : palette::DIM, 10.5f, false, Align::Center, false);
         button(Rect(body.cx() - 60, listTop + 54, 120, 26), filtered ? "CLEAR" : "REFRESH",
                filtered ? "atis:clear" : "atis:refresh", false, true);
     }

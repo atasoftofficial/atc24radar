@@ -5,9 +5,9 @@
 // "CALLSIGN, taxi to runway XX via A, B." with a COPY button. The phrase is
 // read-only and nothing is transmitted anywhere.
 
-import { assetUrl } from './assetUrl.js?v=1';
-import thresholds from './data/RunwayThresholds.js';
-import { buildTaxiClearance } from './taxiClearance.js?v=1';
+import { assetUrl } from './assetUrl.js?v=804894396';
+import thresholds from './data/RunwayThresholds.js?v=804894396';
+import { buildTaxiClearance } from './taxiClearance.js?v=804894396';
 
 const PANEL_ID = 'taxi-clearance-panel';
 let layoutsPromise = null;

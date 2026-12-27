@@ -31,21 +31,21 @@
 // and it owns only the elements it creates inside its own scope element.
 // =====================================================================
 
-import fixesData from './data/fixes.js?v=1';
-import AircraftIconMapJson from './data/AircraftIconMap.js';
-import RunwayThresholds from './data/RunwayThresholds.js?v=5';
-import ChartOffsets from './data/ChartOffsets.js?v=1';
-import ChartPlacement from './data/ChartPlacement.js?v=1';
-import { RadarChartPlacements } from './data/RadarChartPlacements.js?v=1';
-import airportInfo from './data/AirportInfo.js';
-import CallsignMapJson from './data/CallsignMap.js';
-import AirlineMapJson from './data/AirlineMap.js';
-import { shapeForModel } from './data/AircraftShapes.js?v=1';
-import AcftTypeMap from './data/AcftTypeMap.js';
+import fixesData from './data/fixes.js?v=804894396';
+import AircraftIconMapJson from './data/AircraftIconMap.js?v=804894396';
+import RunwayThresholds from './data/RunwayThresholds.js?v=804894396';
+import ChartOffsets from './data/ChartOffsets.js?v=804894396';
+import ChartPlacement from './data/ChartPlacement.js?v=804894396';
+import { RadarChartPlacements } from './data/RadarChartPlacements.js?v=804894396';
+import airportInfo from './data/AirportInfo.js?v=804894396';
+import CallsignMapJson from './data/CallsignMap.js?v=804894396';
+import AirlineMapJson from './data/AirlineMap.js?v=804894396';
+import { shapeForModel } from './data/AircraftShapes.js?v=804894396';
+import AcftTypeMap from './data/AcftTypeMap.js?v=804894396';
 // ATASOFT: same versioned asset URLs as the radar - a re-uploaded chart must
 // not keep showing from a week-long browser/CDN cache (see src/assetUrl.js).
-import { assetUrl } from './assetUrl.js?v=1';
-import { initClientLog } from './clientLog.js?v=2';
+import { assetUrl } from './assetUrl.js?v=804894396';
+import { initClientLog } from './clientLog.js?v=804894396';
 initClientLog();
 
 // The same colour substitution main.js performs on these very files before it

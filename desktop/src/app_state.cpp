@@ -12,44 +12,9 @@ void App::browseTo(const std::wstring& input) {
     invalidate();
 }
 
-void App::initNotifications() {
-    if (!hwnd) return;
-    if (taskbarCreatedMessage == 0) taskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
-    if (trayReady) Shell_NotifyIconW(NIM_DELETE, &trayIcon);
-    trayIcon = {};
-    trayIcon.cbSize = sizeof(trayIcon);
-    trayIcon.hWnd = hwnd;
-    trayIcon.uID = 1;
-    // A version-4 icon with a callback is the supported tray registration on
-    // Windows 10/11; without NIF_MESSAGE some shells silently drop the balloon.
-    trayIcon.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
-    trayIcon.uCallbackMessage = WM_APP + 42;
-    HINSTANCE instance = GetModuleHandleW(nullptr);
-    trayIcon.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0,
-                                       LR_DEFAULTSIZE | LR_SHARED);
-    if (!trayIcon.hIcon) trayIcon.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    lstrcpynW(trayIcon.szTip, L"ATC24 Radar", ARRAYSIZE(trayIcon.szTip));
-    trayReady = Shell_NotifyIconW(NIM_ADD, &trayIcon) != FALSE;
-    if (trayReady) {
-        NOTIFYICONDATAW version = trayIcon;
-        version.uVersion = NOTIFYICON_VERSION_4;
-        Shell_NotifyIconW(NIM_SETVERSION, &version);
-    }
-}
-
-void App::shutdownNotifications() {
-    if (trayReady) Shell_NotifyIconW(NIM_DELETE, &trayIcon);
-    trayReady = false;
-}
-
-void App::ensureTrayIcon() {
-    if (trayReady || !hwnd) return;
-    initNotifications();
-}
-
 // True only while the ATC24 window (or one of its WebView2 child surfaces) is
 // the active window. A minimised or covered window reports false, which is
-// exactly when a queue move or an ATC claim needs a Windows notification.
+// exactly when a queue move or an ATC claim needs taskbar attention.
 bool App::windowInForeground() const {
     if (!hwnd || IsIconic(hwnd) || !IsWindowVisible(hwnd)) return false;
     const HWND foreground = GetForegroundWindow();
@@ -58,31 +23,15 @@ bool App::windowInForeground() const {
            GetAncestor(foreground, GA_ROOTOWNER) == hwnd;
 }
 
-void App::notifyDesktop(const std::string& title, const std::string& body, bool warning) {
+void App::notifyDesktop(const std::string&, const std::string&, bool) {
     if (!hwnd) return;
-    // The foreground window already shows the in-app card above the scope, so
-    // the Windows notification exists for the background/minimised case only.
     if (windowInForeground()) return;
-    // Flash the taskbar even when notifications are suppressed by Focus Assist;
-    // the voice alert still fires independently.
     FLASHWINFO flash{};
     flash.cbSize = sizeof(flash);
     flash.hwnd = hwnd;
     flash.dwFlags = FLASHW_TRAY | FLASHW_TIMERNOFG;
     flash.uCount = 3;
     FlashWindowEx(&flash);
-    ensureTrayIcon();
-    if (!trayReady) return;
-
-    NOTIFYICONDATAW data = trayIcon;
-    data.uFlags = NIF_INFO;
-    data.dwInfoFlags = warning ? NIIF_WARNING : NIIF_INFO;
-    data.uTimeout = 10000;
-    const std::wstring wideTitle = utf8ToWide(title);
-    const std::wstring wideBody = utf8ToWide(body);
-    lstrcpynW(data.szInfoTitle, wideTitle.c_str(), ARRAYSIZE(data.szInfoTitle));
-    lstrcpynW(data.szInfo, wideBody.c_str(), ARRAYSIZE(data.szInfo));
-    Shell_NotifyIconW(NIM_MODIFY, &data);
 }
 
 void App::postCommand(const std::string& command) {

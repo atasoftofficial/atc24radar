@@ -100,6 +100,9 @@ function atasoft_replay_clean_timezone(?string $raw): string
     if ($raw === '') {
         return 'UTC';
     }
+    if (preg_match('/^(?:UTC|GMT)$/i', $raw) === 1) {
+        return 'UTC';
+    }
     if (preg_match('/^(?:UTC|GMT)?([+-])(\d{1,2}):?(\d{2})?$/', strtoupper($raw), $m) === 1) {
         $hours = min(14, (int) $m[2]);
         $minutes = isset($m[3]) && $m[3] !== '' ? min(59, (int) $m[3]) : 0;
@@ -311,8 +314,78 @@ function atasoft_replay_decorate_many(PDO $pdo, array $flights): array
 }
 
 /**
+ * Does this sample begin a different flight even though the callsign is the
+ * same? A pilot can delete an aircraft and spawn a new one with the same
+ * in-game name inside the 15-minute gap window; the old code glued both
+ * recordings into one flight.
+ */
+function atasoft_replay_break_between(array $previous, array $row): bool
+{
+    $previousTs = (int) ($previous['ts'] ?? 0);
+    $ts = (int) ($row['ts'] ?? 0);
+    $delta = $ts - $previousTs;
+    if ($delta <= 0) {
+        return $delta < 0;
+    }
+    if ($delta > (defined('ATASOFT_REPLAY_SESSION_GAP') ? ATASOFT_REPLAY_SESSION_GAP : 900)) {
+        return true;
+    }
+    $previousPlayer = strtolower(trim((string) ($previous['player'] ?? '')));
+    $player = strtolower(trim((string) ($row['player'] ?? '')));
+    if ($previousPlayer !== '' && $player !== '' && $previousPlayer !== $player) {
+        return true;
+    }
+    $codePattern = '/^[A-Z0-9]{2,5}$/';
+    $previousType = strtoupper(trim((string) ($previous['aircraft'] ?? '')));
+    $type = strtoupper(trim((string) ($row['aircraft'] ?? '')));
+    if (preg_match($codePattern, $previousType) === 1
+        && preg_match($codePattern, $type) === 1
+        && $previousType !== $type) {
+        return true;
+    }
+    $distance = hypot(
+        (float) ($row['x'] ?? 0) - (float) ($previous['x'] ?? 0),
+        (float) ($row['y'] ?? 0) - (float) ($previous['y'] ?? 0)
+    ) / 100;
+    $groundspeed = max((int) ($previous['groundspeed'] ?? 0), (int) ($row['groundspeed'] ?? 0), 60);
+    $expected = ($groundspeed / 3600) * (3307.14286 / 100) * $delta;
+    if ($distance > max(60.0, $expected * 4 + 30.0)) {
+        return true;
+    }
+    if ($delta <= 10
+        && abs((int) ($row['altitude'] ?? 0) - (int) ($previous['altitude'] ?? 0)) > 6000) {
+        return true;
+    }
+    return false;
+}
+
+/** @return array<int, array<int, array<string, mixed>>> */
+function atasoft_replay_group_rows(array $rows): array
+{
+    $groups = [];
+    $current = [];
+    $previous = null;
+    foreach ($rows as $row) {
+        if ($previous !== null && atasoft_replay_break_between($previous, $row)) {
+            if ($current) {
+                $groups[] = $current;
+            }
+            $current = [];
+        }
+        $current[] = $row;
+        $previous = $row;
+    }
+    if ($current) {
+        $groups[] = $current;
+    }
+    return $groups;
+}
+
+/**
  * Build the global replay report: activity per local hour for the chosen date
- * and the flights active inside the bounded window.
+ * and the flights active inside the bounded window. Each recording session of
+ * a callsign is its own row so two flights with the same callsign can be
+ * picked separately.
  *
  * @param array<string, mixed> $window result of atasoft_replay_global_window
  * @return array<string, mixed>
@@ -363,32 +436,56 @@ function atasoft_replay_global_report(PDO $pdo, array $window): array
     if ($end > $start) {
         $queryStart = max($start, $retentionCutoff);
         if ($end > $queryStart) {
-            $sql = 'SELECT callsign, MIN(ts) AS first_ts, MAX(ts) AS last_ts, COUNT(*) AS samples,
-                    MAX(player) AS player, MAX(dep) AS dep, MAX(arr) AS arr, MAX(aircraft) AS aircraft,
-                    MAX(ground) AS ground, MAX(fpl) AS fpl, MAX(fpl_callsign) AS fpl_callsign
-                FROM flight_tracks WHERE ts >= ? AND ts <= ?
-                GROUP BY callsign ORDER BY first_ts ASC LIMIT ' . ATASOFT_REPLAY_GLOBAL_MAX_FLIGHTS;
-            $stmt = $pdo->prepare($sql);
+            $stmt = $pdo->prepare('SELECT callsign, MIN(ts) AS first_ts FROM flight_tracks
+                WHERE ts >= ? AND ts <= ?
+                GROUP BY callsign ORDER BY first_ts ASC LIMIT ' . ATASOFT_REPLAY_GLOBAL_MAX_FLIGHTS);
             $stmt->execute([$queryStart, $end]);
-            foreach ($stmt->fetchAll() ?: [] as $row) {
-                $from = (int) $row['first_ts'];
-                $to = (int) $row['last_ts'];
-                $callsign = (string) $row['callsign'];
-                $flight = [
-                    'callsign' => $callsign,
-                    'from' => $from,
-                    'to' => $to,
-                    'duration' => max(0, $to - $from),
-                    'samples' => (int) $row['samples'],
-                    'player' => (string) ($row['player'] ?? ''),
-                    'dep' => (string) ($row['dep'] ?? ''),
-                    'arr' => (string) ($row['arr'] ?? ''),
-                    'aircraft' => (string) ($row['aircraft'] ?? ''),
-                    'ground' => (int) ($row['ground'] ?? 0),
-                    'fpl' => (int) ($row['fpl'] ?? 0),
-                    'fpl_callsign' => (string) ($row['fpl_callsign'] ?? ''),
-                ];
-                $flights[] = $flight;
+            $trackStmt = $pdo->prepare('SELECT ts, x, y, altitude, groundspeed, heading, aircraft, player, dep, arr, ground, fpl, fpl_callsign
+                FROM flight_tracks WHERE callsign = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC');
+            foreach ($stmt->fetchAll() ?: [] as $candidate) {
+                $callsign = (string) $candidate['callsign'];
+                $trackStmt->execute([$callsign, $queryStart, $end]);
+                $rows = $trackStmt->fetchAll() ?: [];
+                if (!$rows) {
+                    continue;
+                }
+                foreach (atasoft_replay_group_rows($rows) as $group) {
+                    if (count($flights) >= ATASOFT_REPLAY_GLOBAL_MAX_FLIGHTS) {
+                        break 2;
+                    }
+                    $from = (int) $group[0]['ts'];
+                    $to = (int) $group[count($group) - 1]['ts'];
+                    $summary = [
+                        'player' => '', 'dep' => '', 'arr' => '', 'aircraft' => '',
+                        'ground' => 0, 'fpl' => 0, 'fpl_callsign' => '',
+                    ];
+                    foreach ($group as $row) {
+                        foreach (['player', 'dep', 'arr', 'aircraft'] as $field) {
+                            if ($summary[$field] === '' && (string) ($row[$field] ?? '') !== '') {
+                                $summary[$field] = (string) $row[$field];
+                            }
+                        }
+                        $summary['ground'] = max((int) $summary['ground'], (int) ($row['ground'] ?? 0));
+                        $summary['fpl'] = max((int) $summary['fpl'], (int) ($row['fpl'] ?? 0));
+                        if ((string) ($row['fpl_callsign'] ?? '') !== '') {
+                            $summary['fpl_callsign'] = (string) $row['fpl_callsign'];
+                        }
+                    }
+                    $flights[] = [
+                        'callsign' => $callsign,
+                        'from' => $from,
+                        'to' => $to,
+                        'duration' => max(0, $to - $from),
+                        'samples' => count($group),
+                        'player' => (string) $summary['player'],
+                        'dep' => (string) $summary['dep'],
+                        'arr' => (string) $summary['arr'],
+                        'aircraft' => (string) $summary['aircraft'],
+                        'ground' => (int) $summary['ground'],
+                        'fpl' => (int) $summary['fpl'],
+                        'fpl_callsign' => (string) $summary['fpl_callsign'],
+                    ];
+                }
             }
         }
     }
@@ -880,4 +977,71 @@ function atasoft_replay_prune_extras(PDO $pdo, int $cutoff): int
         @error_log('ATASOFT replay extras prune: ' . $e->getMessage());
         return 0;
     }
+}
+
+function atasoft_replay_point_events(array $points): array
+{
+    $events = [];
+    $seenAir = false;
+    $wasGround = null;
+    $emergencyMarked = false;
+    foreach ($points as $point) {
+        $ground = (int) ($point['ground'] ?? 0) === 1;
+        $ts = (int) ($point['ts'] ?? 0);
+        if (!$emergencyMarked && !empty($point['emergency'])) {
+            $events[] = ['ts' => $ts, 'type' => 'emergency', 'label' => 'EMERGENCY'];
+            $emergencyMarked = true;
+        }
+        if ($wasGround === false && $ground) {
+            $events[] = ['ts' => $ts, 'type' => 'landing', 'label' => 'LANDING'];
+        } elseif ($wasGround === true && !$ground && $seenAir) {
+            $events[] = ['ts' => $ts, 'type' => 'go-around', 'label' => 'GO-AROUND'];
+        }
+        if (!$ground) {
+            $seenAir = true;
+        }
+        $wasGround = $ground;
+    }
+    return $events;
+}
+
+function atasoft_replay_conflict_events(PDO $pdo, string $callsign, array $points): array
+{
+    if (count($points) < 2) {
+        return [];
+    }
+    $first = (int) ($points[0]['ts'] ?? 0);
+    $last = (int) ($points[count($points) - 1]['ts'] ?? 0);
+    if ($last <= $first) {
+        return [];
+    }
+    $limit = 9921.43;
+    $first = max($first, $last - 7200);
+    $sql = 'SELECT f.ts AS ts FROM flight_tracks f JOIN flight_tracks o ON o.ts = f.ts AND o.callsign <> f.callsign WHERE f.callsign = ? AND f.ts >= ? AND f.ts <= ? AND (f.ts % 3) = 0 AND f.ground = 0 AND o.ground = 0 AND ABS(o.x - f.x) <= ? AND ABS(o.y - f.y) <= ? AND ABS(o.altitude - f.altitude) < 1000 AND ((o.x - f.x) * (o.x - f.x) + (o.y - f.y) * (o.y - f.y)) <= ? GROUP BY f.ts ORDER BY f.ts LIMIT 200';
+    try {
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([$callsign, $first, $last, $limit, $limit, $limit * $limit]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $e) {
+        @error_log('ATASOFT replay conflict events: ' . $e->getMessage());
+        return [];
+    }
+    $events = [];
+    $lastTs = -100000;
+    foreach ($rows as $row) {
+        $ts = (int) $row['ts'];
+        if ($ts - $lastTs < 60) {
+            continue;
+        }
+        $events[] = ['ts' => $ts, 'type' => 'conflict', 'label' => 'CONFLICT'];
+        $lastTs = $ts;
+    }
+    return $events;
+}
+
+function atasoft_replay_events(PDO $pdo, string $callsign, array $points): array
+{
+    $events = array_merge(atasoft_replay_point_events($points), atasoft_replay_conflict_events($pdo, $callsign, $points));
+    usort($events, static fn(array $a, array $b): int => $a['ts'] <=> $b['ts']);
+    return $events;
 }

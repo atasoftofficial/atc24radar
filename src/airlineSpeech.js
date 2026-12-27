@@ -34,8 +34,8 @@ const AIRCRAFT_TYPE_PREFIXES = new Set([
 // before the registry is consulted.
 // =====================================================================
 
-import CallsignMap from './data/CallsignMap.js';
-import AirlineMap from './data/AirlineMap.js';
+import CallsignMap from './data/CallsignMap.js?v=804894396';
+import AirlineMap from './data/AirlineMap.js?v=804894396';
 
 // Radio names that are not just the display name with "Airlines" removed.
 // Every ICAO designator currently in CallsignMap.js has an entry here.

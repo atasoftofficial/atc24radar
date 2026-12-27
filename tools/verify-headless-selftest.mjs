@@ -342,8 +342,8 @@ async function main() {
                 while (times[i] - times[j] > 5000) j++;
                 if (i - j + 1 > peak5) peak5 = i - j + 1;
             }
-            check('C++ traffic poll refreshes every 0.5 s (steady, never frozen)',
-                times.length >= 20 && median >= 380 && median <= 700 && peak5 >= 7,
+            check('C++ traffic poll refreshes at the 1 Hz API limit (steady, never over-rate)',
+                times.length >= 12 && median >= 950 && median <= 1300 && peak5 >= 4 && peak5 <= 6,
                 `requests=${times.length} medianGap=${median}ms peak5s=${peak5}`);
         }
         check('idle metrics written', fs.existsSync(path.join(outDir, 'idle.json')));
@@ -815,7 +815,7 @@ async function main() {
                     if (st.n) { st.cx = sx / st.n; st.cy = sy / st.n; }
                 }
             }
-            const visible = stats.filter((st) => st.n >= 6 && st.bgDist >= 40);
+            const visible = stats.filter((st) => st.n >= 3 && st.bgDist >= 40);
             const blendIntoBg = stats.filter((st) => st.bgDist < 40).map((st) => st.hex);
             const orderedX = visible.every((st, i) => i === 0 || st.cx > visible[i - 1].cx);
             const ascentY = visible.every((st, i) => i === 0 || st.cy <= visible[i - 1].cy + 1.0);

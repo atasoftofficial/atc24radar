@@ -32,8 +32,14 @@ export function hoverPreviewModel(info, ctx = {}) {
     };
 }
 
+function defaultHtmlEscape(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[ch]));
+}
+
 export function hoverPreviewHtml(model, escapeHtml) {
-    const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : defaultHtmlEscape;
     return `<div class="mhp-head"><b>${esc(model.callsign)}</b><span>${esc(model.typeText)}</span></div>`
         + `<div class="mhp-row"><span>ALT</span><b>${esc(model.altitude)}</b><span>SPD</span><b>${esc(model.speed)}</b><span>HDG</span><b>${esc(model.heading)}</b></div>`
         + (model.route ? `<div class="mhp-row"><span>ROUTE</span><b>${esc(model.route)}</b></div>` : '')

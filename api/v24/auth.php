@@ -93,16 +93,13 @@ if ($action === 'exchange') {
 }
 
 if ($action === 'session') {
-    $token = '';
-    $header = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? '');
-    if (preg_match('/^Bearer\s+([a-f0-9]{64})$/i', $header, $m)) {
-        $token = strtolower($m[1]);
+    $user = null;
+    foreach (atasoft_auth_request_tokens() as $token) {
+        $user = atasoft_desktop_session_user($token);
+        if ($user !== null) {
+            break;
+        }
     }
-    if ($token === '') {
-        $cookieName = atasoft_auth_cookie_name();
-        $token = (string) ($_COOKIE[$cookieName] ?? '');
-    }
-    $user = atasoft_desktop_session_user($token);
     if ($user === null) {
         atasoft_desktop_json(['ok' => false, 'error' => 'login_required'], 401);
     }
@@ -125,16 +122,16 @@ if ($action === 'session') {
 }
 
 if ($action === 'revoke') {
+    $tokens = atasoft_auth_request_tokens();
     $token = strtolower(trim((string) ($body['token'] ?? '')));
-    if ($token === '') {
-        $header = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? '');
-        if (preg_match('/^Bearer\s+([a-f0-9]{64})$/i', $header, $m)) {
-            $token = strtolower($m[1]);
-        }
+    if (preg_match('/^[a-f0-9]{64}$/', $token) && !in_array($token, $tokens, true)) {
+        $tokens[] = $token;
     }
-    if (preg_match('/^[a-f0-9]{64}$/', $token)) {
-        atasoft_auth_db()->prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL')
-            ->execute([time(), atasoft_auth_token_hash($token)]);
+    if ($tokens !== []) {
+        $stmt = atasoft_auth_db()->prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL');
+        foreach ($tokens as $raw) {
+            $stmt->execute([time(), atasoft_auth_token_hash($raw)]);
+        }
     }
     atasoft_desktop_json(['ok' => true]);
 }

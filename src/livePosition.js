@@ -16,7 +16,7 @@
 // carry is left exactly where it was reported.
 // =====================================================================
 
-import { createGlide, retargetGlide, advanceGlide, allowsBackwardMotion } from './aircraftMotion.js?v=2';
+import { createGlide, retargetGlide, advanceGlide, allowsBackwardMotion } from './aircraftMotion.js?v=804894396';
 
 // The radar's own scale (src/main.js NM_TO_UNITS, to the digit): one nautical
 // mile in the world units every position in this build is measured in.

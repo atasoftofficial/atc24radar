@@ -159,6 +159,8 @@ public:
     void batchBegin();
     void batchFigure(const void* points, int count, bool closed);
     void batchDraw(int key, Color fill, Color stroke, float strokePx);
+    bool hasShape(int key) const;
+    void shapeDraw(int key, Color fill, Color stroke, float strokePx);
     void worldShape(int key, const void* points, int count, bool closed,
                     Color fill, Color stroke, float strokePx);
     void glyph(int key, const void* points, int count, float scale, float ox, float oy,
@@ -218,6 +220,8 @@ private:
     std::unordered_map<int, ID2D1PathGeometry*> m_shapes;
     ID2D1PathGeometry* m_batchGeometry = nullptr;
     ID2D1GeometrySink* m_batchSink = nullptr;
+    ID2D1StrokeStyle* m_roundStroke = nullptr;
+    ID2D1StrokeStyle* roundStroke();
 
     ID2D1SolidColorBrush* brush(Color color);
     IDWriteTextFormat* format(float size, bool bold, bool mono, Align align, Align vertical, bool wrap,

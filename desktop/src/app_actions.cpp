@@ -3,6 +3,60 @@
 namespace atc {
 using namespace app_detail;
 
+namespace {
+long long parseReplayNumber(const std::string& value) {
+    try {
+        return std::stoll(value);
+    } catch (...) {
+        return 0;
+    }
+}
+
+std::string localTimezoneOffset(const std::string& date, const std::string& hour, const std::string& minute) {
+    int year = 0, month = 0, day = 0;
+    if (std::sscanf(date.c_str(), "%d-%d-%d", &year, &month, &day) != 3 || year < 1970
+        || month < 1 || month > 12 || day < 1 || day > 31) {
+        const std::time_t now = std::time(nullptr);
+        std::tm local{};
+        localtime_s(&local, &now);
+        year = local.tm_year + 1900;
+        month = local.tm_mon + 1;
+        day = local.tm_mday;
+    }
+    int hh = (int)parseReplayNumber(hour);
+    int mm = (int)parseReplayNumber(minute);
+    hh = std::clamp(hh, 0, 23);
+    mm = std::clamp(mm, 0, 59);
+    std::tm localFields{};
+    localFields.tm_year = year - 1900;
+    localFields.tm_mon = month - 1;
+    localFields.tm_mday = day;
+    localFields.tm_hour = hh;
+    localFields.tm_min = mm;
+    localFields.tm_isdst = -1;
+    const __time64_t localEpoch = _mktime64(&localFields);
+    std::tm utcFields{};
+    utcFields.tm_year = year - 1900;
+    utcFields.tm_mon = month - 1;
+    utcFields.tm_mday = day;
+    utcFields.tm_hour = hh;
+    utcFields.tm_min = mm;
+    utcFields.tm_isdst = 0;
+    const __time64_t utcEpoch = _mkgmtime64(&utcFields);
+    long long offsetMinutes = (long long)std::llround(std::difftime(utcEpoch, localEpoch) / 60.0);
+    offsetMinutes = std::max(-14 * 60LL, std::min(14 * 60LL, offsetMinutes));
+    const char sign = offsetMinutes < 0 ? '-' : '+';
+    const long long absMinutes = std::llabs(offsetMinutes);
+    char buffer[16];
+    std::snprintf(buffer, sizeof(buffer), "%c%02lld:%02lld", sign, absMinutes / 60, absMinutes % 60);
+    return buffer;
+}
+
+std::string replayRequestKey(const std::string& callsign, long long from, long long to) {
+    return callsign + "|" + std::to_string(from) + "|" + std::to_string(to);
+}
+} // namespace
+
 void App::handleAction(const std::string& id) {
     if (handleExtraAction(id)) return;
     // Settings is the website's docked overlay. The status-bar gear toggles
@@ -387,7 +441,7 @@ void App::handleAction(const std::string& id) {
         if (id == "stats:aircraft") page = 12;
         else if (id == "stats:atc") page = 13;
         else if (id == "stats:issues") page = 5;
-        else if (id.rfind("nav:page:", 0) == 0) page = std::clamp(std::stoi(id.substr(9)), 0, 24);
+        else if (id.rfind("nav:page:", 0) == 0) page = std::clamp(std::stoi(id.substr(9)), 0, 25);
         else return;
         // Turn 25: page 22 is always the single full-window ground panel.
         if (page == 22) { split = false; pageOnly = true; } else { split = true; pageOnly = false; }
@@ -1062,12 +1116,18 @@ void App::handleAction(const std::string& id) {
         replayListRequested = true;
         replayListAt = GetTickCount();
         scrollReplay = 0.0f;
-        postCommand("replayglobal:" + replayDate + "|" + hour + "|" + minute + "|" + std::to_string(windowNumber));
+        postCommand("replayglobal:" + replayDate + "|" + hour + "|" + minute + "|" + std::to_string(windowNumber) +
+                    "|" + localTimezoneOffset(replayDate, hour, minute));
         invalidate();
         return;
     }
     if (id == "replay:edit-save" || id == "replay:edit-clear") {
-        if (!replaySelected.empty()) {
+        auto snap = snapshot();
+        const std::string key = replayRequestKey(replaySelected, replaySelFrom, replaySelTo);
+        const bool loaded = !replaySelected.empty() && !snap->replay.points.empty()
+            && snap->replay.callsign == replaySelected
+            && snap->replayRequestKey == key && snap->replayReadyKey == key;
+        if (loaded) {
             const bool clear = id == "replay:edit-clear";
             const std::string edited = clear ? std::string("-") : (replayEditCallsign.empty() ? std::string("-") : replayEditCallsign);
             std::string alt = "0";
@@ -1076,14 +1136,20 @@ void App::handleAction(const std::string& id) {
             }
             if (clear) { replayEditCallsign.clear(); replayEditAlt.clear(); }
             focusField = 0;
-            postCommand("replayedit:" + replaySelected + "|" + edited + "|" + alt);
+            postCommand("replayedit:" + snap->replay.callsign + "|" + edited + "|" + alt + "|" +
+                        std::to_string(snap->replay.rangeFrom) + "|" + std::to_string(snap->replay.rangeTo) + "|" + key);
         }
         invalidate();
         return;
     }
     if (id.rfind("replay:load:", 0) == 0) {
-        replaySelected = id.substr(12);
-        postCommand(id);
+        std::vector<std::string> parts = atc::split(id.substr(12), '|');
+        while (parts.size() < 3) parts.push_back("0");
+        replaySelected = parts[0];
+        replaySelFrom = parseReplayNumber(parts[1]);
+        replaySelTo = parseReplayNumber(parts[2]);
+        replayEditSeeded.clear();
+        postCommand("replay:load:" + replayRequestKey(replaySelected, replaySelFrom, replaySelTo));
         replayProgress = 0;
         // The web player draws the recording on the live scope at once. Do the
         // same here, so a click never looks like it did nothing.

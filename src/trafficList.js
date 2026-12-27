@@ -14,9 +14,9 @@
 // tools/verify-traffic-list.mjs drives this file with plain data.
 // =====================================================================
 
-import { NM_TO_UNITS } from './trafficAdvisor.js';
-import { findConflicts } from './opsCore.js';
-import { URGENCY_RANK } from './trafficRules.js';
+import { NM_TO_UNITS } from './trafficAdvisor.js?v=804894396';
+import { findConflicts } from './opsCore.js?v=804894396';
+import { URGENCY_RANK } from './trafficRules.js?v=804894396';
 
 export const TRAFFIC_FILTER_KEYS = Object.freeze({
     q: 'tl_q',
@@ -111,11 +111,14 @@ function conflictMap(conflicts) {
             if (!key) continue;
             const previous = byId.get(key);
             const time = number(item.timeToLossSec, Infinity);
-            if (!previous || time < previous.timeToLossSec) {
+            const horizontal = number(item.horizontalNm, Infinity);
+            const closer = !previous || time < previous.timeToLossSec
+                || (time === previous.timeToLossSec && horizontal < previous.horizontalNm);
+            if (closer) {
                 byId.set(key, {
                     timeToLossSec: time,
                     severity: text(item.severity, 'caution'),
-                    horizontalNm: number(item.horizontalNm),
+                    horizontalNm: horizontal,
                     verticalFt: number(item.verticalFt),
                 });
             }
@@ -137,7 +140,7 @@ function priorityFor(row, conflict) {
         return {
             key: 'conflict', rank: URGENCY.conflict, label: 'CONFLICT',
             tone: 'bad', icon: '⚠',
-            detail: seconds === null ? 'Predicted loss of separation' : `Loss of separation in ${seconds}s`,
+            detail: seconds === null ? 'Predicted loss of separation' : `Closest approach in ${seconds}s`,
             seconds,
         };
     }
@@ -274,8 +277,9 @@ function normalizedSearch(value) {
 }
 
 /**
- * Apply the four UI filters. `airport` also decides what ARR/DEP/OVER means,
- * so filtering another field does not keep asking "arrival to this station?".
+ * Apply the four UI filters. `airport` is the reference field that decides
+ * what ARR/DEP/OVER mean; it never hides traffic that does not touch it, so
+ * an overflight is still listed under OVER while a field is selected.
  */
 export function filterTraffic(rows, filters = {}) {
     const q = normalizedSearch(filters.q);
@@ -288,7 +292,6 @@ export function filterTraffic(rows, filters = {}) {
                 .filter(Boolean).join(' ').toUpperCase();
             if (!haystack.includes(q)) return false;
         }
-        if (airport && row.dep !== airport && row.arr !== airport) return false;
         if (altitude && row.altitudeBand !== altitude) return false;
         if (kind) {
             const type = airport ? flightType(row.dep, row.arr, airport) : row.flightType;
@@ -296,6 +299,28 @@ export function filterTraffic(rows, filters = {}) {
         }
         return true;
     });
+}
+
+/** One sentence for an empty list: names the filters and any clash between them. */
+export function trafficFilterNotice(filters = {}, station = '') {
+    const airport = upper(filters.airport);
+    const kind = upper(filters.kind);
+    const ref = airport || upper(station);
+    const bits = [];
+    if (airport) bits.push(`reference field ${airport}`);
+    if (text(filters.q)) bits.push(`search ${text(filters.q)}`);
+    if (text(filters.altitude)) {
+        const band = ALTITUDE_BANDS.find((item) => item.id === text(filters.altitude).toLowerCase());
+        bits.push(`level ${band ? band.label : text(filters.altitude)}`);
+    }
+    if (kind) bits.push(`type ${kind}`);
+    if (airport && (kind === 'ARR' || kind === 'DEP')) {
+        return `No ${kind} flight in the feed touches ${airport}. ${bits.join(' · ')}. Overflights that do not touch ${airport} match OVER. Clear a filter to widen the list.`;
+    }
+    if (bits.length >= 2) {
+        return `Active filters: ${bits.join(' · ')}${ref && !airport ? ` (reference ${ref})` : ''}. Clear a filter to widen the list.`;
+    }
+    return '';
 }
 
 export function parseTrafficFilters(search = '') {

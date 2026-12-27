@@ -1,21 +1,21 @@
 // Telemetry feature module: aircraft telemetry, vectors, trails, motion and aircraft layer rendering extracted from src/main.js.
-import { ctx } from './radarContext.js?v=1';
-import { shapeForModel } from '../src/data/AircraftShapes.js?v=1';
-import airportInfo from '../src/data/AirportInfo.js';
-import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=32';
-import { createGlide, retargetGlide, advanceGlide, normalizeHeading, allowsBackwardMotion } from './aircraftMotion.js?v=2';
-import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=30';
-import { initTopbar, stationPosture, atisState, formatFrequency } from './topbar.js?v=2';
-import { renderAircraftTelemetryBox } from './aircraftTelemetry.js?v=1';
-import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, cancelSpeech, ordinal } from './voice.js?v=16';
-import { ghostTrail } from './radarTools.js?v=1';
-import { airportNameOf, atcText, displayOverlay, selectAircraftById } from './drawer.js?v=1';
-import { isPointOverAirport, radarPxPerUnit, scheduleLabelDeconflicts, updateLabel } from './hover.js?v=1';
-import { aircraftPointInMyAirspace, updateOverlay } from './panel.js?v=1';
-import { approachLinesForStation, getWorldUnitsPerPixel, ghostTracksLayer, trailColorForAltitude, trailSegmentColor, trailSegmentPath } from './radarCore.js?v=1';
-import { approachGeometry } from './approachAlerts.js?v=5';
-import GroundOffsets from '../src/data/GroundOffsets.js?v=2';
-import { getAirspaceZone, circleZone, zoneContains } from './airspace.js?v=2';
+import { ctx } from './radarContext.js?v=804894396';
+import { shapeForModel } from '../src/data/AircraftShapes.js?v=804894396';
+import airportInfo from '../src/data/AirportInfo.js?v=804894396';
+import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=804894396';
+import { createGlide, retargetGlide, advanceGlide, normalizeHeading, allowsBackwardMotion } from './aircraftMotion.js?v=804894396';
+import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=804894396';
+import { initTopbar, stationPosture, atisState, formatFrequency } from './topbar.js?v=804894396';
+import { renderAircraftTelemetryBox } from './aircraftTelemetry.js?v=804894396';
+import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, cancelSpeech, ordinal } from './voice.js?v=804894396';
+import { ghostTrail } from './radarTools.js?v=804894396';
+import { airportNameOf, atcText, displayOverlay, selectAircraftById } from './drawer.js?v=804894396';
+import { isPointOverAirport, radarPxPerUnit, scheduleLabelDeconflicts, updateLabel } from './hover.js?v=804894396';
+import { aircraftPointInMyAirspace, updateOverlay } from './panel.js?v=804894396';
+import { approachLinesForStation, getWorldUnitsPerPixel, ghostTracksLayer, trailColorForAltitude, trailColorSampleCount, trailHistorySampleCount, trailSegmentColor, trailSegmentPath } from './radarCore.js?v=804894396';
+import { approachGeometry } from './approachAlerts.js?v=804894396';
+import GroundOffsets from '../src/data/GroundOffsets.js?v=804894396';
+import { getAirspaceZone, circleZone, zoneContains } from './airspace.js?v=804894396';
 
 export function computeEtaText(posX, posY, arrivalIcao, speedKts) {
     const b = ctx.airportBounds.find(a => a.code === arrivalIcao);
@@ -25,8 +25,8 @@ export function computeEtaText(posX, posY, arrivalIcao, speedKts) {
     const minutesOut = Math.round((distNM / speedKts) * 60);
     if (minutesOut > 480) return null; // implausibly far off to bother showing
     const eta = new Date(Date.now() + minutesOut * 60000);
-    const etaClock = eta.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return `${etaClock}z (~${minutesOut}m)`;
+    const etaClock = eta.toISOString().slice(11, 16);
+    return `${etaClock}Z (~${minutesOut}m)`;
 }
 
 export function buildRouteProgressHTML(posX, posY, departureIcao, arrivalIcao, speedKts) {
@@ -50,7 +50,7 @@ export function buildRouteProgressHTML(posX, posY, departureIcao, arrivalIcao, s
         else if (minutesOut <= 480) remainingFrag += ` &middot; in ${minutesOut}m`;
         if (minutesOut <= 480) {
             const eta = new Date(Date.now() + minutesOut * 60000);
-            etaClock = eta.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            etaClock = eta.toISOString().slice(11, 16);
         }
     }
     const flownFrag = flownNM < 1 ? '<1 nm' : `${Math.round(flownNM)} nm`;
@@ -115,7 +115,17 @@ export function buildAltitudeHistoryHTML(id) {
         const px = (i - 1) * step;
         const py = h - pad - ((alts[i - 1] - min) / span) * (h - pad * 2);
         const tone = trailSegmentColor({ alt: alts[i - 1] }, { alt: a });
-        segmentPaths.push(`<path d="M ${px.toFixed(1)},${py.toFixed(1)} L ${x.toFixed(1)},${y.toFixed(1)}" fill="none" stroke="${tone}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />`);
+        const parts = trailHistorySampleCount(alts[i - 1], a);
+        for (let k = 0; k < parts; k++) {
+            const t0 = k / parts;
+            const t1 = (k + 1) / parts;
+            const x0 = px + (x - px) * t0;
+            const y0 = py + (y - py) * t0;
+            const x1 = px + (x - px) * t1;
+            const y1 = py + (y - py) * t1;
+            const subTone = parts === 1 ? tone : trailColorForAltitude(alts[i - 1] + (a - alts[i - 1]) * ((k + 0.5) / parts));
+            segmentPaths.push(`<path d="M ${x0.toFixed(1)},${y0.toFixed(1)} L ${x1.toFixed(1)},${y1.toFixed(1)}" fill="none" stroke="${subTone}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />`);
+        }
     });
 
     const last = alts[alts.length - 1];
@@ -1055,6 +1065,72 @@ export function drawGhostTracks(source = ctx.aircraftData) {
     }
 }
 
+function trailSegmentCurve(points, index) {
+    const a = points[index - 1];
+    const b = points[index];
+    const before = points[Math.max(0, index - 2)] || a;
+    const after = points[index + 1] || b;
+    return {
+        p0: a,
+        p1: { x: a.x + (b.x - before.x) / 6, y: a.y + (b.y - before.y) / 6 },
+        p2: { x: b.x - (after.x - a.x) / 6, y: b.y - (after.y - a.y) / 6 },
+        p3: b,
+    };
+}
+
+function splitTrailCurve(curve, t) {
+    const mix = (p, q) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+    const p01 = mix(curve.p0, curve.p1);
+    const p12 = mix(curve.p1, curve.p2);
+    const p23 = mix(curve.p2, curve.p3);
+    const p012 = mix(p01, p12);
+    const p123 = mix(p12, p23);
+    const mid = mix(p012, p123);
+    return [
+        { p0: curve.p0, p1: p01, p2: p012, p3: mid },
+        { p0: mid, p1: p123, p2: p23, p3: curve.p3 },
+    ];
+}
+
+function trailCurvePath(curve) {
+    return `M${curve.p0.x.toFixed(3)},${curve.p0.y.toFixed(3)} C${curve.p1.x.toFixed(3)},${curve.p1.y.toFixed(3)} ` +
+        `${curve.p2.x.toFixed(3)},${curve.p2.y.toFixed(3)} ${curve.p3.x.toFixed(3)},${curve.p3.y.toFixed(3)}`;
+}
+
+function splitTrailCurvePaths(nodes, curve) {
+    const parts = nodes.length;
+    let piece = curve;
+    for (let k = 0; k < parts; k++) {
+        let left = piece;
+        if (k < parts - 1) {
+            const split = splitTrailCurve(piece, 1 / (parts - k));
+            left = split[0];
+            piece = split[1];
+        }
+        nodes[k].setAttribute('d', trailCurvePath(left));
+    }
+}
+
+function appendSampledTrailSegment(group, curve, altA, altB, parts, width, asTail) {
+    const container = asTail ? document.createElementNS('http://www.w3.org/2000/svg', 'g') : group;
+    if (asTail) container.classList.add('trail-tail');
+    const nodes = [];
+    for (let k = 0; k < parts; k++) {
+        const sub = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        sub.classList.add('trail-segment');
+        sub.setAttribute('fill', 'none');
+        sub.setAttribute('stroke', trailColorForAltitude(altA + (altB - altA) * ((k + 0.5) / parts)));
+        sub.setAttribute('stroke-width', width);
+        sub.setAttribute('stroke-linecap', 'round');
+        sub.setAttribute('stroke-linejoin', 'round');
+        container.appendChild(sub);
+        nodes.push(sub);
+    }
+    splitTrailCurvePaths(nodes, curve);
+    if (asTail) group.appendChild(container);
+    return asTail ? container : null;
+}
+
 export function drawTrail(id, points) {
     const trailsLayer = document.getElementById('trails-layer');
     if (!trailsLayer) return;
@@ -1087,6 +1163,7 @@ export function drawTrail(id, points) {
     if (group.__tail) {
         group.__tail.remove();
         group.__tail = null;
+        group.__tailEnd = null;
     }
 
     const appendSegment = (index, provisional) => {
@@ -1110,7 +1187,8 @@ export function drawTrail(id, points) {
         // so airborne-but-low segments over an airport are drawn quietly too.
         // Either endpoint marks the segment so C++ (radar_traffic.cpp) and the
         // browser dash exactly the same pieces.
-        if (a.onGround || b.onGround || a.isOverAirport || b.isOverAirport) {
+        const ground = a.onGround || b.onGround || a.isOverAirport || b.isOverAirport;
+        if (ground) {
             seg.setAttribute('stroke', '#9aa3c9');
             seg.setAttribute('stroke-opacity', '0.45');
             seg.setAttribute('stroke-dasharray', `${3 * u},${2.5 * u}`);
@@ -1123,6 +1201,16 @@ export function drawTrail(id, points) {
         seg.setAttribute('stroke-width', 1.4 * u);
         seg.setAttribute('stroke-linecap', 'round');
         seg.setAttribute('stroke-linejoin', 'round');
+        if (!ground) {
+            const altA = Number(a.alt);
+            const altB = Number(b.alt);
+            const lengthPx = u > 0 ? Math.hypot(b.x - a.x, b.y - a.y) / u : 0;
+            const parts = Number.isFinite(altA) && Number.isFinite(altB)
+                ? trailColorSampleCount(altA, altB, lengthPx) : 1;
+            if (parts > 1) {
+                return appendSampledTrailSegment(group, trailSegmentCurve(points, index), altA, altB, parts, 1.4 * u, provisional);
+            }
+        }
         group.appendChild(seg);
         return seg;
     };
@@ -1140,6 +1228,7 @@ export function drawTrail(id, points) {
     group.__tail = appendSegment(points.length - 1, true);
     group.__tailFrom = points[points.length - 2] || null;
     group.__tailPrev = points[Math.max(0, points.length - 3)] || null;
+    group.__tailEnd = null;
 }
 
 export function updateTrailHead(id, state) {
@@ -1150,15 +1239,23 @@ export function updateTrailHead(id, state) {
     }
     // A track that is fading is history now - never extend its tail.
     if (!group || group.__retired || !group.__tail || !group.__tailFrom) return;
+    const x = state.x, y = state.y;
+    const last = group.__tailEnd;
+    if (last && Math.abs(last.x - x) < 1e-4 && Math.abs(last.y - y) < 1e-4) return;
     const a = group.__tailFrom;
     const before = group.__tailPrev || a;
-    const x = state.x, y = state.y;
-    if (Math.abs(a.x - x) < 1e-4 && Math.abs(a.y - y) < 1e-4) return;
-    const c1x = a.x + (x - before.x) / 6, c1y = a.y + (y - before.y) / 6;
-    const c2x = x - (x - a.x) / 6, c2y = y - (y - a.y) / 6;
-    group.__tail.setAttribute('d',
-        `M${a.x.toFixed(3)},${a.y.toFixed(3)} C${c1x.toFixed(3)},${c1y.toFixed(3)} ` +
-        `${c2x.toFixed(3)},${c2y.toFixed(3)} ${x.toFixed(3)},${y.toFixed(3)}`);
+    const curve = {
+        p0: a,
+        p1: { x: a.x + (x - before.x) / 6, y: a.y + (y - before.y) / 6 },
+        p2: { x: x - (x - a.x) / 6, y: y - (y - a.y) / 6 },
+        p3: { x, y },
+    };
+    if (group.__tail.children && group.__tail.children.length > 1) {
+        splitTrailCurvePaths([...group.__tail.children], curve);
+    } else {
+        group.__tail.setAttribute('d', trailCurvePath(curve));
+    }
+    group.__tailEnd = { x, y };
 }
 
 export function updateConnector(group) {

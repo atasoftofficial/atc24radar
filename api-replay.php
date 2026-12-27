@@ -91,98 +91,6 @@ if ($auth !== null && !atasoft_auth_rate_limit(
     atasoft_auth_json_error('rate_limited', 'Too many replay requests. Wait a minute.', 429, ['retry_after' => 60]);
 }
 
-/**
- * ATASOFT v7.0.5: does this sample begin a different flight even though the
- * callsign is the same? A pilot can delete an aircraft and spawn a new one
- * with the same in-game name inside the 15-minute gap window; the old code
- * glued both recordings into one flight (and then showed the new flight's FPL
- * over the old one). Identity changes, a teleport and an impossible altitude
- * jump all start a new recording.
- */
-function atasoft_replay_break_between(array $previous, array $row): bool
-{
-    $previousTs = (int) ($previous['ts'] ?? 0);
-    $ts = (int) ($row['ts'] ?? 0);
-    $delta = $ts - $previousTs;
-    if ($delta <= 0) {
-        return $delta < 0;
-    }
-    if ($delta > ATASOFT_REPLAY_SESSION_GAP) {
-        return true;
-    }
-
-    $previousPlayer = strtolower(trim((string) ($previous['player'] ?? '')));
-    $player = strtolower(trim((string) ($row['player'] ?? '')));
-    if ($previousPlayer !== '' && $player !== '' && $previousPlayer !== $player) {
-        return true;
-    }
-
-    // Compare only real ICAO type codes. A no-FPL sample stores the feed's
-    // model name ("Boeing 737") and the first filed sample stores the code
-    // ("B738"); that representation change is the same aircraft, not a new one.
-    $codePattern = '/^[A-Z0-9]{2,5}$/';
-    $previousType = strtoupper(trim((string) ($previous['aircraft'] ?? '')));
-    $type = strtoupper(trim((string) ($row['aircraft'] ?? '')));
-    if (preg_match($codePattern, $previousType) === 1
-        && preg_match($codePattern, $type) === 1
-        && $previousType !== $type) {
-        return true;
-    }
-
-    // The stored x/y are the feed's raw position units; the scope and this
-    // calculation work in map units, which are that value / 100. 3307.14286 /
-    // 100 map units are one nautical mile (the same constant
-    // src/replayScope.js uses), so a jet at 600 kt covers about 5.5 map units
-    // in one second. Four times its own travel plus 30 map units never splits
-    // a normal frame, while a respawn at another airport is hundreds of map
-    // units away.
-    //
-    // ATASOFT v7.0.6: convert to map units first. The first cut compared a raw
-    // distance (100x larger) with these map-unit constants, so every normal
-    // second of movement looked like a teleport and each sample became its own
-    // flight in the archive.
-    $distance = hypot(
-        (float) ($row['x'] ?? 0) - (float) ($previous['x'] ?? 0),
-        (float) ($row['y'] ?? 0) - (float) ($previous['y'] ?? 0)
-    ) / 100;
-    $groundspeed = max((int) ($previous['groundspeed'] ?? 0), (int) ($row['groundspeed'] ?? 0), 60);
-    $expected = ($groundspeed / 3600) * (3307.14286 / 100) * $delta;
-    if ($distance > max(60.0, $expected * 4 + 30.0)) {
-        return true;
-    }
-
-    // A real aircraft cannot change altitude by thousands of feet in a few
-    // seconds; a delete/respawn from cruise to the apron can.
-    if ($delta <= 10
-        && abs((int) ($row['altitude'] ?? 0) - (int) ($previous['altitude'] ?? 0)) > 6000) {
-        return true;
-    }
-
-    return false;
-}
-
-/** @return array<int, array<int, array<string, mixed>>> */
-function atasoft_replay_group_rows(array $rows): array
-{
-    $groups = [];
-    $current = [];
-    $previous = null;
-    foreach ($rows as $row) {
-        if ($previous !== null && atasoft_replay_break_between($previous, $row)) {
-            if ($current) {
-                $groups[] = $current;
-            }
-            $current = [];
-        }
-        $current[] = $row;
-        $previous = $row;
-    }
-    if ($current) {
-        $groups[] = $current;
-    }
-    return $groups;
-}
-
 /** @return array<int, array<string, mixed>> */
 function atasoft_replay_sessions_for(string $callsign, int $since): array
 {
@@ -772,10 +680,25 @@ if (isset($_GET['call'])) {
         }
         $stmt->execute($params);
         $fetched = $stmt->fetchAll() ?: [];
-        // A shared link may span a delete/respawn. Play the newest flight of
-        // the range, never the old aircraft welded to the new one.
+        // A shared link may span a delete/respawn. Each session stays separate;
+        // a request with a start time plays the session nearest that start, and
+        // a request without one plays the newest session of the range.
         $groups = atasoft_replay_group_rows($fetched);
-        $rows = $groups ? $groups[count($groups) - 1] : [];
+        $rows = [];
+        if ($groups) {
+            $choice = $groups[count($groups) - 1];
+            if ($from > 0) {
+                $bestDiff = PHP_INT_MAX;
+                foreach ($groups as $group) {
+                    $diff = abs((int) $group[0]['ts'] - $from);
+                    if ($diff < $bestDiff) {
+                        $bestDiff = $diff;
+                        $choice = $group;
+                    }
+                }
+            }
+            $rows = $choice;
+        }
         $points = [];
         $meta = [
             'player' => '', 'dep' => '', 'arr' => '', 'aircraft' => '',
@@ -827,6 +750,7 @@ if (isset($_GET['call'])) {
                 'spd' => (int) ($row['speed'] ?? 0),
                 'fpm' => (int) ($row['fpm'] ?? 0),
                 'fpl' => $sampleFpl,
+                'emergency' => (int) ($row['emergency'] ?? 0),
                 'ts' => (int) $row['ts'],
             ];
             if ((string) ($row['fpl_callsign'] ?? '') !== '') {
@@ -875,11 +799,13 @@ if (isset($_GET['call'])) {
         $meta['display_callsign'] = $meta['edited_callsign'] !== ''
             ? (string) $meta['edited_callsign']
             : ((string) $meta['fpl_callsign'] !== '' ? (string) $meta['fpl_callsign'] : $callsign);
+        $meta['events'] = atasoft_replay_events($extrasPdo, $callsign, $points);
     } catch (Throwable $e) {
         $meta['edited_callsign'] = '';
         $meta['altitude_offset'] = 0;
         $meta['edit'] = null;
         $meta['display_callsign'] = (string) $meta['fpl_callsign'] !== '' ? (string) $meta['fpl_callsign'] : $callsign;
+        $meta['events'] = atasoft_replay_point_events($points);
     }
     atasoft_auth_json(array_merge([
         'ok' => true,
@@ -933,8 +859,8 @@ if (isset($_GET['recent']) || $query === '') {
                 'wind' => (string) ($stats['wind'] ?? ''),
                 'emergency' => (int) ($stats['emergency'] ?? 0),
             ];
-            $recentRow['from'] = max($recentCutoff, (int) $row['last_ts'] - 3600);
-            $recentRow['to'] = (int) $row['last_ts'];
+            $recentRow['from'] = 0;
+            $recentRow['to'] = 0;
             $recent[] = atasoft_replay_decorate_summary($pdo, $recentRow);
         }
     } catch (Throwable $e) {

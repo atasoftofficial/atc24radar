@@ -73,13 +73,14 @@ ok(sseSrc.includes('void SseStream::cancel()') && sseSrc.includes('cancelled.sto
 ok(!sseSrc.includes('std::max(60000, receiveTimeoutMs)') && sseSrc.includes('std::max(5000, receiveTimeoutMs)'),
    'SSE receive timeout still has the 60 s floor that blocked logout');
 ok(appSrc.includes('void App::liveWaitFor(') && appSrc.includes('liveStopCv.notify_all();') &&
-   appSrc.includes('if (liveStream) liveStream->cancel();') && !/std::this_thread::sleep_(for|until)\(/.test(
+   !/std::this_thread::sleep_(for|until)\(/.test(
        appSrc.slice(appSrc.indexOf('void App::startLiveFeed()'), appSrc.indexOf('void App::stopLiveFeed()'))),
-   'feed workers still use non-interruptible sleeps or stopLiveFeed does not cancel the SSE read');
-ok(appSrc.indexOf('liveStopCv.notify_all();') < appSrc.indexOf('if (feedStreamThread.joinable()) feedStreamThread.join();'),
-   'stopLiveFeed notifies after joining the stream thread');
-ok(appHeader.includes('std::shared_ptr<SseStream> liveStream;') && appHeader.includes('std::condition_variable liveStopCv;'),
-   'App does not own the cancellable stream / stop condition');
+   'feed workers still use non-interruptible sleeps');
+ok(appSrc.indexOf('liveStopCv.notify_all();') < appSrc.indexOf('if (feedAircraftThread.joinable()) feedAircraftThread.join();'),
+   'stopLiveFeed notifies after joining the feed workers');
+ok(appHeader.includes('std::condition_variable liveStopCv;') && !appHeader.includes('feedStreamThread') &&
+   !appHeader.includes('std::shared_ptr<SseStream> liveStream;'),
+   'App still owns the removed SSE stream instead of polling only');
 
 // Real probe against a local HTTP server that sends SSE headers and goes quiet.
 const server = http.createServer((req, res) => {

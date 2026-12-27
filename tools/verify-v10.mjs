@@ -223,7 +223,7 @@ check('CHANGELOG prepares 10.0.0', read('CHANGELOG.md').includes('## 10.0.0'));
     const badge = read('src/postureBadge.js');
     const telemetry = read('src/aircraftTelemetry.js');
     const hover = read('src/mapHover.js');
-    check('main imports the auto squawk assigner', main.includes("from './squawkAssign.js?v=1'"));
+    check('main imports the auto squawk assigner', /from '\.\/squawkAssign\.js\?v=[0-9]+'/.test(main));
     check('main assigns squawks in fetchData', main.includes('autoSquawkAssigner.assign(enrichedAircraftMap)'));
     check('data block prints the squawk', main.includes('class="label-squawk"') && main.includes('SQ ${atcText(squawkText)}'));
     check('landed aircraft no longer retire their trail', !/Landed \/ on ground - the flight is over\. The drawn track stays/.test(main));

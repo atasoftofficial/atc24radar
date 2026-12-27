@@ -248,7 +248,7 @@ const irfd = offsets.IRFD;
 {
     const mainSrc = radarSourceText();
     const emergencySrcNow = read('src/emergency.js');
-    ok(/import \{[^}]*\bsetActiveStation\b[^}]*isTrafficPointInMyArea[^}]*isPointInActiveStationArea[^}]*setAlertCardSink[^}]*\} from '\.\/emergency\.js\?v=32'/.test(mainSrc),
+    ok(/import \{[^}]*\bsetActiveStation\b[^}]*isTrafficPointInMyArea[^}]*isPointInActiveStationArea[^}]*setAlertCardSink[^}]*\} from '\.\/emergency\.js\?v=[0-9]+'/.test(mainSrc),
         'main.js does not import the scoped alert helpers (including setActiveStation) from emergency.js?v=32');
     ok(/function activateStation\(value\)\s*\{\s*const changed = setActiveStation\(value\);/.test(mainSrc),
         'activateStation() calls setActiveStation() without importing it');
@@ -257,14 +257,14 @@ const irfd = offsets.IRFD;
     ok(/setAlertCardSink\(/.test(mainSrc),
         'main.js never registers the notification-card sink for speed/dive/incident alerts');
     ok(!/playEmergencySiren/.test(mainSrc), 'the removed emergency siren wiring is still in the radar layer');
-    ok(/import \{[^}]*\bzoneContainsForStation\b[^}]*\bzoneFingerprint\b[^}]*\} from '\.\/airspace\.js\?v=2'/.test(mainSrc)
+    ok(/import \{[^}]*\bzoneContainsForStation\b[^}]*\bzoneFingerprint\b[^}]*\} from '\.\/airspace\.js\?v=[0-9]+'/.test(mainSrc)
         && /contains: zone \? \(x, y\) => zoneContainsForStation\(zone, x, y, isPointInActiveStationArea\)/.test(mainSrc),
         'the airspace entry/exit watcher does not use the chart-authoritative zone helper (nearest-field ownership must remain only for the circle fallback)');
     ok(/activateStation\(airportSelector\.value\);/.test(mainSrc) && /updateAirportSelector\(\);/.test(mainSrc),
         'selecting a station does not immediately re-scope and refresh the watched fields');
     ok(/function activateStation\(value\)[\s\S]{0,600}?cancelSpeech\(\)/.test(mainSrc),
         'changing station does not cancel the old speech queue');
-    ok(/import \{[^}]*cancelSpeech[^}]*\} from '\.\/voice\.js\?v=16'/.test(mainSrc),
+    ok(/import \{[^}]*cancelSpeech[^}]*\} from '\.\/voice\.js\?v=[0-9]+'/.test(mainSrc),
         'main.js does not import cancelSpeech');
     ok(/function aircraftPointInMyArea\(ac\)/.test(emergencySrcNow)
         && /emitAlertCard\('traffic', 'SPEED LIMIT'/.test(emergencySrcNow)
@@ -274,7 +274,7 @@ const irfd = offsets.IRFD;
         && /if \(!aircraftPointInMyArea\(ac\)\) \{[\s\S]{0,120}?diveWatcher\.reset\(event\.id\)/.test(emergencySrcNow),
         'out-of-scope speed/dive events do not reset their watcher state');
     const toolsSrc = read('src/toolsPanel.js');
-    ok(/isTrafficPointInMyArea/.test(toolsSrc) && /from '\.\/emergency\.js\?v=32'/.test(toolsSrc),
+    ok(/isTrafficPointInMyArea/.test(toolsSrc) && /from '\.\/emergency\.js\?v=[0-9]+'/.test(toolsSrc),
         'the radar-tools watchlist does not use the selected-airspace filter');
     ok(/const matches = watchlistMatches\(live, entries\);/.test(toolsSrc)
         && /watchMatches = matches;/.test(toolsSrc),

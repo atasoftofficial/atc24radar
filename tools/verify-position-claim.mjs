@@ -197,7 +197,7 @@ const entry = (holder, airport, position, heldSince = 1) => ({ holder, airport, 
     ok(/from '\.\/centre\.js\?v=\d+'/.test(mainSrc), 'main.js does not import the centre.js build with the claim hook');
     ok(/applyCentreConfiguration\(\{ enabled: plan\.centreMode/.test(mainSrc),
         'main.js does not pass the claimed Centre Mode to centre.js');
-    ok(/from '\.\/scopeAlerts\.js\?v=15'/.test(mainSrc), 'main.js is not on the scopeAlerts.js build with the claim chime');
+    ok(/from '\.\/scopeAlerts\.js\?v=[0-9]+'/.test(mainSrc), 'main.js is not on the scopeAlerts.js build with the claim chime');
 
     ok(/playScopeChime\('claim',/.test(mainSrc), 'no chime is played for a new claim');
     ok(/applyCentreConfiguration\(\{ enabled: plan\.centreMode, airspaceIcao: plan\.airspaceIcao \|\| undefined \}\)/.test(mainSrc),

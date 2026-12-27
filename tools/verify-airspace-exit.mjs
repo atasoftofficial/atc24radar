@@ -231,7 +231,7 @@ console.log('\n4) wiring keeps alert scope / traffic rules intact');
     const mainSrc = radarSourceText();
     const appSrc = cppSource('app');
     check('main.js imports the chart-authoritative helper and shape fingerprint from airspace.js?v=2',
-        /import \{[^}]*\bzoneContainsForStation\b[^}]*\bzoneFingerprint\b[^}]*\} from '\.\/airspace\.js\?v=2'/.test(mainSrc));
+        /import \{[^}]*\bzoneContainsForStation\b[^}]*\bzoneFingerprint\b[^}]*\} from '\.\/airspace\.js\?v=[0-9]+'/.test(mainSrc));
     check('the web airspace watcher uses the chart-authoritative membership test',
         mainSrc.includes('contains: zone ? (x, y) => zoneContainsForStation(zone, x, y, isPointInActiveStationArea) : undefined'));
     check('the web watcher key includes the shape fingerprint',

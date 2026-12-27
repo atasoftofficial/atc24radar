@@ -59,8 +59,14 @@ export function telemetryModel({ station, info, frequencies, trail, formatFreque
     return { station: code, freqLabel, freqValue, trailValue, trailNote };
 }
 
+function defaultHtmlEscape(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[ch]));
+}
+
 export function telemetryHtml(model, escapeHtml) {
-    const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : defaultHtmlEscape;
     return `<div class="ac-telemetry-cell"><span class="ac-telemetry-label">${esc(model.freqLabel)}</span>`
         + `<span class="ac-telemetry-value">${esc(model.freqValue || '—')}${model.freqValue ? ' <small>MHz</small>' : ''}</span></div>`
         + `<div class="ac-telemetry-cell"><span class="ac-telemetry-label">HISTORY TRAIL</span>`

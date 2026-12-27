@@ -16,9 +16,17 @@ AddDefaultCharset UTF-8
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
 </IfModule>
 
+<IfModule mod_setenvif.c>
+    SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+</IfModule>
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteBase /api/
+    # ATASOFT: preserve the Authorization header for PHP-FPM/LiteSpeed; without
+    # it every Bearer request to /api/* is rejected as unauthenticated.
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
     # Private code and data. The /api/controllers endpoint itself is a route,
     # so only its directory is refused.

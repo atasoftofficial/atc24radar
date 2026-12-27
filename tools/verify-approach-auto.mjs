@@ -84,7 +84,7 @@ const main = radarSourceText();
 const index = read('index.php');
 const css = read('public/style.css');
 
-check('main.js imports the ATIS parser', main.includes("from './approachAtis.js?v=1'"));
+check('main.js imports the ATIS parser', /from '\.\/approachAtis\.js\?v=[0-9]+'/.test(main));
 check('the ATIS report selects the arrival runway',
     main.includes('applyAtisRunwaySelection(field, arrival.length ? arrival : departure)'));
 check('auto-selected runways are tracked apart from manual ticks',

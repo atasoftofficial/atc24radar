@@ -22,6 +22,7 @@ function check(name, fn) {
     }
 }
 async function checkAsync(name, fn) {
+    const before = new Set(children);
     try {
         await fn();
         passed++;
@@ -29,6 +30,10 @@ async function checkAsync(name, fn) {
     } catch (error) {
         console.error(`FAIL  ${name}: ${error.message}`);
         process.exitCode = 1;
+    } finally {
+        const leftovers = [...children].filter((child) => !before.has(child));
+        for (const child of leftovers) stop(child);
+        if (leftovers.length) await sleep(300);
     }
 }
 function assert(cond, message) { if (!cond) throw new Error(message); }
@@ -40,49 +45,52 @@ const lockHeader = read('desktop/src/process_lock.h');
 const holderSrc = read('desktop/tests/lock_holder.cpp');
 const buildScript = read('desktop/build.ps1');
 
-check('installer no longer refuses on a window class and handles target processes', () => {
+check('installer and uninstaller no longer enumerate or force-close processes', () => {
+    for (const [name, source] of [['installer.cpp', installer], ['uninstaller.cpp', uninstaller], ['process_lock.h', lockHeader]]) {
+        for (const token of ['CreateToolhelp32Snapshot', 'Process32First', 'EnumWindows', 'TerminateProcess', 'OpenProcess',
+            'MOVEFILE_DELAY_UNTIL_REBOOT', 'RmStartSession', 'RmRegisterResources', 'RmGetList', 'fileLockers',
+            'scheduleDeleteOnReboot', 'processesInDir', 'terminateProcesses', 'requestClose', '.old']) {
+            expect(!source.includes(token), name + ' still uses ' + token);
+        }
+    }
+    expect(!buildScript.includes("'-lrstrtmgr'"), 'build.ps1 still links Restart Manager');
+});
+check('installer asks only its own windows to close and fails clearly on a locked file', () => {
     expect(!installer.includes('FindWindowW(APP_CLASS'), 'old FindWindowW(APP_CLASS gate still present');
-    expect(installer.includes('bool stopTargetProcesses(const std::wstring& target)'), 'no stopTargetProcesses');
-    expect(installer.includes('atc_lock::processesInDir(target'), 'no process enumeration');
-    expect(installer.includes('atc_lock::requestClose(running)'), 'no graceful close request');
-    expect(installer.includes('atc_lock::terminateProcesses(left)'), 'no terminate after user consent');
-    expect(installer.includes('describeLockers(destination)'), 'no locked-file diagnostics');
+    expect(installer.includes('atc_lock::closeOwnWindows()'), 'installer does not call closeOwnWindows');
     expect(installer.includes('fail("files_locked"'), 'no files_locked error');
-    expect(installer.includes('atc_lock::scheduleDeleteOnReboot(previous)'), 'no reboot cleanup in copyReplace');
+    expect(installer.includes('Close ATC24 Radar and any program using the file, then click TRY AGAIN.'), 'no clear retry message');
+    expect(installer.includes('copyReplace(source, destination, file.sha256)'), 'copyReplace is not used');
+    expect(!installer.includes('force-closed'), 'force-close log still present');
 });
-check('uninstaller closes every copy, retries, renames aside and names blockers', () => {
+check('uninstaller asks only its own windows to close, reports blockers and retries', () => {
     expect(!uninstaller.includes('Some files could not be removed because another program is still'), 'old generic message still present');
-    expect(!uninstaller.includes('bool closeWindows()'), 'old single-window closeWindows still present');
-    expect(uninstaller.includes('void stopTargetProcesses(const std::wstring& target, RemovalReport& report)'), 'no stopTargetProcesses');
-    expect(uninstaller.includes('atc_lock::requestClose(running)'), 'no graceful close');
-    expect(uninstaller.includes('atc_lock::terminateProcesses(running)'), 'no forced close');
-    expect(uninstaller.includes('std::wstring aside = path + L".old";'), 'no rename-aside');
-    expect(uninstaller.includes('atc_lock::scheduleDeleteOnReboot(aside)'), 'no reboot scheduling for renamed files');
-    expect(uninstaller.includes('atc_lock::fileLockers(path)'), 'no Restart Manager lock owners');
+    expect(uninstaller.includes('void closeRunningWindows(RemovalReport& report)'), 'no closeRunningWindows');
+    expect(uninstaller.includes('atc_lock::closeOwnWindows()'), 'uninstaller does not call closeOwnWindows');
     expect(uninstaller.includes('buildFailureDetail(report)'), 'no detailed failure text');
-    expect(uninstaller.includes('closed gracefully: '), 'no graceful close log');
-    expect(uninstaller.includes('terminated: '), 'no terminate log');
-    expect(uninstaller.includes('scheduled for deletion after restart: '), 'no reboot schedule log');
-    expect(uninstaller.includes('leftover: '), 'no leftover log');
+    expect(uninstaller.includes('Close ATC24 Radar and the programs using these files, then click TRY AGAIN.'), 'no clear retry message');
+    expect(uninstaller.includes('report.lockers.push_back(path + L"  <-  in use or write-protected")'), 'no file blocker line');
+    expect(!uninstaller.includes('terminated: '), 'terminate log still present');
+    expect(!uninstaller.includes('scheduled for deletion after restart: '), 'reboot schedule log still present');
+    expect(uninstaller.includes('if (report.blocking == 0) scheduleCleanup(target);'), 'cleanup runs on a blocked removal');
 });
-check('shared lock helper uses Toolhelp, window enumeration and Restart Manager', () => {
-    for (const token of ['CreateToolhelp32Snapshot', 'QueryFullProcessImageNameW', 'EnumWindows', 'PostMessageW(window, WM_COMMAND, 4, 0)', 'TerminateProcess', 'RmStartSession', 'RmRegisterResources', 'RmGetList', 'MOVEFILE_DELAY_UNTIL_REBOOT']) {
+check('shared lock helper uses only window-class close and logging', () => {
+    for (const token of ['FindWindowW', 'PostMessageW', 'appendLogLine', 'ATC24RadarMainWindow', 'ATC24RadarUpdaterWindow']) {
         expect(lockHeader.includes(token), 'process_lock.h misses ' + token);
     }
 });
 check('new C++ files carry no comment lines', () => {
-    for (const [name, source] of [['process_lock.h', lockHeader], ['lock_holder.cpp', holderSrc]]) {
+    for (const [name, source] of [['process_lock.h', lockHeader], ['lock_holder.cpp', holderSrc], ['desktop_runner.cpp', read('desktop/tests/desktop_runner.cpp')]]) {
         expect(!/(^|\n)\s*\/\//.test(source), name + ' has a // comment');
         expect(!source.includes('/*'), name + ' has a block comment');
     }
-    for (const snippet of ['void stopTargetProcesses(const std::wstring& target) {', 'int runQaInstall(const std::wstring& target, const std::wstring& logFile) {']) {
+    for (const snippet of ['void closeRunningWindows() {', 'int runQaInstall(const std::wstring& target, const std::wstring& logFile) {']) {
         const source = installer.slice(installer.indexOf(snippet));
         const block = source.slice(0, source.indexOf('\n    }\n') + 6);
         expect(!/(^|\n)\s*\/\//.test(block), 'installer new block has a comment: ' + snippet.slice(0, 30));
     }
 });
-check('build links Restart Manager and QA builds use the asInvoker manifests', () => {
-    expect(buildScript.includes("'-lrstrtmgr'"), 'no -lrstrtmgr in build.ps1');
+check('QA builds use the asInvoker manifests', () => {
     expect(buildScript.includes("'installer.qa.manifest'"), 'QA installer manifest not wired');
     expect(buildScript.includes("'uninstaller.qa.manifest'"), 'QA uninstaller manifest not wired');
     expect(read('desktop/src/installer.qa.manifest').includes('level="asInvoker"'), 'installer QA manifest is not asInvoker');
@@ -107,11 +115,13 @@ if (!fs.existsSync(path.join(packageDir, 'manifest.json'))) {
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'atc24-lock-'));
 const holder = path.join(base, 'lock_holder.exe');
+const runner = path.join(base, 'desktop_runner.exe');
+const desktopName = 'ATC24LockTest';
 const children = new Set();
 
 function copyFile(from, to) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); }
 function start(exe, args, cwd) {
-    const child = spawn(exe, args, { cwd, stdio: 'ignore', windowsHide: true });
+    const child = spawn(runner, [desktopName, exe, ...args], { cwd: base, stdio: 'ignore', windowsHide: true });
     children.add(child);
     child.on('exit', () => children.delete(child));
     child.on('error', () => children.delete(child));
@@ -169,13 +179,15 @@ function verifyInstalled(target) {
 try {
     const compile = spawnSync(gxx, ['-std=c++20', '-O2', '-DUNICODE', '-D_UNICODE', '-municode', '-o', holder, path.join(root, 'desktop', 'tests', 'lock_holder.cpp'), '-luser32', '-lkernel32'], { encoding: 'utf8' });
     if (compile.status !== 0) throw new Error('lock_holder build failed: ' + (compile.stderr || compile.stdout || ''));
+    const runnerBuild = spawnSync(gxx, ['-std=c++20', '-O2', '-DUNICODE', '-D_UNICODE', '-municode', '-o', runner, path.join(root, 'desktop', 'tests', 'desktop_runner.cpp'), '-luser32', '-lkernel32'], { encoding: 'utf8' });
+    if (runnerBuild.status !== 0) throw new Error('desktop_runner build failed: ' + (runnerBuild.stderr || runnerBuild.stdout || ''));
     const modSrc = path.join(base, 'holdmod.cpp');
     fs.writeFileSync(modSrc, 'extern "C" __declspec(dllexport) int holdmod(void) { return 7; }\n');
     const modDll = path.join(base, 'holdmod.dll');
     const dll = spawnSync(gxx, ['-std=c++20', '-O2', '-shared', '-o', modDll, modSrc], { encoding: 'utf8' });
     if (dll.status !== 0) throw new Error('holdmod build failed: ' + (dll.stderr || dll.stdout || ''));
 
-    await checkAsync('uninstaller: hidden app and updater windows close gracefully, folder is removed', async () => {
+    await checkAsync('uninstaller: own app and updater windows close gracefully, folder is removed', async () => {
         const target = makeTarget('u-graceful');
         const log = path.join(base, 'u-graceful.log');
         copyFile(qaUninstaller, path.join(target, 'ATC24Uninstaller.exe'));
@@ -187,14 +199,14 @@ try {
         const code = await run(path.join(target, 'ATC24Uninstaller.exe'), ['--quiet', '--target', target, '--log', log], target);
         const text = logText(log);
         assert(code === 0, 'exit=' + code + ' log=' + text);
-        expect(text.includes('closed gracefully: lockapp.exe'), 'lockapp not closed gracefully: ' + text);
-        expect(text.includes('closed gracefully: lockupd.exe'), 'lockupd not closed gracefully: ' + text);
+        expect(text.includes('closed gracefully: ATC24 Radar'), 'app not closed gracefully: ' + text);
+        expect(text.includes('closed gracefully: ATC24 Radar Updater'), 'updater not closed gracefully: ' + text);
         expect(text.includes('result=ok'), 'result not ok: ' + text);
-        expect(await gone(app, 2000) && await gone(upd, 2000), 'lockers still alive');
-        expect(await waitFor(() => !fs.existsSync(target), 10000), 'target folder still exists');
+        expect(await gone(app, 2000) && await gone(upd, 2000), 'requested windows still alive');
+        expect(await waitFor(() => !fs.existsSync(target), 12000), 'target folder still exists');
     });
 
-    await checkAsync('uninstaller: stuck copies are terminated and the folder is removed', async () => {
+    await checkAsync('uninstaller: a window that ignores close is left alive and reported as a blocker', async () => {
         const target = makeTarget('u-stuck');
         const log = path.join(base, 'u-stuck.log');
         copyFile(qaUninstaller, path.join(target, 'ATC24Uninstaller.exe'));
@@ -203,17 +215,20 @@ try {
         const app = start(path.join(target, 'lockapp.exe'), ['--class', 'ATC24RadarMainWindow', '--mode', 'ignore'], target);
         const upd = start(path.join(target, 'lockupd.exe'), ['--class', 'ATC24RadarUpdaterWindow', '--mode', 'ignore'], target);
         await sleep(600);
-        const code = await run(path.join(target, 'ATC24Uninstaller.exe'), ['--quiet', '--target', target, '--log', log], target);
+        const code = await run(path.join(target, 'ATC24Uninstaller.exe'), ['--quiet', '--target', target, '--log', log], target, 90000);
         const text = logText(log);
-        assert(code === 0, 'exit=' + code + ' log=' + text);
-        expect(text.includes('terminated: lockapp.exe'), 'lockapp not terminated: ' + text);
-        expect(text.includes('terminated: lockupd.exe'), 'lockupd not terminated: ' + text);
-        expect(text.includes('result=ok'), 'result not ok: ' + text);
-        expect(await gone(app, 2000) && await gone(upd, 2000), 'lockers still alive');
-        expect(await waitFor(() => !fs.existsSync(target), 10000), 'target folder still exists');
+        assert(code === 1, 'exit=' + code + ' log=' + text);
+        expect(!text.includes('terminated:'), 'forced close still logged: ' + text);
+        expect(text.includes('leftover: ') && text.includes('lockapp.exe'), 'running file not reported: ' + text);
+        expect(text.includes('result=blocked'), 'result not blocked: ' + text);
+        expect(await gone(app, 300) === false && await gone(upd, 300) === false, 'ignoring windows were killed');
+        stop(app);
+        stop(upd);
+        await gone(app, 2000);
+        await gone(upd, 2000);
     });
 
-    await checkAsync('uninstaller: externally held file is named with its program and stays blocked', async () => {
+    await checkAsync('uninstaller: externally held file stays blocked with its name and no process kill', async () => {
         const target = makeTarget('u-blocked', (dir) => {
             fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
             fs.writeFileSync(path.join(dir, 'data', 'held.dat'), 'locked');
@@ -228,14 +243,14 @@ try {
         const text = logText(log);
         assert(code === 1, 'exit=' + code + ' log=' + text);
         expect(text.includes('leftover: ') && text.includes('held.dat'), 'leftover does not name held.dat: ' + text);
-        expect(/lock_holder\.exe \(PID \d+\)/.test(text), 'blocking program is not named: ' + text);
         expect(text.includes('result=blocked'), 'result not blocked: ' + text);
         expect(fs.existsSync(path.join(target, 'data', 'held.dat')), 'held.dat should remain while blocked');
+        expect(await gone(lock, 300) === false, 'lock holder was killed');
         stop(lock);
         await gone(lock, 2000);
     });
 
-    await checkAsync('uninstaller: loaded module is renamed aside and reported for later removal', async () => {
+    await checkAsync('uninstaller: a loaded module is never renamed aside and is reported as a blocker', async () => {
         const target = makeTarget('u-module');
         const log = path.join(base, 'u-module.log');
         copyFile(qaUninstaller, path.join(target, 'ATC24Uninstaller.exe'));
@@ -246,16 +261,13 @@ try {
         await sleep(700);
         const code = await run(path.join(target, 'ATC24Uninstaller.exe'), ['--quiet', '--target', target, '--log', log], target);
         const text = logText(log);
-        expect(code === 0 || code === 1, 'exit=' + code + ' log=' + text);
-        const scheduled = text.includes('scheduled for deletion after restart: holdmod.dll');
-        const renamed = text.includes('holdmod.dll.old');
-        expect(scheduled || renamed, 'rename-aside not recorded: ' + text);
-        expect(await waitFor(() => !fs.existsSync(path.join(target, 'holdmod.dll')), 10000), 'original module still present');
-        expect(await waitFor(() => fs.existsSync(path.join(target, 'holdmod.dll.old')), 4000), 'renamed holdmod.dll.old missing');
-        if (scheduled) assert(code === 0, 'scheduled run should exit 0, got ' + code);
+        assert(code === 1, 'exit=' + code + ' log=' + text);
+        expect(text.includes('leftover: ') && text.includes('holdmod.dll'), 'leftover does not name holdmod.dll: ' + text);
+        expect(text.includes('result=blocked'), 'result not blocked: ' + text);
+        expect(!fs.existsSync(path.join(target, 'holdmod.dll.old')), 'holdmod.dll.old must not be created');
+        expect(fs.existsSync(path.join(target, 'holdmod.dll')), 'original module should remain while loaded');
         stop(locker);
         await gone(locker, 2000);
-        console.log('        (elevated=' + scheduled + ', exit=' + code + ')');
     });
 
     await checkAsync('installer: running app and updater windows close gracefully, v10.0.0 files land', async () => {
@@ -271,33 +283,14 @@ try {
         const code = await run(path.join(pkg, 'qa-installer.exe'), ['--qa-install', target, '--qa-log', log], pkg);
         const text = logText(log);
         assert(code === 0, 'exit=' + code + ' log=' + text);
-        expect(text.includes('closed gracefully: ') && text.includes('lockapp.exe'), 'lockapp not closed gracefully: ' + text);
-        expect(text.includes('lockupd.exe'), 'lockupd not closed gracefully: ' + text);
+        expect(text.includes('closed gracefully: ATC24 Radar'), 'app not closed gracefully: ' + text);
+        expect(text.includes('closed gracefully: ATC24 Radar Updater'), 'updater not closed gracefully: ' + text);
         expect(text.includes('qa-install result=ok version=10.0.0'), 'result missing: ' + text);
-        expect(await gone(app, 2000) && await gone(upd, 2000), 'lockers still alive');
+        expect(await gone(app, 2000) && await gone(upd, 2000), 'requested windows still alive');
         verifyInstalled(target);
     });
 
-    await checkAsync('installer: stuck copies are force-closed after the grace timeout and v10.0.0 files land', async () => {
-        const pkg = path.join(base, 'i-pkg');
-        const target = path.join(base, 'i-stuck');
-        fs.mkdirSync(target, { recursive: true });
-        const log = path.join(base, 'i-stuck.log');
-        copyFile(holder, path.join(target, 'lockapp.exe'));
-        copyFile(holder, path.join(target, 'lockupd.exe'));
-        const app = start(path.join(target, 'lockapp.exe'), ['--class', 'ATC24RadarMainWindow', '--mode', 'ignore'], target);
-        const upd = start(path.join(target, 'lockupd.exe'), ['--class', 'ATC24RadarUpdaterWindow', '--mode', 'ignore'], target);
-        await sleep(600);
-        const code = await run(path.join(pkg, 'qa-installer.exe'), ['--qa-install', target, '--qa-log', log], pkg);
-        const text = logText(log);
-        assert(code === 0, 'exit=' + code + ' log=' + text);
-        expect(text.includes('force-closed: ') && text.includes('lockapp.exe') && text.includes('lockupd.exe'), 'force close not logged: ' + text);
-        expect(text.includes('qa-install result=ok version=10.0.0'), 'result missing: ' + text);
-        expect(await gone(app, 2000) && await gone(upd, 2000), 'lockers still alive');
-        verifyInstalled(target);
-    });
-
-    await checkAsync('installer: externally locked target file fails with the file and program named', async () => {
+    await checkAsync('installer: a locked file is not force-closed; Retry succeeds after the lock is released', async () => {
         const pkg = path.join(base, 'i-pkg');
         const target = path.join(base, 'i-blocked');
         fs.mkdirSync(target, { recursive: true });
@@ -311,11 +304,18 @@ try {
         const text = logText(log);
         assert(code === 2, 'exit=' + code + ' log=' + text);
         expect(text.includes('replace failed: ') && text.includes('ATC24RadarUpdater.exe'), 'locked file not named: ' + text);
-        expect(/lock_holder\.exe \(PID \d+\)/.test(text), 'locking program not named: ' + text);
         expect(text.includes('key=files_locked'), 'error key not files_locked: ' + text);
-        expect(text.includes('Close that program, then click TRY AGAIN.'), 'no actionable instruction: ' + text);
+        expect(text.includes('Close ATC24 Radar and any program using the file, then click TRY AGAIN.'), 'no actionable instruction: ' + text);
+        expect(!text.includes('force-closed'), 'force close still logged: ' + text);
+        expect(await gone(lock, 300) === false, 'lock holder was killed by setup');
         stop(lock);
         await gone(lock, 2000);
+        const retryLog = path.join(base, 'i-blocked-retry.log');
+        const retryCode = await run(path.join(pkg, 'qa-installer.exe'), ['--qa-install', target, '--qa-log', retryLog], pkg);
+        const retryText = logText(retryLog);
+        assert(retryCode === 0, 'retry exit=' + retryCode + ' log=' + retryText);
+        expect(retryText.includes('qa-install result=ok version=10.0.0'), 'retry result missing: ' + retryText);
+        verifyInstalled(target);
     });
 } finally {
     for (const child of children) stop(child);

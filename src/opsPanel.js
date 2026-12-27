@@ -18,7 +18,7 @@ import {
     handoverSummary,
     trainingScenario,
     TRAINING_SCENARIOS,
-} from './opsCore.js';
+} from './opsCore.js?v=804894396';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const bridge = () => window.ATASOFT_OPS || null;
@@ -109,7 +109,7 @@ function renderConflicts(traffic) {
     const target = $('#ops-conflicts');
     if (!target) return;
     target.textContent = '';
-    const list = findConflicts(traffic, { horizonSec: 120, minSepNM: 3, minSepFt: 1000, maxRangeNm: 80 });
+    const list = findConflicts(traffic, { horizonSec: 90, minSepNM: 3, minSepFt: 1000, maxRangeNm: 80 });
     if (!list.length) {
         target.appendChild(empty('No predicted loss of separation inside 3 NM / 1000 ft.'));
         return;

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { radarSourceText } from './radarSource.mjs';
+import { webAssetToken } from './asset-token.mjs';
 /*
  * verify-traffic-advisor-scope.mjs - AUTO ALTITUDE / AUTO HEADING correctness.
  *
@@ -160,7 +161,7 @@ const options = (inArea = () => true) => ({ horizonSec: 120, maxNM: 4, inArea })
     const trafficCpp = read('desktop/src/traffic.cpp');
     const advisorSrc = read('src/trafficAdvisor.js');
 
-    ok(/import \{ isTrafficPointInMyArea, getAlertScope \} from '\.\/emergency\.js\?v=32'/.test(centreSrc),
+    ok(/import \{ isTrafficPointInMyArea, getAlertScope \} from '\.\/emergency\.js\?v=[0-9]+'/.test(centreSrc),
         'centre.js does not use the selected-airspace predicate and Alert Scope from emergency.js?v=32');
     ok(/const CENTRE_TRAFFIC_ADVICE_RANGE_NM = 4;/.test(centreSrc)
         && /maxNM: CENTRE_TRAFFIC_ADVICE_RANGE_NM/.test(centreSrc)
@@ -181,7 +182,7 @@ const options = (inArea = () => true) => ({ horizonSec: 120, maxNM: 4, inArea })
         'the Centre mode/airspace pickers do not clear cached advice');
 
     ok(/resetCentreTrafficAdvice/.test(mainSrc)
-        && /from '\.\/centre\.js\?v=30'/.test(mainSrc)
+        && /from '\.\/centre\.js\?v=[0-9]+'/.test(mainSrc)
         && /function activateStation\(value\)[\s\S]{0,240}?resetCentreTrafficAdvice\(\)/.test(mainSrc),
         'main.js does not clear Centre advice when the station changes');
     ok(/function reconcileCentreAdviceCards\(\) \{[\s\S]{0,220}?if \(!isCentreModeEnabled\(\)\)/.test(mainSrc),
@@ -226,8 +227,9 @@ const options = (inArea = () => true) => ({ horizonSec: 120, maxNM: 4, inArea })
     globalThis.window = {};
     globalThis.requestAnimationFrame = () => 0;
 
-    const emergency = await import('../src/emergency.js?v=32');
-    const centre = await import('../src/centre.js?v=30');
+    const asset = webAssetToken();
+    const emergency = await import(`../src/emergency.js?v=${asset}`);
+    const centre = await import(`../src/centre.js?v=${asset}`);
     emergency.setAlertScope('station');
     // Main station deliberately differs from the Centre airspace picker: the
     // Centre card must follow the selected Centre airspace (IRFD), not the

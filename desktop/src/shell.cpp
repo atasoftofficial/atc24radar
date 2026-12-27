@@ -337,13 +337,13 @@ std::shared_ptr<Snapshot> App::snapshot() {
                 renderSnapshot->aircraft = liveFeed.aircraft;
                 renderSnapshot->dataAt = liveFeed.dataAt;
                 renderSnapshot->dataFrameSeq = liveFeed.dataFrameSeq;
-                renderSnapshot->dataStatus = liveFeed.dataStatus;
-                const long long nowSeconds = (long long)std::chrono::duration_cast<std::chrono::seconds>(
-                                                 std::chrono::system_clock::now().time_since_epoch()).count();
-                renderSnapshot->feedStream = liveFeed.sseConnected && liveFeed.sseAt > 0 &&
-                                             ageSeconds(nowSeconds, liveFeed.sseAt) <= 10;
-                renderSnapshot->feedReconnects = liveFeed.sseReconnects;
             }
+            // The status moves with every answer, also for a first-load failure
+            // before any frame exists; otherwise a 429/401/5xx is mislabelled
+            // "Server unreachable".
+            renderSnapshot->dataStatus = liveFeed.dataStatus;
+            renderSnapshot->feedError = liveFeed.dataError;
+            renderSnapshot->atisError = liveFeed.atisError;
             if (liveFeed.atisAt > 0) {
                 renderSnapshot->atis = liveFeed.atis;
                 renderSnapshot->atisAt = liveFeed.atisAt;
@@ -997,10 +997,12 @@ void App::drawTopBar() {
         const long long now = (long long)std::chrono::duration_cast<std::chrono::seconds>(
                                   std::chrono::system_clock::now().time_since_epoch()).count();
         const bool live = snap->dataAt > 0 && ageSeconds(now, snap->dataAt) <= 15;
+        const bool feedError = !live && snap->signedIn && !snap->feedError.empty();
         const std::wstring liveLabel = snap->status.maintenance ? L"MAINT"
-            : snap->status.overloaded ? L"OVERLOAD" : live ? L"LIVE" : (snap->dataAt > 0 ? L"STALE" : L"CONNECTING");
+            : snap->status.overloaded ? L"OVERLOAD" : live ? L"LIVE" : feedError ? L"ERROR"
+            : (snap->dataAt > 0 ? L"STALE" : L"CONNECTING");
         const Color liveColor = snap->status.maintenance ? kAmber
-            : snap->status.overloaded ? palette::DANGER : live ? kGreen : palette::WARNING;
+            : snap->status.overloaded ? palette::DANGER : live ? kGreen : feedError ? palette::DANGER : palette::WARNING;
         const float statusW = narrow ? 84.0f : 90.0f;
         Rect status(right - statusW, 10, statusW, 26);
         ui.fill(status, kCtl, 3.0f);
@@ -1122,6 +1124,7 @@ void App::drawNav(float y0) {
     // Native parity surfaces. They sit after TOOLS so the website order above
     // is untouched; the nav scrolls horizontally only on very narrow windows.
     tab("OPS", !pageOnly && split && page == 17, "nav:page:17");
+    tab("V10.1", !pageOnly && split && page == 25, "nav:page:25");
     tab("SHIFT", !pageOnly && split && page == 23, "nav:page:23");
     tab("DESK", !pageOnly && split && page == 21, "nav:page:21");
     tab("GROUND", !pageOnly && split && page == 22, "nav:page:22");
@@ -1262,10 +1265,12 @@ void App::drawScopeBar(float y0) {
     long long now = (long long)std::chrono::duration_cast<std::chrono::seconds>(
                         std::chrono::system_clock::now().time_since_epoch()).count();
     const bool live = snap->dataAt > 0 && ageSeconds(now, snap->dataAt) <= 15;
+    const bool feedError = !live && snap->signedIn && !snap->feedError.empty();
     const std::wstring liveLabel = snap->status.maintenance ? L"MAINT"
-        : snap->status.overloaded ? L"OVERLOAD" : live ? L"LIVE" : (snap->dataAt > 0 ? L"STALE" : L"CONNECTING");
+        : snap->status.overloaded ? L"OVERLOAD" : live ? L"LIVE" : feedError ? L"ERROR"
+        : (snap->dataAt > 0 ? L"STALE" : L"CONNECTING");
     const Color liveColor = snap->status.maintenance ? palette::ACCENT
-        : snap->status.overloaded ? palette::DANGER : live ? palette::SUCCESS : palette::WARNING;
+        : snap->status.overloaded ? palette::DANGER : live ? palette::SUCCESS : feedError ? palette::DANGER : palette::WARNING;
     float right = (float)ui.width() - 10;
     Rect status(right - 82, y, 82, h);
     ui.gradient(status, palette::CONTROL, palette::DEEP.withAlpha(0.86f), 13.0f);
@@ -1595,6 +1600,7 @@ const wchar_t* tooltipFor(const std::string& id) {
     if (id == "airport:menu") return L"Choose the radar station";
     if (id == "airport:scroll") return L"Scroll the airport overview";
     if (id == "traffic:scroll") return L"Scroll the live traffic list";
+    if (id == "ops:scroll") return L"Scroll the OPS traffic list";
     if (id == "apts:toggle") return L"Show every airport on the scope";
     if (id == "nav:page:0" || id == "atis") return L"ATIS board";
     if (id == "nav:page:1") return L"Arrivals and departures board";
@@ -1607,6 +1613,7 @@ const wchar_t* tooltipFor(const std::string& id) {
     if (id == "nav:page:12") return L"Most tracked traffic";
     if (id == "nav:page:13") return L"Online ATCs";
     if (id == "nav:page:24") return L"Airport overview - runways, frequencies and neighbouring towers";
+    if (id == "nav:page:25") return L"V10.1 tools - what-if vector, declutter, strips, profiles, events, taxi, ATIS diff, stats, training";
     if (id == "nav:page:14" || id == "settings:open") return L"Radar settings";
     if (id == "nav:page:15") return L"ATC24Browser - YouTube and the web in the split pane";
     if (id == "nav:page:16") return L"Radar Tools - landing sequence, unplanned traffic, weather, go-arounds, watchlist and ghost tracks";
@@ -1661,8 +1668,8 @@ void App::drawTooltip() {
         if (!it->rect.contains(mouseX, mouseY)) continue;
         const wchar_t* tip = tooltipFor(it->id);
         if (!tip) return;
-        const float w = ui.textWidth(tip, 8.2f, false, true) + 16.0f;
-        Rect box(mouseX + 14.0f, mouseY + 18.0f, w, 24.0f);
+        const float w = ui.textWidth(tip, 11.0f, false, true) + 18.0f;
+        Rect box(mouseX + 14.0f, mouseY + 18.0f, w, 26.0f);
         if (box.right() > ui.width() - 8.0f) box.x = mouseX - w - 12.0f;
         if (box.bottom() > ui.height() - 32.0f) box.y = mouseY - 30.0f;
         box.x = std::max(8.0f, box.x);
@@ -1688,10 +1695,13 @@ void App::drawStatusBar() {
     // badge and the 15 s LIVE pill still go stale on their own schedule).
     bool stale = snap->dataAt == 0 || ageSeconds(now, snap->dataAt) > 8;
     const bool locked = snap->status.maintenance || snap->dataStatus == 503;
-    Color dot = locked ? palette::ACCENT : stale ? palette::WARNING : palette::SUCCESS;
+    const bool feedError = snap->signedIn && stale && !locked && !snap->feedError.empty();
+    Color dot = locked ? palette::ACCENT : feedError ? palette::DANGER : stale ? palette::WARNING : palette::SUCCESS;
     ui.circle(16, y + 14, 3.0f, dot);
     std::wstring left = snap->signedIn
-        ? (locked ? L"Radar locked · maintenance" : stale ? L"Reconnecting to the live feed" : L"Live feed connected")
+        ? (locked ? L"Radar locked · maintenance"
+                  : feedError ? ui.ellipsis(liveFeedErrorLine(*snap), 236.0f, 11.0f)
+                              : stale ? L"Reconnecting to the live feed" : L"Live feed connected")
         : L"Signed out";
     ui.text(Rect(26, y, 240, 28), left, palette::FAINT, 11.0f, false, Align::Leading, true, false, Align::Center);
 

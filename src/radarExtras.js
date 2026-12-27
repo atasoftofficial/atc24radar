@@ -20,13 +20,14 @@
  * radar's internals cannot break it and it cannot break the radar.
  */
 
-import { createReplayPlayer, formatReplayClock, formatReplayStamp } from './replay.js?v=7041';
-import { startReplayScope, stopReplayScope } from './replayScope.js?v=7073';
-import AcftTypeMap from './data/AcftTypeMap.js';
-import GroundOffsets from './data/GroundOffsets.js?v=2';
-import AirportInfo from './data/AirportInfo.js';
-import RunwayThresholds from './data/RunwayThresholds.js?v=4';
-import { createRunwayQueue, missingRunwayData } from './runwayQueue.js?v=1';
+import { createReplayPlayer, formatReplayClock, formatReplayStamp } from './replay.js?v=804894396';
+import { startReplayScope, stopReplayScope } from './replayScope.js?v=804894396';
+import { initV101Tools, rememberV101Replay } from './v101Panel.js?v=804894396';
+import AcftTypeMap from './data/AcftTypeMap.js?v=804894396';
+import GroundOffsets from './data/GroundOffsets.js?v=804894396';
+import AirportInfo from './data/AirportInfo.js?v=804894396';
+import RunwayThresholds from './data/RunwayThresholds.js?v=804894396';
+import { createRunwayQueue, missingRunwayData } from './runwayQueue.js?v=804894396';
 import {
     ALTITUDE_BANDS,
     FLIGHT_KINDS,
@@ -41,7 +42,8 @@ import {
     formatTrailAge,
     hasTrafficFilters,
     parseTrafficFilters,
-} from './trafficList.js?v=1';
+    trafficFilterNotice,
+} from './trafficList.js?v=804894396';
 
 const TYPE_CODES = new Map(Object.entries(AcftTypeMap));
 
@@ -247,7 +249,14 @@ function replayRunwayBadges(row) {
 }
 
 function replayLocalTz() {
-    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (_) { return 'UTC'; }
+    try {
+        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (zone) return zone;
+    } catch (_) { /* fall through to the fixed local offset */ }
+    const offset = -new Date().getTimezoneOffset();
+    const sign = offset >= 0 ? '+' : '-';
+    const abs = Math.abs(offset);
+    return `UTC${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
 }
 
 function replayTzLabel(tz) {
@@ -275,7 +284,7 @@ function ensureReplayV10Style() {
     const link = document.createElement('link');
     link.id = 'replay-v10-css';
     link.rel = 'stylesheet';
-    link.href = `${apiBase()}/public/replay-v10.css?v=1`;
+    link.href = `${apiBase()}/public/replay-v10.css?v=804894396`;
     document.head.appendChild(link);
 }
 
@@ -796,7 +805,7 @@ function ensureTrafficShell(panel) {
 function trafficStateText(row) {
     const priority = row.priority;
     if (priority.key === 'conflict' && Number.isFinite(priority.seconds)) {
-        return `${priority.label} ${priority.seconds}s`;
+        return `CONFLICT · CPA ${priority.seconds}s`;
     }
     return priority.label;
 }
@@ -805,7 +814,7 @@ function trafficAriaLabel(row) {
     const bits = [row.callsign];
     if (row.type) bits.push(row.type);
     bits.push(row.priority.key === 'conflict' && Number.isFinite(row.priority.seconds)
-        ? `conflict in ${row.priority.seconds} seconds`
+        ? `closest approach in ${row.priority.seconds} seconds`
         : row.priority.label.toLowerCase());
     bits.push(row.flightType === 'ARR' ? 'arrival'
         : row.flightType === 'DEP' ? 'departure'
@@ -1026,7 +1035,8 @@ function renderTrafficRows(panel, rows, total, filters) {
 
     const filterActive = filterCount(filters) > 0;
     const hasFeed = state.trafficLastFeedAt > 0;
-    const signature = `${total}|${rows.length}|${filterActive}|${hasFeed ? 1 : 0}`;
+    const notice = rows.length ? '' : trafficFilterNotice(filters, currentTrafficStation());
+    const signature = `${total}|${rows.length}|${filterActive}|${hasFeed ? 1 : 0}|${notice}`;
     if (empty.dataset.signature !== signature) {
         empty.dataset.signature = signature;
         if (!total && !hasFeed) {
@@ -1045,7 +1055,7 @@ function renderTrafficRows(panel, rows, total, filters) {
             empty.innerHTML = `
                 <span class="traffic-empty-icon" aria-hidden="true">⌕</span>
                 <strong>No aircraft match these filters</strong>
-                <span>Try another callsign, airport or level.</span>
+                <span>${notice ? escapeHtml(notice) : 'Try another callsign, airport or level.'}</span>
                 <button type="button" class="traffic-reset" data-traffic-reset>Clear filters</button>
             `;
         } else {
@@ -1645,7 +1655,14 @@ async function loadReplay(query) {
 async function playFlight(callsign, from, to, seek = 0) {
     const overlay = ensureReplayShell();
     if (!overlay || !state.replay) return;
-    overlay.querySelectorAll('.replay-flight').forEach((button) => button.classList.toggle('is-on', button.dataset.callsign === callsign));
+    const wantFrom = Number(from) || 0;
+    const wantTo = Number(to) || 0;
+    overlay.querySelectorAll('.replay-flight').forEach((button) => {
+        const same = button.dataset.callsign === callsign
+            && (!Number(button.dataset.from) || Number(button.dataset.from) === wantFrom)
+            && (!Number(button.dataset.to) || Number(button.dataset.to) === wantTo);
+        button.classList.toggle('is-on', same);
+    });
     try {
         const url = `${apiBase()}/api-replay?call=${encodeURIComponent(callsign)}&from=${Number(from) || 0}&to=${Number(to) || 0}`;
         const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
@@ -1659,6 +1676,8 @@ async function playFlight(callsign, from, to, seek = 0) {
         // callsign, so take the key the archive resolved, not the request.
         const archiveCallsign = String(data.callsign || callsign).trim() || callsign;
         const label = String(data.display_callsign || data.fpl_callsign || archiveCallsign).trim() || archiveCallsign;
+        const replayEvents = Array.isArray(data.events) ? data.events : [];
+        rememberV101Replay({ callsign: label, points, events: replayEvents });
         const firstTs = points.length ? Number(points[0].ts) || 0 : 0;
         const lastTs = points.length ? Number(points[points.length - 1].ts) || 0 : 0;
         showReplayEdit({
@@ -1675,6 +1694,7 @@ async function playFlight(callsign, from, to, seek = 0) {
             callsign: archiveCallsign,
             displayCallsign: label,
             points,
+            events: replayEvents,
             aircraft: data.aircraft || '',
             player: data.player || '',
             dep: data.dep || '',
@@ -1816,6 +1836,7 @@ async function recordSamples(force = false) {
  * ---------------------------------------------------------------------- */
 
 function init() {
+    initV101Tools();
     ensureStatsShell();
     ensureTrackedShell();
     ensureReplayShell();

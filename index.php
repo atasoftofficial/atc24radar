@@ -142,7 +142,7 @@ $seoSchema = [
          boundaries, rings, logos). src/assetUrl.js appends it as ?v=... so a
          re-uploaded file - the IPPH chart was the reported one - is fetched
          immediately instead of being served from a week-long cache. -->
-    <meta name="atasoft-asset-version" content="<?= htmlspecialchars(atasoft_asset_version()) ?>">
+    <meta name="atasoft-asset-version" content="<?= htmlspecialchars(atasoft_web_asset_version()) ?>">
     <?php require __DIR__ . '/inc/fonts.php'; ?>
     <link rel="stylesheet" href="public/style.css?v=<?= @filemtime(__DIR__ . '/public/style.css') ?: time() ?>" <?= atasoft_sri('public/style.css') ?>>
     <!-- ATASOFT: additive sheet for the ATC Sentence Helper (and the Flight
@@ -194,23 +194,23 @@ $seoSchema = [
     ?>
     <script type="application/json" id="atasoft-bootstrap"><?= json_encode($atasoftBootstrap, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
     <script src="public/radar-bootstrap.js?v=<?= @filemtime(__DIR__ . '/public/radar-bootstrap.js') ?: time() ?>"></script>
-    <script type="module" src="src/main.js?v=<?= @filemtime(__DIR__ . '/src/main.js') ?: time() ?>" <?= atasoft_sri('src/main.js') ?>></script>
+    <script type="module" src="src/main.js?v=<?= htmlspecialchars(atasoft_web_asset_version()) ?>" <?= atasoft_sri('src/main.js') ?>></script>
     <!-- ATASOFT v6.1.8: Most Tracked, live status tiles and the replay panel.
          A separate module that reads the scope through window.ATC24RadarBridge
          (see main.js), so it cannot hold up or break the radar's bootstrap. -->
-    <script type="module" src="src/radarExtras.js?v=<?= @filemtime(__DIR__ . '/src/radarExtras.js') ?: time() ?>" <?= atasoft_sri('src/radarExtras.js') ?>></script>
-    <script type="module" src="src/opsPanel.js?v=<?= @filemtime(__DIR__ . '/src/opsPanel.js') ?: time() ?>" <?= atasoft_sri('src/opsPanel.js') ?>></script>
+    <script type="module" src="src/radarExtras.js?v=<?= htmlspecialchars(atasoft_web_asset_version()) ?>" <?= atasoft_sri('src/radarExtras.js') ?>></script>
+    <script type="module" src="src/opsPanel.js?v=<?= htmlspecialchars(atasoft_web_asset_version()) ?>" <?= atasoft_sri('src/opsPanel.js') ?>></script>
     <!-- ATASOFT v8.8.0: Radar Tools. Same bridge and API as the Windows app;
          loaded as its own module so a tools failure cannot stop the radar. -->
-    <script type="module" src="src/toolsPanel.js?v=<?= @filemtime(__DIR__ . '/src/toolsPanel.js') ?: time() ?>" <?= atasoft_sri('src/toolsPanel.js') ?>></script>
+    <script type="module" src="src/toolsPanel.js?v=<?= htmlspecialchars(atasoft_web_asset_version()) ?>" <?= atasoft_sri('src/toolsPanel.js') ?>></script>
     <!-- Separate module on purpose: the intro owns its own state and must not
          be able to hold up (or be held up by) the radar's bootstrap. -->
-    <script type="module" src="src/introSequence.js?v=<?= @filemtime(__DIR__ . '/src/introSequence.js') ?: time() ?>" <?= atasoft_sri('src/introSequence.js') ?>></script>
-    <script src="src/changelog.js?v=<?= htmlspecialchars(atasoft_asset_version()) ?>" defer <?= atasoft_sri('src/changelog.js') ?>></script>
+    <script type="module" src="src/introSequence.js?v=<?= htmlspecialchars(atasoft_web_asset_version()) ?>" <?= atasoft_sri('src/introSequence.js') ?>></script>
+    <script src="src/changelog.js?v=<?= htmlspecialchars(atasoft_web_asset_version()) ?>" defer <?= atasoft_sri('src/changelog.js') ?>></script>
     <link rel="stylesheet" href="public/style-ops.css?v=<?= @filemtime(__DIR__ . '/public/style-ops.css') ?: time() ?>" <?= atasoft_sri('public/style-ops.css') ?>>
     <link rel="stylesheet" href="public/style-v10-redesign.css?v=<?= @filemtime(__DIR__ . '/public/style-v10-redesign.css') ?: time() ?>" <?= atasoft_sri('public/style-v10-redesign.css') ?>>
     <link rel="stylesheet" href="public/notepad-v10.css?v=<?= @filemtime(__DIR__ . '/public/notepad-v10.css') ?: time() ?>" <?= atasoft_sri('public/notepad-v10.css') ?>>
-    <script type="module" src="src/notepad.js?v=<?= @filemtime(__DIR__ . '/src/notepad.js') ?: time() ?>" <?= atasoft_sri('src/notepad.js') ?>></script>
+    <script type="module" src="src/notepad.js?v=<?= htmlspecialchars(atasoft_web_asset_version()) ?>" <?= atasoft_sri('src/notepad.js') ?>></script>
     <?php require_once __DIR__ . '/inc/seasonal.php'; echo atasoft_seasonal_head(); ?>
     <link rel="stylesheet" href="public/style-v10-pages.css">
 </head>

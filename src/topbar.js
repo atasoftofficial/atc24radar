@@ -12,7 +12,7 @@
 // (tools/verify-v10.mjs). initTopbar() is the only DOM code.
 // =====================================================================
 
-import { centreCodeForField } from './scopeAlerts.js';
+import { centreCodeForField } from './scopeAlerts.js?v=804894396';
 
 /** Counts the live traffic snapshot. */
 export function countTraffic(aircraftMap) {

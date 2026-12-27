@@ -102,6 +102,20 @@ Color altitudeTrailColor(double altitude) {
     return Color(0.0f, 0.0f, 0.0f);
 }
 
+int trailColorSampleCount(double altA, double altB, double lengthPx) {
+    if (!std::isfinite(altA) || !std::isfinite(altB)) return 1;
+    const double altSteps = std::ceil(std::abs(altB - altA) / 1000.0);
+    const double pxSteps = std::ceil(std::max(0.0, lengthPx) / 26.0);
+    return (int)std::clamp(std::max({1.0, altSteps, pxSteps}), 1.0, 48.0);
+}
+
+int trailHistorySampleCount(double altA, double altB) {
+    if (!std::isfinite(altA) || !std::isfinite(altB)) return 1;
+    int parts = (int)std::clamp(std::ceil(std::abs(altB - altA) / 2000.0), 1.0, 47.0);
+    if (parts > 1 && parts % 2 == 0) ++parts;
+    return parts;
+}
+
 // Web parity for ctx.airportBounds / isPointOverAirport() (src/radarBoot.js,
 // src/hover.js): a circle around each airport centre whose radius comes from
 // the same GroundOffsets.js zoom as clamp(22, 45, 1 / (zoom * 2)). The radius

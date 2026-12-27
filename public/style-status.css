@@ -1717,8 +1717,7 @@ body.replay-scope-mode #scope-toasts {
     height: 28px;
     margin-top: 3px;
 }
-.rs-alt-spark polyline {
-    stroke: var(--accent-2);
+.rs-alt-spark line {
     stroke-width: 1.4;
     stroke-linejoin: round;
     stroke-linecap: round;

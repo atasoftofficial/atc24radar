@@ -188,9 +188,26 @@ void App::tick() {
                 if (const char* shotPath = std::getenv("ATC24_QA_SHOT"); shotPath && *shotPath) saveOffscreenPng(shotPath);
                 FILE* out = std::fopen((std::string(capDir) + "/hits.txt").c_str(), "wb");
                 if (out) {
-                    std::fprintf(out, "{\"page\":%d,\"split\":%s,\"pageOnly\":%s,\"fullscreen\":%s,\"range\":%.2f,\"airport\":\"%s\",\"hits\":[",
+                    // The live feed state rides along so a hidden QA run can
+                    // assert the error label and reason without pixels.
+                    auto jsonEsc = [](const std::string& value) {
+                        std::string clean;
+                        for (unsigned char c : value) {
+                            if (c == '"' || c == '\\') { clean += '\\'; clean += (char)c; }
+                            else if (c < 0x20) clean += ' ';
+                            else clean += (char)c;
+                        }
+                        return clean;
+                    };
+                    auto capSnap = snapshot();
+                    const std::string feedLine = capSnap ? wideToUtf8(liveFeedErrorLine(*capSnap)) : std::string();
+                    std::fprintf(out, "{\"page\":%d,\"split\":%s,\"pageOnly\":%s,\"fullscreen\":%s,\"range\":%.2f,\"airport\":\"%s\",\"dataStatus\":%d,\"dataAt\":%lld,\"feedError\":\"%s\",\"feedErrorLine\":\"%s\",\"hits\":[",
                                  page, split ? "true" : "false", pageOnly ? "true" : "false",
-                                 fullscreen ? "true" : "false", range, airport.c_str());
+                                 fullscreen ? "true" : "false", range, airport.c_str(),
+                                 capSnap ? capSnap->dataStatus : 0,
+                                 capSnap ? (long long)capSnap->dataAt : 0LL,
+                                 jsonEsc(capSnap ? capSnap->feedError : std::string()).c_str(),
+                                 jsonEsc(feedLine).c_str());
                     for (size_t i = 0; i < hits.size(); ++i) {
                         std::string esc;
                         for (char c : hits[i].id) {
@@ -277,11 +294,11 @@ void App::tick() {
         DWORD nowTicks = GetTickCount();
         while (!toasts.empty() && nowTicks > toasts.front().until) toasts.pop_front();
     }
-    // chat.js polls both scopes every 2 s; the native client now polls every
-    // second so a delivered message appears within one beat instead of two.
+    // chat.js polls both scopes every 2 s; the native client keeps the same
+    // cadence so a signed-in window adds no more chat load than a browser tab.
     // Both cursors stay live even while the other tab is selected so its
     // unread badge is truthful.
-    if (snap->signedIn && GetTickCount() - chatPollAt > 1000) {
+    if (snap->signedIn && GetTickCount() - chatPollAt > 2000) {
         chatPollAt = GetTickCount();
         postCommand("chat:poll:global");
         postCommand("chat:poll:local");

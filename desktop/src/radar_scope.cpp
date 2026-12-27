@@ -1,79 +1,114 @@
 #include "radar_internal.h"
+#include "ground_chart_data.h"
+#include "ground_chart_labels.h"
 
 namespace atc {
 namespace radar_detail {
 
-// 9.1.2: the clean ground chart is drawn on the scope again. Concrete/aprons
-// are solid gray, runways/buildings are solid asphalt with a light edge,
-// taxiway lines are finer gold, taxiway labels are gold and larger, and all
-// other labels are bold black with a light outline. The world geometry comes
-// from ground_chart_data.h and the labels from the shared
-// airport-layouts.json world transform (ground_chart_labels.h).
 void drawGroundCharts(App& app, Ui& ui, const Projection& p) {
     if (!app.showGroundChart) return;
-    static const Color gold(1.0f, 0.831f, 0.0f, 0.95f);
+    static const Color gold(1.0f, 0.831f, 0.0f, 1.0f);
     static const Color labelGold(1.0f, 0.831f, 0.0f, 0.98f);
     static const Color concrete(0.702f, 0.702f, 0.702f, 1.0f);
     static const Color asphalt(0.141f, 0.169f, 0.208f, 1.0f);
+    static const Color pale(0.953f, 0.965f, 0.984f, 1.0f);
     static const Color lightEdge(0.933f, 0.957f, 1.0f, 0.95f);
-    static const Color labelInk(0.020f, 0.027f, 0.051f, 1.0f);
+    static const Color labelInk(0.933f, 0.957f, 1.0f, 0.98f);
+    struct ChartStyle { Color fill; Color stroke; float pageWidth; };
+    static const ChartStyle styles[6] = {
+        { concrete, lightEdge, 0.14f },
+        { asphalt, lightEdge, 0.18f },
+        { Color(0, 0, 0, 0), gold, 0.26f },
+        { Color(0, 0, 0, 0), Color(0.788f, 0.847f, 0.933f, 0.95f), 0.20f },
+        { Color(0, 0, 0, 0), lightEdge, 0.20f },
+        { pale, asphalt, 0.10f },
+    };
+    static const int drawOrder[6] = { 0, 1, 5, 3, 4, 2 };
+    static const unsigned char labelOrder[7] = { 1, 0, 5, 6, 2, 3, 4 };
+    struct LabelBox { float l, t, r, b; };
     for (int chartIndex = 0; chartIndex < grounddata::CHART_COUNT; ++chartIndex) {
         const auto& chart = grounddata::CHARTS[chartIndex];
         const auto topLeft = toScreen(p, chart.minX, chart.minY);
         const auto bottomRight = toScreen(p, chart.maxX, chart.maxY);
         const float width = bottomRight.x - topLeft.x;
         const float height = bottomRight.y - topLeft.y;
-        // Turn 23 (software-path CPU): the 20 published charts hold 1049 paths
-        // and 18k points in total. At scope zoom they were drawn as 1000+
-        // tiny sub-pixel geometry calls every frame, which was the largest
-        // cost of the offscreen software frame. Draw only charts whose
-        // projected span is readable (>= 18 px, like the 60 px label gate)
-        // and merge the paths of one chart into three batched geometries
-        // (pavement, ramp, gold lines): at most 9 draw calls instead of 2000.
         const float span = std::max(width, height);
-        if (span < 18.0f) continue;
-        const int batchBase = 600000 + chartIndex * 16;
-        for (int group = 0; group < 3; ++group) {
+        if (span < 4.0f) continue;
+        if (bottomRight.x < p.rect.x - 8.0f || topLeft.x > p.rect.right() + 8.0f ||
+            bottomRight.y < p.rect.y - 8.0f || topLeft.y > p.rect.bottom() + 8.0f) continue;
+        const float unitPx = chart.unit * p.scale;
+        for (int order = 0; order < 6; ++order) {
+            const int style = drawOrder[order];
+            if (!(chart.styleMask & (1u << style))) continue;
+            const ChartStyle& s = styles[style];
+            const int key = 600000 + chartIndex * 16 + style;
+            const float strokePx = std::max(std::clamp(span / 360.0f, 0.25f, 0.9f), s.pageWidth * unitPx);
+            if (ui.hasShape(key)) {
+                ui.shapeDraw(key, s.fill, s.stroke, strokePx);
+                continue;
+            }
             bool started = false;
             for (int pathIndex = 0; pathIndex < chart.pathCount; ++pathIndex) {
                 const auto& path = chart.paths[pathIndex];
-                if (!path.points || path.count < 2) continue;
-                const bool closed = (path.flags & 1) != 0;
-                const bool pavement = (path.flags & 2) != 0;
-                const bool ramp = (path.flags & 4) != 0;
-                const int style = pavement ? 0 : (ramp ? 1 : 2);
-                if (style != group) continue;
+                if (((path.flags >> 1) & 7) != style || path.count < 2) continue;
                 if (!started) { ui.batchBegin(); started = true; }
-                ui.batchFigure(path.points, path.count, closed);
+                ui.batchFigure(chart.points + path.first, path.count, (path.flags & 1) != 0);
             }
-            if (!started) continue;
-            if (group == 0) ui.batchDraw(batchBase + 0, asphalt, lightEdge, 1.0f);
-            else if (group == 1) ui.batchDraw(batchBase + 1, concrete, lightEdge, 1.0f);
-            else ui.batchDraw(batchBase + 2, Color(0, 0, 0, 0), gold, 1.0f);
+            if (started) ui.batchDraw(key, s.fill, s.stroke, strokePx);
         }
         const auto* labelChart = groundlabels::findLabelChart(chart.icao);
-        if (!labelChart || labelChart->count <= 0) continue;
-        if (std::max(width, height) < 60.0f) continue;
-        for (int labelIndex = 0; labelIndex < labelChart->count; ++labelIndex) {
-            const auto& entry = labelChart->labels[labelIndex];
-            const auto screen = toScreen(p, entry.x, entry.y);
-            if (!p.rect.inset(-20).contains(screen.x, screen.y)) continue;
-            const std::wstring value = utf8ToWide(entry.text ? entry.text : "");
-            if (value.empty()) continue;
-            const bool taxiLabel = entry.kind == 0;
-            const float px = taxiLabel ? 10.5f : (entry.kind == 1 ? 9.4f : 8.2f);
-            float x = screen.x;
-            float y = screen.y;
-            if (entry.centered) {
-                const float half = ui.textWidth(value, px, false, true) * 0.5f;
+        if (!labelChart || labelChart->count <= 0 || span < 180.0f) continue;
+        LabelBox placed[96];
+        int placedCount = 0;
+        for (int order = 0; order < 7; ++order) {
+            const int kind = labelOrder[order];
+            for (int labelIndex = 0; labelIndex < labelChart->count; ++labelIndex) {
+                const auto& entry = labelChart->labels[labelIndex];
+                if ((int)entry.kind != kind) continue;
+                const auto screen = toScreen(p, entry.x, entry.y);
+                if (!p.rect.inset(-20).contains(screen.x, screen.y)) continue;
+                const std::wstring value = utf8ToWide(entry.text ? entry.text : "");
+                if (value.empty()) continue;
+                const bool taxiLabel = kind == 0;
+                const float px = taxiLabel ? 12.0f : (kind == 1 ? 10.5f : 9.6f);
+                const float textW = ui.textWidth(value, px, true, false);
                 const float rad = entry.rotate * 3.14159265f / 180.0f;
-                x -= std::cos(rad) * half;
-                y -= std::sin(rad) * half;
-            }
-            if (taxiLabel) {
-                ui.textOutlinedRotated(x, y, value, labelGold, px, palette::HALO, entry.rotate, false, true);
-            } else {
-                ui.textOutlinedRotated(x, y, value, labelInk, px, lightEdge, entry.rotate, false, true);
+                const float c = std::cos(rad);
+                const float s = std::sin(rad);
+                float x = screen.x;
+                float y = screen.y;
+                if (entry.centered) {
+                    x -= c * textW * 0.5f;
+                    y -= s * textW * 0.5f;
+                }
+                const float top = -px * 0.82f;
+                const float bottom = px * 0.22f;
+                const float xs[4] = { 0.0f, textW, 0.0f, textW };
+                const float ys[4] = { top, top, bottom, bottom };
+                LabelBox box{ 1e9f, 1e9f, -1e9f, -1e9f };
+                for (int k = 0; k < 4; ++k) {
+                    const float bx = x + xs[k] * c - ys[k] * s;
+                    const float by = y + xs[k] * s + ys[k] * c;
+                    box.l = std::min(box.l, bx);
+                    box.r = std::max(box.r, bx);
+                    box.t = std::min(box.t, by);
+                    box.b = std::max(box.b, by);
+                }
+                if (box.l < p.rect.x - 4.0f || box.r > p.rect.right() + 4.0f ||
+                    box.t < p.rect.y - 4.0f || box.b > p.rect.bottom() + 4.0f) continue;
+                if (placedCount >= 96) continue;
+                bool collides = false;
+                for (int q = 0; q < placedCount; ++q) {
+                    if (box.l - 1.5f < placed[q].r && box.r + 1.5f > placed[q].l &&
+                        box.t - 1.5f < placed[q].b && box.b + 1.5f > placed[q].t) { collides = true; break; }
+                }
+                if (collides) continue;
+                placed[placedCount++] = box;
+                if (taxiLabel) {
+                    ui.textOutlinedRotated(x, y, value, labelGold, px, palette::HALO, entry.rotate, true, false);
+                } else {
+                    ui.textOutlinedRotated(x, y, value, labelInk, px, palette::HALO, entry.rotate, true, false);
+                }
             }
         }
     }
@@ -746,16 +781,37 @@ void drawHdgTool(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
     wchar_t rest[64];
     swprintf(rest, 64, L"%03d\u00b0  %.1fNM", heading, distance);
     label += rest;
+    const auto rows = v101::trafficFromAircraft(snap.aircraft);
+    bool hasPlan = false;
+    v101::WhatIfResult plan;
+    for (const auto& row : rows) {
+        if (row.callsign == target->callsign || row.id == target->key) {
+            plan = v101::whatIfVector(row, rows, heading);
+            hasPlan = true;
+            break;
+        }
+    }
+    const bool conflict = hasPlan && !plan.conflicts.empty();
+    if (hasPlan) {
+        if (conflict) {
+            wchar_t tail[96];
+            swprintf(tail, 96, L"  \u00b7  CONFLICT %hs %.1fNM", plan.conflicts.front().callsign.c_str(), plan.conflicts.front().nm);
+            label += tail;
+        } else {
+            label += L"  \u00b7  CLEAR";
+        }
+    }
+    const Color tone = conflict ? palette::DANGER : gold;
+    ui.circle(to.x, to.y, 3.0f, tone);
+    ui.circle(to.x, to.y, 6.0f, tone.withAlpha(0.45f), false, 1.0f);
 
-    // Same readout weight as the web scope after the size pass: a heading and
-    // distance a controller can read without leaning in.
     const float size = 15.5f;
     const float width = ui.textWidth(label, size, true, true);
     float x = to.x + 10.0f;
     float y = to.y - 30.0f;
     if (x + width > p.rect.right() - 6.0f) x = to.x - 10.0f - width;
     if (y < p.rect.y + 8.0f) y = to.y + 14.0f;
-    ui.textOutlined(Rect(x, y, width + 4.0f, 21.0f), label, gold, size, palette::HALO,
+    ui.textOutlined(Rect(x, y, width + 4.0f, 21.0f), label, tone, size, palette::HALO,
                     true, true);
 }
 

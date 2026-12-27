@@ -25,11 +25,11 @@ import {
     MIN_SEP_NM,
     NM_TO_UNITS,
     conflictBetween,
-} from './trafficAdvisor.js';
+} from './trafficAdvisor.js?v=804894396';
 
 export const DEFAULT_HORIZONTAL_NM = MIN_SEP_NM;
 export const DEFAULT_VERTICAL_FT = MIN_SEP_FT;
-export const DEFAULT_TIME_HORIZON_SEC = DEFAULT_HORIZON_SEC;
+export const DEFAULT_TIME_HORIZON_SEC = 90;
 export const DEFAULT_MAX_RANGE_NM = 40;
 export const PREDICT_MINUTES = [1, 2, 3, 4, 5];
 

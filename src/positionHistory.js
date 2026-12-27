@@ -7,7 +7,7 @@
 //
 // Pure scoring + storage adapter; tools/verify-position-history.mjs tests it.
 
-import { formatShiftDuration } from './shiftReport.js';
+import { formatShiftDuration } from './shiftReport.js?v=804894396';
 
 export const POSITION_HISTORY_KEY = 'atasoft_position_history_v1';
 

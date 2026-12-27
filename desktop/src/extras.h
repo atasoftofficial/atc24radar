@@ -185,6 +185,7 @@ int centreRouteDefaultColor(const std::string& kind);
 // Window of a recording used by the replay scrub. 2 minutes is the default
 // (same as web replayWindow); 0 minutes keeps the full archive.
 std::vector<ReplayPoint> replayWindow(const ReplayTrack& track, int minutes);
+ReplayPoint replayPointAt(const std::vector<ReplayPoint>& points, float progress);
 
 // OPS arithmetic (pure, no UI).
 std::vector<Aircraft> trainingTraffic(const std::string& airport, int scenario);

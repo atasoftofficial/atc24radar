@@ -98,7 +98,8 @@ void App::drawRadar(Rect rect) {
     }
     drawHdgTool(*this, ui, projection, *snap);
 
-    if (replayOnScope && !snap->replay.points.empty()) {
+    if (replayOnScope && !snap->replay.points.empty() && !snap->replayRequestKey.empty()
+        && snap->replayReadyKey == snap->replayRequestKey) {
         drawReplayOverlay(rect);
     }
 
@@ -175,11 +176,31 @@ void App::drawRadar(Rect rect) {
     if (!fpOpen.empty()) drawFlightPlanWindow();
     bool stale = snap->dataAt == 0 || ageSeconds(now, snap->dataAt) > 15;
     if (stale) {
-        Rect badge(overlay.cx() - 92, overlay.y + 14, 184, 30);
-        ui.fill(badge, Color(0.22f, 0.12f, 0.03f, 0.92f), 7.0f);
-        ui.stroke(badge, Color(1.0f, 0.71f, 0.33f, 0.5f), 1.0f, 7.0f);
-        ui.text(badge, snap->dataAt == 0 ? L"CONNECTING…" : L"STALE · RETRYING", palette::WARNING, 10.0f,
-                true, Align::Center, true, false, Align::Center);
+        const bool failed = snap->signedIn && !snap->feedError.empty();
+        const std::wstring badgeLabel = failed
+            ? utf8ToWide(upper(wideToUtf8(L"FEED ERROR · " + liveFeedErrorLabel(snap->dataStatus))))
+            : (snap->dataAt == 0 ? L"CONNECTING…" : L"STALE · RETRYING");
+        const std::wstring detail = failed ? utf8ToWide(snap->feedError) : std::wstring();
+        const float maxW = std::max(184.0f, overlay.w - 32.0f);
+        const float labelW = std::min(std::max(184.0f, ui.textWidth(badgeLabel, 10.0f, true, true) + 36.0f), maxW);
+        const float detailW = detail.empty() ? 0.0f
+            : std::min(std::max(184.0f, ui.textWidth(detail, 9.0f, false, true) + 36.0f), std::min(maxW, 560.0f));
+        const float badgeW = std::max(labelW, detailW);
+        Rect badge(overlay.cx() - badgeW * 0.5f, overlay.y + 14, badgeW, detail.empty() ? 30.0f : 48.0f);
+        ui.fill(badge, failed ? Color(0.20f, 0.07f, 0.07f, 0.94f) : Color(0.22f, 0.12f, 0.03f, 0.92f), 7.0f);
+        ui.stroke(badge, failed ? Color(1.0f, 0.36f, 0.36f, 0.55f) : Color(1.0f, 0.71f, 0.33f, 0.5f), 1.0f, 7.0f);
+        if (detail.empty()) {
+            ui.text(badge, badgeLabel, failed ? palette::DANGER : palette::WARNING, 10.0f,
+                    true, Align::Center, true, false, Align::Center);
+        } else {
+            // The label names the failure class; the second line carries the
+            // server's own reason (rate limit, expired session, outage).
+            ui.text(Rect(badge.x, badge.y + 4, badge.w, 18), badgeLabel, palette::DANGER, 10.0f,
+                    true, Align::Center, true, false, Align::Center);
+            ui.text(Rect(badge.x + 10, badge.y + 22, badge.w - 20, 20),
+                    ui.ellipsis(detail, badge.w - 20, 9.0f), palette::WARNING, 9.0f,
+                    false, Align::Center, true, false, Align::Center);
+        }
     }
     ui.clipPop();
 }
@@ -189,15 +210,17 @@ void App::drawReplayOverlay(Rect rect) {
     const auto points = replayWindow(snap->replay, extras.replayMinutes);
     if (points.empty()) return;
     Projection projection = makeProjection(*this, rect);
+    const long long spanTs = points.back().ts - points.front().ts;
     for (size_t i = 1; i < points.size(); ++i) {
         auto a = toScreen(projection, points[i - 1].x, points[i - 1].y);
         auto b = toScreen(projection, points[i].x, points[i].y);
-        float t = (float)i / (float)points.size();
+        const float t = spanTs > 0
+            ? (float)((double)(points[i].ts - points.front().ts) / (double)spanTs)
+            : (float)i / (float)points.size();
         Color color = t <= replayProgress ? palette::ACCENT.withAlpha(0.85f) : palette::ACCENT.withAlpha(0.22f);
         ui.line(a.x, a.y, b.x, b.y, color, 2.0f);
     }
-    size_t index = (size_t)(std::clamp(replayProgress, 0.0f, 1.0f) * (points.size() - 1));
-    const auto& point = points[index];
+    const ReplayPoint point = replayPointAt(points, replayProgress);
     auto screen = toScreen(projection, point.x, point.y);
     ui.circle(screen.x, screen.y, 7.0f, palette::ACCENT, true);
     ui.circle(screen.x, screen.y, 11.0f, palette::ACCENT.withAlpha(0.5f), false, 1.2f);
@@ -219,6 +242,18 @@ void App::drawReplayOverlay(Rect rect) {
     ui.fill(track, Color(1, 1, 1, 0.12f), 2.0f);
     ui.fill({track.x, track.y, track.w * replayProgress, track.h}, palette::ACCENT, 2.0f);
     hit({track.x, track.y - 10, track.w, 24}, "replay:scrub");
+    {
+        const auto events = v101::replayTimelineEvents(snap->replay.points, snap->replay.events);
+        const long long firstTs = snap->replay.points.front().ts;
+        const long long lastTs = snap->replay.points.back().ts;
+        for (const auto& event : events) {
+            const float pct = (float)(v101::replayEventPercent(event, firstTs, lastTs) / 100.0);
+            const Color tone = event.type == "emergency" ? palette::DANGER
+                : event.type == "conflict" ? palette::WARNING
+                : event.type == "landing" ? palette::SUCCESS : palette::CYAN;
+            ui.circle(track.x + track.w * pct, bar.y + 16.0f, 3.0f, tone);
+        }
+    }
     const int speeds[4] = {1, 8, 32, 120};
     for (int i = 0; i < 4; ++i) {
         const int sp = speeds[i];

@@ -76,7 +76,6 @@ void App::create(HWND window) {
     if (!qaSelfTest)
 #endif
     browser.init(window, joinPath(dataDir(), L"WebView2"));
-    initNotifications();
     palette::apply(surfaceMode(1));
     registerProtocol(exePath());
     rpcClientId = desktopDiscordClientId();
@@ -133,18 +132,12 @@ void App::shutdown() {
     saveCentreRoutes();
     saveSkyArt();
     savePlannerSession();
-    shutdownNotifications();
     ui.shutdown();
 }
 
 namespace {
 LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     App* app = g_app;
-    if (app && app->taskbarCreatedMessage != 0 && message == app->taskbarCreatedMessage) {
-        // Explorer restarted: put the tray icon back so balloons keep working.
-        app->initNotifications();
-        return 0;
-    }
     switch (message) {
         case WM_APP_BROWSER_RESTART: {
             auto* url = reinterpret_cast<std::wstring*>(lParam);
@@ -308,6 +301,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 app->aircraftPanelDragging = false;
                 app->draggingSettingsScroll = false;
                 app->draggingTrafficScroll = false;
+                app->draggingOpsScroll = false;
                 app->draggingAirportScroll = false;
                 app->draggingChatScroll = false;
                 app->draggingNotepadScroll = false;
@@ -386,6 +380,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 app->invalidate();
             } else if (app->draggingTrafficScroll) {
                 app->scrollTraffic = App::scrollbarValueForY(app->trafficScrollTrack, app->mouseY, app->trafficContentH, app->trafficViewH);
+                app->invalidate();
+            } else if (app->draggingOpsScroll) {
+                app->scrollOps = App::scrollbarValueForY(app->opsScrollTrack, app->mouseY, app->opsContentH, app->opsViewH);
                 app->invalidate();
             } else if (app->draggingAirportScroll) {
                 app->scrollAirport = App::scrollbarValueForY(app->airportScrollTrack, app->mouseY, app->airportContentH, app->airportViewH);
@@ -570,15 +567,19 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 if (!it->rect.contains(app->mouseX, app->mouseY)) continue;
                 const bool trafficBar = it->id == "traffic:scroll";
                 const bool overviewBar = it->id == "airport:scroll";
+                const bool opsBar = it->id == "ops:scroll";
                 const bool chatBar = it->id == "chat:scroll";
                 const bool notepadBar = it->id == "notepad:scroll";
                 // Topmost hit wins: a button drawn above the scrollbar strip
                 // (e.g. the notepad close dot inside the track rect) must not
                 // lose its press to the scrollbar drag below it.
-                if (!trafficBar && !overviewBar && !chatBar && !notepadBar) break;
+                if (!trafficBar && !overviewBar && !opsBar && !chatBar && !notepadBar) break;
                 if (trafficBar) {
                     app->draggingTrafficScroll = true;
                     app->scrollTraffic = App::scrollbarValueForY(app->trafficScrollTrack, app->mouseY, app->trafficContentH, app->trafficViewH);
+                } else if (opsBar) {
+                    app->draggingOpsScroll = true;
+                    app->scrollOps = App::scrollbarValueForY(app->opsScrollTrack, app->mouseY, app->opsContentH, app->opsViewH);
                 } else if (overviewBar) {
                     app->draggingAirportScroll = true;
                     app->scrollAirport = App::scrollbarValueForY(app->airportScrollTrack, app->mouseY, app->airportContentH, app->airportViewH);
@@ -721,6 +722,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             app->draggingSplit = false;
             app->draggingSettingsScroll = false;
             app->draggingTrafficScroll = false;
+            app->draggingOpsScroll = false;
             app->draggingAirportScroll = false;
             app->draggingChatScroll = false;
             app->draggingNotepadScroll = false;

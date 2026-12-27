@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { webAssetToken } from './asset-token.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2);
@@ -44,6 +45,7 @@ const indexSrc = fs.readFileSync(path.join(root, 'index.php'), 'utf8');
 const a = indexSrc.indexOf('<section id="fp-window"');
 const b = indexSrc.indexOf('</section>', a);
 const markup = a >= 0 && b >= 0 ? indexSrc.slice(a, b + '</section>'.length) : '';
+const asset = webAssetToken();
 const harness = `<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="/public/style.css"><link rel="stylesheet" href="/public/style-v10-redesign.css">
 <style>html,body{margin:0;width:100%;height:100%;background:#0a1018;overflow:hidden}</style></head><body>
@@ -59,12 +61,12 @@ window.addEventListener('error', (e) => { window.__fpErr = String(e.message || e
 window.addEventListener('unhandledrejection', (e) => { window.__fpErr = String(e.reason && e.reason.stack || e.reason); });
 </script>
 <script type="module">
-import { ctx } from '/src/radarContext.js?v=1';
+import { ctx } from '/src/radarContext.js?v=${asset}';
 ctx.aircraftData = {
   'QA 1': { heading: 90, altitude: 900, squawk: '1234', flightPlan: { callsign: 'QA 1', flightrules: 'VFR', departing: 'IRFD', arriving: 'ITKO', route: 'IRFD DCT ITKO', flightlevel: 'FL090' } },
   'PGS12': { heading: 270, altitude: 33000, squawk: '4521', flightPlan: null },
 };
-import { getFlightRecord, setFlightField } from '/src/flightBoard.js?v=5';
+import { getFlightRecord, setFlightField } from '/src/flightBoard.js?v=${asset}';
 window.__boardGet = getFlightRecord;
 window.__boardSet = setFlightField;
 await import('/src/flightPlanWindow.js');

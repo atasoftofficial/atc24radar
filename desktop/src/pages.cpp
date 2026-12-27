@@ -105,6 +105,7 @@ void App::drawPane(Rect rect) {
         case 22: title = "GROUND VIEW"; break;
         case 23: title = "SHIFT"; break;
         case 24: title = "AIRPORT OVERVIEW"; break;
+        case 25: title = "V10.1 TOOLS"; break;
         default: title = "WORKSPACE"; break;
     }
     // Turn 22 ground panel density: the ground pane has its own compact web
@@ -184,6 +185,8 @@ void App::drawPane(Rect rect) {
         drawShiftDesk(body);
     } else if (page == 24) {
         drawAirportOverview(body);
+    } else if (page == 25) {
+        drawV101(body);
     } else if (page == 11) {
         drawCentre(body);
     } else if (page == 12) {

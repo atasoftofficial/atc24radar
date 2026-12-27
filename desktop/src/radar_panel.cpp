@@ -536,14 +536,14 @@ void App::drawAircraftPanel(Rect rect, const Aircraft& ac) {
             etaMinutes = (int)std::lround(remainingNm / speed * 60.0f);
             etaKnown = etaMinutes <= 480;
         }
-        // Date#toLocaleTimeString in the browser is LOCAL time; the old native
-        // ETA called shortTime(), which is UTC, so it could differ by hours.
-        auto localClock = [](long long epoch) {
+        // ETA is shown in UTC on both clients; the Z suffix is only valid for
+        // a real UTC clock.
+        auto utcClock = [](long long epoch) {
             time_t value = (time_t)epoch;
-            tm local{};
-            localtime_s(&local, &value);
+            tm utc{};
+            gmtime_s(&utc, &value);
             wchar_t buffer[16];
-            swprintf(buffer, 16, L"%02d:%02d", local.tm_hour, local.tm_min);
+            swprintf(buffer, 16, L"%02d:%02d", utc.tm_hour, utc.tm_min);
             return std::wstring(buffer);
         };
         Rect track(rect.x + padX, y + 23.0f, cw, 6);
@@ -562,10 +562,10 @@ void App::drawAircraftPanel(Rect rect, const Aircraft& ac) {
         ui.circle(planeX, track.cy(), 12.0f, palette::CYAN, false, 1.0f);
         ui.triangle(planeX - 4, track.cy() - 4, planeX + 5, track.cy(),
                     planeX - 4, track.cy() + 4, palette::CYAN);
-        wchar_t etaText[48] = L"ETA --:--Z";
+        wchar_t etaText[64] = L"ETA --:--Z";
         if (etaKnown) {
-            const std::wstring eta = localClock((long long)time(nullptr) + (long long)etaMinutes * 60);
-            swprintf(etaText, 48, L"ETA %sZ · %d min", eta.c_str(), etaMinutes);
+            const std::wstring eta = utcClock((long long)time(nullptr) + (long long)etaMinutes * 60);
+            swprintf(etaText, 64, L"ETA %lsZ · %d min", eta.c_str(), etaMinutes);
         }
         const std::wstring flownLabel = flownNm < 1.0f ? L"<1 NM FLOWN"
             : utf8ToWide(fmtInt((int)std::lround(flownNm)) + " NM FLOWN");
@@ -869,7 +869,19 @@ void App::drawAircraftPanel(Rect rect, const Aircraft& ac) {
             auto a = pointFor(i - 1);
             auto b = pointFor(i);
             const double mid = ((double)altitudes[i - 1] + (double)altitudes[i]) * 0.5;
-            ui.line(a.x, a.y, b.x, b.y, altitudeTrailColor(mid), 1.6f);
+            const int parts = trailHistorySampleCount((double)altitudes[i - 1], (double)altitudes[i]);
+            if (parts <= 1) {
+                ui.line(a.x, a.y, b.x, b.y, altitudeTrailColor(mid), 1.6f);
+                continue;
+            }
+            for (int part = 0; part < parts; ++part) {
+                const float t0 = (float)part / (float)parts;
+                const float t1 = (float)(part + 1) / (float)parts;
+                const double sampleAlt = (double)altitudes[i - 1] + ((double)altitudes[i] - (double)altitudes[i - 1]) * (((double)part + 0.5) / (double)parts);
+                ui.line(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0,
+                        a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1,
+                        altitudeTrailColor(sampleAlt), 1.6f);
+            }
         }
         auto tip = pointFor(altitudes.size() - 1);
         ui.circle(tip.x, tip.y, 2.4f, altitudeTrailColor((double)altitudes.back()), true);

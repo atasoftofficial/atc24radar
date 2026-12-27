@@ -34,7 +34,7 @@ import {
     buildPhraseVars,
     phraseContextNotice,
     PHRASE_VARIABLES,
-} from './atcPhrases.js?v=2';
+} from './atcPhrases.js?v=804894396';
 
 const SENTENCE_HELPER_KEY = 'atasoft_sentence_helper';
 const SENTENCE_HELPER_ROLE_KEY = 'atasoft_sentence_helper_role';

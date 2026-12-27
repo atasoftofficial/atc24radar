@@ -1,16 +1,16 @@
 // Hover feature module: map hover preview, label placement and label deconfliction extracted from src/main.js.
-import { ctx } from './radarContext.js?v=1';
-import airportInfo from '../src/data/AirportInfo.js';
-import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=32';
-import { resolvePlacements, DECONFLICT_MARGIN_PX } from './labelDeconflict.js?v=1';
-import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=30';
-import { initTopbar, stationPosture, atisState, formatFrequency } from './topbar.js?v=2';
-import { initAircraftHoverPreview } from './mapHover.js?v=1';
-import { getWorldUnitsPerPixel } from './radarCore.js?v=1';
-import { atcText } from './drawer.js?v=1';
-import { groundScopeTooWide, updateGroundAircraftLayer, updateGroundConnector, updateGroundLabel } from './split.js?v=1';
-import { updateConnector } from './telemetry.js?v=1';
-import { getAirlineIcao, getAirlineLogoUrl } from './panel.js?v=1';
+import { ctx } from './radarContext.js?v=804894396';
+import airportInfo from '../src/data/AirportInfo.js?v=804894396';
+import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=804894396';
+import { resolvePlacements, DECONFLICT_MARGIN_PX } from './labelDeconflict.js?v=804894396';
+import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=804894396';
+import { initTopbar, stationPosture, atisState, formatFrequency } from './topbar.js?v=804894396';
+import { initAircraftHoverPreview } from './mapHover.js?v=804894396';
+import { getWorldUnitsPerPixel } from './radarCore.js?v=804894396';
+import { atcText } from './drawer.js?v=804894396';
+import { groundScopeTooWide, updateGroundAircraftLayer, updateGroundConnector, updateGroundLabel } from './split.js?v=804894396';
+import { updateConnector } from './telemetry.js?v=804894396';
+import { getAirlineIcao, getAirlineLogoUrl } from './panel.js?v=804894396';
 
 export function isPointOverAirport(x, y) {
     for (let i = 0; i < ctx.airportBounds.length; i++) {

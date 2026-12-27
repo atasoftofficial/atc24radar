@@ -193,9 +193,12 @@ function atasoft_auth_session_create(int $userId): array
 }
 
 /**
- * Raw session tokens sent with this request: the HttpOnly cookie and/or the
- * desktop Authorization: Bearer header. Used by both authentication and logout
- * so a Bearer-authenticated session is revoked exactly like a cookie session.
+ * Raw session tokens sent with this request: the HttpOnly cookie, the desktop
+ * Authorization: Bearer header and the desktop X-ATASOFT-KEY header (the same
+ * paired session token the public API already accepts, for hosts that strip
+ * Authorization or a manual Cookie header). Used by both authentication and
+ * logout so a header-authenticated session is revoked like a cookie session.
+ * POST still requires that session's CSRF token.
  *
  * @return list<string>
  */
@@ -225,7 +228,23 @@ function atasoft_auth_request_tokens(): array
             $tokens[] = $bearerToken;
         }
     }
+    $desktopKey = trim((string) ($_SERVER['HTTP_X_ATASOFT_KEY'] ?? ''));
+    if (preg_match('/^[a-f0-9]{64}$/i', $desktopKey)) {
+        $keyToken = strtolower($desktopKey);
+        if (!in_array($keyToken, $tokens, true)) {
+            $tokens[] = $keyToken;
+        }
+    }
     return $tokens;
+}
+
+function atasoft_auth_storage_failed(?bool $mark = null): bool
+{
+    static $failed = false;
+    if ($mark !== null) {
+        $failed = $mark;
+    }
+    return $failed;
 }
 
 /** The signed-in pair, or null. Cached for the duration of one request. */
@@ -238,6 +257,7 @@ function atasoft_auth_current(bool $reload = false): ?array
     }
     $loaded = true;
     $cached = null;
+    atasoft_auth_storage_failed(false);
 
     $config = atasoft_auth_config();
     // The desktop client keeps the paired session token in DPAPI storage and
@@ -285,6 +305,7 @@ function atasoft_auth_current(bool $reload = false): ?array
         $cached = ['session' => $session, 'user' => $user];
         return $cached;
     } catch (Throwable $e) {
+        atasoft_auth_storage_failed(true);
         return null;
     }
 }
@@ -410,6 +431,12 @@ function atasoft_auth_require_api(bool $allowUnverified = false, bool $allowUnco
     $auth = atasoft_auth_current();
     $apiPath = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH) ?? '');
     if (!$auth) {
+        if (atasoft_auth_storage_failed()) {
+            if (function_exists('atasoft_security_log')) {
+                atasoft_security_log('api_auth_failed', ['reason' => 'storage_unavailable', 'path' => substr($apiPath, 0, 160)], null, 2);
+            }
+            atasoft_auth_json_error('storage_unavailable', 'The account service is temporarily unavailable. Try again in a moment.', 503);
+        }
         if (function_exists('atasoft_security_log')) {
             atasoft_security_log('api_auth_failed', ['reason' => 'login_required', 'path' => substr($apiPath, 0, 160)], null, 2);
         }
@@ -480,7 +507,7 @@ function atasoft_auth_safe_next(?string $next): string
     if ($next === '' || $next[0] !== '/' || str_starts_with($next, '//') || str_contains($next, '\\')) {
         return '/';
     }
-    if (preg_match('/[\r\n]/', $next)) {
+    if (preg_match('/[\x00-\x1F\x7F]/', $next)) {
         return '/';
     }
     return substr($next, 0, 200);

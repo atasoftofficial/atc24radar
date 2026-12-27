@@ -1,6 +1,8 @@
 // Module test for src/drawer.js (drawer feature module split out of src/main.js).
-import { ctx } from '../src/radarContext.js?v=1';
-import { atcText, fpField, airportNameOf, atcFieldFor, getHighestZIndex, expandCollapse, toggleSettingsPanel } from '../src/drawer.js?v=1';
+import { webAssetToken } from './asset-token.mjs';
+const asset = webAssetToken();
+const { ctx } = await import(`../src/radarContext.js?v=${asset}`);
+const { atcText, fpField, airportNameOf, atcFieldFor, getHighestZIndex, expandCollapse, toggleSettingsPanel } = await import(`../src/drawer.js?v=${asset}`);
 import airportInfo from '../src/data/AirportInfo.js';
 
 let checks = 0;

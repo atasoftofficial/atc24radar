@@ -116,13 +116,14 @@ eq(formatTrailAge(8), '8s', 'seconds stay seconds');
 
 // Filters ---------------------------------------------------------------
 eq(filterTraffic(rows, { q: 'app' }).length, 1, 'callsign search is case-insensitive');
-eq(filterTraffic(rows, { airport: station }).length, 3, 'airport filter matches departure or arrival');
+eq(filterTraffic(rows, { airport: station }).length, 4, 'the reference field keeps every flight, including overflights');
 eq(filterTraffic(rows, { altitude: 'mid' }).map((row) => row.callsign).join(','), 'DEP1', 'mid band selects 5,000-15,000 ft');
 eq(filterTraffic(rows, { altitude: 'ground' }).length, 1, 'ground band is selectable');
 eq(filterTraffic(rows, { kind: 'ARR' }).map((row) => row.callsign).join(','), 'APP1', 'ARR means arriving at the station');
 eq(filterTraffic(rows, { kind: 'DEP' }).length, 2, 'DEP includes the filed departure and the ground aircraft');
 eq(filterTraffic(rows, { kind: 'OVER' }).length, 1, 'OVER is the remaining traffic');
-eq(filterTraffic(rows, { airport: 'BBBB', kind: 'ARR' }).length, 1, 'an airport filter changes what ARR means');
+eq(filterTraffic(rows, { airport: 'BBBB', kind: 'ARR' }).length, 1, 'a reference field changes what ARR means');
+eq(filterTraffic(rows, { airport: 'TEST', kind: 'OVER' }).map((row) => row.callsign).join(','), 'OVER1', 'OVER lists a flight between two other fields while TEST is selected');
 eq(filterTraffic(rows, { q: 'zzzz' }).length, 0, 'no match is an empty result, not an error');
 eq(filterTraffic([sparse], { kind: 'OVER' }).length, 0, 'a missing route is not counted as an overflight');
 

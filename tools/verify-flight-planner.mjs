@@ -284,7 +284,7 @@ for (const fp of fpls) {
     if (!core.parseFlightLevel(rawLevel)) { realBadLevel++; continue; }
     // ATASOFT: a callsign longer than the planner accepts is a bad filing in the
     // live feed, not a planner failure. Count it like the cases above.
-    if (String(fp.callsign || '').trim().length > 24) { realBadCallsign++; continue; }
+    if (String(fp.callsign || '').trim().length > 24 || String(fp.realcallsign || '').trim().length > 24) { realBadCallsign++; continue; }
     // An airport record without runway thresholds cannot offer a runway, so
     // the planner correctly asks the pilot to choose one. That is a gap in the
     // airport table, not a planner failure; count it like the cases above.
@@ -851,8 +851,11 @@ eq(plannerRules.length, 1, `there are ${plannerRules.length} /flight-planner rew
 ok(rewriteRules.some((rule) => /^\s*RewriteRule \^login\/\?\$ login\.php/.test(rule)), 'the clean /login URL is not mapped');
 // A "- [L]" rule is a deliberate pass-through: it maps nothing and exists to
 // stop later rules (e.g. /.well-known must reach the ACME handler untouched).
-ok(rewriteRules.every((rule) => / - \[[A-Z0-9,=]+\]$/.test(rule) || /\.php[^\s]*\s\[[^\]]*\]$/.test(rule) || /\[R=301/.test(rule)),
-    `a rewrite rule does not target a real root PHP file: ${rewriteRules.filter((rule) => !/ - \[[A-Z0-9,=]+\]$/.test(rule) && !/\.php[^\s]*\s\[[^\]]*\]$/.test(rule) && !/\[R=301/.test(rule)).join(' | ')}`);
+// An env-only pass-through ("- [E=NAME:value]") also maps nothing; it only
+// hands a request header to PHP (the Authorization pass-through for FPM).
+const passThrough = (rule) => / - \[[A-Z0-9,=]+\]$/.test(rule) || / - \[(?:[A-Z0-9=]+,)*E=[A-Z0-9_]+:[^\]]*\]$/.test(rule);
+ok(rewriteRules.every((rule) => passThrough(rule) || /\.php[^\s]*\s\[[^\]]*\]$/.test(rule) || /\[R=301/.test(rule)),
+    `a rewrite rule does not target a real root PHP file: ${rewriteRules.filter((rule) => !passThrough(rule) && !/\.php[^\s]*\s\[[^\]]*\]$/.test(rule) && !/\[R=301/.test(rule)).join(' | ')}`);
 ok(/DirectoryIndex index\.php/.test(htaccessSrc), 'the directory index rule was lost from .htaccess');
 ok(/RewriteEngine On/.test(htaccessSrc), 'the rewrite engine is never turned on, so /flight-planner would 404');
 
@@ -876,7 +879,7 @@ for (const id of ['fp-ingame-callsign', 'fp-callsign', 'fp-roblox-name', 'fp-air
 // It must reuse the radar's own endpoints, and define none.
 ok(/\$\{apiBase\}\/data\.php/.test(plannerSrc), 'the planner does not poll the radar\'s own data.php');
 ok(/from '\.\/atisPanel\.js/.test(plannerSrc), 'the planner does not read the published ATIS through the existing module');
-ok(/from '\.\/data\/AirportInfo\.js'/.test(plannerSrc), 'the planner has its own airport list instead of the shared one');
+ok(/from '\.\/data\/AirportInfo\.js(?:\?v=[0-9]+)?'/.test(plannerSrc), 'the planner has its own airport list instead of the shared one');
 ok(/from '\.\/data\/fixes\.js/.test(plannerSrc), 'the planner has its own waypoint list instead of the shared Fixes table');
 ok(/from '\.\/data\/RunwayThresholds\.js/.test(plannerSrc), 'the planner does not use the published runway thresholds');
 ok(!/fetch\(/.test(plannerSrc.replace(/\$\{apiBase\}\/data\.php/g, '')) || (plannerSrc.match(/fetch\(/g) || []).length === 1,
@@ -950,7 +953,7 @@ ok(/\$\{apiBase\}\/data\.php/.test(followSrc), 'the follow view does not poll th
 ok((followSrc.match(/fetch\(/g) || []).length === 1, 'the follow view makes more than one request of its own');
 ok(/from '\.\/plannerScope\.js/.test(followSrc), 'the follow view draws its own map instead of the shared radar scope');
 ok(/from '\.\/flightPlanCore\.js/.test(followSrc), 'the follow view re-implements the route/navigation maths');
-ok(/from '\.\/data\/AirportInfo\.js'/.test(followSrc) && /from '\.\/data\/fixes\.js/.test(followSrc)
+ok(/from '\.\/data\/AirportInfo\.js(?:\?v=[0-9]+)?'/.test(followSrc) && /from '\.\/data\/fixes\.js/.test(followSrc)
     && /from '\.\/data\/RunwayThresholds\.js/.test(followSrc), 'the follow view carries its own copies of the project records');
 // The three numbers the page exists for, refreshed from the shared maths.
 ok(/controllerInstruction\(/.test(followSrc), 'the follow view does not use the shared instruction');

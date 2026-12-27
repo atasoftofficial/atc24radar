@@ -95,7 +95,8 @@ check('the helper compares dotted versions numerically',
 check('a running image is renamed instead of being left for a reboot',
     updater.includes('std::wstring previous = to + L".old";')
     && updater.includes('MoveFileExW(to.c_str(), previous.c_str(),')
-    && updater.includes('CopyFileW(from.c_str(), to.c_str(), FALSE)'));
+    && updater.includes('MoveFileExW(next.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH)')
+    && !updater.includes('CopyFileW(from.c_str(), to.c_str(), FALSE)'));
 check('a scheduled replacement is not recorded as installed',
     updater.includes('if (allApplied && !scheduled) writeVersion(local.version);')
     && updater.includes('pendingReboot = allApplied && scheduled;')
@@ -114,9 +115,11 @@ check('the installer can use a bundled signed payload',
 check('the installer verifies the bundled manifest signature',
     installer.includes('verifyManifestSignature(root, &signatureError)')
     && installer.includes('if (!fileExists(manifestPath))'));
-check('the installer verifies every bundled file before staging',
+check('the installer verifies every bundled file before staging and after the privileged copy',
     installer.includes('Local SHA-256 verification failed for')
-    && installer.includes('copyReplace(source, destination,'));
+    && installer.includes('copyReplace(source, destination, file.sha256)')
+    && installer.includes('if (lower(sha256FileHex(next)) != sha256) {')
+    && installer.includes('if (lower(sha256FileHex(to)) != sha256) {'));
 check('the installer exposes a local payload verifier', installer.includes('--verify-local'));
 if (releaseManifestPath && fs.existsSync(releaseManifestPath)) {
     check(`the packaged release carries the ${releaseVersion} manifest`, true);

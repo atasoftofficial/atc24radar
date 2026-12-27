@@ -37,12 +37,12 @@ function atasoft_auth_json_error(string $code, string $message, int $status = 40
 
 function atasoft_auth_redirect(string $path, int $status = 302): void
 {
-    $path = str_replace(["\r", "\n"], '', $path);
+    $path = preg_replace('/[\x00-\x1F\x7F]/', '', $path) ?? '';
     // A local path is the normal case. The one deliberate exception is the
     // Discord authorize URL: sends the browser off-site to the OAuth screen.
     // Accept only absolute http(s) there - never a scheme-relative or
     // javascript: target - so a bad configuration cannot become a redirector.
-    $local = $path !== '' && $path[0] === '/';
+    $local = $path !== '' && $path[0] === '/' && !str_starts_with($path, '//') && !str_starts_with($path, '/\\');
     $remote = $path !== '' && preg_match('#^https?://[^\s]+$#i', $path) === 1;
     if (!$local && !$remote) {
         $path = '/';

@@ -30,10 +30,10 @@
 // second copy of any project record, and no value the feed cannot measure.
 // =====================================================================
 
-import { createPlannerScope } from './plannerScope.js?v=8';
+import { createPlannerScope } from './plannerScope.js?v=804894396';
 // ATASOFT: versioned stylesheet URLs for the exported picture (see assetUrl).
-import { assetUrl } from './assetUrl.js?v=1';
-import { createLiveTrack, aimTrack, advanceTrack, trackWorld, trackHeading, trackFeed } from './livePosition.js?v=1';
+import { assetUrl } from './assetUrl.js?v=804894396';
+import { createLiveTrack, aimTrack, advanceTrack, trackWorld, trackHeading, trackFeed } from './livePosition.js?v=804894396';
 import {
     aircraftToWorld,
     advanceCursor,
@@ -44,7 +44,7 @@ import {
     navigationSnapshot,
     controllerInstruction,
     findAircraftForPlan,
-} from './flightPlanCore.js?v=14';
+} from './flightPlanCore.js?v=804894396';
 
 const apiBase = (typeof window !== 'undefined' && window.ATASOFT_API_HOST && window.ATASOFT_API_HOST.trim())
     ? `${window.location.protocol}//${window.ATASOFT_API_HOST.trim()}`

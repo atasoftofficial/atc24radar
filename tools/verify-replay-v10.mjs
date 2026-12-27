@@ -40,8 +40,11 @@ ok(extras.includes('ATASOFT_REPLAY_GLOBAL_MAX_WINDOW_SECONDS = 86400') &&
     'global replay is not capped at 24 hours, local midnight and now');
 ok(extras.includes("'tz_offset_minutes'") && extras.includes("'window_start_local'") && extras.includes("'hours'"),
     'global replay report does not expose timezone offset, local labels or hour activity');
-ok(extras.includes('atasoft_replay_global_report') && extras.includes('ground_included') && extras.includes('MAX(ground) AS ground'),
+ok(extras.includes('atasoft_replay_global_report') && extras.includes('ground_included') &&
+    extras.includes("'ground' => (int) $summary['ground']") && extras.includes("$summary['ground'] = max("),
     'global replay does not include ground traffic');
+ok(extras.includes('atasoft_replay_group_rows($rows)') && extras.includes('Each recording session of'),
+    'global replay merges two sessions of one callsign into one row');
 
 // Retention: 24 h auto-delete for tracks, edits and runway records.
 ok(store.includes('ATASOFT_REPLAY_RETENTION_SECONDS = 86400') && store.includes('atasoft_replay_prune_extras($pdo, $retentionCutoff)'),

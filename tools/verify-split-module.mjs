@@ -1,6 +1,8 @@
 // Module test for src/split.js (ground/split feature module split out of src/main.js).
-import { ctx } from '../src/radarContext.js?v=1';
-import { hasGroundChart, groundChartFields, groundOffsetFor, groundScopeTooWide } from '../src/split.js?v=1';
+import { webAssetToken } from './asset-token.mjs';
+const asset = webAssetToken();
+const { ctx } = await import(`../src/radarContext.js?v=${asset}`);
+const { hasGroundChart, groundChartFields, groundOffsetFor, groundScopeTooWide } = await import(`../src/split.js?v=${asset}`);
 
 let checks = 0;
 let failed = 0;

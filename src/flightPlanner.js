@@ -23,17 +23,17 @@
 // fixToWorld) and aircraft positions through the same /100 the radar uses.
 // =====================================================================
 
-import airportInfo from './data/AirportInfo.js';
-import fixes from './data/fixes.js?v=1';
-import AcftTypeMap from './data/AcftTypeMap.js';
-import RunwayThresholds from './data/RunwayThresholds.js?v=5';
-import { refreshPublishedAtis, getPublishedAtisFor, parsePublishedAtis } from './atisPanel.js?v=2';
-import { pilotPhrases } from './atcPhrases.js?v=3';
+import airportInfo from './data/AirportInfo.js?v=804894396';
+import fixes from './data/fixes.js?v=804894396';
+import AcftTypeMap from './data/AcftTypeMap.js?v=804894396';
+import RunwayThresholds from './data/RunwayThresholds.js?v=804894396';
+import { refreshPublishedAtis, getPublishedAtisFor, parsePublishedAtis } from './atisPanel.js?v=804894396';
+import { pilotPhrases } from './atcPhrases.js?v=804894396';
 // ATASOFT: the planner's map. It is the radar's own picture (its coast
 // artwork, airspace, range rings, approach charts, ALL of the Fixes table's
 // records, the measured runway thresholds and the live aircraft), in its own
 // scope element - see that file's header for why it is not the radar's one.
-import { createPlannerScope } from './plannerScope.js?v=8';
+import { createPlannerScope } from './plannerScope.js?v=804894396';
 import {
     flightLevelValues,
     parseFlightLevel,
@@ -58,7 +58,7 @@ import {
     SESSION_STATES,
     AIRPORT_NAME_MODES,
     WAYPOINT_RADIUS_NM,
-} from './flightPlanCore.js?v=14';
+} from './flightPlanCore.js?v=804894396';
 
 // ---------------------------------------------------------------------
 // Backend (same rule as index.php / main.js)

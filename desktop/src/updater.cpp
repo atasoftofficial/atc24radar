@@ -517,36 +517,48 @@ struct Updater {
         }
     }
 
-    bool replaceFile(const std::wstring& from, const std::wstring& to, bool& scheduled) {
+    bool replaceFile(const std::wstring& from, const std::wstring& to, const std::string& sha, bool& scheduled) {
         std::wstring next = to + L".new";
         DeleteFileW(next.c_str());
-        if (CopyFileW(from.c_str(), next.c_str(), FALSE)) {
-            if (MoveFileExW(next.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-                return true;
-            }
+        if (!CopyFileW(from.c_str(), next.c_str(), FALSE)) return false;
+        if (lower(sha256FileHex(next)) != sha) {
             DeleteFileW(next.c_str());
+            return false;
+        }
+        if (MoveFileExW(next.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            return true;
         }
         // A running executable cannot be overwritten, but Windows does allow
         // its image to be renamed. This is the normal path for the updater
-        // replacing itself: move the running image aside, write the new one at
-        // the real path, and let the old image disappear after reboot.
+        // replacing itself: move the running image aside, move the verified
+        // new one to the real path, and let the old image disappear after reboot.
         std::wstring previous = to + L".old";
         DeleteFileW(previous.c_str());
         if (MoveFileExW(to.c_str(), previous.c_str(),
                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            if (CopyFileW(from.c_str(), to.c_str(), FALSE)) {
+            if (MoveFileExW(next.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH)) {
                 if (!DeleteFileW(previous.c_str())) {
                     MoveFileExW(previous.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
                 }
                 return true;
             }
-            // Put the original back if the copy failed.
+            // Put the original back if the verified move failed.
             MoveFileExW(previous.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
         }
-        if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_DELAY_UNTIL_REBOOT)) {
+        const bool cleared = !fileExists(to)
+            || MoveFileExW(to.c_str(), previous.c_str(),
+                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (cleared && MoveFileExW(next.c_str(), to.c_str(), MOVEFILE_DELAY_UNTIL_REBOOT)) {
+            if (fileExists(previous)) {
+                MoveFileExW(previous.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+            }
             scheduled = true;
             return true;
         }
+        if (fileExists(previous)) {
+            MoveFileExW(previous.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
+        }
+        DeleteFileW(next.c_str());
         return false;
     }
 
@@ -627,7 +639,7 @@ struct Updater {
                 return false;
             }
         }
-        struct Staged { std::wstring from; std::wstring to; };
+        struct Staged { std::wstring from; std::wstring to; std::string sha; };
         std::vector<Staged> files;
         for (const auto& file : data["files"].items) {
             std::string path = file["path"].str();
@@ -638,7 +650,7 @@ struct Updater {
             std::wstring to = joinPath(appDir(), utf8ToWide(path));
             if (fileExists(from)) {
                 if (fileSize(from) != size || lower(sha256FileHex(from)) != sha) return false;
-                files.push_back({from, to});
+                files.push_back({from, to, sha});
             } else {
                 // --download stages only files whose local hash differs. A file
                 // this build did not need to download must already match the
@@ -664,7 +676,7 @@ struct Updater {
         for (const auto& file : files) {
             progress = 20 + (int)((copied * 75) / std::max<size_t>(1, files.size()));
             if (hwnd) PostMessageW(hwnd, WM_UPDATER_PROGRESS, 0, 0);
-            if (!replaceFile(file.from, file.to, scheduled)) return false;
+            if (!replaceFile(file.from, file.to, file.sha, scheduled)) return false;
             ++copied;
         }
         progress = 97;
@@ -742,7 +754,7 @@ struct Updater {
             if (!running) return;
             std::wstring source = joinPath(staging, utf8ToWide(file.path));
             std::wstring target = joinPath(appDir(), utf8ToWide(file.path));
-            if (!replaceFile(source, target, scheduled)) {
+            if (!replaceFile(source, target, file.sha256, scheduled)) {
                 allApplied = false;
                 debugLog("updater: could not replace " + file.path);
             } else {

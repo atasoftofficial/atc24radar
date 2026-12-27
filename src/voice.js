@@ -20,11 +20,11 @@
 // switch (force:true) so a controller can always check the audio path.
 // =====================================================================
 
-import { buildAtisBroadcast, SAMPLE_ATIS_ENTRY, SAMPLE_ATIS_TEXT, spokenIcao, spokenDigits, naturaliseAirportNames } from './arrivalBriefing.js?v=8';
-import { expandAirlineCallsigns } from './airlineSpeech.js?v=5';
-import { isCallsignLike, spokenCallsign } from './callsignSpeech.js?v=1';
-import { enqueueSpeech, shiftSpeech, clearSpeech, speechPriority, isStaleSpeech } from './speechQueue.js?v=2';
-import { setVoiceDensityCount, voiceRateMultiplier, getVoiceDensitySettings, setVoiceDensitySettings } from './voiceDensity.js?v=1';
+import { buildAtisBroadcast, SAMPLE_ATIS_ENTRY, SAMPLE_ATIS_TEXT, spokenIcao, spokenDigits, naturaliseAirportNames } from './arrivalBriefing.js?v=804894396';
+import { expandAirlineCallsigns } from './airlineSpeech.js?v=804894396';
+import { isCallsignLike, spokenCallsign } from './callsignSpeech.js?v=804894396';
+import { enqueueSpeech, shiftSpeech, clearSpeech, speechPriority, isStaleSpeech } from './speechQueue.js?v=804894396';
+import { setVoiceDensityCount, voiceRateMultiplier, getVoiceDensitySettings, setVoiceDensitySettings } from './voiceDensity.js?v=804894396';
 
 const STORAGE_KEY = 'atasoft_voice_auto_read';
 const VOLUME_KEY = 'atasoft_voice_volume';

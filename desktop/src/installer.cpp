@@ -140,28 +140,25 @@ void removeTree(const std::wstring& path) {
     RemoveDirectoryW(path.c_str());
 }
 
-bool copyReplace(const std::wstring& from, const std::wstring& to, bool& rebootScheduled) {
+bool copyReplace(const std::wstring& from, const std::wstring& to, const std::string& sha256) {
     std::wstring next = to + L".new";
     DeleteFileW(next.c_str());
     if (CopyFileW(from.c_str(), next.c_str(), FALSE)) {
+        if (lower(sha256FileHex(next)) != sha256) {
+            DeleteFileW(next.c_str());
+            return false;
+        }
         if (MoveFileExW(next.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
             return true;
         }
         DeleteFileW(next.c_str());
     }
-    if (CopyFileW(from.c_str(), to.c_str(), FALSE)) return true;
-    std::wstring previous = to + L".old";
-    DeleteFileW(previous.c_str());
-    if (MoveFileExW(to.c_str(), previous.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        if (CopyFileW(from.c_str(), to.c_str(), FALSE)) {
-            if (!DeleteFileW(previous.c_str()) && atc_lock::scheduleDeleteOnReboot(previous)) {
-                rebootScheduled = true;
-            }
-            return true;
-        }
-        MoveFileExW(previous.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
+    if (!CopyFileW(from.c_str(), to.c_str(), FALSE)) return false;
+    if (lower(sha256FileHex(to)) != sha256) {
+        DeleteFileW(to.c_str());
+        return false;
     }
-    return false;
+    return true;
 }
 
 bool regDword(HKEY root, const std::wstring& key, const std::wstring& name, DWORD value) {
@@ -251,15 +248,6 @@ std::wstring setupLogPath() {
     return joinPath(logs, L"setup.log");
 }
 
-std::string describeLockers(const std::wstring& file) {
-    auto lockers = atc_lock::fileLockers(file);
-    if (!lockers.empty()) {
-        return "The file is in use by " + wideToUtf8(atc_lock::joinLabels(lockers)) +
-            ". Close that program, then click TRY AGAIN. If it does not close, restart Windows and run setup again.";
-    }
-    return "Windows refused to replace the file because another program is using it or it is write-protected. Close ATC24 Radar and the updater in Task Manager, then click TRY AGAIN, or restart Windows and run setup again.";
-}
-
 struct Installer {
     HWND hwnd = nullptr;
     Ui ui;
@@ -276,7 +264,6 @@ struct Installer {
     std::wstring detail;
     std::string errorKey = "network_error";
     std::string errorDetail;
-    std::atomic<bool> rebootPending{false};
     bool qaSilent = false;
     bool qaDone = false;
     std::wstring logPath;
@@ -338,46 +325,15 @@ struct Installer {
         if (installer.joinable()) installer.join();
     }
 
-    bool stopTargetProcesses(const std::wstring& target) {
-        auto running = atc_lock::processesInDir(target, L"ATC24RadarInstaller.exe");
-        if (running.empty()) return true;
-        std::wstring names = atc_lock::joinLabels(running);
-        log("target processes running: " + wideToUtf8(names));
+    void closeRunningWindows() {
         {
             std::lock_guard<std::mutex> lock(mutex);
-            detail = L"Closing " + names;
+            detail = L"Closing ATC24 Radar and the background updater";
         }
         post();
-        atc_lock::requestClose(running);
-        std::vector<atc_lock::ProcessEntry> left = atc_lock::waitForExit(running, 8000);
-        if (left.empty()) {
-            log("closed gracefully: " + wideToUtf8(names));
-            return true;
-        }
-        std::wstring still = atc_lock::joinLabels(left);
-        if (!qaSilent) {
-            std::wstring question = L"These programs are still running from:\n\n" + target +
-                L"\n\n" + still +
-                L"\n\nSetup must close them before it can replace the program files. Unsaved work in these programs is lost.\n\nClose them now and continue?";
-            if (MessageBoxW(hwnd, question.c_str(), L"ATC24 Radar Setup",
-                            MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON1) != IDYES) {
-                log("user declined to close: " + wideToUtf8(still));
-                fail("already_running", wideToUtf8(still) +
-                    " Close these programs, then click TRY AGAIN. If they do not close, restart Windows and run setup again.");
-                return false;
-            }
-        }
-        auto ended = atc_lock::terminateProcesses(left);
-        if (!ended.empty()) log("force-closed: " + wideToUtf8(atc_lock::joinLabels(ended)));
-        left = atc_lock::waitForExit(left, 5000);
-        if (!left.empty()) {
-            std::wstring remaining = atc_lock::joinLabels(left);
-            log("still running after close: " + wideToUtf8(remaining));
-            fail("already_running", wideToUtf8(remaining) +
-                " Setup could not close these programs. Close them in Task Manager, then click TRY AGAIN, or restart Windows and run setup again.");
-            return false;
-        }
-        return true;
+        const int closed = atc_lock::closeOwnWindows();
+        if (closed & 1) log("closed gracefully: ATC24 Radar");
+        if (closed & 2) log("closed gracefully: ATC24 Radar Updater");
     }
 
     int runQaInstall(const std::wstring& target, const std::wstring& logFile) {
@@ -397,8 +353,7 @@ struct Installer {
             log("qa-install result=error key=" + errorKey + " detail=" + errorDetail);
             return 2;
         }
-        log("qa-install result=ok version=" + boot.version + " target=" + wideToUtf8(target) +
-            (rebootPending.load() ? " reboot=1" : ""));
+        log("qa-install result=ok version=" + boot.version + " target=" + wideToUtf8(target));
         return 0;
     }
 
@@ -642,8 +597,7 @@ struct Installer {
                     fail("network_error", "Local SHA-256 verification failed for " + file.path);
                     return;
                 }
-                bool stagedReboot = false;
-                if (!copyReplace(source, destination, stagedReboot)) {
+                if (!copyReplace(source, destination, file.sha256)) {
                     fail("writing", "Could not stage " + file.path);
                     return;
                 }
@@ -686,7 +640,7 @@ struct Installer {
         }
         if (target.empty()) target = defaultInstallDir();
         CreateDirectoryW(target.c_str(), nullptr);
-        if (!stopTargetProcesses(target)) return;
+        closeRunningWindows();
         log("install target=" + wideToUtf8(target) + " version=" + local.version);
         wchar_t selfPath[MAX_PATH]{};
         GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
@@ -696,21 +650,17 @@ struct Installer {
             // A setup copy launched from the install folder cannot overwrite
             // its own running image; the updater refreshes it on the next poll.
             if (_wcsicmp(destination.c_str(), selfPath) == 0) continue;
-            bool scheduledReboot = false;
-            if (!copyReplace(source, destination, scheduledReboot)) {
-                std::string lockers = describeLockers(destination);
-                log("replace failed: " + wideToUtf8(destination) + " " + lockers);
-                fail("files_locked", "Could not replace " + file.path + " in " + wideToUtf8(target) + ". " + lockers);
+            if (!copyReplace(source, destination, file.sha256)) {
+                log("replace failed: " + wideToUtf8(destination));
+                fail("files_locked", "Could not replace " + file.path + " in " + wideToUtf8(target) + ". Close ATC24 Radar and any program using the file, then click TRY AGAIN.");
                 return;
             }
-            if (scheduledReboot) rebootPending = true;
         }
 
         if (!writeInstallManifest(target, local, utf8ToWide(local.origin))) {
             fail("writing", "Could not write install.json");
             return;
         }
-        if (rebootPending.load()) log("old files scheduled for deletion after restart");
         if (qaSilent) {
             removeTree(staging);
             qaDone = true;
@@ -1043,11 +993,6 @@ struct Installer {
         ui.text({left, top + 238, width, 22},
                 utf8ToWide(t.s("installed_at", "Installed in")) + L"  " + installDir,
                 t.dim, 10, false, Align::Leading);
-        if (rebootPending.load()) {
-            ui.text({left, top + 262, width, 22},
-                    L"Restart Windows to finish removing the replaced old files.",
-                    t.warning, 10, false, Align::Leading);
-        }
     }
 
     void drawDone() {
@@ -1074,11 +1019,6 @@ struct Installer {
                 utf8ToWide(t.s("launch", "Launch ATC24 Radar after closing setup")), t.text,
                 11.5f, false, Align::Leading);
         hits.push_back({check.inset(10), "toggle:launch"});
-        if (rebootPending.load()) {
-            ui.text({left, top + 150, width, 22},
-                    L"Restart Windows to finish removing the replaced old files.",
-                    t.warning, 10, false, Align::Leading);
-        }
         drawButton({left, (float)ui.height() - 80, 160, 44}, t.s("finish", "FINISH"), "finish", true);
     }
 
@@ -1370,8 +1310,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         } else if (want == "files_locked") {
             preview.phase = ERROR_PHASE;
             preview.errorKey = "files_locked";
-            preview.errorDetail = "Could not replace ATC24Radar.exe in C:\\Program Files (x86)\\ATC24 Radar. The file is in use by ATC24Radar.exe (PID 4216). Close that program, then click TRY AGAIN. If it does not close, restart Windows and run setup again.";
-            preview.rebootPending = true;
+            preview.errorDetail = "Could not replace ATC24Radar.exe in C:\\Program Files (x86)\\ATC24 Radar. Close ATC24 Radar and any program using the file, then click TRY AGAIN.";
         } else preview.phase = WELCOME;
         bool ok = preview.ui.initOffscreen(900, 590);
         atc::palette::apply((int)atc::palette::Theme::Full);

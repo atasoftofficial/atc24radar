@@ -37,7 +37,7 @@ BOOL CALLBACK findWindowProc(HWND hwnd, LPARAM lParam) {
     if (!data->anyPid && pid != data->pid) return TRUE;
     wchar_t cls[128] = {};
     GetClassNameW(hwnd, cls, 128);
-    if (wcscmp(cls, L"ATC24RadarMainWindow") == 0) {
+    if (wcscmp(cls, L"ATC24RadarMainWindow") == 0 || wcscmp(cls, L"ATC24RadarQaWindow") == 0) {
         data->hwnd = hwnd;
         data->pid = pid;
         return FALSE;

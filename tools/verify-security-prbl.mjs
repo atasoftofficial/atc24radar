@@ -83,11 +83,11 @@ check('flightPlanner.js no longer assigns plan through a bracket key', !/plan\s*
 check('the old tainted assignment lines are gone', !planner.includes('plan[field] = el.value') && !planner.includes("plan[other] = ''"));
 check('flightPlanner.js saves text fields through setPlanField', (planner.match(/setPlanField\(plan, field, el\.value\)/g) || []).length === 4);
 check('the airport change clears the old runway through setPlanField', planner.includes("setPlanField(plan, other, '');"));
-check('flightPlanner.js imports setPlanField from the bumped core module', /import \{[\s\S]*?\bsetPlanField\b[\s\S]*?\} from '\.\/flightPlanCore\.js\?v=14';/.test(planner));
+check('flightPlanner.js imports setPlanField from the bumped core module', /import \{[\s\S]*?\bsetPlanField\b[\s\S]*?\} from '\.\/flightPlanCore\.js\?v=[0-9]+';/.test(planner));
 check('flightPlanCore.js rejects proto keys and unknown fields', coreSrc.includes("UNSAFE_PLAN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])") && coreSrc.includes('PLAN_FIELDS.includes(field) && !UNSAFE_PLAN_KEYS.has(field)'));
 check('flightPlanCore.js writes an own data property, never a prototype setter', coreSrc.includes('Object.defineProperty(plan, field, { value, writable: true, enumerable: true, configurable: true })'));
-check('flightPlanWindow.js also saves through the allowlisted setter', winSrc.includes('setFpField(state.plan, field, v)') && !/state\.plan\[[^\]]*\]\s*=/.test(winSrc) && /} from '\.\/flightPlanEdit\.js\?v=3';/.test(winSrc));
-check('every core importer uses the bumped cache version', followSrc.includes("} from './flightPlanCore.js?v=14';") && skySrc.includes("} from './flightPlanCore.js?v=14';"));
+check('flightPlanWindow.js also saves through the allowlisted setter', winSrc.includes('setFpField(state.plan, field, v)') && !/state\.plan\[[^\]]*\]\s*=/.test(winSrc) && /} from '\.\/flightPlanEdit\.js\?v=[0-9]+';/.test(winSrc));
+check('every core importer uses the bumped cache version', /} from '\.\/flightPlanCore\.js\?v=[0-9]+';/.test(followSrc) && /} from '\.\/flightPlanCore\.js\?v=[0-9]+';/.test(skySrc));
 
 const plan = core.sanitizeDraft({ callsign: 'QFA123', depIcao: 'IRFD' }, AirportInfo);
 check('sanitizeDraft returns a plain plan object', plan && typeof plan === 'object' && !Array.isArray(plan) && Object.getPrototypeOf(plan) === Object.prototype);

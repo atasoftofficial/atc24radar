@@ -1,36 +1,37 @@
 // Core radar module: remaining charts, data polling, settings, runway aids and shared radar helpers extracted from src/main.js.
-import { ctx } from './radarContext.js?v=1';
-import GroundOffsets from "../src/data/GroundOffsets.js?v=2";
-import ChartOffsets from '../src/data/ChartOffsets.js?v=1';
-import ChartPlacement from '../src/data/ChartPlacement.js?v=1';
-import { openGroundView, refreshGroundView, toggleGroundView, updateGroundViewTraffic, closeGroundView, isGroundViewOpen, restoreGroundView } from './groundView.js?v=4';
-import fixes from '../src/data/fixes.js';
-import airportInfo from '../src/data/AirportInfo.js';
-import RunwayThresholds from '../src/data/RunwayThresholds.js?v=4';
-import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=32';
-import { SCOPE_ALERT_DEFAULT_RADIUS_NM, SCOPE_ASSUMED_POSITION, SCOPE_MANUAL_POSITIONS, createAirspaceWatcher, loadScopeAlertSettings, saveScopeAlertSettings, pickOutboundField, positionsHeldForField, staffedPositionsAt, dutyPositionsFor, resolveScopePositions, playScopeChime, unlockScopeAudio, setChimeListener, centreCodeForField } from './scopeAlerts.js?v=15';
-import { claimsForName, claimKeys, newClaims, sameClaimKeys, lostClaims, claimRadarPlan, describeClaim, airspaceFieldFor } from './positionClaim.js?v=5';
-import { getAirspaceZone, setAirspaceMapPointResolver, circleZone, zoneContains, zoneEdgeDistance, zonePathData, zoneContainsForStation, zoneFingerprint } from './airspace.js?v=2';
-import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=30';
-import { generateSquawk } from './squawk.js?v=1';
-import { vectorTo, hdgReadoutText } from './vectorTool.js?v=1';
-import { refreshAirportFlights, filedPlansFor, filedListFor } from './airportFlights.js?v=2';
-import { createFplWatcher, summariseFiledArrivals, summariseFiledDepartures, entryMatchesField, FPL_ALERT_POSITIONS } from './fplAlerts.js?v=2';
-import { initFlightBoard, onFlightBoardChange, flightKeyFor, getFlightField, getFlightRecord, formatFlightMeta, setFlightField, applyFlightPatch, applyFlightBoardToAircraft, isFlightBoardShared, flushFlightBoard, setFlightBoardClaimProvider, getFlightAmendmentPermission, getLastAmendmentBlock, claimFromPositions } from './flightBoard.js?v=5';
-import { initAtisPanel, parsePublishedAtis, getPublishedAtisFor } from './atisPanel.js?v=4';
-import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, cancelSpeech, ordinal } from './voice.js?v=16';
-import { createSentenceHelper, isSentenceHelperEnabled, setSentenceHelperEnabled } from './sentenceHelper.js?v=1';
-import { assetUrl } from './assetUrl.js?v=1';
-import { initTrafficHeatmapModule, observeTrafficLoad } from './trafficHeatmap.js?v=1';
-import { initTeamModeModule, updateTeamTraffic } from './teamMode.js?v=1';
-import { declutterSvgLabels } from './chartClarity.js?v=1';
-import { clearStationAlertCards, reconcileCentreAdviceCards, reconcileTrafficCards, renderRoutePreview, setAtasoftStatus, updateApproachAlerts, updateDensityFlowAlert, updateFplAlerts, updateHandoffAlerts, updateRunwayChangeAlert } from './toast.js?v=1';
-import { drawFixes, localAtcName, myAtcPositions, refreshFixPresentation, renderAtcMapLabels, renderAtcOverlay, renderScopeMarks, scopeCallsignsFor, scopePositionsAt, scopeRosterKnown, updateScopeAirspace } from './badge.js?v=1';
-import { applyGroundChartVisibility, loadAirportData, updateGroundAircraftLayer } from './split.js?v=1';
-import { overlaySetup, selectAircraftById, setupScratchpad } from './drawer.js?v=1';
-import { applyFlightBoardToTables, applyPublishedAtisToGenerator, atisLetter, getAirlineIcao, initFlightStripsPanel, loadApproachList, loadTopDown, reapplyAtisApproachSelection, refreshAirportOverview, refreshAtisApproachStatus, renderFlightStrips, setWinds, syncFlightOpsCard, updateAirportSelector, updateArrivals, updateDepartures } from './panel.js?v=1';
-import { altitudeToColor, clearAllTrails, refreshAllSpeedVectors, updateAircraftLayer } from './telemetry.js?v=1';
-import { reflowAircraftLabels, refreshAllLabels } from './hover.js?v=1';
+import { ctx } from './radarContext.js?v=804894396';
+import GroundOffsets from "../src/data/GroundOffsets.js?v=804894396";
+import ChartOffsets from '../src/data/ChartOffsets.js?v=804894396';
+import ChartPlacement from '../src/data/ChartPlacement.js?v=804894396';
+import { openGroundView, refreshGroundView, toggleGroundView, updateGroundViewTraffic, closeGroundView, isGroundViewOpen, restoreGroundView } from './groundView.js?v=804894396';
+import fixes from '../src/data/fixes.js?v=804894396';
+import airportInfo from '../src/data/AirportInfo.js?v=804894396';
+import RunwayThresholds from '../src/data/RunwayThresholds.js?v=804894396';
+import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=804894396';
+import { SCOPE_ALERT_DEFAULT_RADIUS_NM, SCOPE_ASSUMED_POSITION, SCOPE_MANUAL_POSITIONS, createAirspaceWatcher, loadScopeAlertSettings, saveScopeAlertSettings, pickOutboundField, positionsHeldForField, staffedPositionsAt, dutyPositionsFor, resolveScopePositions, playScopeChime, unlockScopeAudio, setChimeListener, centreCodeForField } from './scopeAlerts.js?v=804894396';
+import { claimsForName, claimKeys, newClaims, sameClaimKeys, lostClaims, claimRadarPlan, describeClaim, airspaceFieldFor } from './positionClaim.js?v=804894396';
+import { getAirspaceZone, setAirspaceMapPointResolver, circleZone, zoneContains, zoneEdgeDistance, zonePathData, zoneContainsForStation, zoneFingerprint } from './airspace.js?v=804894396';
+import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=804894396';
+import { generateSquawk } from './squawk.js?v=804894396';
+import { vectorTo, hdgReadoutText } from './vectorTool.js?v=804894396';
+import { whatIfVector, normalizeTraffic } from './v101Tools.js?v=804894396';
+import { refreshAirportFlights, filedPlansFor, filedListFor } from './airportFlights.js?v=804894396';
+import { createFplWatcher, summariseFiledArrivals, summariseFiledDepartures, entryMatchesField, FPL_ALERT_POSITIONS } from './fplAlerts.js?v=804894396';
+import { initFlightBoard, onFlightBoardChange, flightKeyFor, getFlightField, getFlightRecord, formatFlightMeta, setFlightField, applyFlightPatch, applyFlightBoardToAircraft, isFlightBoardShared, flushFlightBoard, setFlightBoardClaimProvider, getFlightAmendmentPermission, getLastAmendmentBlock, claimFromPositions } from './flightBoard.js?v=804894396';
+import { initAtisPanel, parsePublishedAtis, getPublishedAtisFor } from './atisPanel.js?v=804894396';
+import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, cancelSpeech, ordinal } from './voice.js?v=804894396';
+import { createSentenceHelper, isSentenceHelperEnabled, setSentenceHelperEnabled } from './sentenceHelper.js?v=804894396';
+import { assetUrl } from './assetUrl.js?v=804894396';
+import { initTrafficHeatmapModule, observeTrafficLoad } from './trafficHeatmap.js?v=804894396';
+import { initTeamModeModule, updateTeamTraffic } from './teamMode.js?v=804894396';
+import { declutterSvgLabels } from './chartClarity.js?v=804894396';
+import { clearStationAlertCards, reconcileCentreAdviceCards, reconcileTrafficCards, renderRoutePreview, setAtasoftStatus, updateApproachAlerts, updateDensityFlowAlert, updateFplAlerts, updateHandoffAlerts, updateRunwayChangeAlert } from './toast.js?v=804894396';
+import { drawFixes, localAtcName, myAtcPositions, refreshFixPresentation, renderAtcMapLabels, renderAtcOverlay, renderScopeMarks, scopeCallsignsFor, scopePositionsAt, scopeRosterKnown, updateScopeAirspace } from './badge.js?v=804894396';
+import { applyGroundChartVisibility, loadAirportData, updateGroundAircraftLayer } from './split.js?v=804894396';
+import { overlaySetup, selectAircraftById, setupScratchpad } from './drawer.js?v=804894396';
+import { applyFlightBoardToTables, applyPublishedAtisToGenerator, atisLetter, getAirlineIcao, initFlightStripsPanel, loadApproachList, loadTopDown, reapplyAtisApproachSelection, refreshAirportOverview, refreshAtisApproachStatus, renderFlightStrips, setWinds, syncFlightOpsCard, updateAirportSelector, updateArrivals, updateDepartures } from './panel.js?v=804894396';
+import { altitudeToColor, clearAllTrails, refreshAllSpeedVectors, updateAircraftLayer } from './telemetry.js?v=804894396';
+import { reflowAircraftLabels, refreshAllLabels } from './hover.js?v=804894396';
 
 export function chartOffsetTransform(icao, kind = 'ground') {
     const parts = [];
@@ -1428,6 +1429,24 @@ export function trailSegmentColor(a, b) {
     return trailColorForAltitude(Number.isFinite(altB) ? altB : altA);
 }
 
+export function trailColorSampleCount(altA, altB, lengthPx) {
+    const a = Number(altA);
+    const b = Number(altB);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return 1;
+    const altSteps = Math.ceil(Math.abs(b - a) / 1000);
+    const pxSteps = Math.ceil(Math.max(0, Number(lengthPx) || 0) / 26);
+    return Math.max(1, Math.min(48, Math.max(altSteps, pxSteps, 1)));
+}
+
+export function trailHistorySampleCount(altA, altB) {
+    const a = Number(altA);
+    const b = Number(altB);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return 1;
+    let parts = Math.max(1, Math.min(47, Math.ceil(Math.abs(b - a) / 2000)));
+    if (parts > 1 && parts % 2 === 0) parts += 1;
+    return parts;
+}
+
 export function ghostTracksLayer() {
     const svg = document.getElementById('map-svg');
     if (!svg) return null;
@@ -2799,7 +2818,12 @@ export function drawHdgTool() {
     nodes.label.setAttribute('y', labelY);
     nodes.label.setAttribute('text-anchor', nearRight ? 'end' : 'start');
     nodes.label.setAttribute('font-size', labelSize);
-    nodes.label.textContent = hdgReadoutText(vector);
+    const rows = normalizeTraffic(Object.entries(ctx.aircraftData || {}).map(([id, info]) => ({ ...(info || {}), id })));
+    const plan = whatIfVector({ ...ac, id: ctx.curentAircraftId }, rows, vector.bearing);
+    const conflict = plan.conflicts.length > 0;
+    nodes.dot.setAttribute('fill', conflict ? '#ff6b6b' : '#f7d36a');
+    nodes.label.setAttribute('fill', conflict ? '#ff8f8f' : '#f7d36a');
+    nodes.label.textContent = `${hdgReadoutText(vector)} · ${conflict ? `CONFLICT ${plan.conflicts[0].callsign} ${plan.conflicts[0].nm.toFixed(1)}NM` : 'CLEAR'}`;
 }
 
 export function scheduleHdgFrame() {

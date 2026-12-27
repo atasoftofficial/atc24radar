@@ -70,6 +70,8 @@ struct Aircraft {
     // A filed-only strip selected from the board: no live telemetry, but the
     // aircraft panel can still edit its FL/squawk/route fields like the web.
     bool boardOnly = false;
+    bool emergency = false;
+    bool emergencyFeed = false;
     std::vector<std::array<double, 4>> trail;
 };
 
@@ -282,6 +284,8 @@ struct ReplayFlight {
     std::string aircraft;
     long long lastTs = 0;
     int samples = 0;
+    long long from = 0;
+    long long to = 0;
     // 10.0.0 replay parity: server-decorated fields from api-replay.php.
     std::string depRunway;
     std::string arrRunway;
@@ -296,7 +300,14 @@ struct ReplayPoint {
     int gs = 0;
     int hdg = 0;
     bool ground = false;
+    bool emergency = false;
     long long ts = 0;
+};
+
+struct ReplayEvent {
+    long long ts = 0;
+    std::string type;
+    std::string label;
 };
 
 struct ReplayTrack {
@@ -312,7 +323,10 @@ struct ReplayTrack {
     std::string depRunway;
     std::string arrRunway;
     int altitudeOffset = 0;
+    long long rangeFrom = 0;
+    long long rangeTo = 0;
     std::vector<ReplayPoint> points;
+    std::vector<ReplayEvent> events;
 };
 
 // A bounded server history for the visible scope. Keys are live feed keys
@@ -354,6 +368,9 @@ struct Res {
     bool hasValue = false;
     T value{};
     int status = 0;
+    // Seconds the server asked the client to wait (429 retry_after), 0 when
+    // the answer carried no hint.
+    int retryAfter = 0;
     std::string error;
     bool unauthorized() const { return status == 401; }
 };
@@ -384,11 +401,12 @@ public:
     Res<std::string> pollLogin(const std::string& state, const std::string& verifier);
     Res<User> exchangeCode(const std::string& code, const std::string& verifier);
     Res<User> restore();
+    int verifySession(std::string* error = nullptr);
     void logout();
 
-    // Parsers are shared by the polling calls and the SSE stream, so a frame
-    // from /api/sse/acft-data and a frame from /api/acft-data produce exactly
-    // the same Aircraft list.
+    // Parsers are shared by the polling calls, so a frame from the public API
+    // and a frame from the older site endpoints produce exactly the same
+    // Aircraft list.
     static std::vector<Aircraft> parseAircraft(const J& data);
     static std::vector<AtisReport> parseAtis(const J& data);
     static std::vector<Controller> parseControllers(const J& data);
@@ -428,7 +446,7 @@ public:
     Res<std::vector<ReplayFlight>> fetchReplayGlobal(const std::string& date, const std::string& hour,
                                                      const std::string& minute, int windowMinutes,
                                                      const std::string& tz, std::string* label = nullptr);
-    Res<ReplayTrack> fetchReplay(const std::string& callsign);
+    Res<ReplayTrack> fetchReplay(const std::string& callsign, long long from = 0, long long to = 0);
     Res<bool> saveReplayEdit(const std::string& callsign, long long from, long long to,
                              const std::string& editedCallsign, int altitudeOffset);
     // Radar Tools (v8.8.0). GET is public like the live feed; the go-around
@@ -439,7 +457,7 @@ public:
     Res<bool> recordGoAround(const std::string& airport, const std::string& runway,
                              const std::string& callsign, const std::string& type);
     Res<UpdateInfo> fetchUpdate();
-    void fetchPosition();
+    bool fetchPosition();
 
     std::string cookieHeader() const;
     static User parseUser(const J& value);

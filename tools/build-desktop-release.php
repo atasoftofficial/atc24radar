@@ -101,7 +101,7 @@ $manifest = [
         'Traffic and vectoring: every aircraft receives a unique discrete squawk in its data block, the HDG vector tool shows turn direction and time-to-point, and landed aircraft keep their trail until the feed removes them.',
         'Web and Windows share one authenticated chat tunnel on the Discord session, so a desktop message lands in the website chat and website messages appear on the desktop without a reload.',
         'Ground view and replay: each split pane keeps its own input and live traffic, the ground view closes from CLOSE, Esc, GROUND or a tab change, replay keeps the last 24 hours, and clean /status and API addresses keep working.',
-        'Installer and uninstaller: setup and removal now close every ATC24 Radar window and background updater running from the install folder, name the file and the program that blocks them, retry with a rename-aside copy, schedule leftover cleanup after a restart, and write a plain-text log.',
+        'Installer and uninstaller: setup and removal ask the running ATC24 Radar window and background updater to close, replace files safely, and show a clear message with Retry when a file is locked. They no longer enumerate or force-close processes, rename files aside, or schedule a restart. A plain-text log records each step.',
         'Version ' . $version . ' is a full package: the app, updater, installer and uninstaller are rebuilt together, and the install folder carries a signed manifest of every file.',
     ],
     'files' => $entries,

@@ -1,6 +1,8 @@
 // Module test for src/toast.js (toast/alert feature module split out of src/main.js).
-import { ctx } from '../src/radarContext.js?v=1';
-import { showSoundCard, announceEvent, handoffCardTitle } from '../src/toast.js?v=1';
+import { webAssetToken } from './asset-token.mjs';
+const asset = webAssetToken();
+const { ctx } = await import(`../src/radarContext.js?v=${asset}`);
+const { showSoundCard, announceEvent, handoffCardTitle } = await import(`../src/toast.js?v=${asset}`);
 
 let checks = 0;
 let failed = 0;

@@ -16,10 +16,10 @@
 // tools/verify-v10.mjs can test it in Node.
 // =====================================================================
 
-import airportInfo from './data/AirportInfo.js';
-import RunwayThresholds from './data/RunwayThresholds.js';
-import { parsePublishedAtis } from './atisPanel.js';
-import { centreCodeForField } from './scopeAlerts.js';
+import airportInfo from './data/AirportInfo.js?v=804894396';
+import RunwayThresholds from './data/RunwayThresholds.js?v=804894396';
+import { parsePublishedAtis } from './atisPanel.js?v=804894396';
+import { centreCodeForField } from './scopeAlerts.js?v=804894396';
 
 // Common names pilots use that differ from the shipped short label.
 const AIRPORT_ALIASES = {

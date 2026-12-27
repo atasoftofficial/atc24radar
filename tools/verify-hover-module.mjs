@@ -1,6 +1,8 @@
 // Module test for src/hover.js (hover/label feature module split out of src/main.js).
-import { ctx } from '../src/radarContext.js?v=1';
-import { clampLabelPx, sanitizeStoredLabelPx, sanitizeGroundShowNm, chooseLabelAnchor, fixLabelStrokeWidth } from '../src/hover.js?v=1';
+import { webAssetToken } from './asset-token.mjs';
+const asset = webAssetToken();
+const { ctx } = await import(`../src/radarContext.js?v=${asset}`);
+const { clampLabelPx, sanitizeStoredLabelPx, sanitizeGroundShowNm, chooseLabelAnchor, fixLabelStrokeWidth } = await import(`../src/hover.js?v=${asset}`);
 
 let checks = 0;
 let failed = 0;

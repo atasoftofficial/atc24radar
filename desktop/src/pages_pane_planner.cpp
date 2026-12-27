@@ -244,15 +244,18 @@ void App::drawReplayArchivePage(const std::shared_ptr<Snapshot>& snap, Rect body
         field(Rect(body.x + 232, listTop + 3, 34, 26), replayMinute, "00", "field:replay-minute", 52, false);
         const int presets[] = {60, 180, 360, 720, 1440};
         const char* presetLabels[] = {"1H", "3H", "6H", "12H", "24H"};
-        float px = body.x + 280.0f;
+        const bool stackPresets = body.w < 620.0f;
+        float px = stackPresets ? body.x : body.x + 280.0f;
+        const float presetY = stackPresets ? listTop + 33.0f : listTop + 3.0f;
         for (int i = 0; i < 5; ++i) {
             std::string presetId = "replay:gwindow:" + std::to_string(presets[i]);
-            button(Rect(px, listTop + 3, 40, 26), presetLabels[i], presetId,
+            button(Rect(px, presetY, 40, 26), presetLabels[i], presetId,
                    replayWindowSel == std::to_string(presets[i]), true);
             px += 44.0f;
         }
-        button(Rect(body.right() - 76, listTop + 3, 76, 26), "LOAD", "replay:gload", true, true);
-        listTop += 38.0f;
+        const float loadX = stackPresets ? body.x + 224.0f : body.right() - 76.0f;
+        button(Rect(loadX, presetY, 76, 26), "LOAD", "replay:gload", true, true);
+        listTop += stackPresets ? 68.0f : 38.0f;
         std::string info = snap->replayGlobalLabel.empty()
             ? std::string("Local date/hour window  ·  max 24 h  ·  archive deleted after 24 h")
             : (snap->replayGlobalLabel + "  ·  local time  ·  max 24 h  ·  archive deleted after 24 h");
@@ -262,7 +265,7 @@ void App::drawReplayArchivePage(const std::shared_ptr<Snapshot>& snap, Rect body
     }
     const float cardH = 190.0f;
     const float cardTop = body.bottom() - cardH - 4.0f;
-    const float listBottom = snap->replay.points.empty() ? body.bottom() : cardTop;
+    const float listBottom = replaySelected.empty() ? body.bottom() : cardTop;
     if (!snap->signedIn) {
         ui.text(Rect(body.x, listTop + 8, body.w, 44),
                 L"Sign in to load the replay archive. Recordings play from this PC or from the website.",
@@ -304,14 +307,22 @@ void App::drawReplayArchivePage(const std::shared_ptr<Snapshot>& snap, Rect body
             ui.text(Rect(row.right() - 120, row.y + 26, 110, 16),
                     utf8ToWide(std::to_string(flight.samples) + " samples · " + wideToUtf8(shortTime(flight.lastTs))),
                     palette::FAINT, 8.0f, false, Align::Trailing, true);
-            hit(row, "replay:load:" + flight.callsign);
+            const long long rowFrom = flight.from > 0 && flight.to > 0 ? flight.from : 0;
+            const long long rowTo = rowFrom > 0 ? flight.to : 0;
+            hit(row, "replay:load:" + flight.callsign + "|" + std::to_string(rowFrom) + "|" + std::to_string(rowTo));
         }
         y += 64;
     }
     ui.clipPop();
     float maxScroll = std::max(0.0f, snap->replays.size() * 64.0f - std::max(40.0f, listBottom - listTop) + 8);
     scrollReplay = std::clamp(scrollReplay, 0.0f, maxScroll);
-    if (!snap->replay.points.empty()) {
+    const std::string wantKey = replaySelected + "|" + std::to_string(replaySelFrom) + "|" + std::to_string(replaySelTo);
+    const bool replayReady = !replaySelected.empty() && !snap->replay.points.empty()
+        && snap->replay.callsign == replaySelected
+        && snap->replayRequestKey == wantKey && snap->replayReadyKey == wantKey;
+    const bool replayFailed = !replaySelected.empty() && !replayReady
+        && snap->replayRequestKey == wantKey && snap->replayReadyKey != wantKey;
+    if (replayReady) {
         Rect card(body.x, cardTop, body.w, cardH);
         panel(card, 8.0f);
         const std::string replayName = snap->replay.displayCallsign.empty() ? snap->replay.callsign : snap->replay.displayCallsign;
@@ -356,15 +367,17 @@ void App::drawReplayArchivePage(const std::shared_ptr<Snapshot>& snap, Rect body
                 (float)(offsetX + (point.x - minX) * scale),
                 (float)(offsetY + (maxY - point.y) * scale)};
         };
+        const long long spanTs = points.back().ts - points.front().ts;
         for (size_t i = 1; i < points.size(); ++i) {
             auto a = place(points[i - 1]);
             auto b = place(points[i]);
-            const float t = (float)i / (float)points.size();
+            const float t = spanTs > 0
+                ? (float)((double)(points[i].ts - points.front().ts) / (double)spanTs)
+                : (float)i / (float)points.size();
             ui.line(a.first, a.second, b.first, b.second,
                     palette::ACCENT.withAlpha(t <= replayProgress ? 0.9f : 0.25f), 1.4f);
         }
-        const size_t marker = (size_t)(std::clamp(replayProgress, 0.0f, 1.0f) * (points.size() - 1));
-        auto at = place(points[marker]);
+        auto at = place(replayPointAt(points, replayProgress));
         ui.circle(at.first, at.second, 4.0f, palette::ACCENT, true);
         button(Rect(card.x + 12, card.y + 100, 138, 26), replayOnScope ? "HIDE ON SCOPE" : "SHOW ON SCOPE", "replay:scope", true, true);
         button(Rect(card.x + 158, card.y + 100, 96, 26), "OPEN WEB", "open:replayweb", false, true);
@@ -383,6 +396,32 @@ void App::drawReplayArchivePage(const std::shared_ptr<Snapshot>& snap, Rect body
         field(Rect(card.x + 178, card.y + 138, 62, 26), replayEditAlt, "+ft", "field:replay-edit-alt", 54, false);
         button(Rect(card.x + 246, card.y + 138, 62, 26), "SAVE", "replay:edit-save", true, true);
         button(Rect(card.x + 312, card.y + 138, 58, 26), "CLEAR", "replay:edit-clear", false, true);
+    } else if (!replaySelected.empty()) {
+        Rect card(body.x, cardTop, body.w, cardH);
+        panel(card, 8.0f);
+        if (replayFailed) {
+            ui.text(Rect(card.x + 12, card.y + 10, card.w - 24, 18),
+                    ui.ellipsis(utf8ToWide("COULD NOT LOAD " + replaySelected), card.w - 24.0f, 11.0f, true, false),
+                    palette::DANGER, 11.0f, true, Align::Leading, true);
+            ui.text(Rect(card.x + 12, card.y + 34, card.w - 24, 48),
+                    utf8ToWide(snap->replayError.empty()
+                                   ? "The recording could not be loaded. Select the flight again to retry."
+                                   : snap->replayError),
+                    palette::WARNING, 9.0f, false, Align::Leading, true, true);
+            ui.text(Rect(card.x + 12, card.y + 90, card.w - 24, 32),
+                    L"SAVE and CLEAR stay off until a complete flight is loaded.",
+                    palette::FAINT, 8.5f, false, Align::Leading, true);
+        } else {
+            ui.text(Rect(card.x + 12, card.y + 10, card.w - 24, 18),
+                    ui.ellipsis(utf8ToWide("LOADING " + replaySelected), card.w - 24.0f, 11.0f, true, false),
+                    palette::CYAN, 11.0f, true, Align::Leading, true);
+            ui.text(Rect(card.x + 12, card.y + 34, card.w - 24, 32),
+                    L"Fetching the selected time range. SAVE and CLEAR unlock when it arrives.",
+                    palette::DIM, 9.0f, false, Align::Leading, true, true);
+        }
+        ui.text(Rect(card.x + 12, card.y + 143, 34, 18), L"EDIT", palette::FAINT, 8.5f, true, Align::Leading, true);
+        button(Rect(card.x + 246, card.y + 138, 62, 26), "SAVE", "replay:edit-save", false, true, true);
+        button(Rect(card.x + 312, card.y + 138, 58, 26), "CLEAR", "replay:edit-clear", false, true, true);
     } else if (!snap->replayError.empty()) {
         ui.text(Rect(body.x, body.bottom() - 46, body.w, 30), utf8ToWide(snap->replayError),
                 palette::WARNING, 9.0f, false, Align::Leading, true);
