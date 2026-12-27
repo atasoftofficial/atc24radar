@@ -72,7 +72,7 @@ if ($isQa) { $commonFlags += '-DATC24_QA_BUILD=1' }
 $libs = @(
     '-ld2d1', '-ldwrite', '-lwindowscodecs', '-ldwmapi', '-lwinhttp', '-lcrypt32', '-lbcrypt',
     '-lole32', '-loleaut32', '-luuid', '-lshell32', '-lshlwapi', '-luser32', '-lgdi32',
-    '-ladvapi32', '-lpsapi', '-lcomdlg32', '-lws2_32', '-lsapi', '-lwinmm', '-lrstrtmgr', '-static-libgcc', '-static-libstdc++'
+    '-ladvapi32', '-lpsapi', '-lcomdlg32', '-lws2_32', '-lsapi', '-lwinmm', '-static-libgcc', '-static-libstdc++'
 )
 
 function Compile([string]$source, [string]$name) {
@@ -174,6 +174,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: airport-layouts.json gener
 # from the untouched originals and the layout JSON above.
 & $node.Source (Join-Path $project 'tools/build-radar-charts.mjs') | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: radar charts generator' }
+& $node.Source (Join-Path $project 'tools/build-ground-charts-cpp.mjs') | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Compilation failed: ground charts C++ generator' }
 
 $baseObjects = @($tweetObj)
 $baseObjects += Compile (Join-Path $src 'common.cpp') 'common'
@@ -202,6 +204,8 @@ if ($effectiveTarget -eq 'app' -or $effectiveTarget -eq 'all') {
     }
     $objects += Compile (Join-Path $src 'extras.cpp') 'extras'
     $objects += Compile (Join-Path $src 'parity_features.cpp') 'parity_features'
+    $objects += Compile (Join-Path $src 'v101_features.cpp') 'v101_features'
+    $objects += Compile (Join-Path $src 'pages_v101.cpp') 'pages_v101'
     $objects += Compile (Join-Path $src 'shift_desk.cpp') 'shift_desk'
     $objects += Compile (Join-Path $src 'shell.cpp') 'shell'
     $objects += Compile (Join-Path $src 'app_prefs.cpp') 'app_prefs'

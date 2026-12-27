@@ -1,5 +1,40 @@
 # Changelog
 
+## 10.1.0 - 2026-12-27
+
+### Fixes 01-14 (web + Windows)
+
+- 01 Replay time range: Windows sends the selected session's start and end to the player and API; the global report lists each recording session of a callsign as its own row and the single-flight read picks the session nearest `from` (inc/replay-extras.php, api-replay.php, desktop/src/client.cpp, desktop/src/pages_pane_planner.cpp, src/radarExtras.js).
+- 02 Replay card state: SAVE and CLEAR stay disabled until the selected flight and range have loaded; the old points are cleared on a new request and a failed load shows its error on the card.
+- 03 Global replay time zone: Windows sends its local UTC offset, the browser sends the IANA zone, and the API normalises empty or missing zones to UTC.
+- 04 Emergency priority: C++ fills emergency from the feed, the Live Traffic screen and OPS -> Traffic rank an emergency aircraft first (rank 0, EMERGENCY) and return to normal order when the flag clears.
+- 05 Conflict rule: one 90 s window, strict 1000 ft vertical filter, clamped time of closest approach and zero relative speed (parallel same speed) rule across the web advisor, web OPS and Windows OPS.
+- 06 Multi-conflict card: both clients pick the earliest, then closest, conflict pair for each aircraft, independent of feed order.
+- 07 Closest-approach wording: web traffic cards show the closest-approach time and conflict rows print the CPA time.
+- 08 OVER filter: the airport is a reference field only, so a flight between two other fields stays listed under OVER; empty results explain the active filters.
+- 09 ETA: Windows prints a real UTC clock with `%ls` (no truncated ETA 0Z/2Z); the web ETA is UTC with the Z suffix.
+- 10 Replay sampling: the Windows scope and planner mini-map interpolate replay points by timestamp (`replayPointAt`), matching the web player.
+- 11 Narrow desktop panes: global replay presets and LOAD move to a second row, and OPS altitude chips wrap to a new row instead of overlapping.
+- 12 OPS -> Traffic scrolling: mouse wheel, clamped scroll range and a draggable scrollbar reach all rows on page 17.
+- 13 Web replay north crossing: shortest-angle heading interpolation keeps 359 -> 001 at 000 on the symbol and the HDG label.
+- 14 Desktop tooltip: the hover tooltip is measured at the same 11 px size it is drawn with, so it never clips at either end.
+
+### New features (web + Windows)
+
+- What-If Vector: preview conflicts before a heading change, with new and resolved conflicts (src/v101Tools.js, src/v101Panel.js, desktop/src/v101_features.cpp, desktop/src/pages_v101.cpp).
+- Smart Declutter: tag detail follows zoom range and traffic density.
+- Electronic Flight Strips: DEP / TAXI / ARR bays; drag and drop on the web, click to move in Windows.
+- Controller Profiles: saved radar range layout per GND, TWR and CTR slot.
+- Replay Events: emergency, conflict, landing and go-around markers on the replay timeline; the API returns session events.
+- Taxi Route Drawing: per-aircraft ground route with undo, clear and a share link.
+- ATIS Differences: old and new report lines are colour coded when ATIS changes.
+- Personal Statistics: controlled aircraft, work time and most used airports.
+- Training From Replay: a loaded recording becomes an interactive training scenario.
+
+### Security
+
+- Security scans repeated before release: no hidden keys or tokens in the repository, replay events and edits stay bound to the signed-in user, share links and taxi routes are character-filtered, and no secret, `inc/secrets/`, `.keys/` or `.env` file is committed.
+
 ## 10.0.0 - prepared 2026-12-21 (awaiting release approval)
 
 ### Clean radar interface

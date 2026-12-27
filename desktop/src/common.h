@@ -37,9 +37,9 @@
 namespace atc {
 
 constexpr const wchar_t* APP_NAME = L"ATC24 Radar";
-constexpr const wchar_t* APP_VERSION = L"10.0.0";
+constexpr const wchar_t* APP_VERSION = L"10.1.0";
 constexpr const wchar_t* APP_PUBLISHER = L"ATASOFT";
-constexpr const char* APP_VERSION_A = "10.0.0";
+constexpr const char* APP_VERSION_A = "10.1.0";
 // Feature marker, not the app version: the release that introduced the
 // optional Suggested theme. Keep it pinned so an update does not ask every
 // controller to choose a theme again.

@@ -1,6 +1,6 @@
 document.addEventListener('DOMContentLoaded', () => {
 (function () {
-    const CURRENT_VERSION = 'atasoft-10.0.0';
+    const CURRENT_VERSION = 'atasoft-10.1.0';
     const STORAGE_KEY = 'atasoft_changelog_seen_version';
     const overlay = document.getElementById('changes-overlay');
 

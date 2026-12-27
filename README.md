@@ -77,6 +77,12 @@ The radar reads the public ATC24 feed and shows the traffic on a chart. Controll
 
 The version is defined in [`inc/version.php`](./inc/version.php); release notes are in [`inc/updates.php`](./inc/updates.php). Use the version in the tree you deploy.
 
+### 10.1.0 - 2026-12-27
+
+- 14 web + Windows consistency fixes: replay session range and card binding, global replay time zone, emergency priority, one shared conflict rule, earliest conflict pair, CPA wording, reference-field OVER filter, UTC ETA with full time text, time-based replay sampling, narrow panel wrapping, OPS -> Traffic scrolling, shortest-angle replay heading and tooltip width.
+- 9 new tools on both clients (V10.1 page in Windows, V10.1 button on the web): What-If Vector, Smart Declutter, Electronic Flight Strips, Controller Profiles, Replay Events, Taxi Route Drawing, ATIS Differences, Personal Statistics and Training From Replay.
+- Security scans repeated before release; no secret or key file is part of the source tree. Full notes are in [`CHANGELOG.md`](./CHANGELOG.md).
+
 ## Stack
 
 - PHP 8.2+, SQLite, `.htaccess` on shared hosting.

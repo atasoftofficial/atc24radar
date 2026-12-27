@@ -84,6 +84,22 @@ function atasoft_asset_version(): string
     return $version;
 }
 
+function atasoft_web_asset_version(): string
+{
+    static $token = null;
+    if ($token !== null) {
+        return $token;
+    }
+    $file = dirname(__DIR__) . '/inc/web-asset-token.php';
+    if (is_file($file)) {
+        $value = include $file;
+        if (is_string($value) && preg_match('/^[0-9]+$/', $value)) {
+            return $token = $value;
+        }
+    }
+    return $token = atasoft_asset_version();
+}
+
 /**
  * Appends the site-wide asset version to a local path, e.g.
  * atasoft_asset_url('public/style.css') -> "public/style.css?v=1abc23".
