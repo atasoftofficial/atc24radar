@@ -10,7 +10,7 @@
 //
 // Pure module; tools/verify-runway-change.mjs drives it with a fake clock.
 
-import { normalizeWind, recommendRunway } from './radarTools.js?v=804894396';
+import { normalizeWind, recommendRunway } from './radarTools.js?v=444292522';
 
 export const RUNWAY_CHANGE_DEFAULTS = Object.freeze({
     windShiftDeg: 30,

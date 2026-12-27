@@ -21,9 +21,9 @@
 // second copy of the data, no per-airport request loop.
 // =====================================================================
 
-import { parsePublishedAtis } from './atisPanel.js?v=804894396';
-import { SAMPLE_ATIS_TEXT } from './arrivalBriefing.js?v=804894396';
-import { announceAtisChange, speakAtisSample } from './voice.js?v=804894396';
+import { parsePublishedAtis } from './atisPanel.js?v=444292522';
+import { SAMPLE_ATIS_TEXT } from './arrivalBriefing.js?v=444292522';
+import { announceAtisChange, speakAtisSample } from './voice.js?v=444292522';
 
 const apiBase = (typeof window !== 'undefined' && window.ATASOFT_API_HOST && window.ATASOFT_API_HOST.trim())
     ? `${window.location.protocol}//${window.ATASOFT_API_HOST.trim()}`

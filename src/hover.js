@@ -1,16 +1,17 @@
 // Hover feature module: map hover preview, label placement and label deconfliction extracted from src/main.js.
-import { ctx } from './radarContext.js?v=804894396';
-import airportInfo from '../src/data/AirportInfo.js?v=804894396';
-import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=804894396';
-import { resolvePlacements, DECONFLICT_MARGIN_PX } from './labelDeconflict.js?v=804894396';
-import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=804894396';
-import { initTopbar, stationPosture, atisState, formatFrequency } from './topbar.js?v=804894396';
-import { initAircraftHoverPreview } from './mapHover.js?v=804894396';
-import { getWorldUnitsPerPixel } from './radarCore.js?v=804894396';
-import { atcText } from './drawer.js?v=804894396';
-import { groundScopeTooWide, updateGroundAircraftLayer, updateGroundConnector, updateGroundLabel } from './split.js?v=804894396';
-import { updateConnector } from './telemetry.js?v=804894396';
-import { getAirlineIcao, getAirlineLogoUrl } from './panel.js?v=804894396';
+import { ctx } from './radarContext.js?v=444292522';
+import { DECLUTTER_KEY, declutterState } from './v101/declutter.js?v=444292522';
+import airportInfo from '../src/data/AirportInfo.js?v=444292522';
+import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=444292522';
+import { resolvePlacements, DECONFLICT_MARGIN_PX } from './labelDeconflict.js?v=444292522';
+import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=444292522';
+import { initTopbar, stationPosture, atisState, formatFrequency } from './topbar.js?v=444292522';
+import { initAircraftHoverPreview } from './mapHover.js?v=444292522';
+import { getWorldUnitsPerPixel } from './radarCore.js?v=444292522';
+import { atcText } from './drawer.js?v=444292522';
+import { groundScopeTooWide, updateGroundAircraftLayer, updateGroundConnector, updateGroundLabel } from './split.js?v=444292522';
+import { updateConnector } from './telemetry.js?v=444292522';
+import { getAirlineIcao, getAirlineLogoUrl } from './panel.js?v=444292522';
 
 export function isPointOverAirport(x, y) {
     for (let i = 0; i < ctx.airportBounds.length; i++) {
@@ -159,6 +160,26 @@ export function labelMove(e, label, svg, group, start) {
     updateConnector(group);
 }
 
+let v101DeclutterCache = { key: '', state: null };
+
+function currentDeclutter() {
+    let enabled = true;
+    try {
+        enabled = window.localStorage.getItem(DECLUTTER_KEY) !== '0';
+    } catch (_) {
+        enabled = true;
+    }
+    if (!enabled) return { level: 'full', showType: true, showSpeed: true, showAltitude: true, hideTags: false };
+    const zoom = Number(ctx.currentZoom) || 1;
+    const rangeNm = Math.max(1, 20 / zoom);
+    const trafficCount = Object.keys(ctx.aircraftData || {}).length;
+    const key = `${rangeNm.toFixed(1)}|${trafficCount}`;
+    if (!v101DeclutterCache.state || v101DeclutterCache.key !== key) {
+        v101DeclutterCache = { key, state: declutterState({ rangeNm, trafficCount }) };
+    }
+    return v101DeclutterCache.state;
+}
+
 export function updateLabel(group, info, id) {
     if (!group || !info) return;
     const text = group.querySelector("text");
@@ -208,7 +229,11 @@ export function updateLabel(group, info, id) {
         label.setAttribute('y', (ctx.LABEL_DROP_PX + labelPushYPx(label)) / pxPerUnit);
     }
 
-    if (group.getAttribute('isOnGround') == 'true' && groundScopeTooWide(pxPerUnit) && label.getAttribute('pinned') == 'false') {
+    const dc = currentDeclutter();
+    const selectedNow = Boolean(ctx.curentAircraftId) && id === ctx.curentAircraftId;
+    const emergencyNow = Boolean(info.emergency === 1 || info.emergency === true || info.isEmergency === true);
+    const dcHide = dc.hideTags && !selectedNow && !emergencyNow && label.getAttribute('pinned') == 'false';
+    if ((group.getAttribute('isOnGround') == 'true' && groundScopeTooWide(pxPerUnit) && label.getAttribute('pinned') == 'false') || dcHide) {
         text.innerHTML = '';
         label.setAttribute('display', 'none');
         connector.setAttribute('display', 'none');
@@ -320,8 +345,8 @@ export function updateLabel(group, info, id) {
     const squawkTag = squawkText ? `<tspan fill="#a9b9d6" class="label-squawk"> SQ ${atcText(squawkText)}</tspan>` : '';
     const baseLines = [
         { id: 'tspan1', html: labelCallsign },
-        { id: 'tspan2', html: `${atcText(info.altitude)}ft${vSpanHtml}ㅤ${atcText(info.speed)}kt` },
-        { id: 'tspan3', html: `${atcText(info.heading)}°ㅤ${atcText(ctx.acftTypeMap.get(info.aircraftType))}${squawkTag}` }
+        { id: 'tspan2', html: `${atcText(info.altitude)}ft${vSpanHtml}${dc.showSpeed ? `ㅤ${atcText(info.speed)}kt` : ''}` },
+        { id: 'tspan3', html: `${atcText(info.heading)}°${dc.showType ? `ㅤ${atcText(ctx.acftTypeMap.get(info.aircraftType))}` : ''}${squawkTag}` }
     ];
     extraLines.forEach((l, i) => baseLines.push({ id: `tspanExtra${i}`, html: atcText(l.text), color: l.color }));
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 10.1.1 - 2026-12-27
+
+### v10.1.0 follow-up
+
+- Structure: the nine v10.1.0 tools are per-feature modules on web (`src/v101/*.js`, `src/v101/panel/*.js`, static `public/style-v101.css`) and on Windows (`v101_*.cpp` logic, `v101_pages_*.cpp` UI, `V101State` sub-structs); the existing dark gold design, comments and behaviour stay intact.
+- Taxi route drawing uses the real chart geometry (`airport-layouts.json`: taxiway lines, aprons, pavements, labels) on both clients; fields without that geometry show an explicit no-geometry state and no invented grid.
+- Training From Replay scores four questions with locked answers and shows the score at the end; the replay cursor seeks to 0 / 0.35 / 0.7 / 1 steps on web and Windows.
+- Ground zoom parity: the wheel sign and 0.9 / 1.1 step, the 0.82 / 1.22 button factors, the aspect ratio and the published radar viewBox base view match between web and Windows.
+- Flight strips recompute from current live rows on every render, so new traffic appears without a saved drag; the Windows taxi route locks on the first point like web; the Windows training step sample and taxi pad label anchoring match web.
+- Visual verification: `tools/verify-v101-visual.mjs` compares the hidden Windows Direct2D ground frame with web headless Chrome at 1440x900 (zoom, label positions, screenshots in `docs/v101-shots/V101_VISUAL_EVIDENCE.md`).
+
 ## 10.1.0 - 2026-12-27
 
 ### Fixes 01-14 (web + Windows)

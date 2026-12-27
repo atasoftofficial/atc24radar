@@ -12,7 +12,7 @@
 // Pure module (no DOM), tested by tools/verify-v10.mjs.
 // =====================================================================
 
-import { generateSquawk } from './squawk.js?v=804894396';
+import { generateSquawk } from './squawk.js?v=444292522';
 
 const EMERGENCY_CODES = new Set(['7500', '7600', '7700']);
 

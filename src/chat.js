@@ -17,7 +17,7 @@
 // (which do not load it) cannot accidentally start polling.
 // =============================================================================
 
-import { spokenIcao } from './arrivalBriefing.js?v=804894396';
+import { spokenIcao } from './arrivalBriefing.js?v=444292522';
 
 const session = (typeof window !== 'undefined' && window.ATASOFT_SESSION) ? window.ATASOFT_SESSION : null;
 const CHAT_RETENTION_SECONDS = 24 * 60 * 60;

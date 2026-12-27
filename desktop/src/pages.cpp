@@ -119,7 +119,10 @@ void App::drawPane(Rect rect) {
         // 10 px inset web #bar card, so it gets the full pane rect (an inset
         // body would clip the card's top 4 px and leave a 14 px BG strip).
         Rect gbody(rect.x, rect.y, rect.w, rect.h);
-        if (gbody.w >= 40 && gbody.h >= 40) drawGroundLayout(gbody);
+        if (gbody.w >= 40 && gbody.h >= 40) {
+            drawGroundLayout(gbody);
+            drawGroundTaxiOverlay(gbody);
+        }
         ui.clipPop();
         return;
     }

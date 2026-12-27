@@ -7,6 +7,9 @@ using namespace pages_detail;
 void App::drawGroundLayout(Rect body) {
     ui.fill(body, palette::BG);
     ui.clip(body);
+#ifdef ATC24_QA_BUILD
+    qaGroundLabels.clear();
+#endif
 
     auto snap = snapshot();
     const LayoutAirport* layout = findAirportLayout(airport);
@@ -25,10 +28,10 @@ void App::drawGroundLayout(Rect body) {
 
     if (layoutIcao != airport || layoutViewW <= 0.0f || layoutViewH <= 0.0f) {
         layoutIcao = airport;
-        layoutViewX = layout->viewX;
-        layoutViewY = layout->viewY;
-        layoutViewW = std::max(0.01f, layout->viewW);
-        layoutViewH = std::max(0.01f, layout->viewH);
+        layoutViewX = layout->hasRadarView ? layout->radarX : layout->viewX;
+        layoutViewY = layout->hasRadarView ? layout->radarY : layout->viewY;
+        layoutViewW = std::max(0.01f, layout->hasRadarView ? layout->radarW : layout->viewW);
+        layoutViewH = std::max(0.01f, layout->hasRadarView ? layout->radarH : layout->viewH);
     }
 
     // 10.0.0: embed=1 gives the WebView2 pane the same compact toolbar inset
@@ -225,6 +228,9 @@ void App::drawGroundLayout(Rect body) {
                                  canvas.h / std::max(0.001f, layoutViewH));
     const float worldCX = layoutViewX + layoutViewW * 0.5f;
     const float worldCY = layoutViewY + layoutViewH * 0.5f;
+#ifdef ATC24_QA_BUILD
+    qaGroundZoom = (layout->hasRadarView ? layout->radarW : layout->viewW) / std::max(0.001f, layoutViewW);
+#endif
     const float screenCX = canvas.cx();
     const float screenCY = canvas.cy();
     (void)screenCX;
@@ -361,6 +367,18 @@ void App::drawGroundLayout(Rect body) {
         }
         if (overlap) continue;
         kept.push_back(box);
+#ifdef ATC24_QA_BUILD
+        {
+            QaLabelBox qaBox;
+            qaBox.text = entry.label->text;
+            qaBox.kind = entry.label->kind;
+            qaBox.x = box.left;
+            qaBox.y = box.top;
+            qaBox.w = box.right - box.left;
+            qaBox.h = box.bottom - box.top;
+            qaGroundLabels.push_back(qaBox);
+        }
+#endif
 
         const auto marker = project(entry.label->x, entry.label->y);
         if (entry.label->kind == "stand") {

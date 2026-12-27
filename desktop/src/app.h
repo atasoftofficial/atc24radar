@@ -248,6 +248,16 @@ struct App {
     DWORD qaSelfWaitUntil = 0;
     long long qaInvalidates = 0;
     long long qaGroundNativeFrames = 0;
+    struct QaLabelBox {
+        std::string text;
+        std::string kind;
+        float x = 0.0f;
+        float y = 0.0f;
+        float w = 0.0f;
+        float h = 0.0f;
+    };
+    std::vector<QaLabelBox> qaGroundLabels;
+    float qaGroundZoom = 1.0f;
     long long qaRedraws = 0;
     bool qaProfiling = false;
     double qaProfAcc[4] = {0.0, 0.0, 0.0, 0.0};
@@ -323,6 +333,7 @@ struct App {
     float layoutViewX = 0.0f, layoutViewY = 0.0f;
     float layoutViewW = 0.0f, layoutViewH = 0.0f;
     Rect layoutRect{};
+    Rect v101TaxiPadRect{};
     bool layoutDragging = false;
     // Turn 22: web ground-view camera parity. LAYOUT hides only the layout
     // overlay (taxiway lines, labels, markers); FLIP mirrors the chart left
@@ -507,6 +518,7 @@ struct App {
     DWORD groundTrafficPushAt = 0;
     long long groundTrafficDataAt = -1;
     bool groundTrafficPageActive = false;
+    std::string groundTaxiKey;
     // 10.0.0: when a ground-page load fails, the native fallback retries the
     // WebView2 navigation after this cooldown instead of staying on D2D forever.
     DWORD groundRetryAt = 0;
@@ -1073,6 +1085,22 @@ struct App {
     void drawOps(Rect rect);
     void drawV101(Rect rect);
     bool handleV101Action(const std::string& id);
+    void drawV101WhatIf(Rect content, const Snapshot& snap, const std::vector<v101::TrafficRow>& rows);
+    void drawV101Declutter(Rect content, const Snapshot& snap, const std::vector<v101::TrafficRow>& rows);
+    void drawV101Strips(Rect content, const Snapshot& snap, const std::vector<v101::TrafficRow>& rows);
+    void drawV101Profiles(Rect content, const Snapshot& snap, const std::vector<v101::TrafficRow>& rows);
+    void drawV101Events(Rect content, const Snapshot& snap, const std::vector<v101::TrafficRow>& rows);
+    void drawV101Taxi(Rect content, const Snapshot& snap, const std::vector<v101::TrafficRow>& rows);
+    void drawV101Atis(Rect content, const Snapshot& snap, const std::vector<v101::TrafficRow>& rows);
+    void drawV101Stats(Rect content, const Snapshot& snap, const std::vector<v101::TrafficRow>& rows);
+    void drawV101Training(Rect content, const Snapshot& snap, const std::vector<v101::TrafficRow>& rows);
+    bool handleV101WhatIf(const std::string& id);
+    bool handleV101Declutter(const std::string& id);
+    bool handleV101Strips(const std::string& id);
+    bool handleV101Profiles(const std::string& id);
+    bool handleV101Taxi(const std::string& id);
+    bool handleV101Training(const std::string& id);
+    void drawGroundTaxiOverlay(Rect body);
     void drawShiftDesk(Rect rect);
     void drawSectorDesk(Rect rect);
     // 9.1.0: dedicated airport layout page. Reads the same JSON file as the
@@ -1138,6 +1166,8 @@ struct App {
     // 9.1.3: route wheel/zoom/pan keys to the native scope while the split
     // ground page (WebView2) holds focus or sits under the pointer.
     bool routeSplitGroundInput(MSG& message);
+    void groundZoomAt(float factor, float x, float y);
+    void groundZoomBy(float factor);
     void wheel(float delta, float x, float y);
     void zoomTo(float value, float anchorX = -1.0f, float anchorY = -1.0f);
     void tick();

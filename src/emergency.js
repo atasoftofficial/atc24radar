@@ -24,30 +24,30 @@
 //   4. Two-cycle + time-based confirmation before a pair can reach RA with
 //      sound, which kills single-frame glitches (incl. position "teleports")
 //      that used to read as traffic that was never really there.
-import GroundOffsets from './data/GroundOffsets.js?v=804894396';
-import RunwayThresholds from './data/RunwayThresholds.js?v=804894396';
-import airportInfoData from './data/AirportInfo.js?v=804894396';
+import GroundOffsets from './data/GroundOffsets.js?v=444292522';
+import RunwayThresholds from './data/RunwayThresholds.js?v=444292522';
+import airportInfoData from './data/AirportInfo.js?v=444292522';
 // ATASOFT: the same approach line the ILS cone and the routes use, so the
 // runway corridor below is the runway the chart draws (see src/approachLine.js).
-import { createApproachLines } from './approachLine.js?v=804894396';
+import { createApproachLines } from './approachLine.js?v=444292522';
 // ATASOFT: alert sounds are static files too - versioned so a re-uploaded
 // voice clip is not served from a long-lived browser cache.
-import { assetUrl } from './assetUrl.js?v=804894396';
+import { assetUrl } from './assetUrl.js?v=444292522';
 // ATASOFT: the traffic nudge tone and the clock-position geometry. Both live in
 // the scope-alert module (synthesized, no audio file), and the nudge is played
 // from there precisely because it must NOT be gated on the voice-alert setting:
 // a controller who switched the recordings off still has to be nudged.
-import { playScopeChime } from './scopeAlerts.js?v=804894396';
-import { observeGoAround, resetGoAround } from './goAroundRule.js?v=804894396';
+import { playScopeChime } from './scopeAlerts.js?v=444292522';
+import { observeGoAround, resetGoAround } from './goAroundRule.js?v=444292522';
 // The pairwise traffic check and its wording. Both are pure modules so Node
 // can drive every case (tools/verify-traffic-advice.mjs); desktop/src/traffic.cpp
 // carries the same rule for the Windows scope.
-import { createTrafficEngine } from './trafficEngine.js?v=804894396';
+import { createTrafficEngine } from './trafficEngine.js?v=444292522';
 // The no-time-left vertical instruction is read out loud: at that range the
 // instruction only works if both crews hear it.
-import { announceTraffic, setActiveAircraftCount, cancelSpeech } from './voice.js?v=804894396';
-import { spokenCallsign, isHeavyType } from './callsignSpeech.js?v=804894396';
-import { createSpeedLimitWatcher } from './speedLimit.js?v=804894396';
+import { announceTraffic, setActiveAircraftCount, cancelSpeech } from './voice.js?v=444292522';
+import { spokenCallsign, isHeavyType } from './callsignSpeech.js?v=444292522';
+import { createSpeedLimitWatcher } from './speedLimit.js?v=444292522';
 let diveWatcher = null;
 
 // 250 kt below 3000 ft is a condition: it speaks, then repeats at most every

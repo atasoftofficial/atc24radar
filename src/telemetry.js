@@ -1,21 +1,21 @@
 // Telemetry feature module: aircraft telemetry, vectors, trails, motion and aircraft layer rendering extracted from src/main.js.
-import { ctx } from './radarContext.js?v=804894396';
-import { shapeForModel } from '../src/data/AircraftShapes.js?v=804894396';
-import airportInfo from '../src/data/AirportInfo.js?v=804894396';
-import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=804894396';
-import { createGlide, retargetGlide, advanceGlide, normalizeHeading, allowsBackwardMotion } from './aircraftMotion.js?v=804894396';
-import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=804894396';
-import { initTopbar, stationPosture, atisState, formatFrequency } from './topbar.js?v=804894396';
-import { renderAircraftTelemetryBox } from './aircraftTelemetry.js?v=804894396';
-import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, cancelSpeech, ordinal } from './voice.js?v=804894396';
-import { ghostTrail } from './radarTools.js?v=804894396';
-import { airportNameOf, atcText, displayOverlay, selectAircraftById } from './drawer.js?v=804894396';
-import { isPointOverAirport, radarPxPerUnit, scheduleLabelDeconflicts, updateLabel } from './hover.js?v=804894396';
-import { aircraftPointInMyAirspace, updateOverlay } from './panel.js?v=804894396';
-import { approachLinesForStation, getWorldUnitsPerPixel, ghostTracksLayer, trailColorForAltitude, trailColorSampleCount, trailHistorySampleCount, trailSegmentColor, trailSegmentPath } from './radarCore.js?v=804894396';
-import { approachGeometry } from './approachAlerts.js?v=804894396';
-import GroundOffsets from '../src/data/GroundOffsets.js?v=804894396';
-import { getAirspaceZone, circleZone, zoneContains } from './airspace.js?v=804894396';
+import { ctx } from './radarContext.js?v=444292522';
+import { shapeForModel } from '../src/data/AircraftShapes.js?v=444292522';
+import airportInfo from '../src/data/AirportInfo.js?v=444292522';
+import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=444292522';
+import { createGlide, retargetGlide, advanceGlide, normalizeHeading, allowsBackwardMotion } from './aircraftMotion.js?v=444292522';
+import { initCentreModule, evaluateCentreMode, getCentreLabelExtra, getCentreRoutePanelHtml, requestCentreRoute, getCentreRoute, isCentreModeEnabled, isCentreAutoRouteEnabled, turnDirection, applyCentreConfiguration, getArrivalBriefing, getCentreAdviceSummaries, resetCentreTrafficAdvice, acknowledgeGoAround, hideCentreRoutePanel } from './centre.js?v=444292522';
+import { initTopbar, stationPosture, atisState, formatFrequency } from './topbar.js?v=444292522';
+import { renderAircraftTelemetryBox } from './aircraftTelemetry.js?v=444292522';
+import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, cancelSpeech, ordinal } from './voice.js?v=444292522';
+import { ghostTrail } from './radarTools.js?v=444292522';
+import { airportNameOf, atcText, displayOverlay, selectAircraftById } from './drawer.js?v=444292522';
+import { isPointOverAirport, radarPxPerUnit, scheduleLabelDeconflicts, updateLabel } from './hover.js?v=444292522';
+import { aircraftPointInMyAirspace, updateOverlay } from './panel.js?v=444292522';
+import { approachLinesForStation, getWorldUnitsPerPixel, ghostTracksLayer, trailColorForAltitude, trailColorSampleCount, trailHistorySampleCount, trailSegmentColor, trailSegmentPath } from './radarCore.js?v=444292522';
+import { approachGeometry } from './approachAlerts.js?v=444292522';
+import GroundOffsets from '../src/data/GroundOffsets.js?v=444292522';
+import { getAirspaceZone, circleZone, zoneContains } from './airspace.js?v=444292522';
 
 export function computeEtaText(posX, posY, arrivalIcao, speedKts) {
     const b = ctx.airportBounds.find(a => a.code === arrivalIcao);

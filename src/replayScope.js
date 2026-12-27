@@ -18,17 +18,17 @@
  * position.y). The live map divides them by 100, so does this module.
  */
 
-import { sampleAtTime, formatReplayClock, formatReplayStamp } from './replay.js?v=804894396';
-import { resolvePlacements } from './labelDeconflict.js?v=804894396';
-import { replayTimelineEvents, replayEventPercent } from './v101Tools.js?v=804894396';
-import { trailColorForAltitude, trailHistorySampleCount } from './radarCore.js?v=804894396';
-import AircraftWikiMap from './data/AircraftWikiMap.js?v=804894396';
-import AcftTypeMap from './data/AcftTypeMap.js?v=804894396';
-import AircraftIconMap from './data/AircraftIconMap.js?v=804894396';
-import { shapeForModel } from './data/AircraftShapes.js?v=804894396';
-import AirportInfo from './data/AirportInfo.js?v=804894396';
-import GroundOffsets from './data/GroundOffsets.js?v=804894396';
-import AirlineMap from './data/AirlineMap.js?v=804894396';
+import { sampleAtTime, formatReplayClock, formatReplayStamp } from './replay.js?v=444292522';
+import { resolvePlacements } from './labelDeconflict.js?v=444292522';
+import { replayTimelineEvents, replayEventPercent } from './v101/events.js?v=444292522';
+import { trailColorForAltitude, trailHistorySampleCount } from './radarCore.js?v=444292522';
+import AircraftWikiMap from './data/AircraftWikiMap.js?v=444292522';
+import AcftTypeMap from './data/AcftTypeMap.js?v=444292522';
+import AircraftIconMap from './data/AircraftIconMap.js?v=444292522';
+import { shapeForModel } from './data/AircraftShapes.js?v=444292522';
+import AirportInfo from './data/AirportInfo.js?v=444292522';
+import GroundOffsets from './data/GroundOffsets.js?v=444292522';
+import AirlineMap from './data/AirlineMap.js?v=444292522';
 
 const MAP_SCALE = 100;
 const NM_TO_UNITS = 3307.14286 / 100;
@@ -775,6 +775,13 @@ export async function startReplayScope(flight) {
     const trafficListEl = ui.querySelector('[data-rs-traffic-list]');
     const playBtn = ui.querySelector('.rs-play');
     const scrub = ui.querySelector('.rs-scrub');
+    const barEl = ui.querySelector('.rs-bar');
+    if (barEl) barEl.style.position = 'relative';
+    const eventStrip = document.createElement('div');
+    eventStrip.className = 'rs-v101-events';
+    eventStrip.style.cssText = 'position:absolute;height:8px;pointer-events:none;display:none;z-index:6;';
+    (barEl || ui).appendChild(eventStrip);
+    let timelineEventKey = '';
     const elapsedEl = ui.querySelector('.rs-elapsed');
     const fitBtn = ui.querySelector('.rs-fit');
     const shareBtn = ui.querySelector('.rs-share');
@@ -1413,7 +1420,36 @@ export async function startReplayScope(flight) {
         progressHeadKey = '';
     }
 
+    function paintReplayEvents() {
+        const firstTs = Number(points[0] && points[0].ts) || 0;
+        const lastTs = Number(points[points.length - 1] && points[points.length - 1].ts) || 0;
+        const rect = scrub.getBoundingClientRect();
+        const host = eventStrip.parentElement;
+        if (!(lastTs > firstTs) || !host || !(rect.width > 0)) {
+            eventStrip.style.display = 'none';
+            return;
+        }
+        const hostRect = host.getBoundingClientRect();
+        eventStrip.style.display = 'block';
+        eventStrip.style.left = `${Math.round(rect.left - hostRect.left)}px`;
+        eventStrip.style.top = `${Math.round(rect.top - hostRect.top - 5)}px`;
+        eventStrip.style.width = `${Math.round(rect.width)}px`;
+        const key = `${flight.callsign || ''}|${firstTs}|${lastTs}|${(flight.events || []).length}`;
+        if (key === timelineEventKey) return;
+        timelineEventKey = key;
+        eventStrip.textContent = '';
+        const colors = { emergency: '#ff6b6b', conflict: '#f5a623', landing: '#64d38a', 'go-around': '#6fd6e8' };
+        for (const event of replayTimelineEvents(points, flight.events || [])) {
+            const dot = document.createElement('span');
+            dot.className = 'rs-v101-event';
+            dot.style.cssText = `position:absolute;top:2px;left:${replayEventPercent(event, firstTs, lastTs)}%;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:${colors[event.type] || '#f7d36a'};`;
+            dot.title = event.label;
+            eventStrip.appendChild(dot);
+        }
+    }
+
     function updateProgress(at) {
+        paintReplayEvents();
         if (!activePlan.hasFpl || !depPoint || !arrPoint) {
             progressEl.hidden = true;
             return;
@@ -1424,24 +1460,6 @@ export async function startReplayScope(flight) {
             return;
         }
         progressEl.hidden = false;
-        const firstTs = Number(points[0].ts) || 0;
-        const lastTs = Number(points[points.length - 1].ts) || 0;
-        const eventKey = `${flight.callsign || ''}|${firstTs}|${lastTs}|${(flight.events || []).length}`;
-        if (eventKey !== progressEventKey) {
-            progressEventKey = eventKey;
-            const trackEl = progressEl.querySelector('.route-progress-track');
-            if (trackEl) {
-                trackEl.querySelectorAll('.rs-v101-event').forEach((node) => node.remove());
-                const colors = { emergency: '#ff6b6b', conflict: '#f5a623', landing: '#64d38a', 'go-around': '#6fd6e8' };
-                for (const event of replayTimelineEvents(points, flight.events || [])) {
-                    const dot = document.createElement('span');
-                    dot.className = 'rs-v101-event';
-                    dot.style.cssText = `position:absolute;top:50%;left:${replayEventPercent(event, firstTs, lastTs)}%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:${colors[event.type] || '#f7d36a'};pointer-events:none;`;
-                    dot.title = event.label;
-                    trackEl.appendChild(dot);
-                }
-            }
-        }
         const flownNm = Math.hypot(at.x - depPoint.x, at.y - depPoint.y) / NM_TO_UNITS;
         const remainNm = Math.hypot(arrPoint.x - at.x, arrPoint.y - at.y) / NM_TO_UNITS;
         const pct = Math.max(0, Math.min(100, (flownNm / totalNm) * 100));

@@ -366,7 +366,8 @@ async function main() {
             '62-fp-settings-overlap', '63-fp-overlap-closed',
             '64-fp-sync-open', '64a-fp-typing-probe', '64b-fp-cpp-saved', '65-fp-double-save', '66-fp-reopened',
             '67-fp-remote-pre', '68-fp-remote-merged', '69-fp-cpp-remerge',
-            '70-fp-landing-pre', '71-fp-landed', '72-fp-landed-closed', '73-history-pgs12'];
+            '70-fp-landing-pre', '71-fp-landed', '72-fp-landed-closed', '73-history-pgs12',
+            '74-split', '75-v101-whatif', '76-v101-taxi', '77-v101-taxi-point', '78-v101-training'];
         const s = {};
         let statesOk = true;
         for (const n of names) { s[n] = load(n); if (!s[n]) statesOk = false; }

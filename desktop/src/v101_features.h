@@ -106,6 +106,18 @@ struct PersonalStats {
     long long updatedAt = 0;
 };
 
+struct TrainingQuestion {
+    std::string prompt;
+    std::vector<std::string> options;
+    int correct = 0;
+};
+
+struct TrainingScore {
+    int correct = 0;
+    int total = 0;
+    int percent = 0;
+};
+
 struct TrainingScenario {
     bool valid = false;
     std::string callsign;
@@ -115,8 +127,10 @@ struct TrainingScenario {
     long long to = 0;
     long long durationSec = 0;
     std::vector<std::string> steps;
+    std::vector<double> stepAt;
     std::vector<std::string> events;
     std::vector<TrafficRow> traffic;
+    std::vector<TrainingQuestion> questions;
 };
 
 constexpr double NM_UNITS = 33.0714286;
@@ -128,10 +142,8 @@ DeclutterState declutterState(double rangeNm, int trafficCount);
 std::vector<std::string> declutterTagLines(const TrafficRow& row, bool selected, const DeclutterState& state);
 StripBoard buildFlightStrips(const std::vector<TrafficRow>& rows, const std::string& station);
 StripBoard moveStrip(const StripBoard& board, const std::string& id, const std::string& bay);
-std::string controllerProfileSlot(const std::string& position);
 void saveControllerProfile(ProfileStore& store, const std::string& slot, double range, long long now);
 double loadControllerProfile(const ProfileStore& store, const std::string& slot, bool& ok);
-std::vector<ReplayEvent> replayTimelineEvents(const std::vector<ReplayPoint>& points);
 std::vector<ReplayEvent> replayTimelineEvents(const std::vector<ReplayPoint>& points, const std::vector<ReplayEvent>& provided);
 double replayEventPercent(const ReplayEvent& event, long long firstTs, long long lastTs);
 TaxiRoute createTaxiRoute(const std::string& callsign, const std::string& airport);
@@ -145,33 +157,77 @@ AtisDiff atisDiff(const std::string& previous, const std::string& current);
 void recordPersonalStat(PersonalStats& stats, const std::string& type, const std::string& value, long long ts);
 TrainingScenario trainingFromReplay(const std::string& callsign, const std::vector<ReplayPoint>& points,
                                     const std::vector<ReplayEvent>& events);
+TrainingScore trainingScore(const TrainingScenario& scenario, const std::vector<int>& answers);
+void answerTraining(std::vector<int>& answers, const TrainingScenario& scenario, int step, int optionIndex);
+
+struct WhatIfState {
+    int heading = -1;
+    std::string target;
+};
+
+struct DeclutterPrefs {
+    bool enabled = true;
+};
+
+struct StripsState {
+    StripBoard board;
+    std::vector<std::pair<std::string, std::string>> moves;
+};
+
+struct ProfilesState {
+    ProfileStore store;
+    int slot = 0;
+};
+
+struct EventsState {
+    std::vector<ReplayEvent> events;
+    std::string key;
+};
+
+struct TaxiState {
+    TaxiRoute route;
+    bool ready = false;
+    bool locked = false;
+    std::string shareText;
+};
+
+struct AtisState {
+    std::string key;
+    std::string previous;
+    AtisDiff lastDiff;
+};
+
+struct StatsState {
+    PersonalStats stats;
+    std::unordered_set<std::string> seenAircraft;
+    long long lastPollAt = 0;
+};
+
+struct TrainingRunState {
+    bool ready = false;
+    bool running = false;
+    bool complete = false;
+    int step = 0;
+    std::vector<int> answers;
+    TrainingScenario scenario;
+};
 
 struct V101State {
     int tab = 0;
-    int whatIfHeading = -1;
-    std::string whatIfTarget;
-    bool declutterEnabled = true;
     bool persistedLoaded = false;
-    ProfileStore profiles;
-    TaxiRoute taxi;
-    bool taxiReady = false;
-    std::string atisKey;
-    std::string atisPrevious;
-    AtisDiff lastDiff;
-    PersonalStats stats;
-    std::unordered_set<std::string> seenAircraft;
-    StripBoard strips;
-    std::vector<std::pair<std::string, std::string>> stripMoves;
-    std::vector<ReplayEvent> replayEvents;
-    std::string replayEventKey;
-    bool trainingReady = false;
-    bool trainingRunning = false;
-    bool trainingComplete = false;
-    int trainingStep = 0;
-    TrainingScenario training;
-    int profileSlot = 0;
-    std::string shareText;
-    long long lastStatsPollAt = 0;
+    WhatIfState whatIf;
+    DeclutterPrefs declutter;
+    StripsState strips;
+    ProfilesState profiles;
+    EventsState replayEvents;
+    TaxiState taxi;
+    AtisState atis;
+    StatsState stats;
+    TrainingRunState training;
 };
 
-} // namespace atc::v101
+}
+
+namespace atc {
+void v101LoadPrefs(v101::V101State& state);
+}

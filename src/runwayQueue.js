@@ -27,7 +27,7 @@
 // caller. There are no hidden runway constants in the decision code.
 // =====================================================================
 
-import { RUNWAY_RULES } from './trafficRules.js?v=804894396';
+import { RUNWAY_RULES } from './trafficRules.js?v=444292522';
 
 export const NM_TO_UNITS = 3307.14286 / 100;
 

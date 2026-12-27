@@ -1,10 +1,10 @@
-import { ctx } from './radarContext.js?v=804894396';
+import { ctx } from './radarContext.js?v=444292522';
 import {
     FP_AIRPORTS, FP_WINDOW_INSETS, applyBoardRecordToPlan, clampWindowPos, collectOtherSquawks, editSquawk,
     feedAircraftKey, feedAircraftList, fpListSel, pickDepArr, planToBoardFields, sanitizeFpField,
     seedPlanFromFeed, setFpField,
-} from './flightPlanEdit.js?v=804894396';
-import { applyFlightPatch, flightKeyFor, getFlightRecord, getLastAmendmentBlock, onFlightBoardChange } from './flightBoard.js?v=804894396';
+} from './flightPlanEdit.js?v=444292522';
+import { applyFlightPatch, flightKeyFor, getFlightRecord, getLastAmendmentBlock, onFlightBoardChange } from './flightBoard.js?v=444292522';
 
 const WINDOW_W = 330;
 const WINDOW_H = 262;

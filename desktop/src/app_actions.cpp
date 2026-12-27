@@ -360,8 +360,7 @@ void App::handleAction(const std::string& id) {
     // Turn 26: web ground bar zoom buttons (#zoom-in / #zoom-out). They reuse
     // the wheel zoom step anchored at the centre of the chart.
     if (id == "ground:zoom:in" || id == "ground:zoom:out") {
-        if (page == 22 && layoutRect.valid())
-            wheel(id == "ground:zoom:in" ? 120.0f : -120.0f, layoutRect.cx(), layoutRect.cy());
+        if (page == 22 && layoutRect.valid()) groundZoomBy(id == "ground:zoom:in" ? 0.82f : 1.22f);
         return;
     }
     // Turn 22: the web ground view camera controls (#layout-toggle, #cam-flip,

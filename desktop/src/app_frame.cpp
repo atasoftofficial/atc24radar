@@ -392,6 +392,7 @@ void App::pushGroundTraffic(const Snapshot& snap) {
         groundTrafficPageActive = false;
         groundTrafficDataAt = -1;
         groundTrafficPushAt = 0;
+        groundTaxiKey.clear();
         return;
     }
     const DWORD now = GetTickCount();
@@ -426,6 +427,26 @@ void App::pushGroundTraffic(const Snapshot& snap) {
     qaBridgePosts++;
 #endif
     browser.postTraffic(json.str());
+    std::string taxiKey = v101.taxi.route.callsign + "@" + v101.taxi.route.airport + "@";
+    for (const auto& point : v101.taxi.route.points) {
+        taxiKey += std::to_string(point.x) + "," + std::to_string(point.y) + ";";
+    }
+    if (taxiKey != groundTaxiKey) {
+        groundTaxiKey = taxiKey;
+        std::ostringstream taxi;
+        if (v101.taxi.route.points.empty()) {
+            taxi << "{\"type\":\"taxi\",\"route\":null}";
+        } else {
+            taxi << "{\"type\":\"taxi\",\"route\":{\"callsign\":\"" << jsonEscapeText(v101.taxi.route.callsign)
+                 << "\",\"airport\":\"" << jsonEscapeText(v101.taxi.route.airport) << "\",\"points\":[";
+            for (size_t i = 0; i < v101.taxi.route.points.size(); ++i) {
+                if (i) taxi << ',';
+                taxi << "{\"x\":" << v101.taxi.route.points[i].x << ",\"y\":" << v101.taxi.route.points[i].y << '}';
+            }
+            taxi << "]}}";
+        }
+        browser.postTraffic(taxi.str());
+    }
 }
 
 void App::frame() {

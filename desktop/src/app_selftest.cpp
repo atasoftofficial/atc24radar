@@ -67,7 +67,7 @@ std::vector<QaSelfStep> qaSelfScenario() {
     tools(); add("click", "nav:page:22"); add("wait", {}, 650.0f);
     add("state", "07-ground-IRFD"); add("shot", "ground-IRFD");
     // Turn 22: ground view camera controls (ground FIT, LAYOUT, FLIP, TILT).
-    add("groundwheel", {}, -240.0f); add("wait", {}, 450.0f);
+    add("groundwheel", {}, 240.0f); add("wait", {}, 450.0f);
     add("state", "29-ground-zoomed"); add("shot", "ground-zoomed");
     add("click", "layout:fit"); add("wait", {}, 400.0f);
     add("state", "30-ground-fit");
@@ -318,6 +318,16 @@ std::vector<QaSelfStep> qaSelfScenario() {
     add("wheel", {}, -1200.0f, 1254.0f, 400.0f); add("wait", {}, 900.0f);
     add("state", "73-history-pgs12"); add("shot", "altitude-history-pgs12");
     add("click", "ac:close"); add("wait", {}, 350.0f);
+    tools(); add("click", "nav:mode:split"); add("wait", {}, 450.0f);
+    add("state", "74-split");
+    tools(); add("click", "nav:page:25"); add("wait", {}, 550.0f);
+    add("state", "75-v101-whatif"); add("shot", "v101-whatif");
+    add("click", "v101:tab:5"); add("wait", {}, 450.0f);
+    add("state", "76-v101-taxi"); add("shot", "v101-taxi");
+    add("click", "v101:taxi:pad"); add("wait", {}, 350.0f);
+    add("state", "77-v101-taxi-point"); add("shot", "v101-taxi-point");
+    add("click", "v101:tab:8"); add("wait", {}, 450.0f);
+    add("state", "78-v101-training"); add("shot", "v101-training");
     add("wait", {}, 600.0f);
     add("freeze"); add("wait", {}, 300.0f);
     add("metrics", "frames");
@@ -390,6 +400,17 @@ void App::selfTestState(const std::string& name) {
         probeJson += pb;
     }
     probeJson += "]";
+    std::string groundLabelsJson = "[";
+    for (size_t i = 0; i < qaGroundLabels.size(); ++i) {
+        const auto& lb = qaGroundLabels[i];
+        char gb[512];
+        std::snprintf(gb, sizeof gb, "%s{\"text\":\"%s\",\"kind\":\"%s\",\"x\":%.2f,\"y\":%.2f,\"w\":%.2f,\"h\":%.2f}",
+                      i ? "," : "", qaJsonText(lb.text).c_str(), qaJsonText(lb.kind).c_str(), lb.x, lb.y, lb.w, lb.h);
+        groundLabelsJson += gb;
+    }
+    groundLabelsJson += "]";
+    const auto v101Score = v101.training.scenario.valid
+        ? v101::trainingScore(v101.training.scenario, v101.training.answers) : v101::TrainingScore{};
     std::fprintf(f,
         "{\"page\":%d,\"split\":%s,\"pageOnly\":%s,\"fullscreen\":%s,\"airport\":\"%s\","
         "\"contentTop\":%.1f,\"toolsOpen\":%s,"
@@ -404,7 +425,7 @@ void App::selfTestState(const std::string& name) {
         "\"notepadContentH\":%.2f,\"notepadViewH\":%.2f,\"notepadScroll\":%.2f,\"notepadTrack\":%s,"
         "\"settingsContentH\":%.2f,\"scrollSettings\":%.2f,\"settingsTrack\":%s},"
         "\"groundNativeFrames\":%lld,\"atisCount\":%d,\"labelBadgeOverlaps\":%d,"
-        "\"ground\":{\"layoutOn\":%s,\"flip\":%s,\"tilt\":%d,\"rot\":%d,\"viewX\":%.3f,\"viewY\":%.3f,\"viewW\":%.3f,\"viewH\":%.3f,\"canvas\":%s,"
+        "\"ground\":{\"layoutOn\":%s,\"flip\":%s,\"tilt\":%d,\"rot\":%d,\"viewX\":%.3f,\"viewY\":%.3f,\"viewW\":%.3f,\"viewH\":%.3f,\"zoom\":%.5f,\"canvas\":%s,\"labels\":%s,"
         "\"camera\":{\"w\":%.2f,\"h\":%.2f,\"fit\":%.5f,\"rot\":%.2f,\"tilt\":%d,\"flip\":%s,\"probes\":%s},"
         "\"popover\":{\"visible\":%s,\"w\":%.2f,\"h\":%.2f}},"
         "\"counters\":{\"invalidates\":%lld,\"draws\":%lld,\"ticks\":%lld,\"postCommands\":%lld,\"bridgePosts\":%lld},"
@@ -426,7 +447,8 @@ void App::selfTestState(const std::string& name) {
         settingsContentH, scrollSettings, qaRectJson(settingsScrollTrack).c_str(),
         qaGroundNativeFrames, (int)snapshot()->atis.size(), labelBadgeOverlaps,
         groundLayoutOn ? "true" : "false", groundFlip ? "true" : "false", groundTilt, groundRot,
-        layoutViewX, layoutViewY, layoutViewW, layoutViewH, qaRectJson(layoutRect).c_str(),
+        layoutViewX, layoutViewY, layoutViewW, layoutViewH, qaGroundZoom, qaRectJson(layoutRect).c_str(),
+        groundLabelsJson.c_str(),
         layoutCamW, layoutCamH, layoutCamFit, layoutCamRot, layoutCamTilt, layoutCamFlip ? "true" : "false", probeJson.c_str(),
         posturePopoverVisible ? "true" : "false", posturePopoverW, posturePopoverH,
         qaInvalidates, qaDraws, qaTicks, qaPostCommands, qaBridgePosts,
@@ -442,7 +464,11 @@ void App::selfTestState(const std::string& name) {
         std::fprintf(f, "%s{\"id\":\"%s\",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f}", i ? "," : "",
                      qaJsonText(hits[i].id).c_str(), hr.x, hr.y, hr.w, hr.h);
     }
-    std::fprintf(f, "],\"aircraftPanel\":{\"open\":%s,\"collapsed\":%s,\"floating\":%s,\"rect\":%s},\"flightPlan\":%s}\n",
+    std::fprintf(f, "],\"v101\":{\"tab\":%d,\"taxiPoints\":%d,\"trainingRunning\":%s,\"trainingComplete\":%s,\"trainingStep\":%d,"
+                 "\"trainingCorrect\":%d,\"trainingTotal\":%d,\"trainingPercent\":%d},\"aircraftPanel\":{\"open\":%s,\"collapsed\":%s,\"floating\":%s,\"rect\":%s},\"flightPlan\":%s}\n",
+                 v101.tab, (int)v101.taxi.route.points.size(),
+                 v101.training.running ? "true" : "false", v101.training.complete ? "true" : "false", v101.training.step,
+                 v101Score.correct, v101Score.total, v101Score.percent,
                  (!selected.empty() && aircraftPanelRect.valid()) ? "true" : "false",
                  aircraftPanelCollapsed ? "true" : "false", aircraftPanelFloating ? "true" : "false",
                  qaRectJson(aircraftPanelRect).c_str(), fpStateJson().c_str());

@@ -45,28 +45,28 @@
 // with no version string, so a browser (or an intermediary) holding an old
 // copy would keep using e.g. an EMPTY RunwayThresholds.js and the runway
 // calibration would silently not apply. Bump when either file changes.
-import GroundOffsets from './data/GroundOffsets.js?v=804894396';
-import RunwayThresholds from './data/RunwayThresholds.js?v=804894396';
-import airportInfo from './data/AirportInfo.js?v=804894396';
+import GroundOffsets from './data/GroundOffsets.js?v=444292522';
+import RunwayThresholds from './data/RunwayThresholds.js?v=444292522';
+import airportInfo from './data/AirportInfo.js?v=444292522';
 // ATASOFT: the shared approach-line geometry (see src/approachLine.js) - the
 // route builder's final segment and the ILS cone the controller sees are the
 // same line, on every airport, instead of two independent estimates.
-import { createApproachLines, APPROACH_WAYPOINT_NM } from './approachLine.js?v=804894396';
+import { createApproachLines, APPROACH_WAYPOINT_NM } from './approachLine.js?v=444292522';
 // ATASOFT: the airspace boundary is no longer invented here - it is the sector
 // the chart draws around the field (see src/airspace.js). This module keeps the
 // circle only as the documented fallback for a field with no drawn boundary.
-import { getAirspaceZone, circleZone, zoneContains, zoneEdgeDistance, zonePathData, zoneRadiusStats } from './airspace.js?v=804894396';
+import { getAirspaceZone, circleZone, zoneContains, zoneEdgeDistance, zonePathData, zoneRadiusStats } from './airspace.js?v=444292522';
 // ATASOFT: the controller's own temporary airways (ARR/DEP/OFT), drawn by hand
 // in the Route Workshop below and suggested per selected aircraft - pure logic
 // plus browser storage, see src/centreRoutes.js.
-import { ROUTE_KINDS, ROUTE_KIND_LABELS, ROUTE_KIND_DEFAULT_COLORS, loadUserRoutes, saveUserRoutes, routesFor, addUserRoute, deleteUserRoute, setUserRouteVisible, routeKindForFlight, suggestRouteFor, formatJoinHeading } from './centreRoutes.js?v=804894396';
+import { ROUTE_KINDS, ROUTE_KIND_LABELS, ROUTE_KIND_DEFAULT_COLORS, loadUserRoutes, saveUserRoutes, routesFor, addUserRoute, deleteUserRoute, setUserRouteVisible, routeKindForFlight, suggestRouteFor, formatJoinHeading } from './centreRoutes.js?v=444292522';
 // ATASOFT: live traffic separation and traffic-aware route planning. Pure
 // geometry (no DOM), tested by tools/verify-traffic-ai.mjs.
-import { planPath, planAvoidance, commandLines } from './trafficAdvisor.js?v=804894396';
-import { isTrafficPointInMyArea, getAlertScope } from './emergency.js?v=804894396';
+import { planPath, planAvoidance, commandLines } from './trafficAdvisor.js?v=444292522';
+import { isTrafficPointInMyArea, getAlertScope } from './emergency.js?v=444292522';
 // ATASOFT: the panel's arrival briefing and the spoken-ATIS sentence share one
 // formatter so the EXTIMATED runway and the readback can never disagree.
-import { buildBriefing } from './arrivalBriefing.js?v=804894396';
+import { buildBriefing } from './arrivalBriefing.js?v=444292522';
 
 // ATASOFT: the existing Node verifiers load this file with its import lines
 // swapped out (they eval the shipped source, not a copy). Keep a local fallback

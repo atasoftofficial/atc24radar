@@ -1,20 +1,20 @@
 // Badge feature module: map posture badge, ATC overlay/labels and scope badges extracted from src/main.js.
-import { ctx } from './radarContext.js?v=804894396';
-import GroundOffsets from "../src/data/GroundOffsets.js?v=804894396";
-import fixes from '../src/data/fixes.js?v=804894396';
-import airportInfo from '../src/data/AirportInfo.js?v=804894396';
-import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=804894396';
-import { SCOPE_ALERT_DEFAULT_RADIUS_NM, SCOPE_ASSUMED_POSITION, SCOPE_MANUAL_POSITIONS, createAirspaceWatcher, loadScopeAlertSettings, saveScopeAlertSettings, pickOutboundField, positionsHeldForField, staffedPositionsAt, dutyPositionsFor, resolveScopePositions, playScopeChime, unlockScopeAudio, setChimeListener, centreCodeForField } from './scopeAlerts.js?v=804894396';
-import { createScopeToasts, summariseCallsigns } from './scopeToasts.js?v=804894396';
-import { getAirspaceZone, setAirspaceMapPointResolver, circleZone, zoneContains, zoneEdgeDistance, zonePathData, zoneContainsForStation, zoneFingerprint } from './airspace.js?v=804894396';
-import { postureBadgeModel, renderMapPostureBadge as renderPostureBadgeOnMap } from './postureBadge.js?v=804894396';
-import { initAtisPanel, parsePublishedAtis, getPublishedAtisFor } from './atisPanel.js?v=804894396';
-import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, cancelSpeech, ordinal } from './voice.js?v=804894396';
-import { announceAtcChanges, announceEvent } from './toast.js?v=804894396';
-import { getWorldUnitsPerPixel, outboundContactsFor } from './radarCore.js?v=804894396';
-import { fixLabelStrokeWidth, initMapHoverPreview, radarPxPerUnit } from './hover.js?v=804894396';
-import { atcFieldFor, atcText } from './drawer.js?v=804894396';
-import { drawAirportWindArrow, getAirportWind, openAirportOverview } from './panel.js?v=804894396';
+import { ctx } from './radarContext.js?v=444292522';
+import GroundOffsets from "../src/data/GroundOffsets.js?v=444292522";
+import fixes from '../src/data/fixes.js?v=444292522';
+import airportInfo from '../src/data/AirportInfo.js?v=444292522';
+import { initEmergencyModule, evaluateEmergenciesAndTraffic, getActiveTrafficConflicts, getRunwayOccupancy, setTrafficArea, setTrafficNudgeGate, setActiveStation, isTrafficPointInMyArea, isPointInActiveStationArea, setAlertCardSink } from './emergency.js?v=444292522';
+import { SCOPE_ALERT_DEFAULT_RADIUS_NM, SCOPE_ASSUMED_POSITION, SCOPE_MANUAL_POSITIONS, createAirspaceWatcher, loadScopeAlertSettings, saveScopeAlertSettings, pickOutboundField, positionsHeldForField, staffedPositionsAt, dutyPositionsFor, resolveScopePositions, playScopeChime, unlockScopeAudio, setChimeListener, centreCodeForField } from './scopeAlerts.js?v=444292522';
+import { createScopeToasts, summariseCallsigns } from './scopeToasts.js?v=444292522';
+import { getAirspaceZone, setAirspaceMapPointResolver, circleZone, zoneContains, zoneEdgeDistance, zonePathData, zoneContainsForStation, zoneFingerprint } from './airspace.js?v=444292522';
+import { postureBadgeModel, renderMapPostureBadge as renderPostureBadgeOnMap } from './postureBadge.js?v=444292522';
+import { initAtisPanel, parsePublishedAtis, getPublishedAtisFor } from './atisPanel.js?v=444292522';
+import { initVoiceSettings, announceAtisChange, announceClaim, announceQueue, announceOnline, announceAirspace, announceTraffic, announceNotice, cancelSpeech, ordinal } from './voice.js?v=444292522';
+import { announceAtcChanges, announceEvent } from './toast.js?v=444292522';
+import { getWorldUnitsPerPixel, outboundContactsFor } from './radarCore.js?v=444292522';
+import { fixLabelStrokeWidth, initMapHoverPreview, radarPxPerUnit } from './hover.js?v=444292522';
+import { atcFieldFor, atcText } from './drawer.js?v=444292522';
+import { drawAirportWindArrow, getAirportWind, openAirportOverview } from './panel.js?v=444292522';
 
 export function scopeAtcName() {
     const nameEl = document.getElementById('atasoft-atc-name');

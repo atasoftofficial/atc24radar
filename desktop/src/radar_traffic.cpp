@@ -201,6 +201,10 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         int fpm = 0;
     };
     std::vector<LabelEntry> labels;
+    v101LoadPrefs(app.v101);
+    const auto declutter = app.v101.declutter.enabled
+        ? v101::declutterState((double)app.range, (int)snap.aircraft.size())
+        : v101::DeclutterState{};
 
     for (const auto& ac : snap.aircraft) {
         if (!app.showGroundAircraft && ac.ground) continue;
@@ -425,6 +429,7 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
             fpm = found->second.fpm;
         }
 
+        if (declutter.hideTags && !selected && !hoveredAc && app.pinned.count(ac.key) == 0 && !ac.emergency) continue;
         LabelEntry entry;
         entry.ac = &ac;
         entry.point = point;
@@ -464,13 +469,17 @@ void drawAircraft(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
         if (fpm >= 60) entry.arrow = L" ↥" + std::to_wstring(fpm);
         else if (fpm <= -60) entry.arrow = L" ↧" + std::to_wstring(-fpm);
         entry.line2 += entry.arrow;
-        entry.line2 += L"\u3164";
-        entry.line2 += std::to_wstring(ac.speed) + L"kt";
+        if (declutter.showSpeed) {
+            entry.line2 += L"\u3164";
+            entry.line2 += std::to_wstring(ac.speed) + L"kt";
+        }
         wchar_t hdg[48];
         swprintf(hdg, 48, L"%d\u00b0", ac.heading);
         entry.line3 = hdg;
-        entry.line3 += L"\u3164";
-        entry.line3 += utf8ToWide(ac.type);
+        if (declutter.showType) {
+            entry.line3 += L"\u3164";
+            entry.line3 += utf8ToWide(ac.type);
+        }
         // v10.0.0: the discrete squawk is part of every data block.
         if (!ac.squawk.empty()) {
             entry.line3 += L" SQ ";

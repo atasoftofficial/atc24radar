@@ -25,7 +25,7 @@
 // because those live with the airport data, not with the geometry.
 // =====================================================================
 
-import { pairPlan, pairMeasure } from './trafficAdvice.js?v=804894396';
+import { pairPlan, pairMeasure } from './trafficAdvice.js?v=444292522';
 
 export const TRAFFIC_TA_ALT_FT = 1200;
 export const TRAFFIC_RA_ALT_FT = 300;

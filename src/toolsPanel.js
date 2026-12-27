@@ -33,9 +33,9 @@ import {
     formatDistance,
     formatAltitude,
     formatSpeed,
-} from './radarTools.js?v=804894396';
-import { announceNotice } from './voice.js?v=804894396';
-import { isTrafficPointInMyArea } from './emergency.js?v=804894396';
+} from './radarTools.js?v=444292522';
+import { announceNotice } from './voice.js?v=444292522';
+import { isTrafficPointInMyArea } from './emergency.js?v=444292522';
 
 const REFRESH_MS = 15000;
 const WATCH_MS = 4000;

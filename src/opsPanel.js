@@ -18,7 +18,7 @@ import {
     handoverSummary,
     trainingScenario,
     TRAINING_SCENARIOS,
-} from './opsCore.js?v=804894396';
+} from './opsCore.js?v=444292522';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const bridge = () => window.ATASOFT_OPS || null;

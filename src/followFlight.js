@@ -20,14 +20,14 @@
 // the feed cannot measure is shown as unavailable.
 // =====================================================================
 
-import airportInfo from './data/AirportInfo.js?v=804894396';
-import fixes from './data/fixes.js?v=804894396';
-import RunwayThresholds from './data/RunwayThresholds.js?v=804894396';
-import { createPlannerScope } from './plannerScope.js?v=804894396';
+import airportInfo from './data/AirportInfo.js?v=444292522';
+import fixes from './data/fixes.js?v=444292522';
+import RunwayThresholds from './data/RunwayThresholds.js?v=444292522';
+import { createPlannerScope } from './plannerScope.js?v=444292522';
 // Where the followed aircraft is between two position reports: the shared
 // module the Sky Art Maker uses as well, so the two pages cannot disagree about
 // it (see src/livePosition.js).
-import { createLiveTrack, aimTrack, advanceTrack, trackWorld, trackHeading, trackFeed } from './livePosition.js?v=804894396';
+import { createLiveTrack, aimTrack, advanceTrack, trackWorld, trackHeading, trackFeed } from './livePosition.js?v=444292522';
 import {
     buildLegs,
     advanceCursor,
@@ -43,7 +43,7 @@ import {
     airportFieldValue,
     routeFixesFor,
     WAYPOINT_RADIUS_NM,
-} from './flightPlanCore.js?v=804894396';
+} from './flightPlanCore.js?v=444292522';
 
 const apiBase = (typeof window !== 'undefined' && window.ATASOFT_API_HOST && window.ATASOFT_API_HOST.trim())
     ? `${window.location.protocol}//${window.ATASOFT_API_HOST.trim()}`

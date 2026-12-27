@@ -31,21 +31,21 @@
 // and it owns only the elements it creates inside its own scope element.
 // =====================================================================
 
-import fixesData from './data/fixes.js?v=804894396';
-import AircraftIconMapJson from './data/AircraftIconMap.js?v=804894396';
-import RunwayThresholds from './data/RunwayThresholds.js?v=804894396';
-import ChartOffsets from './data/ChartOffsets.js?v=804894396';
-import ChartPlacement from './data/ChartPlacement.js?v=804894396';
-import { RadarChartPlacements } from './data/RadarChartPlacements.js?v=804894396';
-import airportInfo from './data/AirportInfo.js?v=804894396';
-import CallsignMapJson from './data/CallsignMap.js?v=804894396';
-import AirlineMapJson from './data/AirlineMap.js?v=804894396';
-import { shapeForModel } from './data/AircraftShapes.js?v=804894396';
-import AcftTypeMap from './data/AcftTypeMap.js?v=804894396';
+import fixesData from './data/fixes.js?v=444292522';
+import AircraftIconMapJson from './data/AircraftIconMap.js?v=444292522';
+import RunwayThresholds from './data/RunwayThresholds.js?v=444292522';
+import ChartOffsets from './data/ChartOffsets.js?v=444292522';
+import ChartPlacement from './data/ChartPlacement.js?v=444292522';
+import { RadarChartPlacements } from './data/RadarChartPlacements.js?v=444292522';
+import airportInfo from './data/AirportInfo.js?v=444292522';
+import CallsignMapJson from './data/CallsignMap.js?v=444292522';
+import AirlineMapJson from './data/AirlineMap.js?v=444292522';
+import { shapeForModel } from './data/AircraftShapes.js?v=444292522';
+import AcftTypeMap from './data/AcftTypeMap.js?v=444292522';
 // ATASOFT: same versioned asset URLs as the radar - a re-uploaded chart must
 // not keep showing from a week-long browser/CDN cache (see src/assetUrl.js).
-import { assetUrl } from './assetUrl.js?v=804894396';
-import { initClientLog } from './clientLog.js?v=804894396';
+import { assetUrl } from './assetUrl.js?v=444292522';
+import { initClientLog } from './clientLog.js?v=444292522';
 initClientLog();
 
 // The same colour substitution main.js performs on these very files before it

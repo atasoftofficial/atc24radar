@@ -33,6 +33,11 @@
     var view = null;
     var labels = [];
     var layoutLayer = null;
+    var taxiLayer = null;
+    var taxiRoute = null;
+    var taxiPage = null;
+    var taxiIcao = '';
+    var TAXI_STORAGE_KEY = 'atasoft_v101_taxi_active';
     var layoutVisible = true;
     var ready = false;
     var traffic = [];
@@ -475,6 +480,10 @@
         svg.appendChild(base);
         layoutLayer = el('g', { id: 'ground-layout-layer' });
         svg.appendChild(layoutLayer);
+        taxiLayer = el('g', { id: 'ground-taxi-layer' });
+        svg.appendChild(taxiLayer);
+        taxiPage = v;
+        taxiIcao = icao;
         // 10.0.0: the clean radar chart (concrete/apron fills, runways, taxiway
         // surfaces, helipads, baked labels) is fetched as text and inlined into
         // this <g>. It is the same request the layout JSON already makes, and
@@ -581,6 +590,7 @@
         });
         layoutLayer.appendChild(labelGroup);
 
+        renderTaxi();
         ensureTrafficOverlay();
         if (trafficLayer) trafficLayer.replaceChildren();
         trafficGroups = [];
@@ -781,20 +791,92 @@
 
     // One traffic contract for both hosts: the web split posts a message, the
     // Windows WebView2 host posts the same JSON through PostWebMessageAsJson.
-    function receiveTraffic(payload) {
-        if (!payload || payload.type !== 'traffic' || !Array.isArray(payload.aircraft)) return;
-        clearClosing();
-        setTraffic(payload.aircraft);
+    function normalizeTaxiRoute(route) {
+        if (!route || typeof route !== 'object' || !Array.isArray(route.points)) return null;
+        var points = [];
+        for (var i = 0; i < route.points.length; i += 1) {
+            var point = route.points[i];
+            var x = Number(point && point.x);
+            var y = Number(point && point.y);
+            if (!isFinite(x) || !isFinite(y)) continue;
+            points.push({ x: Math.min(100, Math.max(0, x)), y: Math.min(100, Math.max(0, y)) });
+        }
+        if (!points.length) return null;
+        return {
+            callsign: String(route.callsign || '').toUpperCase(),
+            airport: String(route.airport || '').toUpperCase(),
+            points: points
+        };
     }
+
+    function readStoredTaxi() {
+        try {
+            var raw = window.localStorage.getItem(TAXI_STORAGE_KEY);
+            return raw ? normalizeTaxiRoute(JSON.parse(raw)) : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function renderTaxi() {
+        if (!taxiLayer || !taxiPage) return;
+        taxiLayer.replaceChildren();
+        var route = taxiRoute;
+        if (!route || !route.points.length) return;
+        if (route.airport && taxiIcao && route.airport !== taxiIcao) return;
+        var page = taxiPage;
+        var coords = route.points.map(function (point) {
+            return {
+                x: page.x + (point.x / 100) * page.width,
+                y: page.y + (point.y / 100) * page.height
+            };
+        });
+        if (coords.length > 1) {
+            var points = coords.map(function (point) { return point.x.toFixed(2) + ',' + point.y.toFixed(2); }).join(' ');
+            taxiLayer.appendChild(el('polyline', {
+                points: points, fill: 'none', stroke: '#060b12', 'stroke-width': '5',
+                'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke'
+            }));
+            taxiLayer.appendChild(el('polyline', {
+                points: points, fill: 'none', stroke: '#6fd6e8', 'stroke-width': '2.2',
+                'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke'
+            }));
+        }
+        var radius = Math.max(1.4, page.width * 0.011);
+        coords.forEach(function (point, index) {
+            taxiLayer.appendChild(el('circle', {
+                cx: point.x.toFixed(2), cy: point.y.toFixed(2), r: (index === 0 ? radius * 1.2 : radius).toFixed(2),
+                fill: index === 0 ? '#64d38a' : '#6fd6e8', stroke: '#060b12', 'stroke-width': '0.8'
+            }));
+        });
+    }
+
+    function receiveMessage(payload) {
+        if (!payload || typeof payload !== 'object') return;
+        if (payload.type === 'traffic' && Array.isArray(payload.aircraft)) {
+            clearClosing();
+            setTraffic(payload.aircraft);
+        } else if (payload.type === 'taxi') {
+            taxiRoute = normalizeTaxiRoute(payload.route);
+            renderTaxi();
+            return;
+        }
+    }
+    taxiRoute = readStoredTaxi();
+    window.addEventListener('storage', function (event) {
+        if (event.key !== TAXI_STORAGE_KEY) return;
+        taxiRoute = readStoredTaxi();
+        renderTaxi();
+    });
     window.addEventListener('message', function (event) {
         // Only the same-origin parent frame may drive the ground view. An empty
         // origin (sandboxed/opaque sender) is refused, not accepted.
         if (event.origin !== location.origin) return;
-        receiveTraffic(event.data);
+        receiveMessage(event.data);
     });
     try {
         if (window.chrome && window.chrome.webview && typeof window.chrome.webview.addEventListener === 'function') {
-            window.chrome.webview.addEventListener('message', function (event) { receiveTraffic(event.data); });
+            window.chrome.webview.addEventListener('message', function (event) { receiveMessage(event.data); });
         }
     } catch (_) {}
 

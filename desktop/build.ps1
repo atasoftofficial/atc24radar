@@ -204,8 +204,13 @@ if ($effectiveTarget -eq 'app' -or $effectiveTarget -eq 'all') {
     }
     $objects += Compile (Join-Path $src 'extras.cpp') 'extras'
     $objects += Compile (Join-Path $src 'parity_features.cpp') 'parity_features'
-    $objects += Compile (Join-Path $src 'v101_features.cpp') 'v101_features'
+    foreach ($name in @('v101_features', 'v101_whatif', 'v101_declutter', 'v101_strips', 'v101_profiles', 'v101_events', 'v101_taxi', 'v101_atis', 'v101_stats', 'v101_training')) {
+        $objects += Compile (Join-Path $src "$name.cpp") $name
+    }
     $objects += Compile (Join-Path $src 'pages_v101.cpp') 'pages_v101'
+    foreach ($name in @('v101_pages_whatif', 'v101_pages_declutter', 'v101_pages_strips', 'v101_pages_profiles', 'v101_pages_events', 'v101_pages_taxi', 'v101_pages_atis', 'v101_pages_stats', 'v101_pages_training')) {
+        $objects += Compile (Join-Path $src "$name.cpp") $name
+    }
     $objects += Compile (Join-Path $src 'shift_desk.cpp') 'shift_desk'
     $objects += Compile (Join-Path $src 'shell.cpp') 'shell'
     $objects += Compile (Join-Path $src 'app_prefs.cpp') 'app_prefs'

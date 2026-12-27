@@ -762,8 +762,6 @@ void drawHdgTool(App& app, Ui& ui, const Projection& p, const Snapshot& snap) {
 
     const Color gold(1.0f, 0.831f, 0.4f);
     dashedLine(ui, from, to, gold.withAlpha(0.9f), 1.4f);
-    ui.circle(to.x, to.y, 3.0f, gold);
-    ui.circle(to.x, to.y, 6.0f, gold.withAlpha(0.45f), false, 1.0f);
 
     const double dx = (double)app.hdgAimX - target->x;
     const double dy = (double)app.hdgAimY - target->y;

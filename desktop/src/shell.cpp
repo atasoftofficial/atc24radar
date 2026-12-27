@@ -1077,9 +1077,50 @@ void App::drawNav(float y0) {
     ui.line(0, y0 + 0.5f, (float)ui.width(), y0 + 0.5f, palette::TEXT_COLOR.withAlpha(0.045f), 1.0f);
     ui.line(0, y0 + 33.5f, (float)ui.width(), y0 + 33.5f, palette::BORDER, 1.0f);
 
+    struct NavTabSpec { std::string label; bool active; std::string id; };
+    std::vector<NavTabSpec> navTabs;
+    navTabs.push_back({"RADAR", !split && !pageOnly, "nav:radar"});
+    for (int i = 0; i <= 10; ++i) {
+        // SETTINGS is the docked overlay opened by the website's bottom-right
+        // gear, not a workspace page, so it has no nav tab.
+        if (i == 9) continue;
+        std::string label = navLabel(i);
+        if (i == 6 && tutorialProgress != 0) {
+            int done = 0;
+            for (int bit = 0; bit < 6; ++bit) {
+                if ((tutorialProgress & (1 << bit)) != 0) ++done;
+            }
+            label += " " + std::to_string(done) + "/6";
+        }
+        navTabs.push_back({label, !pageOnly && split && page == i, "nav:page:" + std::to_string(i)});
+    }
+    // ATC24Browser is a workspace page, not a website section: it gets its own
+    // tab after CHAT so SPLIT -> BROWSER is a single click.
+    navTabs.push_back({"BROWSER", !pageOnly && split && page == 15, "nav:page:15"});
+    navTabs.push_back({"TOOLS", !pageOnly && split && page == 16, "nav:page:16"});
+    // Native parity surfaces. They sit after TOOLS so the website order above
+    // is untouched; the nav scrolls horizontally only on very narrow windows.
+    navTabs.push_back({"OPS", !pageOnly && split && page == 17, "nav:page:17"});
+    navTabs.push_back({"V10.1", !pageOnly && split && page == 25, "nav:page:25"});
+    navTabs.push_back({"SHIFT", !pageOnly && split && page == 23, "nav:page:23"});
+    navTabs.push_back({"DESK", !pageOnly && split && page == 21, "nav:page:21"});
+    navTabs.push_back({"GROUND", !pageOnly && split && page == 22, "nav:page:22"});
+    navTabs.push_back({"PILOT", !pageOnly && split && page == 18, "nav:page:18"});
+    navTabs.push_back({"SOUNDS", !pageOnly && split && page == 19, "nav:page:19"});
+    float tabPad = 16.0f;
+    const float tabAvail = (float)ui.width() - 246.0f - 12.0f - 6.0f;
+    float tabTotal = 0.0f;
+    for (const auto& item : navTabs) tabTotal += ui.textWidth(utf8ToWide(item.label), 11.0f, true, false) + tabPad + 1.0f;
+    if (tabTotal > tabAvail) {
+        const float need = tabTotal - tabAvail;
+        const float shrink = (float)((int)(need / (float)navTabs.size()) + 1);
+        tabPad = std::max(3.0f, tabPad - shrink);
+    }
     float x = 12;
-    auto tab = [&](const std::string& label, bool active, const std::string& id) {
-        float width = ui.textWidth(utf8ToWide(label), 11.0f, true, false) + 16;
+    for (const auto& item : navTabs) {
+        const std::string& label = item.label;
+        const bool active = item.active;
+        float width = ui.textWidth(utf8ToWide(label), 11.0f, true, false) + tabPad;
         Rect rect(x, y0, width, 34);
         const bool hover = hovered(rect);
         // Web .menu-button.is-active: accent wash + ring, white label, plus a
@@ -1099,37 +1140,9 @@ void App::drawNav(float y0) {
         }
         ui.text(rect, utf8ToWide(label), (active || hover) ? palette::TEXT_COLOR : palette::DIM,
                 11.0f, true, Align::Center, false, false, Align::Center, palette::uiFont());
-        hit(rect, id);
+        hit(rect, item.id);
         x += width + 1;
-    };
-    tab("RADAR", !split && !pageOnly, "nav:radar");
-    for (int i = 0; i <= 10; ++i) {
-        // SETTINGS is the docked overlay opened by the website's bottom-right
-        // gear, not a workspace page, so it has no nav tab.
-        if (i == 9) continue;
-        std::string label = navLabel(i);
-        if (i == 6 && tutorialProgress != 0) {
-            int done = 0;
-            for (int bit = 0; bit < 6; ++bit) {
-                if ((tutorialProgress & (1 << bit)) != 0) ++done;
-            }
-            label += " " + std::to_string(done) + "/6";
-        }
-        tab(label, !pageOnly && split && page == i, "nav:page:" + std::to_string(i));
     }
-    // ATC24Browser is a workspace page, not a website section: it gets its own
-    // tab after CHAT so SPLIT -> BROWSER is a single click.
-    tab("BROWSER", !pageOnly && split && page == 15, "nav:page:15");
-    tab("TOOLS", !pageOnly && split && page == 16, "nav:page:16");
-    // Native parity surfaces. They sit after TOOLS so the website order above
-    // is untouched; the nav scrolls horizontally only on very narrow windows.
-    tab("OPS", !pageOnly && split && page == 17, "nav:page:17");
-    tab("V10.1", !pageOnly && split && page == 25, "nav:page:25");
-    tab("SHIFT", !pageOnly && split && page == 23, "nav:page:23");
-    tab("DESK", !pageOnly && split && page == 21, "nav:page:21");
-    tab("GROUND", !pageOnly && split && page == 22, "nav:page:22");
-    tab("PILOT", !pageOnly && split && page == 18, "nav:page:18");
-    tab("SOUNDS", !pageOnly && split && page == 19, "nav:page:19");
 
     // The website's display control has three states: the scope alone, the
     // scope with a page beside it, and the page alone (radar closed).

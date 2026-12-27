@@ -70,7 +70,7 @@ import {
     isSteepGoAroundDescent,
     observeGoAround,
     resetGoAround,
-} from './goAroundRule.js?v=804894396';
+} from './goAroundRule.js?v=444292522';
 
 export {
     GO_AROUND_MIN_DESCENT_FPM,

@@ -29,6 +29,9 @@ struct LayoutAirport {
     float viewW = 0.0f;
     float viewH = 0.0f;
     float rotation = 0.0f;
+    bool hasRadarView = false;
+    float radarX = 0.0f, radarY = 0.0f;
+    float radarW = 0.0f, radarH = 0.0f;
     // chart.world maps page -> world (wx = a*x + c*y + e, wy = b*x + d*y + f).
     // The ground fallback uses the inverse to place live traffic on the chart.
     bool hasWorld = false;

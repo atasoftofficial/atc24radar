@@ -1134,6 +1134,14 @@ bool AtcBrowser::showing(const std::wstring& address) const {
 }
 
 bool AtcBrowser::groundPageActive() const {
+#ifdef ATC24_QA_BUILD
+    static const bool qaNativeGround = []() {
+        char value[8] = {};
+        const DWORD n = GetEnvironmentVariableA("ATC24_QA_NATIVE_GROUND", value, (DWORD)sizeof value);
+        return n > 0 && value[0] == '1';
+    }();
+    if (qaNativeGround) return false;
+#endif
     return m_impl->isGroundPage();
 }
 

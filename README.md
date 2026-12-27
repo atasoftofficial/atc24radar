@@ -77,6 +77,11 @@ The radar reads the public ATC24 feed and shows the traffic on a chart. Controll
 
 The version is defined in [`inc/version.php`](./inc/version.php); release notes are in [`inc/updates.php`](./inc/updates.php). Use the version in the tree you deploy.
 
+### 10.1.1 - 2026-12-27
+
+- v10.1.0 follow-up: the nine tools are split into per-feature modules on web and Windows; the taxi pad draws the real chart taxiway geometry instead of a grid; training mode scores four locked-answer questions; ground zoom matches between web and Windows.
+- Hidden QA selftest covers the V10.1 page and the ground camera (100 checks).
+
 ### 10.1.0 - 2026-12-27
 
 - 14 web + Windows consistency fixes: replay session range and card binding, global replay time zone, emergency priority, one shared conflict rule, earliest conflict pair, CPA wording, reference-field OVER filter, UTC ETA with full time text, time-based replay sampling, narrow panel wrapping, OPS -> Traffic scrolling, shortest-angle replay heading and tooltip width.

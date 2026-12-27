@@ -159,6 +159,7 @@ $seoSchema = [
     <link rel="stylesheet" href="public/style-gold.css?v=<?= @filemtime(__DIR__ . '/public/style-gold.css') ?: time() ?>" <?= atasoft_sri('public/style-gold.css') ?>>
     <!-- ATASOFT v10.0.0: command bar, posture chips and airport overview. Additive only. -->
     <link rel="stylesheet" href="public/style-v10.css?v=<?= @filemtime(__DIR__ . '/public/style-v10.css') ?: time() ?>" <?= atasoft_sri('public/style-v10.css') ?>>
+    <link rel="stylesheet" href="public/style-v101.css?v=<?= @filemtime(__DIR__ . '/public/style-v101.css') ?: time() ?>" <?= atasoft_sri('public/style-v101.css') ?>>
 
     <!-- ATASOFT: the account this page is rendered for. The Discord/Bloxlink/
          Roblox link is resolved on the server before any HTML is sent; the page

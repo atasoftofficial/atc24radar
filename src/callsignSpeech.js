@@ -12,7 +12,7 @@
 // The functions are pure so tools/verify-callsign-speech.mjs can check them
 // without a browser. desktop/src/spoken_text.h mirrors the same rules.
 
-import { expandAirlineCallsigns } from './airlineSpeech.js?v=804894396';
+import { expandAirlineCallsigns } from './airlineSpeech.js?v=444292522';
 
 const NATO = {
     A: 'Alfa', B: 'Bravo', C: 'Charlie', D: 'Delta', E: 'Echo',

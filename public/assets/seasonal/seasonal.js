@@ -60,7 +60,7 @@
         })) return;
         var link = document.createElement('link');
         link.rel = 'stylesheet';
-        link.href = BASE + 'seasonal.css?v=804894396';
+        link.href = BASE + 'seasonal.css?v=444292522';
         link.setAttribute('data-seasonal-css', '');
         document.head.appendChild(link);
     }

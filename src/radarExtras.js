@@ -20,14 +20,14 @@
  * radar's internals cannot break it and it cannot break the radar.
  */
 
-import { createReplayPlayer, formatReplayClock, formatReplayStamp } from './replay.js?v=804894396';
-import { startReplayScope, stopReplayScope } from './replayScope.js?v=804894396';
-import { initV101Tools, rememberV101Replay } from './v101Panel.js?v=804894396';
-import AcftTypeMap from './data/AcftTypeMap.js?v=804894396';
-import GroundOffsets from './data/GroundOffsets.js?v=804894396';
-import AirportInfo from './data/AirportInfo.js?v=804894396';
-import RunwayThresholds from './data/RunwayThresholds.js?v=804894396';
-import { createRunwayQueue, missingRunwayData } from './runwayQueue.js?v=804894396';
+import { createReplayPlayer, formatReplayClock, formatReplayStamp } from './replay.js?v=444292522';
+import { startReplayScope, stopReplayScope } from './replayScope.js?v=444292522';
+import { initV101Tools, rememberV101Replay } from './v101Panel.js?v=444292522';
+import AcftTypeMap from './data/AcftTypeMap.js?v=444292522';
+import GroundOffsets from './data/GroundOffsets.js?v=444292522';
+import AirportInfo from './data/AirportInfo.js?v=444292522';
+import RunwayThresholds from './data/RunwayThresholds.js?v=444292522';
+import { createRunwayQueue, missingRunwayData } from './runwayQueue.js?v=444292522';
 import {
     ALTITUDE_BANDS,
     FLIGHT_KINDS,
@@ -43,7 +43,7 @@ import {
     hasTrafficFilters,
     parseTrafficFilters,
     trafficFilterNotice,
-} from './trafficList.js?v=804894396';
+} from './trafficList.js?v=444292522';
 
 const TYPE_CODES = new Map(Object.entries(AcftTypeMap));
 
@@ -284,7 +284,7 @@ function ensureReplayV10Style() {
     const link = document.createElement('link');
     link.id = 'replay-v10-css';
     link.rel = 'stylesheet';
-    link.href = `${apiBase()}/public/replay-v10.css?v=804894396`;
+    link.href = `${apiBase()}/public/replay-v10.css?v=444292522`;
     document.head.appendChild(link);
 }
 

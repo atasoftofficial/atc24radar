@@ -11,7 +11,8 @@
 // snapshot into the iframe; the Windows app posts the same shape through
 // WebView2. The page never polls data.php itself, so the split adds no second
 // feed request.
-import { assetUrl } from './assetUrl.js?v=804894396';
+import { assetUrl } from './assetUrl.js?v=444292522';
+import { TAXI_ACTIVE_EVENT, readActiveTaxi } from './v101/taxi.js?v=444292522';
 
 const PANE_ID = 'ground-split';
 const FRAME_ID = 'ground-split-frame';
@@ -150,6 +151,7 @@ function ensurePane() {
     installDividerDrag();
 
     window.addEventListener('message', onMessage);
+    window.addEventListener(TAXI_ACTIVE_EVENT, postTaxi);
     return pane;
 }
 
@@ -196,6 +198,16 @@ function onMessage(event) {
     }
 }
 
+function postTaxi() {
+    if (!open || !frame || !frame.contentWindow) return;
+    try {
+        const route = readActiveTaxi();
+        frame.contentWindow.postMessage({ type: 'taxi', route: route && route.points.length ? route : null }, window.location.origin);
+    } catch (_) {
+        // The frame may be navigating; the next data cycle posts again.
+    }
+}
+
 function postTraffic() {
     if (!open || !frame || !frame.contentWindow) return;
     try {
@@ -203,6 +215,7 @@ function postTraffic() {
     } catch (_) {
         // The frame may be navigating; the next data cycle posts again.
     }
+    postTaxi();
 }
 
 function closeSideDisplay() {

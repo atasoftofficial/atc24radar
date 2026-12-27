@@ -64,6 +64,14 @@ bool loadAirportLayouts(const std::wstring& path) {
         airport.viewW = (float)view["width"].num(0.0);
         airport.viewH = (float)view["height"].num(0.0);
         airport.rotation = (float)view["rotation"].num(0.0);
+        const J& radarView = value["chart"]["radar"]["viewBox"];
+        if (radarView.isObject()) {
+            airport.radarX = (float)radarView["x"].num(0.0);
+            airport.radarY = (float)radarView["y"].num(0.0);
+            airport.radarW = (float)radarView["width"].num(0.0);
+            airport.radarH = (float)radarView["height"].num(0.0);
+            airport.hasRadarView = airport.radarW > 0.0f && airport.radarH > 0.0f;
+        }
         const J& world = value["chart"]["world"];
         if (world.isObject()) {
             airport.hasWorld = true;

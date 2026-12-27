@@ -423,6 +423,37 @@ void App::zoomTo(float value, float anchorX, float anchorY) {
     invalidate();
 }
 
+void App::groundZoomAt(float factor, float x, float y) {
+    const LayoutAirport* layout = findAirportLayout(airport);
+    if (!layout || layoutViewW <= 0.0f || !(factor > 0.0f)) return;
+    const float baseW = layout->hasRadarView ? layout->radarW : layout->viewW;
+    const float nextW = layoutViewW * factor;
+    if (nextW < baseW * 0.18f || nextW > baseW * 9.0f) return;
+    const float scale = std::min(layoutRect.w / std::max(0.001f, layoutViewW),
+                                 layoutRect.h / std::max(0.001f, layoutViewH));
+    const float rad = -layout->rotation * 3.14159265f / 180.0f;
+    const float dx = (x - layoutRect.cx()) / std::max(0.001f, scale);
+    const float dy = (y - layoutRect.cy()) / std::max(0.001f, scale);
+    const float cx = layoutViewX + layoutViewW * 0.5f;
+    const float cy = layoutViewY + layoutViewH * 0.5f;
+    const float wx = cx + dx * std::cos(rad) - dy * std::sin(rad);
+    const float wy = cy + dx * std::sin(rad) + dy * std::cos(rad);
+    layoutViewW = nextW;
+    layoutViewH = layoutViewH * factor;
+    const float ndx = dx * factor;
+    const float ndy = dy * factor;
+    const float newCx = wx - (ndx * std::cos(rad) - ndy * std::sin(rad));
+    const float newCy = wy - (ndx * std::sin(rad) + ndy * std::cos(rad));
+    layoutViewX = newCx - layoutViewW * 0.5f;
+    layoutViewY = newCy - layoutViewH * 0.5f;
+    invalidate();
+}
+
+void App::groundZoomBy(float factor) {
+    if (!layoutRect.valid()) return;
+    groundZoomAt(factor, layoutRect.cx(), layoutRect.cy());
+}
+
 void App::wheel(float delta, float x, float y) {
     if (notepadOpen && notepadRect.contains(x, y)) {
         // A6: one wheel step/clamp (wheelScroll) for every scrolling surface.
@@ -451,29 +482,7 @@ void App::wheel(float delta, float x, float y) {
         return;
     }
     if (page == 22 && (pageOnly || split) && layoutRect.contains(x, y)) {
-        const LayoutAirport* layout = findAirportLayout(airport);
-        if (!layout || layoutViewW <= 0.0f) return;
-        const float factor = delta > 0.0f ? 1.1f : 0.9f;
-        const float nextW = layoutViewW * factor;
-        if (nextW < layout->viewW * 0.18f || nextW > layout->viewW * 9.0f) return;
-        const float scale = std::min(layoutRect.w / std::max(0.001f, layoutViewW),
-                                     layoutRect.h / std::max(0.001f, layoutViewH));
-        const float rad = -layout->rotation * 3.14159265f / 180.0f;
-        const float dx = (x - layoutRect.cx()) / std::max(0.001f, scale);
-        const float dy = (y - layoutRect.cy()) / std::max(0.001f, scale);
-        const float cx = layoutViewX + layoutViewW * 0.5f;
-        const float cy = layoutViewY + layoutViewH * 0.5f;
-        const float wx = cx + dx * std::cos(rad) - dy * std::sin(rad);
-        const float wy = cy + dx * std::sin(rad) + dy * std::cos(rad);
-        layoutViewW = nextW;
-        layoutViewH = nextW * (layout->viewH / std::max(0.001f, layout->viewW));
-        const float ndx = dx * factor;
-        const float ndy = dy * factor;
-        const float newCx = wx - (ndx * std::cos(rad) - ndy * std::sin(rad));
-        const float newCy = wy - (ndx * std::sin(rad) + ndy * std::cos(rad));
-        layoutViewX = newCx - layoutViewW * 0.5f;
-        layoutViewY = newCy - layoutViewH * 0.5f;
-        invalidate();
+        groundZoomAt(delta > 0.0f ? 0.9f : 1.1f, x, y);
         return;
     }
     if (page == 14 && (pageOnly || (split && x > splitterRect.x)) && contentRect.contains(x, y)) {
