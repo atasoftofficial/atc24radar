@@ -40,7 +40,7 @@ const flightboardPath = path.join(tmp, 'flightboard.json');
 const secretsPath = path.join(tmp, 'credentials.php');
 const phpLogPath = path.join(tmp, 'php-server.log');
 const mailPath = path.join(tmp, 'mail.jsonl');
-const consentVersion = '2026-12-10';
+const consentVersion = '2027-01-01';
 
 fs.rmSync(tmp, { recursive: true, force: true });
 fs.mkdirSync(tmp, { recursive: true });

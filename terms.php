@@ -21,8 +21,8 @@ function atasoft_terms_e(string $value): string
 <?php if (function_exists('atasoft_csp_meta')) { atasoft_csp_meta(); } ?>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="ATC24 Radar terms: eligibility, acceptable use, Discord and Roblox accounts, chat moderation, simulator-only limits, replay and the developer API." />
-    <?php atasoft_public_meta('/terms', 'ATC24 Radar Terms of Service | Rules and Acceptable Use', 'ATC24 Radar terms: eligibility, acceptable use, Discord and Roblox accounts, chat moderation, simulator-only limits, replay and the developer API.'); ?>
+    <meta name="description" content="ATC24 Radar Terms of Service for 2027: eligibility, acceptable use, Discord OAuth and Roblox linking, chat moderation, simulator-only limits, GPL-3.0 source, privacy, refunds and reporting." />
+    <?php atasoft_public_meta('/terms', 'ATC24 Radar Terms of Service | Rules and Acceptable Use', 'ATC24 Radar Terms of Service for 2027: eligibility, acceptable use, Discord OAuth and Roblox linking, chat moderation, simulator-only limits, GPL-3.0 source, privacy, refunds and reporting.'); ?>
     <title>ATC24 Radar Terms of Service | Rules and Acceptable Use</title>
     <meta name="theme-color" content="#0a0803" />
     <link rel="icon" type="image/svg+xml" href="public/assets/favicon.svg?v=8.2.0.1" />
@@ -48,7 +48,7 @@ function atasoft_terms_e(string $value): string
         <p class="doc-kicker">ATC24 Radar · Terms of Service</p>
         <h1>Terms of Service</h1>
         <p class="doc-meta">
-            Revision <code><?= atasoft_terms_e($revision) ?></code> · Effective 10 December 2026 · Applies to
+            Revision <code><?= atasoft_terms_e($revision) ?></code> · Effective 1 January 2027 · Applies to
             ATC24 Radar v<?= atasoft_terms_e($version) ?>
         </p>
 
@@ -96,20 +96,22 @@ function atasoft_terms_e(string $value): string
         <div class="doc-summary">
             <strong>The short version</strong>
             <p>
-                ATC24 Radar is a free community radar for a Roblox flight simulator. Fly and control fairly, do not
-                abuse other people or the API, and remember that nothing here is real aviation. You
-                need Discord and a linked Roblox account, and you accept these Terms and the Privacy Policy before
-                the radar opens. The Service is provided as-is, may change or go offline, and is not an air
-                traffic control system. A session lasts 15 days. If you do not sign in again, your account and the
-                linked Discord/Roblox data are erased automatically, and you can erase everything immediately from
-                the Account page.
+                ATC24 Radar is a free, open-source community radar for a Roblox flight simulator. It is an
+                independent GPL-3.0 project by ATASOFT and is not affiliated with Roblox, PTFS or ATC24. Fly and
+                control fairly, do not abuse other people or the API, and remember that nothing
+                here is real aviation. You sign in with Discord OAuth and link a Roblox account; you accept these
+                Terms and acknowledge the Privacy Policy before the radar opens. The Service is provided as-is, may change or
+                go offline, and is not an air traffic control system. A session lasts 15 days. If you do not sign
+                in again, your account and the linked Discord/Roblox data are erased automatically, and you can
+                erase everything immediately from the Account page. The full legal set is linked in the footer.
             </p>
         </div>
 
         <p class="doc-pills" aria-label="Key points">
             <span class="doc-pill">Free, non-commercial</span>
             <span class="doc-pill">Simulator only</span>
-            <span class="doc-pill">Not affiliated with ATC24</span>
+            <span class="doc-pill">Not affiliated with PTFS / ATC24</span>
+            <span class="doc-pill">Source: GPL-3.0</span>
             <span class="doc-pill">No real-world aviation use</span>
         </p>
 
@@ -123,7 +125,7 @@ function atasoft_terms_e(string $value): string
                 <li><a href="#use">Acceptable use</a></li>
                 <li><a href="#moderation">Chat and moderation</a></li>
                 <li><a href="#positions">Positions and queues</a></li>
-                <li><a href="#emergency">Replay, presence and status</a></li>
+                <li><a href="#emergency">Replay, Most Tracked and status</a></li>
                 <li><a href="#api">Developer API</a></li>
                 <li><a href="#ip">Content and intellectual property</a></li>
                 <li><a href="#privacy">Privacy</a></li>
@@ -144,15 +146,22 @@ function atasoft_terms_e(string $value): string
             <p>
                 These Terms of Service ("Terms") are a binding agreement between you and ATASOFT, the operator of
                 ATC24 Radar ("ATASOFT", "we", "us", "our"). By signing in with Discord, ticking the acceptance
-                boxes on the consent page, or otherwise using the Service, you agree to these Terms and to the
-                <a href="/privacy">Privacy Policy</a>. If you do not agree, do not use the Service; sign out and
+                boxes on the consent page, or otherwise using the Service, you agree to these Terms and
+                acknowledge that you have read the <a href="/privacy">Privacy Policy</a>. If you do not agree, do not use the Service; sign out and
                 stop using it.
             </p>
             <p>
-                The consent gate records the revision you accepted and when. When either document changes
-                materially, a new revision is published and the gate asks you to accept it before the radar opens.
-                If you use the Service on behalf of an organisation, you confirm that you are authorised to accept
-                these Terms for it.
+                These Terms incorporate the other policies in the footer: the <a href="/acceptable-use-policy">Acceptable
+                Use Policy</a>, <a href="/cookie-policy">Cookie Policy</a>, <a href="/intellectual-property-policy">Intellectual
+                Property Policy</a>, <a href="/security-policy">Security Policy</a>, <a href="/refund-policy">Refund
+                Policy</a> and <a href="/reporting-policy">Reporting Policy</a>. They describe the same Service from
+                different angles; together they are the agreement between you and ATASOFT.
+            </p>
+            <p>
+                The consent gate records the revision you accepted and when. When the Terms or the Privacy Policy
+                changes materially, a new revision is published and the gate asks you to accept or acknowledge it
+                before the radar opens. If you use the Service on behalf of an organisation, you confirm that you
+                are authorised to accept these Terms for it.
             </p>
         </section>
 
@@ -160,10 +169,11 @@ function atasoft_terms_e(string $value): string
             <h2 id="definitions">2. Definitions</h2>
             <ul>
                 <li><strong>"Service"</strong> means ATC24 Radar at <strong>atc24radar.atasoft.xyz</strong>, including the radar, chat, queues, replay, Most Tracked, status pages, legal pages, consent gate and developer API.</li>
-                <li><strong>"Account"</strong> means the record created when you sign in with Discord and link a Roblox account.</li>
+                <li><strong>"Account"</strong> means the record created when you sign in with Discord OAuth and link a Roblox account.</li>
+                <li><strong>"Policies"</strong> means these Terms and the Privacy, Cookie, Acceptable Use, Intellectual Property, Security, Refund and Reporting policies linked in the footer.</li>
                 <li><strong>"User Content"</strong> means messages, callsigns, queue observations, flight-board annotations and any other material you submit.</li>
                 <li><strong>"API"</strong> means the public data API under <code>/api</code>, granted per approved website domain.</li>
-                <li><strong>"Simulator"</strong> means Roblox PTFS / ATC24 and any related community server.</li>
+                <li><strong>"Simulator"</strong> means Roblox PTFS / ATC24 and any related community server. ATASOFT does not operate, control or endorse the Simulator or its servers.</li>
                 <li><strong>"ATASOFT Discord"</strong> means the Discord server linked from this site and the consent page.</li>
             </ul>
         </section>
@@ -176,7 +186,7 @@ function atasoft_terms_e(string $value): string
                 <li>You are responsible for activity under your Account and for keeping your Discord account secure. Do not share your session, cookie, CSRF token or account with anyone.</li>
                 <li>An Account is personal. You may not sell, transfer, rent or lend it, or create accounts to evade a suspension or a moderation decision.</li>
                 <li>Tell us promptly in Discord if you believe your Account is compromised. Signing out revokes the session; signing in again rotates the token.</li>
-                <li><strong>Session and erasure.</strong> A session lasts 15 days. If the session expires and you do not sign in again within 15 days, your Account and the linked Discord profile, email, Roblox link and community records are erased automatically. You can erase everything immediately from the <a href="/account">Account</a> page. Erasure is permanent and cannot be undone. This is a retention rule, not a penalty or a termination.</li>
+                <li><strong>Session and erasure.</strong> A session lasts 15 days. If you do not sign in again, your Account and the linked Discord profile, email, Roblox link and community records are erased automatically 15 days after your last sign-in, once no session remains active. You can erase everything immediately from the <a href="/account">Account</a> page. Erasure is permanent and cannot be undone. This is a retention rule, not a penalty or a termination.</li>
                 <li>We may refuse, suspend or terminate an Account as described in section 16.</li>
             </ul>
         </section>
@@ -192,10 +202,12 @@ function atasoft_terms_e(string $value): string
                 decision affecting real aircraft or people.
             </p>
             <p>
-                We are not affiliated with Roblox, PTFS, ATC24, Discord, Bloxlink or any airline or aviation
-                authority. The Simulator, its servers and its rules are controlled by their own operators; these
-                Terms do not change them. The Service is free of charge. There are no subscriptions, purchases,
-                refunds or in-app payments, and we do not ask you for payment details.
+                ATC24 Radar is an independent project published under GPL-3.0. It is not affiliated with,
+                endorsed by, sponsored by or officially connected to Roblox, PTFS, ATC24, Discord, Bloxlink, AWDEV
+                or any airline or aviation authority. The Simulator, its servers and its rules are controlled by
+                their own operators; these Terms do not change them. The Service is free of charge. There are no
+                subscriptions, purchases, paid tiers, in-app payments or donations, and we do not ask you for
+                payment details. The <a href="/refund-policy">Refund Policy</a> explains what this means.
             </p>
             <p>
                 We may add, change, limit or remove features at any time, including during maintenance or when an
@@ -206,7 +218,10 @@ function atasoft_terms_e(string $value): string
 
         <section class="doc-section">
             <h2 id="use">5. Acceptable use</h2>
-            <p>You must use the Service lawfully and respect other members. You must not:</p>
+            <p>
+                You must use the Service lawfully and respect other members. The <a href="/acceptable-use-policy">Acceptable
+                Use Policy</a> sets out the full rules and examples; this section is a summary. You must not:
+            </p>
             <ul>
                 <li>Harass, threaten, stalk, bully, dox, impersonate or discriminate against anyone, including on the basis of race, ethnicity, religion, sex, gender identity, sexual orientation, disability or age.</li>
                 <li>Post or request another person's private information, passwords, tokens, cookies, addresses, phone numbers or account details.</li>
@@ -221,7 +236,8 @@ function atasoft_terms_e(string $value): string
             </ul>
             <p>
                 We may investigate suspected violations and take proportionate action, including removing content,
-                resetting a seat, limiting a feature, revoking API access or suspending an Account.
+                resetting a seat, limiting a feature, revoking API access or suspending an Account. The
+                <a href="/reporting-policy">Reporting Policy</a> explains how to report abuse and how reports are handled.
             </p>
         </section>
 
@@ -237,12 +253,13 @@ function atasoft_terms_e(string $value): string
                 The ATASOFT Discord rules apply on every community surface. We may remove a message, reset a seat, end a session or suspend an Account to protect members or the
                 Service. We are not obliged to monitor every message, but we may act when a report or a signal
                 reaches us. If you disagree with a moderation decision, raise it in the ATASOFT Discord; do not
-                evade it with another account or a new domain. Reports should include the channel, the time and,
-                where possible, a screenshot.
+                evade it with another account or a new domain. Reports should include the channel, the time (UTC)
+                and, where possible, a screenshot; the <a href="/reporting-policy">Reporting Policy</a> lists what
+                to include and how we handle each report type.
             </p>
             <p>
                 Safety records may be kept for a limited time after a message is removed: the audit log holds
-                sign-in, verification, consent and chat events for up to 30 days. The
+                sign-in, verification, consent and account events for up to 30 days. The
                 <a href="/privacy#retention">Privacy Policy</a> lists every retention period.
             </p>
         </section>
@@ -274,7 +291,7 @@ function atasoft_terms_e(string $value): string
                 Replay, Most Tracked and the status register are simulator features with their own limits:
             </p>
             <ul>
-                <li><strong>Replay</strong> records compact position samples while a radar tab is open. The archive is shared with signed-in members and kept for seven days. Use it to review simulated flights, not to follow a person, reconstruct their schedule or publish their flight history.</li>
+                <li><strong>Replay</strong> records compact position samples from the live simulator feed. Samples are kept for 24 hours; every recorded second is stored, and samples older than 24 hours are removed automatically. The archive is shared with signed-in members. Use it to review simulated flights, not to follow a person, reconstruct their schedule or publish their flight history.</li>
                 <li><strong>Most Tracked</strong> shows how many signed-in accounts have a callsign selected in the last 90 seconds. It is an aggregate count, not a viewer list, and no viewing history is kept.</li>
                 <li><strong>The status page</strong> is a public service register. It describes maintenance, incidents and degraded periods, contains no account data, and is not a warranty of uptime or a service-level agreement.</li>
             </ul>
@@ -316,9 +333,13 @@ function atasoft_terms_e(string $value): string
                 notices supplied with the data.
             </p>
             <p>
-                API responses can include a pilot's public Roblox username. You are an independent controller of
-                the data you receive and must comply with the privacy law that applies to you. Do not build
-                profiles of pilots, and do not store their names longer than your stated purpose requires.
+                API responses can include a pilot's public Roblox username and simulator position or traffic data.
+                You are an independent controller of the data you receive and must comply with the privacy law that
+                applies to you, including the GDPR, UK GDPR, KVKK and the CCPA/CPRA as in force in 2027. Do not
+                build profiles of pilots, do not use the data for automated decision-making or to train
+                identification technology, and do not store their names longer than your stated purpose requires.
+                The <a href="/acceptable-use-policy#api">Acceptable Use Policy</a> and the
+                <a href="/intellectual-property-policy">Intellectual Property Policy</a> also apply to the API.
             </p>
             <p>
                 The API is provided as-is. We do not guarantee uptime, completeness, accuracy or continued
@@ -335,7 +356,8 @@ function atasoft_terms_e(string $value): string
                 repository</a>. That licence covers the code, not the ATASOFT name, logo, visual design or other
                 branding, which remain reserved. Live simulator data belongs to its source and is used to operate
                 the community radar; third-party names, aircraft imagery and type information belong to their
-                respective owners.
+                respective owners. The <a href="/intellectual-property-policy">Intellectual Property Policy</a>
+                explains the GPL-3.0 terms, third-party licences and the process for copyright complaints.
             </p>
             <p>
                 You keep ownership of your User Content. By posting it, you grant us a worldwide, non-exclusive,
@@ -355,21 +377,26 @@ function atasoft_terms_e(string $value): string
             <h2 id="privacy">11. Privacy</h2>
             <p>
                 The <a href="/privacy">Privacy Policy</a> explains what we collect, why, who receives it and how
-                long we keep it. It is incorporated into these Terms. By accepting these Terms you also accept the
-                Privacy Policy at the same revision. If the two documents appear to conflict about data
-                processing, the Privacy Policy controls.
+                long we keep it; it is also the KVKK information notice (aydınlatma metni). The
+                <a href="/cookie-policy">Cookie Policy</a> lists every cookie and browser-storage item, and the
+                <a href="/security-policy">Security Policy</a> describes our safeguards. These policies are
+                incorporated into these Terms. By accepting these Terms you acknowledge the Privacy Policy at the
+                same revision. If the documents appear to conflict about data processing, the Privacy Policy
+                controls. We do not sell or share personal information for cross-context behavioural advertising,
+                and California residents have the CCPA/CPRA rights described in the Privacy Policy.
             </p>
         </section>
 
         <section class="doc-section">
             <h2 id="third-parties">12. Third-party services</h2>
             <p>
-                The Service depends on Discord (sign-in and community), Bloxlink (Roblox link), Roblox (public
-                profile and the Simulator), Cloudflare (CDN and security), the ATC24 live feed, Google Fonts
-                (typefaces) and Wikimedia (aircraft photographs and summaries). Those services have their own
-                terms and privacy policies. We do not control them and are not responsible for their content,
-                availability, retention or acts. A link to another site does not mean we endorse it. If a provider
-                changes its API or blocks our requests, part of the Service may stop working.
+                The Service depends on Discord (OAuth sign-in and community), Bloxlink (Roblox link), Roblox
+                (public profile and the Simulator), Cloudflare (CDN and security), the ATC24 live feed
+                (24data.ptfs.app), AWDEV (published ATIS list), Google Fonts (typefaces) and Wikimedia (aircraft
+                photographs and summaries). Those services have their own terms and privacy policies. We do not
+                control them and are not responsible for their content, availability, retention or acts. A link to
+                another site does not mean we endorse it. PTFS and ATC24 are not partners or sponsors of this
+                project. If a provider changes its API or blocks our requests, part of the Service may stop working.
             </p>
         </section>
 
@@ -435,18 +462,19 @@ function atasoft_terms_e(string $value): string
             <h2 id="termination">16. Suspension and termination</h2>
             <p>
                 You may stop using the Service at any time and sign out. You can delete your Account and linked data
-               immediately from the <a href="/account">Account</a> page; if you do not sign in again within 15 days,
-               it is erased automatically as described in the Privacy Policy. We may suspend, restrict or terminate your access, a seat, a
+               immediately from the <a href="/account">Account</a> page; if you do not sign in again, it is erased
+               automatically 15 days after your last sign-in, once no session remains active, as described in the Privacy Policy. We may suspend, restrict or terminate your access, a seat, a
                 feature or an API application if you breach these Terms, if your use creates a security, legal or
                 operational risk, if we are required to by law, or if the Service is discontinued. Where
                 practicable, we will explain the reason and give you a chance to respond in Discord, except where
                 doing so would create a risk or defeat a legal requirement.
             </p>
             <p>
-                On termination, your right to use the Service ends, sessions are revoked and API access stops.
-                Sections that by their nature should survive (intellectual property, disclaimers, limitation of
-                liability, indemnity, governing law and general provisions) survive termination. Records are kept
-                and deleted as described in the Privacy Policy.
+                On termination, your right to use the Service ends, sessions are revoked and API access stops. You
+                may ask for a moderation review in the ATASOFT Discord; the <a href="/reporting-policy">Reporting
+                Policy</a> explains the process. Sections that by their nature should survive (intellectual
+                property, disclaimers, limitation of liability, indemnity, governing law and general provisions)
+                survive termination. Records are kept and deleted as described in the Privacy Policy.
             </p>
         </section>
 
@@ -462,7 +490,9 @@ function atasoft_terms_e(string $value): string
                 arising from these Terms or the Service. If you are a consumer resident in the EU, the UK or
                 another country whose law gives you the right to sue in your local courts, nothing in this section
                 removes that right. If you are a consumer in Türkiye, you may also use the consumer arbitration
-                committees and consumer courts available under Turkish law.
+                committees and consumer courts available under Turkish law. If you are a California resident,
+                nothing in these Terms limits your CCPA/CPRA rights or your right to contact a data protection
+                authority; the Privacy Policy explains how to use them.
             </p>
             <p>
                 The Service is operated from Türkiye and is offered in English. We do not target any particular
@@ -474,12 +504,14 @@ function atasoft_terms_e(string $value): string
         <section class="doc-section">
             <h2 id="changes">18. Changes to these Terms</h2>
             <p>
-                We may update these Terms when the Service, the law or our practices change. The revision code and
-                effective date at the top identify the current version. If a change is material, we publish the
-                new revision and the consent gate asks every signed-in member to accept the Terms and the Privacy
-                Policy again before the radar opens. A non-material correction may be made without re-consent but
-                still changes the revision code. Continued use after acceptance means you accept the new version;
-                if you do not, stop using the Service.
+                We may update these Terms and the other policies when the Service, the law or our practices
+                change, including for the CCPA/CPRA and KVKK rules in force from 1 January 2027. The revision code
+                and effective date at the top identify the current version. If a change is material, we publish
+                the new revision and the consent gate asks every signed-in member to accept the Terms and to
+                acknowledge the Privacy Policy again before the radar opens. We may make non-material corrections
+                (for example spelling, broken links or formatting) without re-consent; they take effect when posted
+                and do not change the revision code. Continued use after acceptance means you accept the new
+                version; if you do not, stop using the Service.
             </p>
         </section>
 
@@ -492,7 +524,8 @@ function atasoft_terms_e(string $value): string
                 <li><strong>Assignment:</strong> you may not assign these Terms without our consent. We may transfer them with the project, subject to the Privacy Policy.</li>
                 <li><strong>Force majeure:</strong> we are not liable for delay or failure caused by events beyond our reasonable control, including upstream outages, hosting or CDN failures, network attacks, strikes, natural events or legal orders.</li>
                 <li><strong>Notices:</strong> we give notices on this page, in the ATASOFT Discord or on the status page. You give notices through the ATASOFT Discord.</li>
-                <li><strong>Independent parties:</strong> these Terms do not create a partnership, agency, employment or joint venture.</li>
+                <li><strong>Independent parties:</strong> these Terms do not create a partnership, agency, employment or joint venture with ATASOFT, Roblox, PTFS, ATC24, Discord or any other provider.</li>
+                <li><strong>Order of precedence:</strong> if a subject-specific policy and these Terms conflict, that policy controls for that subject; the Privacy Policy controls for data processing.</li>
                 <li><strong>Headings and language:</strong> headings are for convenience. The English text controls; any translation is for convenience.</li>
                 <li><strong>Electronic acceptance:</strong> the consent receipt and audit record are evidence of your acceptance.</li>
             </ul>
@@ -504,7 +537,9 @@ function atasoft_terms_e(string $value): string
                 Questions about these Terms, moderation, API access or the Service go to the operator in the
                 <a href="<?= atasoft_terms_e($invite) ?>" target="_blank" rel="noopener">ATASOFT Discord server</a>.
                 Do not post passwords, tokens or another person's private information in a public channel. For
-                privacy requests, follow the process in the <a href="/privacy#rights-how">Privacy Policy</a>.
+                abuse or moderation reports, follow the <a href="/reporting-policy">Reporting Policy</a>. For
+                copyright or trademark notices, follow the <a href="/intellectual-property-policy">Intellectual
+                Property Policy</a>. For privacy requests, follow the process in the <a href="/privacy#rights-how">Privacy Policy</a>.
             </p>
             <div class="doc-callout doc-callout-warn">
                 <p>
@@ -515,7 +550,10 @@ function atasoft_terms_e(string $value): string
             </div>
 
             <p class="doc-foot">
-                <a href="/privacy">Privacy Policy</a> · <a href="/status">Service status</a> ·
+                <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/cookie-policy">Cookies</a> ·
+                <a href="/acceptable-use-policy">Acceptable use</a> · <a href="/intellectual-property-policy">Intellectual property</a> ·
+                <a href="/security-policy">Security</a> · <a href="/refund-policy">Refunds</a> ·
+                <a href="/reporting-policy">Reporting</a> · <a href="/status">Status</a> ·
                 <a href="/api/docs">API documentation</a> · <a href="/login">Back to sign in</a>
             </p>
         </section>

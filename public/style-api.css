@@ -1227,6 +1227,37 @@ body.public-api kbd {
     font-size: .56rem;
 }
 
+.public-api .public-footer__legal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    width: min(1180px, 100%);
+    margin: 0 auto;
+    padding: 16px 28px 22px;
+    border-top: 1px solid var(--api-border);
+    color: var(--api-dim);
+    font-family: var(--api-mono);
+    font-size: .62rem;
+}
+
+.public-api .public-footer__legal > span {
+    color: var(--api-cyan);
+    font-size: .58rem;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+
+.public-api .public-footer__legal a {
+    color: var(--api-dim) !important;
+    font-size: .78rem;
+    text-decoration: none !important;
+}
+
+.public-api .public-footer__legal a:hover {
+    color: var(--api-text) !important;
+}
+
 /* -------------------------------------------------------------------------
    Responsive
    ------------------------------------------------------------------------- */

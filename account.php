@@ -203,6 +203,12 @@ $initials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $displayName) ?
                         <a href="/download">Download the Windows app</a>
                         <a href="/terms">Terms</a>
                         <a href="/privacy">Privacy</a>
+                        <a href="/cookie-policy">Cookies</a>
+                        <a href="/acceptable-use-policy">Acceptable use</a>
+                        <a href="/intellectual-property-policy">Intellectual property</a>
+                        <a href="/security-policy">Security</a>
+                        <a href="/refund-policy">Refunds</a>
+                        <a href="/reporting-policy">Reporting</a>
                     </div>
                     <p class="acct-copy" style="margin:12px 0 0;">The download contains the profile, controller positions, notification preference and session expiry this account holds. It is generated on request and never stored on the server.</p>
                 </section>
@@ -306,8 +312,8 @@ $initials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $displayName) ?
                         <p class="acct-copy">
                             This erases your Discord profile, email, Roblox link, sessions, chat messages, queues,
                             API applications and the rest of the account-linked records immediately. It cannot be
-                            undone. Your session lasts 15 days; if you do not sign in again within 15 days after
-                            that, the same erasure happens automatically.
+                            undone. Your session lasts 15 days; if you do not sign in again, the same erasure
+                            happens automatically 15 days after your last sign-in, once no session remains active.
                         </p>
                         <form method="post" action="/account" data-confirm="Erase your account and every linked record? This cannot be undone.">
                             <input type="hidden" name="csrf" value="<?= acct_e($csrf) ?>" />

@@ -820,8 +820,8 @@ $query = strtoupper(trim((string) ($_GET['q'] ?? '')));
 if (isset($_GET['recent']) || $query === '') {
     try {
         $pdo = atasoft_auth_db();
-        // PERMANENT ARCHIVE: a GROUP BY over every row would grow with the
-        // archive. Read the newest slice through flight_track_ts_callsign_idx, take the
+        // BOUNDED WINDOW: a GROUP BY over every row would grow with the
+        // 24-hour archive. Read the newest slice through flight_track_ts_callsign_idx, take the
         // latest 12 distinct callsigns from it, then read each callsign's
         // summary through its own index. Bounded work, whatever the age.
         // Measured: this 13-query shape is faster than one grouped query with

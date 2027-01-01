@@ -198,7 +198,13 @@ if ($event !== null) {
 
     <footer class="status-foot">
         <span>ATASOFT ATC24 Radar · v<?= $e($version) ?></span>
-        <span><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/status">Status</a></span>
+        <span>
+            <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> ·
+            <a href="/cookie-policy">Cookies</a> · <a href="/acceptable-use-policy">Acceptable use</a> ·
+            <a href="/intellectual-property-policy">Intellectual property</a> · <a href="/security-policy">Security</a> ·
+            <a href="/refund-policy">Refunds</a> · <a href="/reporting-policy">Reporting</a> ·
+            <a href="/status">Status</a>
+        </span>
     </footer>
 </body>
 

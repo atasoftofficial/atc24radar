@@ -1092,6 +1092,39 @@ body.console-body ::selection {
     white-space: nowrap;
 }
 
+.console-body .public-footer__legal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    width: min(1180px, 100%);
+    margin: 0 auto;
+    padding: 16px 28px 22px;
+    border-top: 1px solid var(--c-line);
+    color: var(--c-muted);
+    font-family: var(--c-data);
+    font-size: .64rem;
+    letter-spacing: .04em;
+}
+
+.console-body .public-footer__legal > span {
+    color: var(--c-accent);
+    font-size: .56rem;
+    font-weight: 600;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+}
+
+.console-body .public-footer__legal a {
+    color: var(--c-dim) !important;
+    font-size: .74rem;
+    text-decoration: none !important;
+}
+
+.console-body .public-footer__legal a:hover {
+    color: var(--c-accent-2) !important;
+}
+
 /* Poster-style brand mark in the footer, not a bitmap. */
 .console-body .public-brand__mark {
     position: relative;

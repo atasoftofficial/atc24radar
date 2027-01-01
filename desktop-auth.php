@@ -166,7 +166,7 @@ function atc24x(string $value): string
             <ul class="scopes">
                 <li>Read live aircraft, ATIS, controllers, flight board and replay for your positions</li>
                 <li>Use your own revocable 15-day session - no password is ever sent to the app</li>
-                <li>Keep your Terms of Service and Privacy Policy acceptance exactly as it is</li>
+                <li>Keep your Terms of Service acceptance and Privacy Policy acknowledgement exactly as it is</li>
             </ul>
 
             <form method="post" action="/desktop-auth?state=<?= atc24x($state) ?>">
@@ -178,6 +178,12 @@ function atc24x(string $value): string
             </form>
             <p class="fine">Only approve this if you started the sign-in from the app on this PC. The request expires after ten minutes.</p>
         <?php endif; ?>
+        <p class="legal">
+            <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/cookie-policy">Cookies</a> ·
+            <a href="/acceptable-use-policy">Acceptable use</a> · <a href="/intellectual-property-policy">Intellectual property</a> ·
+            <a href="/security-policy">Security</a> · <a href="/refund-policy">Refunds</a> ·
+            <a href="/reporting-policy">Reporting</a>
+        </p>
     </main>
 </div>
 </body>

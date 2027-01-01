@@ -417,7 +417,9 @@ $seoSchema = [
             <p><strong>EN</strong>We link Roblox through Discord instead of Roblox OAuth. Our servers are in Türkiye, where Roblox is blocked; Discord is reachable. Roblox OAuth returns when the nationwide block is lifted.</p>
         </details>
 
-        <p class="public-login__legal">By continuing you accept the <a href="/terms">Terms of Service</a> and the <a href="/privacy">Privacy Policy</a>.</p>
+        <p class="public-login__legal">By continuing you accept the <a href="/terms">Terms of Service</a>,
+            acknowledge the <a href="/privacy">Privacy Policy</a> and the <a href="/cookie-policy">Cookie Policy</a>,
+            and agree to the other policies linked in the footer.</p>
     </section>
 </main>
 

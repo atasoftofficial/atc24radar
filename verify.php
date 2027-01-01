@@ -318,6 +318,12 @@ $statusLabel = $statusKind === 'warn' ? 'Action required' : ($statusKind === 'er
                 <a href="<?= htmlspecialchars($inviteUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" target="_blank" rel="noopener">Discord support</a>
                 <a href="/terms">Terms</a>
                 <a href="/privacy">Privacy</a>
+                <a href="/cookie-policy">Cookies</a>
+                <a href="/acceptable-use-policy">Acceptable use</a>
+                <a href="/intellectual-property-policy">Intellectual property</a>
+                <a href="/security-policy">Security</a>
+                <a href="/refund-policy">Refunds</a>
+                <a href="/reporting-policy">Reporting</a>
             </nav>
         </footer>
     </div>

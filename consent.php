@@ -43,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($known === '' || $csrf === '' || !hash_equals($known, $csrf)) {
         $error = 'Your security token expired. Reload the page and tick the boxes again.';
     } elseif (!$tos || !$privacy || !$age) {
-        $error = 'All three confirmations are required: the Terms of Service, the Privacy Policy and the age/eligibility confirmation.';
+        $error = 'All three confirmations are required: acceptance of the Terms of Service, acknowledgement of the Privacy Policy and the age/eligibility confirmation.';
     } elseif (!atasoft_auth_accept_consent((int) $user['id'])) {
         $error = 'The acceptance could not be saved. Check that storage/ is writable, then try again.';
     } else {
@@ -92,7 +92,7 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
                 Discord and Bloxlink confirmed your account
                 <?php if ($displayName !== ''): ?>(<strong><?= $e($displayName) ?></strong>)<?php endif; ?>
                 <?php if ($robloxName !== ''): ?>, linked to <strong><?= $e($robloxName) ?></strong><?php endif; ?>.
-                Please accept the two documents below.
+                Please accept the Terms of Service and confirm that you have read the information notices below.
             </p>
 
             <?php if ($error !== ''): ?>
@@ -134,9 +134,10 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
                     <label class="legal-check">
                         <input type="checkbox" name="accept_privacy" value="1" required />
                         <span>
-                            I accept the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+                            I have read and understood the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
                             <span class="legal-rev">rev. <?= $e($consentVersion) ?></span> - I understand which account
-                            details, chat, presence and replay samples are stored, and how to remove them.
+                            details, chat, presence, position and replay samples are stored, and how to remove them.
+                            This is an information notice (aydınlatma metni), not a consent to processing.
                         </span>
                     </label>
 
@@ -157,8 +158,14 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
                     <input type="hidden" name="csrf" value="<?= $e(atasoft_auth_csrf($auth)) ?>" />
                 </form>
                 <p class="legal-note">
-                    Your acceptance is saved with the revision and time. If either document changes, this page
-                    appears once more before the radar opens.
+                    Your acceptance is saved with the revision and time. If the Terms of Service or the Privacy
+                    Policy changes materially, this page appears once more before the radar opens.
+                </p>
+                <p class="legal-note">
+                    These policies also apply: <a href="/acceptable-use-policy">Acceptable Use</a>,
+                    <a href="/cookie-policy">Cookie Policy</a>, <a href="/intellectual-property-policy">Intellectual Property</a>,
+                    <a href="/security-policy">Security Policy</a>, <a href="/refund-policy">Refund Policy</a> and
+                    <a href="/reporting-policy">Reporting Policy</a>.
                 </p>
                 <p class="legal-note">
                     ATC24 Radar keeps a 15-day session. Accounts with no active session and no sign-in for 15 days
@@ -169,7 +176,13 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
 
         <footer class="legal-foot">
             <span>ATASOFT ATC24 Radar · v<?= $e(atasoft_version()) ?></span>
-            <span><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/status">Status</a></span>
+            <span>
+                <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> ·
+                <a href="/cookie-policy">Cookies</a> · <a href="/acceptable-use-policy">Acceptable use</a> ·
+                <a href="/intellectual-property-policy">Intellectual property</a> · <a href="/security-policy">Security</a> ·
+                <a href="/refund-policy">Refunds</a> · <a href="/reporting-policy">Reporting</a> ·
+                <a href="/status">Status</a>
+            </span>
         </footer>
     </main>
     <script src="/public/ui-guard.js" defer<?= atasoft_sri('public/ui-guard.js') ?>></script>

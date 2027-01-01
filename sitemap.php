@@ -29,6 +29,12 @@ $pages = [
     ['/status', 'status/index.php', 'hourly', '0.6'],
     ['/terms', 'terms.php', 'yearly', '0.4'],
     ['/privacy', 'privacy.php', 'yearly', '0.4'],
+    ['/cookie-policy', 'cookie-policy.php', 'yearly', '0.4'],
+    ['/acceptable-use-policy', 'acceptable-use-policy.php', 'yearly', '0.4'],
+    ['/intellectual-property-policy', 'intellectual-property-policy.php', 'yearly', '0.4'],
+    ['/security-policy', 'security-policy.php', 'yearly', '0.4'],
+    ['/refund-policy', 'refund-policy.php', 'yearly', '0.4'],
+    ['/reporting-policy', 'reporting-policy.php', 'yearly', '0.4'],
 ];
 
 $urls = [];

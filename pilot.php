@@ -185,6 +185,12 @@ $description = 'Free public pilot board for ' . $airportName . ' (' . $icao . ')
             Public, read-only data from ATC24's community feeds. Filed plans are not live radar contacts.
             Unofficial and not affiliated with PTFS/ATC24 or Roblox.
         </p>
+        <p class="pb-foot">
+            <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/cookie-policy">Cookies</a> ·
+            <a href="/acceptable-use-policy">Acceptable use</a> · <a href="/intellectual-property-policy">Intellectual property</a> ·
+            <a href="/security-policy">Security</a> · <a href="/refund-policy">Refunds</a> ·
+            <a href="/reporting-policy">Reporting</a>
+        </p>
     </main>
 
     <noscript>

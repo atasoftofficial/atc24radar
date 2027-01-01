@@ -409,7 +409,7 @@ error page:
 | `approaches.php?icao=IRFD` | that airport's chart list |
 | `flightboard.php` | `{"...": ...}` (empty board on a fresh deploy); signed out: `401` JSON |
 | `admin.php` | the local password form after Discord, no error text |
-| `privacy.php`, `terms.php` | public policy pages, readable while signed out |
+| `terms.php`, `privacy.php`, `cookie-policy.php`, `acceptable-use-policy.php`, `intellectual-property-policy.php`, `security-policy.php`, `refund-policy.php`, `reporting-policy.php` | public policy pages, readable while signed out |
 | `inc/secrets/credentials.php` | HTTP 403 (never served) |
 | `storage/atc24radar.sqlite` | HTTP 403 (never served) |
 | `/oauth-diagnose.php` | HTTP 403 without a signed reference (not 404) |

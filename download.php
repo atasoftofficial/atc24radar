@@ -223,6 +223,12 @@ function dlx(string $value): string
     <span>
         <a href="/terms">Terms</a>
         <a href="/privacy">Privacy</a>
+        <a href="/cookie-policy">Cookies</a>
+        <a href="/acceptable-use-policy">Acceptable use</a>
+        <a href="/intellectual-property-policy">Intellectual property</a>
+        <a href="/security-policy">Security</a>
+        <a href="/refund-policy">Refunds</a>
+        <a href="/reporting-policy">Reporting</a>
         <a href="/status">Status</a>
         <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">Source</a>
     </span>

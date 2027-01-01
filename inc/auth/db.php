@@ -436,7 +436,7 @@ CREATE INDEX IF NOT EXISTS watch_seen_idx ON watch_presence(callsign, seen_at);
 
 -- ATASOFT replay: one compact position sample per aircraft per second while a
 -- radar client is open. The replay panel reads them back as scrubbable flights.
--- v7.0.4 keeps every sample permanently: a finished flight is never deleted.
+-- Samples follow the 24-hour retention in inc/replay-store.php.
 CREATE TABLE IF NOT EXISTS flight_tracks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     callsign TEXT NOT NULL,
@@ -660,7 +660,7 @@ SQL);
 }
 
 /**
- * A diagnostic trail for sign-in, verification and chat actions. It never holds
+ * A diagnostic trail for sign-in, verification, consent and account actions. It never holds
  * a token or a secret, and a failure to write it must never break a request.
  */
 function atasoft_auth_audit(string $event, ?int $userId = null, string $detail = ''): void

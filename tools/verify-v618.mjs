@@ -213,7 +213,7 @@ check('the logo is used on the radar, the shared shell and the status page',
     read('status/index.php').includes('/logo.png'));
 check('both legal pages carry the new revision', read('terms.php').includes('atasoft_auth_consent_version') && read('privacy.php').includes('atasoft_auth_consent_version'));
 check('the terms cover the replay archive and viewer counts',
-    read('terms.php').includes('Replay, Most Tracked') && read('terms.php').includes('seven days'));
+    read('terms.php').includes('Replay, Most Tracked') && read('terms.php').includes('kept for 24 hours'));
 check('the privacy policy covers replay and presence retention',
     read('privacy.php').includes('<strong>Replay:</strong>') && read('privacy.php').includes('<strong>Most Tracked:</strong>'));
 

@@ -380,6 +380,45 @@ body.public-body ::selection {
     line-height: 1.45;
 }
 
+/* The eight legal policies share one footer strip, so every public page links
+   all of them without changing the four-column footer grid. */
+.public-footer__legal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    width: min(1240px, 100%);
+    margin: 0 auto;
+    padding: 16px 28px 22px;
+    border-top: 1px solid var(--pub-line);
+    color: var(--pub-muted);
+    font-family: var(--pub-mono);
+    font-size: .68rem;
+}
+
+.public-footer__legal > span {
+    color: var(--pub-muted);
+    font-size: .61rem;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+}
+
+.public-footer__legal a {
+    color: var(--pub-body) !important;
+    text-decoration: none !important;
+}
+
+.public-footer__legal a:hover {
+    color: var(--pub-orange) !important;
+}
+
+@media (max-width: 760px) {
+    .public-footer__legal {
+        gap: 6px 12px;
+        padding: 14px 20px 24px;
+    }
+}
+
 /* -------------------------------------------------------------------------
    Shared page pieces
    ------------------------------------------------------------------------- */

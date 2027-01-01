@@ -319,8 +319,14 @@ $logoVersion = @filemtime(__DIR__ . '/logo.png') ?: time();
             <footer class="auth-footer auth-footer-verify">
                 <p>ATASOFT ATC24 Radar <span aria-hidden="true">·</span> Email security</p>
                 <nav aria-label="Support links">
-                    <a href="/privacy">Privacy</a>
                     <a href="/terms">Terms of Service</a>
+                    <a href="/privacy">Privacy</a>
+                    <a href="/cookie-policy">Cookies</a>
+                    <a href="/acceptable-use-policy">Acceptable use</a>
+                    <a href="/intellectual-property-policy">Intellectual property</a>
+                    <a href="/security-policy">Security</a>
+                    <a href="/refund-policy">Refunds</a>
+                    <a href="/reporting-policy">Reporting</a>
                 </nav>
             </footer>
         </main>

@@ -54,7 +54,7 @@ function atasoft_auth_email_required(array $user): bool
  */
 function atasoft_auth_consent_version(): string
 {
-    return defined('ATASOFT_CONSENT_VERSION') ? (string) ATASOFT_CONSENT_VERSION : '2026-11-21';
+    return (string) ATASOFT_CONSENT_VERSION;
 }
 
 function atasoft_auth_consent_required(array $user): bool

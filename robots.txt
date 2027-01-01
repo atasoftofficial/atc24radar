@@ -2,8 +2,8 @@
 #
 # Every page a visitor without a session can open is crawlable: the front page,
 # the sign-in page, the ATIS board, the pilot board, the guide, the docs, the
-# API portal, the status site, the download page, the terms and the privacy
-# policy. Only the signed-in radar, the JSON endpoints and the private
+# API portal, the status site, the download page and the eight legal policies.
+# Only the signed-in radar, the JSON endpoints and the private
 # directories are excluded. The sitemap below lists the public pages.
 
 User-agent: *

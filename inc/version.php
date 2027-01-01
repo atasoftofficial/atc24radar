@@ -14,12 +14,12 @@ if (!defined('ATASOFT_VERSION')) {
 
 /**
  * ATASOFT v6.1.8: the Terms of Service / Privacy Policy revision every account
- * has to accept before the radar opens. Bump this string whenever either
- * document changes materially: the consent gate then asks every account again
+ * has to accept before the radar opens. Bump this string whenever the Terms,
+ * Privacy Policy or another incorporated policy changes materially: the gate then asks every account again
  * on its next visit, and the accepted revision is stored with the account.
  */
 if (!defined('ATASOFT_CONSENT_VERSION')) {
-    define('ATASOFT_CONSENT_VERSION', '2026-12-10');
+    define('ATASOFT_CONSENT_VERSION', '2027-01-01');
 }
 
 function atasoft_version(): string

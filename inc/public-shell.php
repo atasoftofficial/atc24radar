@@ -298,15 +298,25 @@ if (!function_exists('atasoft_public_footer')) {
             <span>Project</span>
             <a href="/about">About &amp; credits</a>
             <a href="https://github.com/atasoftofficial/atc24radar/" target="_blank" rel="noopener">Source (GPL-3.0)</a>
-            <a href="/terms">Terms</a>
-            <a href="/privacy">Privacy</a>
+            <a href="/download">Windows app</a>
             <a href="/status">Status</a>
         </nav>
         <div class="public-footer__meta">
             <span class="public-stamp">PUBLIC PAGES &middot; NO ACCOUNT NEEDED</span>
-            <span>&copy; 2026 ATASOFT</span>
+            <span>&copy; 2027 ATASOFT</span>
         </div>
     </div>
+    <nav class="public-footer__legal" aria-label="Legal and policies">
+        <span>Legal</span>
+        <a href="/terms">Terms of Service</a>
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/cookie-policy">Cookie Policy</a>
+        <a href="/acceptable-use-policy">Acceptable Use Policy</a>
+        <a href="/intellectual-property-policy">Intellectual Property Policy</a>
+        <a href="/security-policy">Security Policy</a>
+        <a href="/refund-policy">Refund Policy</a>
+        <a href="/reporting-policy">Reporting Policy</a>
+    </nav>
 </footer>
         <?php
     }
